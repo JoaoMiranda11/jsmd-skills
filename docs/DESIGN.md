@@ -85,5 +85,9 @@ the review level each change should get. It sits outside `skills/joao/`, so it n
   every line as `path:line@sha`. Its `lock` command is a hook declared inside the investigator subagent's own
   definition, so it applies only while that subagent runs: with Bash as its only tool and every command but
   `deployed.py`'s reads denied (no pipes, chains, redirects, or substitution), it cannot reach the working tree.
+- `watch.py` fixes a rollout watch's thresholds and baseline before the first round, so each round's colour is
+  arithmetic, not an impression. A source with no number is `unknown` and counts as yellow, never green. It
+  computes the next round's time from the plan, which keeps scheduling one-shot, and checks the end condition on
+  close.
 - `find_quote.py` finds a quote verbatim, computing line numbers on the original text (notebooklm-lite stored
   offsets taken before `.strip()`), and refuses when the quote is missing, ambiguous, or too short.

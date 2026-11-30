@@ -111,13 +111,13 @@ def extension(root, modes=("deploy",), rules=None, table=None):
 
 
 def test_modes_prints_active_rows_and_rules(run_script, tmp_path):
-    ext = extension(tmp_path / "ext", modes=("deploy", "watch"), rules="1. Classify the channel first.\n")
+    ext = extension(tmp_path / "ext", modes=("deploy", "canary"), rules="1. Classify the channel first.\n")
     path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(ext)}]})
     assert run_script("config.py", "--file", path, "check").returncode == 0
     result = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)
     assert result.returncode == 0
     assert f"| `deploy` | Shipping the deploy | Anything else | {ext / 'modes' / 'deploy.md'} |" in result.stdout
-    assert "| `watch` |" in result.stdout
+    assert "| `canary` |" in result.stdout
     assert "Classify the channel first." in result.stdout
 
 

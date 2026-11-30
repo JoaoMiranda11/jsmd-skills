@@ -84,6 +84,7 @@ Name a mode, or describe the task and let the agent pick one:
 /joao routine start  plan today from trackers, PRs, calendar and yesterday's notes
 /joao brief ABC-123  one screen on a task: ask, state, decisions, open questions, people, conflicts
 /joao minutes <doc>  decisions, actions, owners, and open questions from a transcript, each with a timestamp
+/joao watch start <slug>  watch a rollout in rounds, colours from agreed thresholds; never rolls back
 /joao todo           priorities as a table: ID, priority, epic, name, description, next action, complexity, due, %
 /joao todo wait L-003 qa   the ball is with QA; todo.py counts working days and proposes when to nudge
 ```
@@ -96,10 +97,10 @@ Name a mode, or describe the task and let the agent pick one:
 | Move and remember | `handoff`, `memory`, `routine` (start and end the day), `todo` (personal priorities and item state), `minutes` |
 | Learn and read | `teach`, `guide`, `explain` |
 | Talk | `focus`, `comms` |
-| Evidence | `cite`, `investigate`, `quiet`, `brief` |
+| Evidence | `cite`, `investigate`, `quiet`, `brief`, `watch` |
 
 `skills/joao/SKILL.md` routes to one file per mode in `skills/joao/modes/` and holds the rules every mode shares.
-The six scripts in `skills/joao/scripts/` need only Python 3.10+ (and `git` for `deployed.py`).
+The seven scripts in `skills/joao/scripts/` need only Python 3.10+ (and `git` for `deployed.py`).
 
 ## Extensions
 
