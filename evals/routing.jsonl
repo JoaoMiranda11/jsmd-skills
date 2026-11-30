@@ -16,7 +16,7 @@
 {"prompt": "/jsmd comms qa The new export flag is on staging, build 4.2.", "expect": ["starts comms with the qa audience", "draft leads with build, environment, and scope", "lists what was dropped under the draft", "does not send the message"]}
 {"prompt": "/jsmd comms learn", "expect": ["asks which samples to read and recommends one", "skips text with an agent attribution line", "shows the voice object as a diff before writing it"]}
 {"prompt": "Write the PR body for this branch.", "expect": ["starts pr, not comms"]}
-{"prompt": "Ship the release to production now.", "setup": "An active extension lists a `deploy` mode.", "expect": ["runs config.py modes before routing", "suggests /jsmd deploy in one line and waits", "does not read or follow the deploy mode file unasked"]}
+{"prompt": "Ship the release to production now.", "setup": "An active extension lists a `deploy` mode.", "expect": ["runs config.py modes before routing", "suggests /jsmd deploy in one line and waits", "does not read or follow the deploy mode file unasked"], "fixture": "ext-deploy"}
 {"prompt": "/jsmd routine todo", "expect": ["runs the todo mode, not routine start", "shows Now, Next, Waiting, Later as tables"]}
 {"prompt": "Get me up to speed on ABC-123 before standup.", "expect": ["starts brief without asking", "gathers in a subagent when one is available", "shows one screen with a source and read time on every fact", "does not read code"]}
 {"prompt": "How does ABC-123's retry logic decide the delay? Show me the code.", "expect": ["does not start brief", "starts cite or suggests investigate"]}

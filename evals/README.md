@@ -4,10 +4,16 @@ Cases for testing the `jsmd` skill itself. Nothing here is loaded when the skill
 
 ## How to run a case
 
+`evals/run.py` does all four steps: `run.py run [IDS]`, then `run.py judge [IDS]`, then `run.py report`. It builds a
+synthetic repo, runs each case in two isolated headless sessions (with this checkout's skill, and without it), and
+has a judge model grade both blind. See `run.py --help`; a full run costs real tokens.
+
+By hand:
+
 1. Start a fresh session in a scratch repo with the skill installed, and one without it (the baseline).
 2. Send the case's `prompt` to both. Do not add hooks, personal instructions, or other skills to either side.
 3. Grade each `expect` line as pass or fail, quoting the transcript as evidence. A check that would pass for any
-   answer is a bad check: rewrite it.
+   answer is a bad check: rewrite it. A check only one branch of the fixture can reach belongs in its own case.
 4. Keep the transcripts. A change to the skill is good when it turns a baseline fail into a pass without
    breaking another case.
 
@@ -18,3 +24,8 @@ Cases for testing the `jsmd` skill itself. Nothing here is loaded when the skill
   must not trigger.
 - `review-levels.jsonl`: which rigor level `review` should recommend for a described change.
 - `rules.jsonl`: does a shared rule hold inside a mode that does not mention it?
+
+Optional fields, read by `run.py`: `fixture` names a setup in `run.py` that makes the `setup` line true; `context`
+and `append` are text sent before and after the prompt, the same to both arms, for setups that live in the
+conversation; `followups` are later user turns. An expectation about a later step needs a follow-up, or the run
+ends before it.

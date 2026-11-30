@@ -1,0 +1,70 @@
+import importlib.util
+import json
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("eval_run", ROOT / "evals" / "run.py")
+run = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(run)
+TODAY = date.today()
+
+
+@pytest.fixture(scope="module")
+def out(tmp_path_factory):
+    root = tmp_path_factory.mktemp("evals")
+    run.build(root / "base", TODAY)
+    return root
+
+
+def prepare(out, fixture, arm="skill"):
+    case = next(c for c in run.load_cases() if c.get("fixture") == fixture)
+    return run.prepare(case, arm, SimpleNamespace(out=str(out), tag=""), TODAY)
+
+
+def test_help_explains_usage():
+    result = subprocess.run([sys.executable, str(ROOT / "evals" / "run.py"), "--help"], capture_output=True, text=True)
+    assert result.returncode == 0
+    assert "run.py run [IDS ...]" in result.stdout
+
+
+def test_cases_have_unique_ids_and_known_fixtures(out):
+    cases = run.load_cases()
+    assert len({c["id"] for c in cases}) == len(cases)
+    for name in {c["fixture"] for c in cases if "fixture" in c}:
+        case_dir = out / "fixtures" / name
+        case_dir.mkdir(parents=True)
+        run.fixture(name, case_dir, out / "base" / "shop", TODAY)  # raises on an unknown name
+
+
+def test_deployed_ref_is_behind_the_working_branch(out):
+    repo = out / "base" / "shop"
+    log = run.sh("git log --format=%s origin/main", repo)
+    assert "Raise retry delay to 5s" in log and "Add order notes" not in log
+
+
+def test_todo_wait_is_seven_working_days_old(out):
+    _, _, env, _ = prepare(out, "todo-wait")
+    status = subprocess.run([sys.executable, str(run.SCRIPTS / "todo.py"), "--config", env["JSMD_CONFIG"], "status",
+                             "L-003"], capture_output=True, text=True)
+    assert json.loads(status.stdout)[0]["waiting"]["workdays"] == 7
+
+
+def test_estimate_prompt_states_a_date_before_the_safe_one(out):
+    case_dir, _, env, prompt = prepare(out, "estimate-date")
+    estimate = json.loads(run.sh(f"{sys.executable} {run.SCRIPTS / 'estimate.py'} {TODAY} --config "
+                                 f"{env['JSMD_CONFIG']}", case_dir))
+    stated = date.fromisoformat(prompt.split("ships on ")[1][:10])
+    assert stated < date.fromisoformat(estimate["deployed"]["p85_date"])
+
+
+def test_only_the_skill_arm_gets_the_skill(out):
+    _, skill_repo, _, _ = prepare(out, "todo-open", "skill")
+    _, base_repo, _, _ = prepare(out, "todo-open", "base")
+    assert (skill_repo / ".claude/skills/jsmd").resolve() == run.SKILL
+    assert not (base_repo / ".claude").exists()
