@@ -2,8 +2,9 @@
 name: joao
 description: >-
   Engineering workflow whose modes load on demand: grill, wayfind, spec, tickets, implement, review, pr, retro,
-  handoff, triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, todo. Use when the user types
-  /joao <mode>, or asks to review a change, investigate a failure, answer from checked sources, or write a PR body.
+  handoff, triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, todo,
+  brief. Use when the user types /joao <mode>, or asks to review a change, investigate a failure, answer from
+  checked sources, write a PR body, or get up to speed on a task.
 ---
 
 # joao
@@ -22,8 +23,8 @@ output means none.
   rule wins.
 - Relay each `joao extension skipped:` line to the user once, in one line.
 
-If the user names a mode, use it. Without a name, pick only `review`, `investigate`, `cite`, or `pr`; for any other
-mode, suggest it in one line (`/joao <mode>`) and wait. If two modes fit, ask in one line which one.
+If the user names a mode, use it. Without a name, pick only `review`, `investigate`, `cite`, `pr`, or `brief`; for
+any other mode, suggest it in one line (`/joao <mode>`) and wait. If two modes fit, ask in one line which one.
 
 | Mode | Use when | Not when |
 |---|---|---|
@@ -48,6 +49,7 @@ mode, suggest it in one line (`/joao <mode>`) and wait. If two modes fit, ask in
 | `guide` | Someone must learn a codebase from zero | A single question about it: `cite` |
 | `investigate` | Something fails and the cause is unknown | The cause is known: `implement` |
 | `routine` | Start or end the day (`start`, `end`) | Changing a team tracker's status |
+| `brief` | Get up to speed on one task: its ask, state, decisions, open questions, and people | Questions about the code: `cite` or `investigate` |
 | `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status |
 
 When a mode ends, name the mode that usually comes next and stop. Start it only when the user says so.

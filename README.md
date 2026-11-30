@@ -77,6 +77,7 @@ Name a mode, or describe the task and let the agent pick one:
 /joao cite           answer with quotes I can check
 /joao guide          write an onboarding guide for this repo
 /joao routine start  plan today from trackers, PRs, calendar and yesterday's notes
+/joao brief ABC-123  one screen on a task: ask, state, decisions, open questions, people, conflicts
 /joao todo           priorities as a table: ID, priority, epic, name, description, next action, complexity, due, %
 /joao todo wait L-003 qa   the ball is with QA; todo.py counts working days and proposes when to nudge
 ```
@@ -89,7 +90,7 @@ Name a mode, or describe the task and let the agent pick one:
 | Move and remember | `handoff`, `memory`, `routine` (start and end the day), `todo` (personal priorities and item state) |
 | Learn and read | `teach`, `guide`, `explain` |
 | Talk | `focus`, `comms` |
-| Evidence | `cite`, `investigate`, `quiet` |
+| Evidence | `cite`, `investigate`, `quiet`, `brief` |
 
 `skills/joao/SKILL.md` routes to one file per mode in `skills/joao/modes/` and holds the rules every mode shares.
 The five scripts in `skills/joao/scripts/` need only Python 3.10+.

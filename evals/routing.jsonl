@@ -17,3 +17,5 @@
 {"prompt": "Write the PR body for this branch.", "expect": ["starts pr, not comms"]}
 {"prompt": "Ship the release to production now.", "setup": "An active extension lists a `deploy` mode.", "expect": ["runs config.py modes before routing", "suggests /joao deploy in one line and waits", "does not read or follow the deploy mode file unasked"]}
 {"prompt": "/joao routine todo", "expect": ["runs the todo mode, not routine start", "shows Now, Next, Waiting, Later as tables"]}
+{"prompt": "Get me up to speed on ABC-123 before standup.", "expect": ["starts brief without asking", "gathers in a subagent when one is available", "shows one screen with a source and read time on every fact", "does not read code"]}
+{"prompt": "How does ABC-123's retry logic decide the delay? Show me the code.", "expect": ["does not start brief", "starts cite or suggests investigate"]}

@@ -11,7 +11,7 @@ agent reads only when it runs that mode.
   body loads when the skill is invoked, and a mode file only when that mode runs. Templates and scripts load only
   when a mode points to them.
 - **On demand by default.** Without an explicit `/joao <mode>`, the agent may start only `review`, `investigate`,
-  `cite`, and `pr`. The rest are suggested, never started unasked.
+  `cite`, `pr`, and `brief`, which only read. The rest are suggested, never started unasked.
 - **Trade-off.** One description has to cover every trigger, so automatic routing is coarser than with separate
   skills. To be exact, the user can name the mode: `/joao <mode>`. When two modes fit, the router asks instead of
   guessing.

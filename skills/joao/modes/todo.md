@@ -30,7 +30,7 @@ means a period is already open, not that the call failed.
 
 | Verb | Runs | Then |
 |---|---|---|
-| `start <item>` | `todo.py start` | Move the item to Now if it is elsewhere; check limits |
+| `start <item>` | `todo.py start` | Move the item to Now if it is elsewhere; check limits; offer `brief` in one line |
 | `stop [item]` | `todo.py stop`, all open periods without an item | Report the minutes |
 | `wait <item> <who>` | `todo.py wait --by` | Move it to Waiting |
 | `back <item>` | `todo.py back` | Move it back to Now or Next; ask which |

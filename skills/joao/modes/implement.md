@@ -6,6 +6,7 @@ Produces commits that satisfy a ticket's criteria; it does not reopen the plan.
 
 1. Restate in three lines what will be built and which seams test it.
    - If the input plan lives only in the conversation, say so.
+   - Use the `brief` already in the conversation; without one, offer `/joao brief <id>` in one line.
 2. Before committing in any variant, confirm the branch.
    - Never commit on the default branch without asking.
    - Create a branch if the user's rules require it.
