@@ -50,12 +50,17 @@ status: active | revoked
 
 ## With ai-memory
 Steps 3 to 10 still apply; `aimem.py` does their mechanical parts. Never write `.memory/` or `INDEX.md` here.
+Exit 1 means the server answered and refused: relay the reason, nothing was written. `scope: "new"` from `ping`
+means no note exists yet; the first `add` creates the scope.
 - Add: `aimem.py add --fact <text> --subject <s> --trust <t> --source <s> --depends <path>@<sha>`. Refused as
   "already exists": the same fact is stored; update that note instead.
-- Update: `aimem.py update <id>` with the changed fields. Refused as "changed": run `get` again, then redo it.
-- Read: L0 `aimem.py index` (report `capped` as cut by budget), L1 `get <id>` or `search <text>`.
-  A note with `status: revoked` is a lesson, never a current fact.
-- Staleness: `aimem.py check <id>`. It runs the git log of step 8 and flags the note `stale` in ai-memory.
+- Update: `aimem.py update <id>` with only the changed fields. `--depends` replaces the entry for that path and
+  keeps the others; `--drop <path>` removes one. Refused as "changed": run `get` again, then redo it.
+- Read: L0 `aimem.py index`, L1 `get <id>` or `search <text>`. A note with `status: revoked`, or an index line
+  ending in `revoked`, is a lesson, never a current fact.
+- Staleness: `aimem.py check <id>`, from inside the repository. It runs the git log of step 8 and flags changed
+  notes `stale` in ai-memory. An `unknown` entry is a commit missing from this checkout: report the note as
+  unverified, not as stale.
 - Revoke: `aimem.py revoke <id> --reason <why>`.
 
 ## Stop when

@@ -11,21 +11,27 @@ A note is the page jsmd/<id>.md:
   body          the fact, a blank line, then "observed: <date> · source: <source> · trust: <trust>"
   tags          jsmd, trust-<trust>, and revoked once revoked
   source_files  the depends_on entries, as {path, commit} with the commit resolved to a full sha
+The page jsmd/INDEX.md holds one line per note, "<id> · <subject> · <first line>[ · revoked]". Every write
+changes the note and the index in one atomic batch, so the index never misses a note.
 
 Commands (all print JSON):
-  ping                                     backend, url, scope, and whether the server answers
+  ping                                     backend, url, scope ("exists" or "new"), and that the server answers
   add --fact T --subject S --trust T --source S [--depends PATH@SHA ...]
                                            create the note; refuses when the id already exists
-  update ID [--fact T] [--source S] [--trust T] [--depends PATH@SHA ...]
-                                           replace those fields; the id stays; refuses if the page changed
+  update ID [--fact T] [--source S] [--trust T] [--depends PATH@SHA ...] [--drop PATH ...]
+                                           change those fields; the id stays. --depends replaces the entry
+                                           for the same path and keeps the others; --drop removes one.
+                                           Refuses if the note changed since it was read
   get ID                                   the note, parsed
-  index [--limit N]                        L0: id, subject, first line of each recent note (cap 100)
+  index                                    L0: every note's index line
   search TEXT [--limit N]                  notes matching TEXT, with snippets
-  check ID                                 git log each dependency since its commit; changed ones are
-                                           recorded as `stale` feedback and listed
+  check ID                                 git log each dependency since its commit, in the current checkout.
+                                           Changed ones are listed and recorded as `stale` feedback; a commit
+                                           missing from the checkout is listed as unknown and records nothing
   revoke ID --reason WHY                   tag it revoked and append the date and reason; never deletes
 
-Exit codes: 0 done, 1 refused (nothing written), 3 server unavailable or backend not set to ai-memory.
+Exit codes: 0 done, 1 refused (the server answered; nothing was written), 3 server unreachable or backend not
+set to ai-memory.
 """
 
 import argparse
@@ -43,17 +49,44 @@ import urllib.request
 
 DEFAULT_URL = "http://127.0.0.1:49374"
 PREFIX = "jsmd/"
+INDEX = PREFIX + "INDEX.md"
+INDEX_TITLE = "jsmd memory index"
+RETRIES = 3
 TRUST = ["user", "code", "doc", "inferred"]
 DEPENDS = re.compile(r"^(?P<path>[^@\s]+)@(?P<sha>[0-9a-fA-F]{4,40})$")
 META = re.compile(r"^observed: (?P<observed>\S+) · source: (?P<source>.*) · trust: (?P<trust>\S+)$")
+NO_SCOPE = re.compile(r"^(workspace '[^']*' not found$|project '[^']*' not found in workspace )")
+NO_PAGE = re.compile(r"^page \S+ not found in resolved scope")
+INDEX_LINE = re.compile(r"^(?P<id>[0-9a-f]{12}) · ")
 
 
 class Refused(Exception):
-    """The request would break a rule; nothing was written."""
+    """The request would break a rule, or the server refused it; nothing was written."""
 
 
 class Unavailable(Exception):
     """No ai-memory backend to talk to."""
+
+
+class RpcError(Exception):
+    """The server answered with a JSON-RPC error."""
+
+    def __init__(self, tool: str, error: dict):
+        super().__init__(f"{tool}: {error.get('message')}")
+        self.message = error.get("message", "")
+        self.data = error.get("data") or {}
+
+    @property
+    def no_scope(self) -> bool:
+        return bool(NO_SCOPE.match(self.message))
+
+    @property
+    def no_page(self) -> bool:
+        return bool(NO_PAGE.match(self.message))
+
+    @property
+    def precondition(self) -> bool:
+        return self.data.get("reason") == "precondition_failed"
 
 
 def load_sibling(name: str):
@@ -101,12 +134,7 @@ class Client:
         except (urllib.error.URLError, OSError) as error:
             raise Unavailable(f"{self.url} unreachable: {getattr(error, 'reason', error)}")
         if "error" in reply:
-            data = reply["error"].get("data") or {}
-            if data.get("reason") == "precondition_failed":
-                raise Refused(f"{data.get('path')} changed or already exists (current {data.get('current_page_id')})")
-            if "not found" in reply["error"].get("message", ""):
-                raise Refused(reply["error"]["message"])
-            raise Unavailable(f"{tool}: {reply['error'].get('message')}")
+            raise RpcError(tool, reply["error"])
         result = reply["result"]
         text = result["content"][0]["text"] if result.get("content") else "{}"
         if result.get("isError"):
@@ -129,15 +157,25 @@ def depends(entries: list[str]) -> list[dict]:
             raise Refused(f"dependency {entry!r} must look like path/to/file@sha")
         try:
             sha = git("rev-parse", "--verify", f"{match['sha']}^{{commit}}")
-        except subprocess.CalledProcessError:
+        except (subprocess.CalledProcessError, FileNotFoundError):
             raise Refused(f"commit {match['sha']!r} is not in this repository")
         out.append({"path": match["path"], "commit": sha})
     return out
 
 
-def body_of(fact: str, observed: str, source: str, trust: str, revocations: list[str]) -> str:
-    lines = [fact.strip(), "", f"observed: {observed} · source: {source} · trust: {trust}"]
-    return "\n".join(lines + revocations) + "\n"
+def merge_depends(current: list[dict], new: list[dict], drop: list[str]) -> list[dict]:
+    """New entries replace the entry for the same path; --drop removes a path; every other entry stays."""
+    unknown = sorted(set(drop) - {d["path"] for d in current})
+    if unknown:
+        raise Refused(f"cannot drop {', '.join(unknown)}: not a dependency of this note")
+    replaced = {d["path"] for d in new} | set(drop)
+    return [d for d in current if d["path"] not in replaced] + new
+
+
+def body_of(note: dict) -> str:
+    meta = f"observed: {note['observed']} · source: {note['source']} · trust: {note['trust']}"
+    lines = [note["fact"].strip(), "", meta]
+    return "\n".join(lines + note["revocations"]) + "\n"
 
 
 def parse(page: dict) -> dict:
@@ -152,41 +190,99 @@ def parse(page: dict) -> dict:
     return {"id": page["path"][len(PREFIX):-3], "page_id": page.get("page_id"), "subject": page.get("title"),
             "fact": "\n".join(lines[:meta_at]).strip(), "observed": meta["observed"], "source": meta["source"],
             "trust": meta["trust"], "status": "revoked" if "revoked" in tags else "active",
-            "depends_on": [f"{s['path']}@{s['commit']}" for s in front.get("source_files") or []],
+            "depends_on": [{"path": s["path"], "commit": s["commit"]} for s in front.get("source_files") or []],
             "revocations": lines[meta_at + 1:]}
 
 
-def write(client: Client, note: dict, deps: list[dict], **precondition) -> dict:
-    tags = ["jsmd", f"trust-{note['trust']}"] + (["revoked"] if note["status"] == "revoked" else [])
-    return client.call("memory_write_page", {
-        "path": f"{PREFIX}{note['id']}.md", "title": note["subject"], "kind": "fact", "tags": tags,
-        "source_files": deps, **precondition,
-        "body": body_of(note["fact"], note["observed"], note["source"], note["trust"], note["revocations"]),
-    })
+def shown(note: dict) -> dict:
+    return {**note, "depends_on": [f"{d['path']}@{d['commit']}" for d in note["depends_on"]]}
 
 
 def get(client: Client, ident: str) -> dict:
-    return parse(client.call("memory_read_page", {"path": f"{PREFIX}{ident}.md"}))
+    try:
+        return parse(client.call("memory_read_page", {"path": f"{PREFIX}{ident}.md"}))
+    except RpcError as error:
+        if error.no_scope or error.no_page:
+            raise Refused(f"note {ident} not found")
+        raise Refused(str(error))
 
 
-def as_deps(entries: list[str]) -> list[dict]:
-    return [dict(zip(("path", "commit"), entry.rsplit("@", 1))) for entry in entries]
+def read_index(client: Client) -> tuple[str | None, list[str], bool]:
+    """Return the index page id, its entry lines, and whether the scope exists."""
+    try:
+        page = client.call("memory_read_page", {"path": INDEX})
+    except RpcError as error:
+        if error.no_scope:
+            return None, [], False
+        if error.no_page:
+            return None, [], True
+        raise Refused(str(error))
+    return page.get("page_id"), [l for l in page.get("body", "").split("\n") if INDEX_LINE.match(l)], True
+
+
+def index_line(note: dict) -> str:
+    first = note["fact"].strip().split("\n")[0]
+    return f"{note['id']} · {note['subject']} · {first}" + (" · revoked" if note["status"] == "revoked" else "")
+
+
+def page_entry(note: dict, **precondition) -> dict:
+    tags = ["jsmd", f"trust-{note['trust']}"] + (["revoked"] if note["status"] == "revoked" else [])
+    return {"path": f"{PREFIX}{note['id']}.md", "title": note["subject"], "kind": "fact", "tags": tags,
+            "source_files": note["depends_on"], "body": body_of(note), **precondition}
+
+
+def save(client: Client, note: dict, **precondition) -> dict:
+    """Write the note and its index line in one atomic batch. Nothing is written when the batch fails, so a
+    batch refused only because the index moved is re-read and retried."""
+    for _ in range(RETRIES):
+        index_id, lines, scope_exists = read_index(client)
+        if not scope_exists:
+            try:  # the batch never creates a project; an empty index page does, and is harmless if it races
+                client.call("memory_write_page", {"path": INDEX, "title": INDEX_TITLE, "tags": ["jsmd-index"],
+                                                  "body": f"# {INDEX_TITLE}\n", "create_only": True})
+            except RpcError as error:
+                if not error.precondition:
+                    raise Refused(str(error))
+            continue
+        lines = [l for l in lines if INDEX_LINE.match(l)["id"] != note["id"]] + [index_line(note)]
+        index_pre = {"expected_page_id": index_id} if index_id else {"create_only": True}
+        index_page = {"path": INDEX, "title": INDEX_TITLE, "tags": ["jsmd-index"],
+                      "body": "\n".join([f"# {INDEX_TITLE}", ""] + lines) + "\n", **index_pre}
+        try:
+            reply = client.call("memory_write_pages_batch", {"pages": [page_entry(note, **precondition), index_page]})
+        except RpcError as error:
+            if error.precondition and error.data.get("path") == INDEX:
+                continue
+            if error.precondition:
+                raise Refused(f"{error.data.get('path')} changed or already exists "
+                              f"(current {error.data.get('current_page_id')})")
+            raise Refused(str(error))
+        page = (reply.get("pages") or [{}])[0]
+        return {"id": note["id"], "page_id": page.get("page_id") or page.get("id"), "path": f"{PREFIX}{note['id']}.md"}
+    raise Refused(f"{INDEX} kept changing during {RETRIES} attempts; nothing was written")
 
 
 def check(client: Client, ident: str) -> dict:
+    try:
+        git("rev-parse", "--show-toplevel")
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        raise Refused("run check inside the repository the note depends on")
     note = get(client, ident)
-    changed = []
-    for dep in as_deps(note["depends_on"]):
+    changed, unknown = [], []
+    for dep in note["depends_on"]:
+        label = f"{dep['path']}@{dep['commit'][:12]}"
         try:
-            log = git("log", "--oneline", f"{dep['commit']}..HEAD", "--", dep["path"])
+            git("cat-file", "-e", f"{dep['commit']}^{{commit}}")
         except subprocess.CalledProcessError:
-            log = "unknown: commit not in this checkout"
+            unknown.append(label)
+            continue
+        log = git("log", "--oneline", f"{dep['commit']}..HEAD", "--", dep["path"])
         if log:
-            changed.append({"depends_on": f"{dep['path']}@{dep['commit'][:12]}", "commits": log.splitlines()})
+            changed.append({"depends_on": label, "commits": log.splitlines()})
     if changed:
         reason = "changed since observed: " + ", ".join(c["depends_on"] for c in changed)
         client.call("memory_feedback", {"path": f"{PREFIX}{ident}.md", "signal": "stale", "reason": reason[:500]})
-    return {"id": ident, "stale": bool(changed), "changed": changed}
+    return {"id": ident, "stale": bool(changed), "changed": changed, "unknown": unknown}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -209,11 +305,11 @@ def main(argv: list[str] | None = None) -> int:
     update_cmd.add_argument("--fact")
     update_cmd.add_argument("--source")
     update_cmd.add_argument("--trust", choices=TRUST)
-    update_cmd.add_argument("--depends", action="append", metavar="PATH@SHA")
+    update_cmd.add_argument("--depends", action="append", default=[], metavar="PATH@SHA")
+    update_cmd.add_argument("--drop", action="append", default=[], metavar="PATH")
     for name in ("get", "check"):
         commands.add_parser(name, help=f"{name} one note").add_argument("id")
-    index_cmd = commands.add_parser("index", help="L0 list of recent notes")
-    index_cmd.add_argument("--limit", type=int, default=100)
+    commands.add_parser("index", help="L0 list of every note")
     search_cmd = commands.add_parser("search", help="notes matching a text")
     search_cmd.add_argument("text")
     search_cmd.add_argument("--limit", type=int, default=10)
@@ -227,34 +323,36 @@ def main(argv: list[str] | None = None) -> int:
         cfg = settings(args.config)
         client = Client(cfg)
         if args.command == "ping":
-            client.call("memory_status", {})
+            _, _, scope_exists = read_index(client)
             result = {"backend": "ai-memory", "url": cfg["url"], "workspace": cfg["workspace"],
-                      "project": cfg["project"], "reachable": True}
+                      "project": cfg["project"], "scope": "exists" if scope_exists else "new", "reachable": True}
         elif args.command == "add":
             note = {"id": note_id(args.fact), "subject": args.subject, "fact": args.fact, "observed": today,
-                    "source": args.source, "trust": args.trust, "status": "active", "revocations": []}
-            written = write(client, note, depends(args.depends), create_only=True)
-            result = {"id": note["id"], "page_id": written.get("page_id"), "path": written.get("path")}
+                    "source": args.source, "trust": args.trust, "status": "active", "revocations": [],
+                    "depends_on": depends(args.depends)}
+            result = save(client, note, create_only=True)
         elif args.command == "update":
             note = get(client, args.id)
-            deps = depends(args.depends) if args.depends else as_deps(note["depends_on"])
+            note["depends_on"] = merge_depends(note["depends_on"], depends(args.depends), args.drop)
             for field in ("fact", "source", "trust"):
                 note[field] = getattr(args, field) or note[field]
             note["observed"] = today
-            written = write(client, note, deps, expected_page_id=note["page_id"])
-            result = {"id": args.id, "page_id": written.get("page_id"), "path": written.get("path")}
+            result = save(client, note, expected_page_id=note["page_id"])
         elif args.command == "get":
-            result = get(client, args.id)
+            result = shown(get(client, args.id))
         elif args.command == "index":
-            pages = client.call("memory_recent", {"limit": min(args.limit, 100)}).get("hits", [])
-            notes = [p for p in pages if p.get("path", "").startswith(PREFIX)]
-            result = {"notes": [{"id": p["path"][len(PREFIX):-3], "subject": p.get("title")} for p in notes],
-                      "capped": len(pages) >= min(args.limit, 100)}
+            _, lines, _ = read_index(client)
+            result = {"notes": lines}
         elif args.command == "search":
-            hits = client.call("memory_query", {"query": args.text, "path_prefix": PREFIX, "tag": "jsmd",
-                                                "limit": min(args.limit, 100)}).get("hits", [])
+            try:
+                hits = client.call("memory_query", {"query": args.text, "path_prefix": PREFIX, "tag": "jsmd",
+                                                    "limit": min(args.limit, 100)}).get("hits", [])
+            except RpcError as error:
+                if not error.no_scope:
+                    raise Refused(str(error))
+                hits = []
             result = [{"id": h["path"][len(PREFIX):-3], "subject": h.get("title"), "snippet": h.get("snippet")}
-                      for h in hits]
+                      for h in hits if h.get("path") != INDEX]
         elif args.command == "check":
             result = check(client, args.id)
         else:
@@ -263,9 +361,9 @@ def main(argv: list[str] | None = None) -> int:
                 raise Refused(f"note {args.id} is already revoked")
             note["status"] = "revoked"
             note["revocations"] = note["revocations"] + [f"revoked: {today} · {args.reason}"]
-            write(client, note, as_deps(note["depends_on"]), expected_page_id=note["page_id"])
+            save(client, note, expected_page_id=note["page_id"])
             result = {"id": args.id, "status": "revoked"}
-    except Refused as error:
+    except (Refused, RpcError) as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1
     except Unavailable as error:
