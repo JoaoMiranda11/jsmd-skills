@@ -38,6 +38,13 @@ Workplace-specific modes and rules sit in folders outside this repo, listed unde
 - **Suggested, not started.** Extension modes often touch real systems, so the router never starts one unasked.
 - **Never blocks.** A broken extension is skipped with a one-line warning; the built-in modes keep working.
 
+## Rigor sized to risk
+
+`implement` rates the same five axes `review` uses and turns them into a class (`trivial`, `standard`,
+`critical`), so building and reviewing never disagree on how risky a change is. The class decides which modes must
+have run first and the review level. It also picks the recommended model and effort from `dispatch` in the
+settings, but the agent asks every time: model names go stale, and the cost is the user's call.
+
 ## Shared rules and where they come from
 
 | Rule | Came from |
@@ -93,5 +100,8 @@ the review level each change should get. It sits outside `skills/jsmd/`, so it n
   session within an idle gap form an active period, the clock is their union across sessions, and per-item time
   sums each session separately. A session's item comes from its branch, then its first message. Nothing is
   indexed or stored; costs appear only with prices the user sets, since a built-in price table goes stale.
+- `estimate.py` dates an item from the team's delivery history: p50 and p85 working days to ready and to
+  production, over items of the same size and type, falling back to looser matches when fewer than eight fit.
+  Below eight rows in all it refuses: a date measured from a handful of items looks precise and is not.
 - `find_quote.py` finds a quote verbatim, computing line numbers on the original text (notebooklm-lite stored
   offsets taken before `.strip()`), and refuses when the quote is missing, ambiguous, or too short.

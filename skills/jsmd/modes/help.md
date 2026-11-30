@@ -1,0 +1,59 @@
+# help
+
+Answers a request for help from another team, from intake to a closing confirmed by the requester: context,
+at most three checked hypotheses, the user's sign-off on the cause, a reply through `comms`, and a follow-up until
+the requester confirms. Run as `/jsmd help <id or link>` or `/jsmd help queue`.
+
+## queue
+
+1. Read `scripts/config.py get help`: the `source` (a name in `routine.sources`) and the `query` that lists open
+   requests. Without it, ask the user to paste the open requests, and offer to fill `help`.
+2. Run the query on that source. Show one line per request: id, requester, age, and whether it is already in
+   `todo.md`.
+3. Recommend one to take, oldest first unless one blocks someone. Wait.
+
+## Steps
+
+1. Register it: `todo add <id>` with `from: other-team`, then `todo start <id>`. When `todo.py limits` reports
+   `from other-team` over its cap, say so and ask which help waits.
+2. Run `brief <id>`. From it, write the ask in one line, in the requester's terms: what they see, where, since
+   when, and what they expected.
+3. When the ask lacks what any check needs (an id, a time, an environment), go to the `need-info` outcome now.
+4. List at most three hypotheses, cheapest to check first, each with the one observation that would confirm it.
+5. Check each one.
+   - Production code: `scripts/deployed.py` (shared rule 3), or the `investigator` subagent with the user's yes.
+   - Business rules and docs: as `cite` does, with every quote located.
+   - Record per hypothesis: confirmed, refuted, or open, with its evidence.
+6. Stop after three. When none is confirmed, show what was ruled out and how, and let the user choose:
+   `need-info`, one more hypothesis, or a full `investigate`. Never keep digging unasked.
+7. Understanding gate. Show the confirmed cause with its evidence, and propose one outcome:
+
+   | Outcome | When | Reply carries |
+   |---|---|---|
+   | `answer` | expected behaviour or configuration | the explanation and its evidence |
+   | `bug` | production code is wrong | the ticket link (drafted after a duplicate search, shared rule 11) and a workaround if one exists |
+   | `not-ours` | the cause sits with another team or system | where to take it; offer `comms` a handover to that team with the context |
+   | `need-info` | the requester must supply data | one question only |
+
+   Wait for the user to confirm the cause and pick the outcome. Write nothing for the requester before that.
+8. Reply through `comms`, to the requester's thread, with the outcome's content. `comms` checks circles, reviews,
+   and delivers a draft.
+9. Run `todo wait <id> --by <requester>` and set the item's `next` to the outcome.
+10. Close only when the requester confirms in the thread. Read the thread for it, then run `todo done <id>` and
+    link the confirmation. Without it, leave the follow-up to `todo review`.
+
+## Stop when
+
+- The reply is delivered and the item waits on the requester, or
+- the requester confirmed and the item is done with the confirmation linked.
+
+## Pitfalls
+
+- The requester's guess at the cause is a hypothesis like any other, not a starting fact.
+- A help that turns into a bug is still a help: it closes when the requester has a way forward, not when the bug
+  ships.
+- Replies to other teams often reach a wider circle than the evidence came from: let `comms` drop what came from
+  the team's private threads.
+- A workaround that needs data changes in production goes to the user, never into the reply as a step to run.
+
+Next: `implement` when the outcome is `bug` and the ticket is yours; otherwise none.

@@ -3,7 +3,7 @@ name: jsmd
 description: >-
   Engineering workflow whose modes load on demand: grill, wayfind, spec, tickets, implement, review, pr, retro,
   handoff, triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, todo,
-  brief, minutes, watch, metrics. Use when the user types /jsmd <mode>, or asks to review a change, investigate a failure, answer from
+  brief, minutes, watch, metrics, estimate, help. Use when the user types /jsmd <mode>, or asks to review a change, investigate a failure, answer from
   checked sources, write a PR body, or get up to speed on a task.
 ---
 
@@ -32,7 +32,7 @@ any other mode, suggest it in one line (`/jsmd <mode>`) and wait. If two modes f
 | `wayfind` | The effort spans sessions and the route is unknown | It fits one session: `grill` |
 | `spec` | Decisions are made and the build spans sessions | Still deciding: `grill`. Fits one session: `implement` |
 | `tickets` | A spec or agreed plan must become independent slices | The work fits one session |
-| `implement` | Build something already decided: one ticket, or a ticket graph in parallel | Anything is still undecided |
+| `implement` | Build something already decided, with rigor sized to its risk: one ticket, or a ticket graph in parallel | Anything is still undecided |
 | `review` | Judge a diff, at a rigor level 1–5 the user picks (`/jsmd review 4`) | Writing the PR body: `pr` |
 | `pr` | Write the body of a reviewed branch's PR | The code has not been reviewed |
 | `retro` | A session was harder than it should have been | Judging the code: `review` |
@@ -53,6 +53,8 @@ any other mode, suggest it in one line (`/jsmd <mode>`) and wait. If two modes f
 | `minutes` | Turn a meeting transcript into decisions, actions, and open questions with timestamps | Only an auto summary exists: ask for the transcript |
 | `watch` | A change just went live and must be watched in rounds against agreed thresholds | Something already fails: `investigate` |
 | `metrics` | Where time and tokens went: a day, a range, or one item, measured from session transcripts | Planning the day: `routine` |
+| `estimate` | Someone needs a date for an item: ready and in production, from the team's history | Committing to a date: that is the user's, through `comms` |
+| `help` | Another team asked for help and needs an answer they can act on | Your own failure with no requester: `investigate` |
 | `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status |
 
 When a mode ends, name the mode that usually comes next and stop. Start it only when the user says so.
@@ -113,6 +115,7 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 - `scripts/deployed.py`: reads code at the deployed sha only (`ref`, `show`, `grep`, `log`), cited as
   `path:line@sha`; `lock` is the hook in `templates/agents/investigator.md` that holds that subagent to it.
 - `scripts/metrics.py`: the user's clock, time and tokens per item, and rework, read from session transcripts.
+- `scripts/estimate.py`: p50 and p85 dates for ready and in production, from a delivery history, in working days.
 - `scripts/watch.py`: a rollout watch's plan, round colours from thresholds, the next round's time, and the close
   check.
 - `scripts/comms.py`: circles of places, the review sample, the decision log, and `guard`, a PreToolUse hook on

@@ -42,6 +42,13 @@
     "projects": ["~/code/work"],
     "prices": {"model-a": {"input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75}}
   },
+  "estimate": {"history": {"command": "tracker-cli history --team core --months 6 --json"}},
+  "dispatch": {
+    "trivial": {"model": "model-small", "effort": "low"},
+    "standard": {"model": "model-a", "effort": "medium"},
+    "critical": {"model": "model-large", "effort": "high", "notes": ["turn on the harness's deep-review flag"]}
+  },
+  "help": {"source": "tracker", "query": "label = help AND status != Done"},
   "extensions": [
     {"dir": "~/code/work-jsmd", "only_in": ["~/code/work"]}
   ],

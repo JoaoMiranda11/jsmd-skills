@@ -170,6 +170,42 @@
         }
       }
     },
+    "estimate": {
+      "description": "Settings for `estimate.py`: where the team's delivery history comes from.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "history": {
+          "description": "Exactly one of file (a JSON or CSV history) or command (prints one).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "file": {"type": "string", "minLength": 1},
+            "command": {"type": "string", "minLength": 1}
+          }
+        }
+      }
+    },
+    "dispatch": {
+      "description": "Recommended model and effort per risk class, for `implement` and dispatched agents. Only a recommendation: the agent always asks.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "trivial": {"$ref": "#/$defs/run"},
+        "standard": {"$ref": "#/$defs/run"},
+        "critical": {"$ref": "#/$defs/run"}
+      }
+    },
+    "help": {
+      "description": "Where `/jsmd help queue` finds open requests from other teams.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "query"],
+      "properties": {
+        "source": {"description": "Name of an entry in routine.sources.", "type": "string", "minLength": 1},
+        "query": {"description": "A search that source understands, listing open help requests.", "type": "string", "minLength": 1}
+      }
+    },
     "extensions": {
       "description": "Directories that add modes and rules on top of the built-in ones. `config.py modes` prints the ones active in the current directory.",
       "type": "array",
@@ -252,6 +288,15 @@
     }
   },
   "$defs": {
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": {"description": "Model id as the harness names it.", "type": "string", "minLength": 1},
+        "effort": {"description": "Reasoning effort as the harness names it, such as low, medium, high.", "type": "string", "minLength": 1},
+        "notes": {"description": "Harness flags or advice to show with the recommendation.", "type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
     "extension": {
       "type": "object",
       "additionalProperties": false,

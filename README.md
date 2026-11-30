@@ -30,6 +30,9 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
 | `deployed` | `investigate`, `cite`, rule 3 | each repo's local clone and deployed ref, and the remotes allowed |
 | `comms` | `comms` | the circle of each place (`me`, `team`, `org`, `external`), review rate, log, internal terms, guarded tools |
+| `help` | `help` | the source and query that list open help requests |
+| `dispatch` | `implement`, `routine start` | recommended model and effort per risk class; the agent still asks every time |
+| `estimate` | `estimate` | where the team's delivery history comes from: a file or a command |
 | `metrics` | `metrics`, `routine end` | idle gap, item id pattern, projects counted, prices per model |
 | `routine` | `routine`, `todo` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo table |
 | `extensions` | the router | folders with your own modes and rules, active everywhere or only under `only_in` |
@@ -87,22 +90,24 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd minutes <doc>  decisions, actions, owners, and open questions from a transcript, each with a timestamp
 /jsmd watch start <slug>  watch a rollout in rounds, colours from agreed thresholds; never rolls back
 /jsmd metrics        today's clock, time and tokens per item, rework, read from session transcripts
+/jsmd estimate ABC-123  likely and safe dates (p50, p85) from the team's history; never a promise
+/jsmd help ABC-150   another team's request: brief, three checked hypotheses, your sign-off, reply, follow-up
 /jsmd todo           priorities as a table: ID, priority, epic, name, description, next action, complexity, due, %
 /jsmd todo wait L-003 qa   the ball is with QA; todo.py counts working days and proposes when to nudge
 ```
 
 | Group | Modes |
 |---|---|
-| Plan | `grill`, `wayfind`, `spec`, `tickets` |
+| Plan | `grill`, `wayfind`, `spec`, `tickets`, `estimate` |
 | Build and ship | `implement`, `review`, `pr`, `triage` |
 | Improve | `retro`, `write`, `metrics` |
 | Move and remember | `handoff`, `memory`, `routine` (start and end the day), `todo` (personal priorities and item state), `minutes` |
 | Learn and read | `teach`, `guide`, `explain` |
-| Talk | `focus`, `comms` |
+| Talk | `focus`, `comms`, `help` |
 | Evidence | `cite`, `investigate`, `quiet`, `brief`, `watch` |
 
 `skills/jsmd/SKILL.md` routes to one file per mode in `skills/jsmd/modes/` and holds the rules every mode shares.
-The eight scripts in `skills/jsmd/scripts/` need only Python 3.10+ (and `git` for `deployed.py`).
+The nine scripts in `skills/jsmd/scripts/` need only Python 3.10+ (and `git` for `deployed.py`).
 
 ## Extensions
 

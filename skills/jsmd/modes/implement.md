@@ -1,39 +1,68 @@
 # implement
 
-Produces commits that satisfy a ticket's criteria; it does not reopen the plan.
+Produces commits that satisfy a ticket's criteria, with rigor sized to the change's risk; it does not reopen the
+plan.
 
 ## Steps
 
-1. Restate in three lines what will be built and which seams test it.
+1. Classify the change before touching code.
+   - Rate the five axes of `modes/review.md` (Impact, Reversibility, Criticality, Relevance, Cost) on the ticket
+     and the planned change, one line of evidence each.
+   - Class: every axis low → `trivial`; any medium → `standard`; any high → `critical`.
+   - Type: `feature`, `bugfix`, or `spike`.
+   - Show class, type, and axes, and wait. The user may raise the class, never lower it below what a high axis
+     requires.
+2. Ask how to run it, every time.
+   - Recommend the entry for the class from `scripts/config.py get dispatch.<class>`: model, effort, and notes
+     such as harness flags. A spike takes the next class up; `critical` stays `critical`.
+   - Without that setting, recommend in words ("the strongest model, high effort") and offer to fill `dispatch`.
+   - The user's answer wins over the setting. Switching this session's model is the user's to do.
+3. Check what the class requires before building:
+
+   | Class | Before building | Review |
+   |---|---|---|
+   | `trivial` | nothing more | level 1 |
+   | `standard` | a `brief` in the conversation (offer one if missing); any open question goes to `grill` | level 3 |
+   | `critical` | a `brief` and a finished `grill`; the plan as a tracker comment, drafted through `comms` and posted only on the user's yes | level 4 or 5 |
+
+   - When something required is missing, stop and name the mode that supplies it.
+4. Let the type set the first step.
+   - `bugfix`: a failing test that reproduces the failure, before any fix.
+   - `spike`: no production code and no PR. The output is a short report: what was tried, what was learned,
+     options, and a recommendation.
+5. Restate in three lines what will be built and which seams test it.
    - If the input plan lives only in the conversation, say so.
-   - Use the `brief` already in the conversation; without one, offer `/jsmd brief <id>` in one line.
-2. Before committing in any variant, confirm the branch.
+6. Before committing in any variant, confirm the branch.
    - Never commit on the default branch without asking.
    - Create a branch if the user's rules require it.
-3. For a single ticket:
+7. For a single ticket:
    - Claim the ticket: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
    - Test-first at the agreed seams: write one failing test, make it pass, then move to the next.
    - Run typecheck and lint.
    - Run the full relevant suite once at the end.
-   - Run `review` on the diff.
+   - Run `review` at the class's level on the diff.
    - Commit after review.
-4. For `implement graph`:
+8. For `implement graph`:
    - Compute the frontier from the blocking edges: tickets whose blockers are all merged.
+   - Classify each frontier ticket (step 1). Ask once for the whole frontier, one line per ticket with its class
+     and the recommended model and effort (step 2). Start each worker with the answer when the harness allows it.
    - Run one worker per frontier ticket in its own git worktree.
    - Pass pointers to the worker: spec path, ticket path, notes. Do not paste summaries.
    - Each worker merges the integration branch tip before reporting so the merge fast-forwards.
    - Recompute the frontier after each merge.
-   - Review once, at the end, on the integration branch. Do not review mid-run; it flags unbuilt tickets as failures and loops.
-5. Use a commit message with a conventional summary.
+   - Review once, at the end, on the integration branch, at the highest class among the tickets. Do not review
+     mid-run; it flags unbuilt tickets as failures and loops.
+9. Use a commit message with a conventional summary.
    - Add decision trailers when useful: `Constraint:`, `Rejected:`, `Not-tested:`.
-6. A worker reports done with the test command and its output.
-   - Never report done with a marker string.
-7. If a test is skipped inside a worktree, treat it as not run.
-   - Examples: missing gitignored file, missing env var.
+10. A worker reports done with the test command and its output.
+    - Never report done with a marker string.
+11. If a test is skipped inside a worktree, treat it as not run.
+    - Examples: missing gitignored file, missing env var.
+12. For `critical`, offer `watch` once the change is deployed.
 
 ## Stop when
 
-- Every criterion is shown passing.
+- Every criterion is shown passing, or, for a spike, the report is delivered.
 - Do not close the ticket or tick criteria unless the user asks.
 
 ## Pitfalls
@@ -42,5 +71,6 @@ Produces commits that satisfy a ticket's criteria; it does not reopen the plan.
 - A test server from another branch on the same port can give a false green: stop it or use another port.
 - Generated code edited by hand: edit the source and regenerate.
 - Env vars that make a test hit a real external service: override or disconnect them.
+- A class picked from the ticket's wording alone: read the files the change touches before rating Criticality.
 
 Next: `review`, then `pr`.

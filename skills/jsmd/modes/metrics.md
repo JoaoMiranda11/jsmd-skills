@@ -9,6 +9,7 @@ hand: the user's clock, time and tokens per item, sessions with no item, and rew
 1. Run `scripts/metrics.py` with the command the user asked for; with none, `day` for today.
    - Take every number from its output. Never add, convert, or estimate one yourself.
    - On `refused:`, relay the reason.
+   - For today, say the clock stops at the last message written so far; this session counts too.
 2. Show, for `day` and `range`:
    - The clock in hours and minutes, and for `range` one line per day.
    - The groups: each item origin (`team`, `personal`, `other-team`, `to-confirm`, `unknown`) or project, with

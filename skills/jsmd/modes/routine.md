@@ -34,7 +34,9 @@ here.
    item says why. Above Now, list each step `todo.py status` proposes for a waiting item: it takes two minutes.
 4. Tag each Now item `you` (needs the user: decisions, meetings, review of judgement) or `agent` (has a clear
    finish line and can run without the user). Offer to dispatch each `agent` item in the background, with a brief of
-   pointers (ticket, spec, repo path). Dispatch only the ones the user approves.
+   pointers (ticket, spec, repo path). For each, recommend a model and effort from `dispatch.<class>` in the
+   settings, the class rated as `implement` step 1 does, and always ask. Dispatch only what the user approves, with
+   the model and effort the user picked.
 5. Wait for the user to confirm or reorder. Then write the start section of today's day file and update `todo.md`.
 6. End with the first action, doable in under two minutes.
 
