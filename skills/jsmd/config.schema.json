@@ -30,6 +30,39 @@
         }
       }
     },
+    "conduct": {
+      "description": "How to act in recurring situations, decided once instead of guessed or asked every time. `config.py modes` prints these for every mode; the shared rules still win. Set with `/jsmd config conduct`.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "asks": {
+          "description": "A question other people must answer, found while writing a status, standup or update. thread: its own message in the subject's thread; the status only says it was asked. inline: inside the status text. ask: ask the user each time.",
+          "enum": ["thread", "inline", "ask"]
+        },
+        "drafts": {
+          "description": "A message about an item that another session is working on. here: draft it in this session. owner: ask the session working on the item to draft it; when that session cannot be reached or does not answer, say so and ask the user. ask: ask the user each time.",
+          "enum": ["here", "owner", "ask"]
+        },
+        "relayed": {
+          "description": "A fact that another agent or session reported. verify: read the primary source before stating it. mark: state it unread, with shared rule 1's marker `(to confirm: <source>)` naming the session or agent that reported it. ask: ask the user whether to verify it.",
+          "enum": ["verify", "mark", "ask"]
+        },
+        "rules": {
+          "description": "Situations the options above do not cover, in the user's words.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["when", "do"],
+            "properties": {
+              "when": {"description": "The situation, as the user describes it.", "type": "string", "minLength": 1},
+              "do": {"description": "What to do then, one imperative line.", "type": "string", "minLength": 1},
+              "only_in": {"description": "Path prefixes where the rule applies. Absent: everywhere. '~' is expanded.", "type": "array", "items": {"type": "string", "minLength": 1}}
+            }
+          }
+        }
+      }
+    },
     "voice": {
       "description": "How the user writes, learned by `/jsmd comms learn`. Style traits only: no quotes from real messages, no names, no data.",
       "type": "object",
