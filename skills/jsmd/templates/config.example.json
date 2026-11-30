@@ -48,6 +48,14 @@
     "standard": {"model": "model-a", "effort": "medium"},
     "critical": {"model": "model-large", "effort": "high", "notes": ["turn on the harness's deep-review flag"]}
   },
+  "git": {
+    "worktree": {"use": "parallel", "dir": "../{repo}-worktrees/{branch}"},
+    "branch": {"pattern": "{type}/{id}-{slug}", "types": {"feature": "feat", "bugfix": "fix", "spike": "spike"}, "slug_words": 5},
+    "commit": {"style": "conventional", "id": "trailer", "language": "en"},
+    "overrides": [
+      {"only_in": ["~/code/work"], "base": "develop", "branch": {"pattern": "{id}/{slug}"}, "commit": {"id": "summary"}}
+    ]
+  },
   "help": {"source": "tracker", "query": "label = help AND status != Done"},
   "drift": {"docs": ["~/code/api/docs"], "days": 7},
   "memory": {"backend": "ai-memory", "url": "http://127.0.0.1:49374", "workspace": "default"},

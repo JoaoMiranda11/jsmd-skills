@@ -35,6 +35,11 @@ plan.
 6. Before committing in any variant, confirm the branch.
    - Never commit on the default branch without asking.
    - Create a branch if the user's rules require it.
+   - Name it with `scripts/config.py branch --type <type> --id <ticket id> --title "<ticket title>"`: it prints
+     the branch, the base to start from, and the worktree path. With `worktree_use: always`, work in that
+     worktree.
+   - Without `git` settings, follow the repo's recent branches and offer `/jsmd config git` once.
+   - A convention written in the repo wins over the settings; say which one you followed.
 7. For a single ticket:
    - Claim the ticket: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
    - Test-first at the agreed seams: write one failing test, make it pass, then move to the next.
@@ -46,13 +51,15 @@ plan.
    - Compute the frontier from the blocking edges: tickets whose blockers are all merged.
    - Classify each frontier ticket (step 1). Ask once for the whole frontier, one line per ticket with its class
      and the recommended model and effort (step 2). Start each worker with the answer when the harness allows it.
-   - Run one worker per frontier ticket in its own git worktree.
+   - Run one worker per frontier ticket in its own git worktree, at the path `config.py branch` prints.
+     With `worktree_use: never`, ask before creating any worktree, or run the tickets one at a time.
    - Pass pointers to the worker: spec path, ticket path, notes. Do not paste summaries.
    - Each worker merges the integration branch tip before reporting so the merge fast-forwards.
    - Recompute the frontier after each merge.
    - Review once, at the end, on the integration branch, at the highest class among the tickets. Do not review
      mid-run; it flags unbuilt tickets as failures and loops.
-9. Use a commit message with a conventional summary.
+9. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
+   Without it, use a conventional summary.
    - Add decision trailers when useful: `Constraint:`, `Rejected:`, `Not-tested:`.
 10. A worker reports done with the test command and its output.
     - Never report done with a marker string.

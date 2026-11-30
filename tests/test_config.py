@@ -186,3 +186,109 @@ def test_modes_warns_on_invalid_settings_without_failing(run_script, tmp_path):
 def test_modes_prints_nothing_without_settings(run_script, tmp_path):
     result = run_script("config.py", "--file", tmp_path / "absent.json", "modes")
     assert (result.returncode, result.stdout) == (0, "")
+
+
+def test_set_creates_the_file_and_keeps_a_backup_on_change(run_script, tmp_path):
+    path = tmp_path / "jsmd" / "config.json"
+    first = run_script("config.py", "--file", path, "set", "git.worktree", '{"use": "parallel"}')
+    assert first.returncode == 0, first.stderr
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["version"] == 1 and data["git"] == {"worktree": {"use": "parallel"}}
+    assert run_script("config.py", "--file", path, "set", "git.base", '"develop"').returncode == 0
+    assert json.loads((tmp_path / "jsmd" / "config.json.bak").read_text(encoding="utf-8"))["git"] == {
+        "worktree": {"use": "parallel"}}
+    assert json.loads(path.read_text(encoding="utf-8"))["git"]["base"] == "develop"
+
+
+@pytest.mark.parametrize(("args", "error"), [
+    (("set", "git.worktree", '{"use": "sometimes"}'), "/git/worktree/use: must be one of"),
+    (("set", "git.branch", '{"pattern": "{type}/work"}'), "/git/branch/pattern: does not match"),
+    (("set", "git.base", "develop"), "is not JSON"),
+    (("set", "version.x", "1"), "not an object"),
+    (("unset", "version"), "/: missing version"),
+    (("unset", "git.commit"), "git.commit: not set"),
+])
+def test_set_and_unset_write_nothing_when_the_result_is_invalid(run_script, tmp_path, args, error):
+    path = write(tmp_path, {"version": 1, "git": {"base": "main"}})
+    before = path.read_text(encoding="utf-8")
+    result = run_script("config.py", "--file", path, *args)
+    assert result.returncode == 1 and error in result.stderr
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_unset_removes_a_key(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "git": {"base": "main", "commit": {"style": "plain"}}})
+    assert run_script("config.py", "--file", path, "unset", "git.base").returncode == 0
+    assert json.loads(path.read_text(encoding="utf-8"))["git"] == {"commit": {"style": "plain"}}
+
+
+GIT = {
+    "worktree": {"use": "parallel"},
+    "branch": {"pattern": "{type}/{id}-{slug}", "types": {"feature": "feat", "bugfix": "fix"}, "slug_words": 3},
+    "commit": {"style": "conventional", "id": "trailer"},
+    "overrides": [
+        {"only_in": ["WORK"], "base": "develop", "branch": {"pattern": "{id}/{slug}"}, "commit": {"id": "summary"}},
+    ],
+}
+
+
+def git_settings(tmp_path):
+    work = tmp_path / "work"
+    (work / "api").mkdir(parents=True)
+    git = json.loads(json.dumps(GIT).replace("WORK", str(work)))
+    return write(tmp_path, {"version": 1, "git": git}), work / "api"
+
+
+def test_git_merges_the_overrides_active_in_the_directory(run_script, tmp_path):
+    path, inside = git_settings(tmp_path)
+    here = json.loads(run_script("config.py", "--file", path, "git", "--cwd", inside).stdout)
+    assert here["base"] == "develop"
+    assert here["branch"] == {"pattern": "{id}/{slug}", "types": {"feature": "feat", "bugfix": "fix"},
+                              "slug_words": 3}
+    assert here["commit"] == {"style": "conventional", "id": "summary"}
+    elsewhere = json.loads(run_script("config.py", "--file", path, "git", "--cwd", tmp_path).stdout)
+    assert "base" not in elsewhere and elsewhere["branch"]["pattern"] == "{type}/{id}-{slug}"
+    assert "overrides" not in elsewhere
+
+
+def test_git_fails_when_the_section_is_absent(run_script, tmp_path):
+    result = run_script("config.py", "--file", write(tmp_path, {"version": 1}), "git")
+    assert result.returncode == 1 and "/jsmd config git" in result.stderr
+
+
+@pytest.mark.parametrize(("args", "branch"), [
+    (("--type", "feature", "--id", "ABC-12", "--title", "Add login à página"), "feat/ABC-12-add-login-a"),
+    (("--type", "bugfix", "--title", "Retry: off by one!"), "fix/retry-off-by"),
+])
+def test_branch_fills_the_pattern(run_script, tmp_path, args, branch):
+    path, _ = git_settings(tmp_path)
+    result = run_script("config.py", "--file", path, "branch", "--cwd", tmp_path, *args)
+    output = json.loads(result.stdout)
+    assert output["branch"] == branch
+    assert output["worktree_use"] == "parallel"
+    assert output["worktree"].endswith(f"-worktrees/{branch.replace('/', '-')}")
+
+
+def test_branch_uses_the_override_and_its_base(run_script, tmp_path):
+    path, inside = git_settings(tmp_path)
+    result = run_script("config.py", "--file", path, "branch", "--cwd", inside,
+                        "--type", "feature", "--id", "ABC-12", "--title", "Add login")
+    output = json.loads(result.stdout)
+    assert (output["branch"], output["base"]) == ("ABC-12/add-login", "develop")
+
+
+@pytest.mark.parametrize(("git", "error"), [
+    ({"branch": {"pattern": "{type}/{slug}", "types": {"feature": "feat"}}}, "type 'spike' is not in"),
+    ({"worktree": {"use": "never"}}, "git.branch: not set"),
+    ({"branch": {"pattern": "{slug}.lock"}}, "is not a valid branch name"),
+])
+def test_branch_refuses_what_it_cannot_name(run_script, tmp_path, git, error):
+    path = write(tmp_path, {"version": 1, "git": git})
+    result = run_script("config.py", "--file", path, "branch", "--type", "spike", "--title", "Try cache")
+    assert result.returncode == 1 and error in result.stderr
+
+
+def test_branch_has_no_worktree_when_worktrees_are_off(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "git": {"worktree": {"use": "never"}, "branch": {"pattern": "{slug}"}}})
+    output = json.loads(run_script("config.py", "--file", path, "branch", "--type", "x", "--title", "A b").stdout)
+    assert (output["branch"], output["worktree"]) == ("a-b", None)

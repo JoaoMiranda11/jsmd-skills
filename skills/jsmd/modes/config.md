@@ -1,0 +1,69 @@
+# config
+
+Produces a valid personal settings file, one section at a time, from the user's answers. `/jsmd config` shows the
+sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config git`.
+
+## Steps
+
+1. Read the state.
+   - Run `scripts/config.py path` and `scripts/config.py check`.
+   - Invalid file: show the errors and fix them with the user first; `set` refuses to write while the file is
+     invalid.
+2. Without a section, show one table and ask which to set.
+   - Columns: section, what it changes, used by, set or not set (`scripts/config.py get <section>`).
+   - Take the sections from `config.schema.json`, in its order.
+   - Recommend one: the section the user's words point to, otherwise `git` or `reply` when not set.
+3. Send a section filled by another mode to that mode, in one line, and stop.
+   - `voice`: `/jsmd comms learn`. `routine`: `/jsmd routine start` builds it on first use.
+4. Gather evidence before asking, for `git`, from the current repo.
+   - Base: `git symbolic-ref --short refs/remotes/origin/HEAD`, and whether a `develop` or similar branch exists.
+   - Branch names: `git branch -a --format='%(refname:short)'`; find the shape most of them share.
+   - Commits: `git log -30 --format=%s`; count summaries that start with `type:` or `type(scope):`, and note
+     the language.
+   - Worktrees: `git worktree list`.
+   - Repo rules: branch or commit conventions in AGENTS.md, CLAUDE.md, CONTRIBUTING, or the PR template.
+   - Not in a repo: skip this step and say the recommendations are generic.
+5. Ask one question at a time.
+   - Each question shows the current value, a recommended answer with its evidence, and the options.
+   - Take options and limits from the field's `description` in `config.schema.json`; never offer a value the
+     schema refuses.
+   - Unclear answer: ask again with an example of the resulting value, such as the branch name it would give.
+6. For `git`, ask in this order:
+   - Worktrees: `always`, `parallel` (recommended when the user runs agents side by side), or `never`; then
+     where they go, only when the default `../{repo}-worktrees/{branch}` does not suit them.
+   - Branch pattern, built from the evidence; then the prefix for each work type `implement` uses (`feature`,
+     `bugfix`, `spike`) and any other the user names.
+   - Commits: `conventional` or `plain`, where the ticket id goes, and the language.
+   - Base branch, only when it is not the remote's default.
+   - Scope: everywhere, or only under some folders through `overrides` with `only_in`. Recommend an override when
+     this repo's evidence differs from the user's other repos or from habits already set.
+7. Show the change before writing.
+   - Show only the changed section, before and after, as JSON.
+   - Wait for the user's yes.
+8. Write with `scripts/config.py set <key> '<json>'`, one key per call; remove with `unset <key>`.
+   - Never edit the file by hand: `set` validates the whole file and keeps the old one as `config.json.bak`.
+   - A refused write prints the schema error: fix the value with the user, then retry.
+9. Verify.
+   - Run `scripts/config.py check`.
+   - For `git`, run `scripts/config.py git` and
+     `scripts/config.py branch --type feature --id ABC-1 --title "Sample title"`, and show the branch and worktree
+     path. Ask whether that is the name they expected.
+   - For `reply`, check `scripts/config.py session`; when it prints nothing for a section that is set, point to the
+     session-start hook in the README.
+10. Ask whether to set another section; on yes, go back to step 2.
+
+## Stop when
+
+- Every section the user picked passes `check`, and they saw the sample output for it.
+- The user says stop: report what was written and what was left as it was.
+
+## Pitfalls
+
+- A convention written in the repo wins over the settings. When the evidence shows one, say so and recommend an
+  override that matches it, not a global habit that fights it.
+- Settings are habits, not actions. Do not create branches or worktrees, rename branches, or run `git config`.
+- `set` rewrites the file with two-space indentation; say so the first time, since the user's layout changes.
+- Secrets never go in the settings: store the name of an env var, not its value.
+- Do not fill sections the user did not pick, even with obvious defaults.
+
+Next: `implement` reads `git` when it branches and commits.

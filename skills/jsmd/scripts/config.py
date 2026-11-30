@@ -8,6 +8,15 @@ Commands:
   path                 print the settings file path
   check                validate the file against the schema; exit 1 and list errors if invalid
   get KEY              print one value as JSON, KEY dotted (routine.sources); exit 1 if absent
+  set KEY JSON         set one value, JSON-encoded ('"develop"', '{"use": "never"}'); writes only
+                       if the whole file stays valid, keeps the old file as config.json.bak, and
+                       creates the file when it is missing
+  unset KEY            remove one value, with the same checks as set
+  git [--cwd DIR]      print the git habits in effect in DIR: the git section with every matching
+                       override merged in; exit 1 if the section is absent
+  branch --type T --title TEXT [--id ID] [--cwd DIR]
+                       print, as JSON, the branch name the habits give for that work, the base to
+                       start from, and the worktree path when worktrees are used
   session [--json]     print the always-on reply settings for a session-start hook; prints
                        nothing when the file is missing, and never fails the session
   modes [--cwd DIR]    print the extension modes and rules active in DIR (default: the current
@@ -22,7 +31,9 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+import unicodedata
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = SKILL_DIR / "config.schema.json"
@@ -33,6 +44,12 @@ SUPPORTED = {
     "additionalProperties", "propertyNames", "items", "enum", "const", "pattern", "minLength",
     "allOf", "if", "then",
 }
+SCHEMA_URL = ("https://raw.githubusercontent.com/JoaoMiranda11/jsmd-skills/main/skills/jsmd/"
+              "config.schema.json")
+GIT_PARTS = ("base", "worktree", "branch", "commit")
+DEFAULT_WORKTREE_DIR = "../{repo}-worktrees/{branch}"
+DEFAULT_SLUG_WORDS = 5
+BAD_REF = re.compile(r"\.\.|@\{|//|[\x00-\x20\x7f~^:?*\[\\]|^[-/.]|[/.]$|\.lock$|/\.")
 TYPES = {
     "object": dict, "array": list, "string": str, "boolean": bool,
     "integer": int, "number": (int, float),
@@ -273,6 +290,133 @@ def command_session(path: Path, as_json: bool) -> int:
     return 0
 
 
+def lookup(data: dict, key: str):
+    """Return (parent dict, last key part) for a dotted key, or (None, part) when a parent is missing."""
+    parts = key.split(".")
+    parent = data
+    for part in parts[:-1]:
+        if not isinstance(parent, dict) or not isinstance(parent.get(part), dict):
+            return None, part
+        parent = parent[part]
+    return parent, parts[-1]
+
+
+def command_write(path: Path, key: str, raw: str | None) -> int:
+    """Set (raw is JSON) or unset (raw is None) one key; write only when the result validates."""
+    data, errors = load(path)
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        print("The file is already invalid; fix it before changing it.", file=sys.stderr)
+        return 1
+    data = data if data is not None else {"$schema": SCHEMA_URL, "version": 1}
+    if raw is not None:
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError:
+            print(f"{raw!r} is not JSON; quote strings, as in '\"develop\"'", file=sys.stderr)
+            return 1
+        parent = data
+        for part in key.split(".")[:-1]:
+            child = parent.setdefault(part, {})
+            if not isinstance(child, dict):
+                print(f"{key}: {part} holds a {type(child).__name__}, not an object", file=sys.stderr)
+                return 1
+            parent = child
+        parent[key.split(".")[-1]] = value
+    else:
+        parent, last = lookup(data, key)
+        if parent is None or last not in parent:
+            print(f"{key}: not set", file=sys.stderr)
+            return 1
+        del parent[last]
+    problems = validate(data, load_schema(), load_schema())
+    if problems:
+        print("\n".join(problems), file=sys.stderr)
+        print(f"Nothing written to {path}.", file=sys.stderr)
+        return 1
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        path.with_name(path.name + ".bak").write_bytes(path.read_bytes())
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+    print(f"{path}: {'set' if raw is not None else 'unset'} {key}")
+    return 0
+
+
+def merge(base: dict, over: dict) -> dict:
+    merged = dict(base)
+    for key, value in over.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def git_habits(git: dict, cwd: Path) -> dict:
+    """Return the git section's habits with every override active in cwd merged in, in order."""
+    habits = {key: git[key] for key in GIT_PARTS if key in git}
+    for override in git.get("overrides", []):
+        if is_active(override, cwd):
+            habits = merge(habits, {key: override[key] for key in GIT_PARTS if key in override})
+    return habits
+
+
+def slugify(title: str, words: int) -> str:
+    ascii_text = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
+    return "-".join(re.findall(r"[a-z0-9]+", ascii_text.lower())[:max(words, 1)])
+
+
+def render_branch(branch: dict, kind: str, title: str, ticket: str | None) -> str:
+    """Fill the pattern; a placeholder with no value disappears with the separators around it."""
+    types = branch.get("types")
+    if types is not None and kind not in types:
+        raise ValueError(f"type {kind!r} is not in git.branch.types ({', '.join(types) or 'empty'})")
+    values = {
+        "type": types[kind] if types is not None else kind,
+        "id": (ticket or "").strip(),
+        "slug": slugify(title, branch.get("slug_words", DEFAULT_SLUG_WORDS)),
+    }
+    name = re.sub(r"\{(type|id|slug)\}", lambda m: values[m.group(1)], branch["pattern"])
+    name = re.sub(r"([-_./])[-_.]+", r"\1", name)
+    name = re.sub(r"/[-_.]+|[-_.]+/", "/", name).strip("-_./")
+    if not name or BAD_REF.search(name):
+        raise ValueError(f"{name!r} is not a valid branch name; check git.branch.pattern")
+    return name
+
+
+def repo_root(cwd: Path) -> Path:
+    try:
+        result = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--show-toplevel"],
+                                capture_output=True, encoding="utf-8", timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return cwd.resolve()
+    return Path(result.stdout.strip()) if result.returncode == 0 else cwd.resolve()
+
+
+def command_branch(habits: dict, kind: str, title: str, ticket: str | None, cwd: Path) -> int:
+    if "branch" not in habits:
+        print("git.branch: not set; run /jsmd config git", file=sys.stderr)
+        return 1
+    try:
+        name = render_branch(habits["branch"], kind, title, ticket)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
+    worktree = habits.get("worktree", {})
+    use = worktree.get("use", "never")
+    path = None
+    if use != "never":
+        root = repo_root(cwd)
+        pattern = worktree.get("dir", DEFAULT_WORKTREE_DIR)
+        relative = pattern.replace("{repo}", root.name).replace("{branch}", name.replace("/", "-"))
+        path = str(((root / Path(relative).expanduser())).resolve())
+    print(json.dumps({"branch": name, "base": habits.get("base"), "worktree_use": use, "worktree": path},
+                     indent=2, ensure_ascii=False))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
@@ -285,6 +429,20 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("check", help="validate against config.schema.json")
     get = commands.add_parser("get", help="print one value as JSON")
     get.add_argument("key", help="dotted key, such as routine.dir")
+    put = commands.add_parser("set", help="set one value, JSON-encoded, if the file stays valid")
+    put.add_argument("key", help="dotted key, such as git.base")
+    put.add_argument("value", help="JSON value, such as '\"develop\"' or '{\"use\": \"never\"}'")
+    unset = commands.add_parser("unset", help="remove one value, if the file stays valid")
+    unset.add_argument("key", help="dotted key, such as git.overrides")
+    git = commands.add_parser("git", help="print the git habits in effect in a directory")
+    git.add_argument("--cwd", type=Path, default=Path.cwd(),
+                     help="directory to match against each override's only_in (default: current)")
+    branch = commands.add_parser("branch", help="print the branch name, base, and worktree for some work")
+    branch.add_argument("--type", required=True, help="work type, such as feature, bugfix, spike")
+    branch.add_argument("--title", required=True, help="ticket or work title, turned into {slug}")
+    branch.add_argument("--id", help="ticket id, kept as written in {id}")
+    branch.add_argument("--cwd", type=Path, default=Path.cwd(),
+                        help="directory inside the repo (default: current)")
     session = commands.add_parser("session", help="print always-on settings for a session start")
     session.add_argument("--json", action="store_true",
                          help="wrap the text as hookSpecificOutput.additionalContext")
@@ -301,6 +459,8 @@ def main(argv: list[str] | None = None) -> int:
         return command_session(path, args.json)
     if args.command == "modes":
         return command_modes(path, args.cwd.expanduser())
+    if args.command in ("set", "unset"):
+        return command_write(path, args.key, args.value if args.command == "set" else None)
     data, errors = load(path)
     if data is None and not errors:
         print(f"{path}: no settings file", file=sys.stderr)
@@ -314,6 +474,15 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(problems), file=sys.stderr)
             return 1
         print(f"{path}: valid")
+        return 0
+    if args.command in ("git", "branch"):
+        if "git" not in data:
+            print("git: not set; run /jsmd config git", file=sys.stderr)
+            return 1
+        habits = git_habits(data["git"], args.cwd.expanduser())
+        if args.command == "branch":
+            return command_branch(habits, args.type, args.title, args.id, args.cwd.expanduser())
+        print(json.dumps(habits, indent=2, ensure_ascii=False))
         return 0
     value = data
     for part in args.key.split("."):
