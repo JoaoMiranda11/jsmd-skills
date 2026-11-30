@@ -40,7 +40,8 @@ Workplace-specific modes and rules sit in folders outside this repo, listed unde
 
 - **No overriding.** A mode name has one owner: `check` refuses a name already taken by a built-in or an earlier
   extension. To adjust a built-in mode, an extension writes a rule in `rules.md`, and a shared rule wins over it.
-- **Scoped.** `only_in` keeps an extension's modes and rules out of unrelated projects.
+- **Scoped.** `only_in` keeps an extension's modes and rules out of unrelated projects. A linked worktree is
+  matched as the same folder in its main checkout, since worktrees usually sit outside the repo's folder.
 - **Suggested, not started.** Extension modes often touch real systems, so the router never starts one unasked.
 - **Never blocks.** A broken extension is skipped with a one-line warning; the built-in modes keep working.
 

@@ -279,7 +279,6 @@ def test_branch_uses_the_override_and_its_base(run_script, tmp_path):
 
 @pytest.mark.parametrize(("git", "error"), [
     ({"branch": {"pattern": "{type}/{slug}", "types": {"feature": "feat"}}}, "type 'spike' is not in"),
-    ({"worktree": {"use": "never"}}, "git.branch: not set"),
     ({"branch": {"pattern": "{slug}.lock"}}, "is not a valid branch name"),
 ])
 def test_branch_refuses_what_it_cannot_name(run_script, tmp_path, git, error):
@@ -301,3 +300,34 @@ def test_branch_has_no_worktree_when_worktrees_are_off(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "git": {"worktree": {"use": "never"}, "branch": {"pattern": "{slug}"}}})
     output = json.loads(run_script("config.py", "--file", path, "branch", "--type", "x", "--title", "A b").stdout)
     assert (output["branch"], output["worktree"]) == ("a-b", None)
+
+
+def test_branch_without_a_pattern_still_gives_the_base(run_script, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    path = write(tmp_path, {"version": 1, "git": {"worktree": {"use": "always"},
+                                                   "overrides": [{"only_in": [str(work)], "base": "develop"}]}})
+    result = run_script("config.py", "--file", path, "branch", "--cwd", work, "--type", "spike", "--title", "Try")
+    assert result.returncode == 0
+    output = json.loads(result.stdout)
+    assert (output["branch"], output["base"], output["worktree"]) == (None, "develop", None)
+
+
+def test_a_linked_worktree_outside_the_repo_gets_the_repo_settings(run_script, tmp_path):
+    import subprocess
+    repo, outside = tmp_path / "work" / "api", tmp_path / "elsewhere" / "api-feature"
+    repo.mkdir(parents=True)
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": "/usr/bin:/bin"}
+    for args in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "x"],
+                 ["worktree", "add", "-q", "-b", "feature", str(outside)]):
+        subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
+    (outside / "sub").mkdir()
+    path = write(tmp_path, {"version": 1, "git": {"overrides": [
+        {"only_in": [str(repo)], "base": "develop"},
+        {"only_in": [str(repo / "sub")], "commit": {"style": "plain"}},
+    ]}})
+    here = json.loads(run_script("config.py", "--file", path, "git", "--cwd", outside / "sub").stdout)
+    assert here == {"base": "develop", "commit": {"style": "plain"}}
+    other = json.loads(run_script("config.py", "--file", path, "git", "--cwd", tmp_path / "elsewhere").stdout)
+    assert other == {}

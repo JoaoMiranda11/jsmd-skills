@@ -38,6 +38,7 @@ plan.
    - Name it with `scripts/config.py branch --type <type> --id <ticket id> --title "<ticket title>"`: it prints
      the branch, the base to start from, and the worktree path. With `worktree_use: always`, work in that
      worktree.
+   - `branch: null` (no pattern set): name it like the repo's recent branches, still from the printed `base`.
    - Without `git` settings, follow the repo's recent branches.
    - A convention written in the repo wins over the settings; say which one you followed.
 7. For a single ticket:

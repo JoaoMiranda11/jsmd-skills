@@ -16,7 +16,8 @@ Commands:
                        override merged in; exit 1 if the section is absent
   branch --type T --title TEXT [--id ID] [--cwd DIR]
                        print, as JSON, the branch name the habits give for that work, the base to
-                       start from, and the worktree path when worktrees are used
+                       start from, and the worktree path when worktrees are used; branch and worktree
+                       are null when git.branch is not set
   session [--json]     print the always-on reply settings for a session-start hook; prints
                        nothing when the file is missing, and never fails the session
   modes [--cwd DIR]    print the extension modes and rules active in DIR (default: the current
@@ -27,6 +28,7 @@ no mode name taken by a built-in mode or another extension.
 """
 
 import argparse
+import functools
 import json
 import os
 from pathlib import Path
@@ -190,14 +192,33 @@ def read_extension(entry: dict) -> tuple[dict | None, list[str]]:
     return (None, errors) if errors else ({"dir": root, "rows": rows, "rules": text}, [])
 
 
+@functools.lru_cache(maxsize=None)
+def places(cwd: Path) -> tuple[Path, ...]:
+    """cwd, plus the same folder in the main checkout when cwd is inside a linked worktree, so a worktree created
+    outside the repo's folder still gets the settings scoped to the repo."""
+    here = cwd.resolve()
+    try:
+        result = subprocess.run(["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--show-toplevel",
+                                 "--git-common-dir"], capture_output=True, encoding="utf-8", timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return (here,)
+    lines = result.stdout.splitlines()
+    if result.returncode != 0 or len(lines) != 2:
+        return (here,)
+    top, common = Path(lines[0]).resolve(), Path(lines[1]).resolve()
+    if common.name != ".git" or common.parent == top:
+        return (here,)
+    return (here, common.parent / here.relative_to(top))
+
+
 def is_active(entry: dict, cwd: Path) -> bool:
     if "only_in" not in entry:
         return True
-    here = cwd.resolve()
-    for prefix in entry["only_in"]:
-        base = Path(prefix).expanduser().resolve()
-        if here == base or base in here.parents:
-            return True
+    for here in places(cwd):
+        for prefix in entry["only_in"]:
+            base = Path(prefix).expanduser().resolve()
+            if here == base or base in here.parents:
+                return True
     return False
 
 
@@ -398,18 +419,17 @@ def repo_root(cwd: Path) -> Path:
 
 
 def command_branch(habits: dict, kind: str, title: str, ticket: str | None, cwd: Path) -> int:
-    if "branch" not in habits:
-        print("git.branch: not set; run /jsmd config git", file=sys.stderr)
-        return 1
-    try:
-        name = render_branch(habits["branch"], kind, title, ticket)
-    except ValueError as error:
-        print(error, file=sys.stderr)
-        return 1
+    name = None
+    if "branch" in habits:
+        try:
+            name = render_branch(habits["branch"], kind, title, ticket)
+        except ValueError as error:
+            print(error, file=sys.stderr)
+            return 1
     worktree = habits.get("worktree", {})
     use = worktree.get("use", "never")
     path = None
-    if use != "never":
+    if use != "never" and name:
         root = repo_root(cwd)
         pattern = worktree.get("dir", DEFAULT_WORKTREE_DIR)
         relative = pattern.replace("{repo}", root.name).replace("{branch}", name.replace("/", "-"))
