@@ -2,10 +2,14 @@
 """Find docs that may have gone stale: match commits that reached the deployed ref against the code paths each doc
 says it depends on. Matching only; the agent writes the proposed edits.
 
-Docs: every *.md under the dirs in drift.docs. A doc declares its sources in a section headed `## Source of truth`,
-one bullet per glob, optionally scoped to a repo from deployed.repos:
+Docs: every *.md and *.mdx under the entries in drift.docs. An entry is a folder on disk, or
+{"repo": PATH, "ref": REF, "dir": DIR} to read DIR as committed at REF (a branch the clone has, e.g. origin/site,
+fetched by you) without checking it out. A doc declares its sources in a section headed `## Source of truth`, one
+bullet per glob, optionally scoped to a repo from deployed.repos:
   - `app/retry/**`          any listed repo
   - api: `app/retry/**`     only the repo named api
+To keep the section off a rendered page, put it in a comment, each marker on its own line: `<!--` and `-->` in .md,
+`{/*` and `*/}` in .mdx. The section ends at the comment's close. In .mdx no glob may contain `*/`.
 Globs use fnmatch: `*` also crosses `/`. A doc without that section is linked weakly: only when its file name
 (before the first dot) appears as a word in a commit subject.
 
@@ -27,6 +31,7 @@ import subprocess
 import sys
 
 HEADING = re.compile(r"^##\s+source of truth\s*$", re.IGNORECASE)
+CLOSE = re.compile(r"(-->|\*/\})\s*$")
 BULLET = re.compile(r"^\s*[-*]\s+(?:([A-Za-z0-9._-]+):\s*)?`?([^`\s]+)`?\s*$")
 
 
@@ -44,7 +49,7 @@ def sources_of(text: str) -> list[tuple[str | None, str]] | None:
         if HEADING.match(line.strip()):
             found, inside = [], True
             continue
-        if inside and line.startswith("#"):
+        if inside and (line.startswith("#") or CLOSE.search(line)):
             inside = False
         if inside:
             match = BULLET.match(line)
@@ -53,15 +58,28 @@ def sources_of(text: str) -> list[tuple[str | None, str]] | None:
     return found
 
 
-def read_docs(dirs: list[str]) -> list[dict]:
+def doc_entry(label: str, name: str, text: str) -> dict:
+    return {"doc": label, "stem": name.split(".")[0].lower(), "sources": sources_of(text)}
+
+
+def read_docs(deployed, entries: list) -> list[dict]:
     docs = []
-    for folder in dirs:
-        root = Path(folder).expanduser()
+    for entry in entries:
+        if isinstance(entry, dict):
+            repo, ref = Path(entry["repo"]).expanduser(), entry["ref"]
+            if not repo.is_dir():
+                raise RuntimeError(f"docs repo not found: {repo}")
+            names = deployed.git(repo, "ls-tree", "-r", "-z", "--name-only", ref, "--",
+                                 entry.get("dir") or ".").split("\0")
+            for name in sorted(n for n in names if n.endswith((".md", ".mdx"))):
+                text = deployed.git(repo, "show", f"{ref}:{name}")
+                docs.append(doc_entry(f"{repo.name}@{ref}:{name}", Path(name).name, text))
+            continue
+        root = Path(entry).expanduser()
         if not root.is_dir():
             raise RuntimeError(f"docs dir not found: {root}")
-        for path in sorted(root.rglob("*.md")):
-            sources = sources_of(path.read_text(encoding="utf-8", errors="replace"))
-            docs.append({"doc": str(path), "stem": path.name.split(".")[0].lower(), "sources": sources})
+        for path in sorted(p for p in root.rglob("*") if p.suffix in (".md", ".mdx") and p.is_file()):
+            docs.append(doc_entry(str(path), path.name, path.read_text(encoding="utf-8", errors="replace")))
     return docs
 
 
@@ -108,12 +126,12 @@ def main(argv: list[str] | None = None) -> int:
         data, _ = config.load((args.config or config.default_path()).expanduser())
         drift = (data or {}).get("drift", {})
         if not drift.get("docs"):
-            raise RuntimeError("no docs: set drift.docs to the folders holding the docs")
+            raise RuntimeError("no docs: set drift.docs to the folders (or {repo, ref, dir}) holding the docs")
         since = args.since or date.today() - timedelta(days=args.days or drift.get("days", 7))
         names = args.repo or [e.get("name") or Path(e["path"]).name for e in cfg_all.get("repos", [])]
         if not names:
             raise RuntimeError("no repos: list them under deployed.repos")
-        docs = read_docs(drift["docs"])
+        docs = read_docs(deployed, drift["docs"])
         heads, every = [], []
         for name in names:
             head, found = commits(deployed, deployed.find_repo(name, cfg_all), cfg_all, since)

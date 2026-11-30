@@ -8,6 +8,8 @@ commits touched what a doc depends on, the stale passage, and the new text. Run 
 1. Run `scripts/drift.py`, with `--since` when the user gave a date.
    - On `refused:`, relay it. Missing `drift.docs` or `deployed.repos`: ask for the folders or repos and offer to
      add them to the settings.
+   - Docs that live on a branch of another repo (a site): use a `{repo, ref, dir}` entry, not a worktree. Run
+     `git fetch` in that repo first; drift.py reads the ref as the clone has it.
 2. Show the summary: the period, each repo's deployed sha and commit count, then three counts: docs touched,
    undocumented commits, docs without a Source of truth section.
 3. For each touched doc, strong links first:
@@ -22,6 +24,9 @@ commits touched what a doc depends on, the stale passage, and the new text. Run 
 5. List the undocumented commits by repo, one line each. Ask whether any needs a doc; a new doc goes to `write`.
 6. For each doc without a Source of truth section, offer to add one. Infer the paths from what the doc describes,
    mark each `(inferred)`, and let the user correct them before writing.
+   - On a page that gets rendered, wrap the section in a comment so readers never see it: `<!--` / `-->` in .md,
+     `{/*` / `*/}` in .mdx, each marker on its own line. In .mdx, write globs without `*/`; `*` already crosses
+     folders.
 
 ## Stop when
 

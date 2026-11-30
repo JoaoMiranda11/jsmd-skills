@@ -30,7 +30,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
 | `deployed` | `investigate`, `cite`, rule 3 | each repo's local clone and deployed ref, and the remotes allowed |
 | `comms` | `comms` | the circle of each place (`me`, `team`, `org`, `external`), review rate, log, internal terms, guarded tools |
-| `drift` | `drift` | the doc folders to check and how many days back |
+| `drift` | `drift` | the doc folders (or a branch of a docs repo) to check and how many days back |
 | `help` | `help` | the source and query that list open help requests |
 | `dispatch` | `implement`, `routine start` | recommended model and effort per risk class; the agent still asks every time |
 | `estimate` | `estimate` | where the team's delivery history comes from: a file or a command |
