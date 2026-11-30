@@ -31,6 +31,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `deployed` | `investigate`, `cite`, rule 3 | each repo's local clone and deployed ref, and the remotes allowed |
 | `comms` | `comms` | the circle of each place (`me`, `team`, `org`, `external`), review rate, log, internal terms, guarded tools |
 | `drift` | `drift` | the doc folders (or a branch of a docs repo) to check and how many days back |
+| `memory` | `memory` | where notes live: `.memory/` files (default) or an ai-memory server, with its URL, workspace and project |
 | `help` | `help` | the source and query that list open help requests |
 | `dispatch` | `implement`, `routine start` | recommended model and effort per risk class; the agent still asks every time |
 | `estimate` | `estimate` | where the team's delivery history comes from: a file or a command |
@@ -112,10 +113,12 @@ Name a mode, or describe the task and let the agent pick one:
 | Evidence | `cite`, `investigate`, `quiet`, `brief`, `watch` |
 
 The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`: an item closes
-when its requester accepts it, not when it merges. Each mode names the next one and stops; you start it.
+when its requester accepts it, not when it merges. A mode ends on its result and stops; it names the next mode only
+when you ask what comes next or the goal needs it, and you start it.
 
 `skills/jsmd/SKILL.md` routes to one file per mode in `skills/jsmd/modes/` and holds the rules every mode shares.
-The ten scripts in `skills/jsmd/scripts/` need only Python 3.10+ (and `git` for `deployed.py`).
+The eleven scripts in `skills/jsmd/scripts/` need only Python 3.10+, plus `git` for `deployed.py`, `drift.py` and
+`aimem.py`. `aimem.py` runs only when the settings point `memory` at an ai-memory server.
 
 ## Extensions
 
