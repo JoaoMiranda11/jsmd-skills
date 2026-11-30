@@ -9,8 +9,8 @@ Commands:
   check                validate the file against the schema; exit 1 and list errors if invalid
   get KEY              print one value as JSON, KEY dotted (routine.sources); exit 1 if absent
   set KEY JSON         set one value, JSON-encoded ('"develop"', '{"use": "never"}'); writes only
-                       if the whole file stays valid, keeps the old file as config.json.bak, and
-                       creates the file when it is missing
+                       if the whole file stays valid, keeps the file as it was before this write as
+                       config.json.bak, and creates the file when it is missing
   unset KEY            remove one value, with the same checks as set
   git [--cwd DIR]      print the git habits in effect in DIR: the git section with every matching
                        override merged in; exit 1 if the section is absent
@@ -378,6 +378,8 @@ def render_branch(branch: dict, kind: str, title: str, ticket: str | None) -> st
         "id": (ticket or "").strip(),
         "slug": slugify(title, branch.get("slug_words", DEFAULT_SLUG_WORDS)),
     }
+    if "{slug}" in branch["pattern"] and not values["slug"] and not values["id"]:
+        raise ValueError(f"title {title!r} has no letters or digits for {{slug}}; pass --id or reword the title")
     name = re.sub(r"\{(type|id|slug)\}", lambda m: values[m.group(1)], branch["pattern"])
     name = re.sub(r"([-_./])[-_.]+", r"\1", name)
     name = re.sub(r"/[-_.]+|[-_.]+/", "/", name).strip("-_./")

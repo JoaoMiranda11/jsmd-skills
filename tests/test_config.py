@@ -288,6 +288,15 @@ def test_branch_refuses_what_it_cannot_name(run_script, tmp_path, git, error):
     assert result.returncode == 1 and error in result.stderr
 
 
+def test_branch_refuses_a_title_with_nothing_to_slug_and_no_id(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "git": {"branch": {"pattern": "{type}/{id}-{slug}"}}})
+    for title in ("!!!", "日本語のタイトル"):
+        result = run_script("config.py", "--file", path, "branch", "--type", "feat", "--title", title)
+        assert result.returncode == 1 and "pass --id" in result.stderr
+    result = run_script("config.py", "--file", path, "branch", "--type", "feat", "--title", "!!!", "--id", "ABC-1")
+    assert json.loads(result.stdout)["branch"] == "feat/ABC-1"
+
+
 def test_branch_has_no_worktree_when_worktrees_are_off(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "git": {"worktree": {"use": "never"}, "branch": {"pattern": "{slug}"}}})
     output = json.loads(run_script("config.py", "--file", path, "branch", "--type", "x", "--title", "A b").stdout)
