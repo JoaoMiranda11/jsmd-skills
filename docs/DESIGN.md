@@ -7,7 +7,7 @@ agent reads only when it runs that mode.
 
 - **Why one skill.** The shared rules (cite, verify, do not repeat side effects, do not copy) are written once instead
   of in every skill. Installing one folder gets the whole loop, so there are no missing dependencies between skills.
-- **Cost.** Only the description (about 330 characters) is in context at the start of a conversation. The router
+- **Cost.** Only the description (about 800 characters) is in context at the start of a conversation. The router
   body loads when the skill is invoked, and a mode file only when that mode runs. Templates and scripts load only
   when a mode points to them.
 - **On demand by default.** Without an explicit `/jsmd <mode>`, the agent may start only `review`, `investigate`,
@@ -15,6 +15,10 @@ agent reads only when it runs that mode.
 - **Trade-off.** One description has to cover every trigger, so automatic routing is coarser than with separate
   skills. To be exact, the user can name the mode: `/jsmd <mode>`. When two modes fit, the router asks instead of
   guessing.
+- **The description decides whether the skill loads at all.** Evals showed a router rule cannot fix what happens
+  before the router is read. The description therefore opens with its trigger branches, says to prefer `review` over
+  a generic code-review skill (a bundled one took diff reviews otherwise), and keeps the mode argument for the
+  user: the agent loads the skill with no argument, because a mode it passed itself read as the user's choice.
 
 ## Settings and the always-on part
 
@@ -70,10 +74,30 @@ settings, but the agent asks every time: model names go stale, and the cost is t
 - **Fuzzy citation matching** (kotaemon): `find_quote.py` refuses instead of guessing.
 - **Executing user-supplied code by design** (langflow).
 
+## Delivery ends with the requester
+
+The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`. Merging and
+deploying do not finish an item: `watch` checks the rollout against thresholds agreed before it, and `validate`
+asks the requester to accept or reject each criterion, through `comms`, with the wait kept by `todo.py`. Silence
+never counts as acceptance. When a ticket names an environment for acceptance, such as staging, `validate` runs
+there before the merge.
+
 ## Evals
 
-`evals/` holds cases for testing the skill against a baseline without it, including routing near-misses and
-the review level each change should get. It sits outside `skills/jsmd/`, so it never reaches an agent's context.
+`evals/` holds cases for testing the skill against a baseline without it: routing (including near-misses that must
+not trigger), the review level each change should get, and shared rules inside modes that do not repeat them. It
+sits outside `skills/jsmd/`, so it never reaches an agent's context.
+
+- **Runner.** `evals/run.py` builds a small synthetic repo (an order service with a deployed ref, tickets, a stale
+  doc, a meeting transcript, and a fake tracker), with dates relative to today, and runs every case twice in
+  headless Claude Code: with this checkout's skill and without it.
+- **Isolation.** Both arms skip user settings, hooks, CLAUDE.md, MCP servers, and bundled skills, so the only
+  difference is the skill. `--bundled` keeps the bundled skills to test routing against them.
+- **Grading.** A judge model grades both arms under random labels, one verdict per expectation, quoting the
+  transcript. A check only one branch of the fixture reaches gets its own case, or it fails for the wrong reason.
+- **Limits.** A case is one turn unless it lists `followups`, so expectations about later steps need them. Extension
+  modes cannot be in the description, so without `/jsmd` they are reached only when the skill loads for another
+  reason.
 
 ## Scripts
 

@@ -68,8 +68,8 @@ The guard is not tested under Codex yet.
 To hold an investigating subagent to deployed code, copy `skills/jsmd/templates/agents/investigator.md` into
 `~/.claude/agents/`. It gets only Bash, and its own hook (`deployed.py lock`) lets through only `deployed.py`'s read
 commands. Without it, `investigate` reads through `deployed.py` itself, with no mechanical lock.
-A copy in a project's `.claude/agents/` runs its hook only in a folder already trusted in an interactive session (`claude -p` does not grant trust).
-Without the hook, every Bash call of the subagent is refused, so it fails closed.
+A copy in a project's `.claude/agents/` runs its hook only in a folder already trusted in an interactive session
+(`claude -p` does not grant trust). Without the hook, every Bash call of the subagent is refused, so it fails closed.
 
 ## Use
 
@@ -111,6 +111,9 @@ Name a mode, or describe the task and let the agent pick one:
 | Talk | `focus`, `comms`, `help` |
 | Evidence | `cite`, `investigate`, `quiet`, `brief`, `watch` |
 
+The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`: an item closes
+when its requester accepts it, not when it merges. Each mode names the next one and stops; you start it.
+
 `skills/jsmd/SKILL.md` routes to one file per mode in `skills/jsmd/modes/` and holds the rules every mode shares.
 The ten scripts in `skills/jsmd/scripts/` need only Python 3.10+ (and `git` for `deployed.py`).
 
@@ -132,9 +135,19 @@ my-extension/
 its file. `config.py modes` prints what is active in the current directory; the router runs it first and only
 suggests extension modes, never starts one unasked.
 
+Extension modes are not in the skill's description, so a task phrased without `/jsmd` may never load the skill. A
+line in the work repo's AGENTS.md, such as "for releases, suggest `/jsmd deploy`", closes that gap.
+
+## Evals
+
+`evals/` holds the cases and `evals/run.py` runs them: each case in two isolated headless sessions, with and
+without the skill, graded blind by a judge model. A full run is about 100 sessions plus 50 judge calls, so it costs
+real tokens; `run.py --help` and [evals/README.md](evals/README.md) say how to run a subset.
+
 ## Design
 
-See [docs/DESIGN.md](docs/DESIGN.md): why one skill, the shared rules, and what was left out on purpose.
+See [docs/DESIGN.md](docs/DESIGN.md): why one skill, the shared rules, the delivery chain, the evals, and what was
+left out on purpose.
 
 ## Credits
 
