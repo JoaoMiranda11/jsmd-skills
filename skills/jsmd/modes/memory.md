@@ -11,6 +11,8 @@ Produce and maintain durable notes in `.memory/` or an ai-memory server, with pr
 3. For add or update, search for an existing note with the same meaning.
    - Match by exact id, or by same subject and claim.
    - If found, update that note or add evidence; do not duplicate.
+   - If found and the request brings nothing new (same claim, same source), tell the user it is stored; write
+     nothing.
 4. You write only the fact text. Derive the rest mechanically, never from the title alone:
    - `id`: `printf '%s' "<fact text>" | sha256sum | cut -c1-12` at creation. Keep it when the note is updated.
    - `observed`: today's date from `date +%F`.
@@ -41,7 +43,8 @@ status: active | revoked
 8. Check staleness before relying on a note.
    - For each `depends_on` path@sha, run `git log <sha>..HEAD -- <path>`.
    - If changes exist, report the note as "possibly outdated".
-   - Re-verify any stale note before using it.
+   - Re-verify any stale note before using it. Still true: set each changed `depends_on` to the sha you verified
+     at. No longer true: revoke it (step 9).
 9. Revoke, never delete.
    - Set `status: revoked` with date and reason.
    - Keep the note as a lesson.
@@ -60,7 +63,8 @@ means no note exists yet; the first `add` creates the scope.
   ending in `revoked`, is a lesson, never a current fact.
 - Staleness: `aimem.py check <id>`, from inside the repository. It runs the git log of step 8 and flags changed
   notes `stale` in ai-memory. An `unknown` entry is a commit missing from this checkout: report the note as
-  unverified, not as stale.
+  unverified, not as stale. After re-verifying, a note that still holds gets
+  `aimem.py update <id> --depends <path>@<sha verified>`, which clears the flag.
 - Revoke: `aimem.py revoke <id> --reason <why>`.
 
 ## Stop when
@@ -69,3 +73,5 @@ means no note exists yet; the first `add` creates the scope.
 ## Pitfalls
 - Do not create a second note for the same subject and claim.
 - Do not delete a note that should be revoked.
+
+Next: usually none. To check a note against the code, `cite`.
