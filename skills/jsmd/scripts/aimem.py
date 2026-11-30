@@ -146,7 +146,8 @@ class Client:
 
 
 def note_id(fact: str) -> str:
-    return hashlib.sha256(fact.encode("utf-8")).hexdigest()[:12]
+    """Hash the fact as it is stored, without surrounding whitespace, so "fact\n" and "fact" share an id."""
+    return hashlib.sha256(fact.strip().encode("utf-8")).hexdigest()[:12]
 
 
 def depends(entries: list[str]) -> list[dict]:
@@ -327,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
             result = {"backend": "ai-memory", "url": cfg["url"], "workspace": cfg["workspace"],
                       "project": cfg["project"], "scope": "exists" if scope_exists else "new", "reachable": True}
         elif args.command == "add":
-            note = {"id": note_id(args.fact), "subject": args.subject, "fact": args.fact, "observed": today,
+            note = {"id": note_id(args.fact), "subject": args.subject, "fact": args.fact.strip(), "observed": today,
                     "source": args.source, "trust": args.trust, "status": "active", "revocations": [],
                     "depends_on": depends(args.depends)}
             result = save(client, note, create_only=True)

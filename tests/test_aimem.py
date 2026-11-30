@@ -175,6 +175,12 @@ def test_a_duplicate_writes_nothing(aimem, server, repo):
     assert server.pages[INDEX]["page_id"] == index_version
 
 
+def test_surrounding_whitespace_does_not_change_the_id(aimem, repo):
+    _, added, _ = add(aimem, repo, "a.py prints one line.")
+    code, _, err = add(aimem, repo, "  a.py prints one line.\n")
+    assert code == 1 and "already exists" in err and added["id"] in err
+
+
 def test_a_concurrent_index_change_is_retried_not_lost(aimem, server, repo):
     add(aimem, repo)
     other = "0123456789ab · other · written by another session"
