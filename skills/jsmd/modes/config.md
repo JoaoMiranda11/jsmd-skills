@@ -40,8 +40,9 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
 7. Show the change before writing.
    - Show only the changed section, before and after, as JSON.
    - Wait for the user's yes.
-8. Write with `scripts/config.py set <key> '<json>'`, one key per call; remove with `unset <key>`.
-   - Never edit the file by hand: `set` validates the whole file and keeps the old one as `config.json.bak`.
+8. Write the whole section in one call: `scripts/config.py set <section> '<json>'`; remove with `unset <key>`.
+   - Never edit the file by hand: `set` validates the whole file and keeps the file as it was before that write
+     as `config.json.bak`. One write per section keeps the user's previous section there.
    - A refused write prints the schema error: fix the value with the user, then retry.
 9. Verify.
    - Run `scripts/config.py check`.
@@ -50,7 +51,6 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
      path. Ask whether that is the name they expected.
    - For `reply`, check `scripts/config.py session`; when it prints nothing for a section that is set, point to the
      session-start hook in the README.
-10. Ask whether to set another section; on yes, go back to step 2.
 
 ## Stop when
 

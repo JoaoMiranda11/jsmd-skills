@@ -38,7 +38,7 @@ plan.
    - Name it with `scripts/config.py branch --type <type> --id <ticket id> --title "<ticket title>"`: it prints
      the branch, the base to start from, and the worktree path. With `worktree_use: always`, work in that
      worktree.
-   - Without `git` settings, follow the repo's recent branches and offer `/jsmd config git` once.
+   - Without `git` settings, follow the repo's recent branches.
    - A convention written in the repo wins over the settings; say which one you followed.
 7. For a single ticket:
    - Claim the ticket: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
