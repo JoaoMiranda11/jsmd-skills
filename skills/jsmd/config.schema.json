@@ -206,7 +206,7 @@
         "branch": {"$ref": "#/$defs/git_branch"},
         "commit": {"$ref": "#/$defs/git_commit"},
         "overrides": {
-          "description": "Habits that apply only under some directories, merged over the ones above in order; a later match wins. `config.py git` prints the result for the current directory.",
+          "description": "Habits that apply only under some directories, merged over the ones above in order; a later match wins. A linked worktree of a repo under one of these directories matches too, wherever it sits. `config.py git` prints the result for the current directory.",
           "type": "array",
           "items": {
             "type": "object",
@@ -438,7 +438,7 @@
           "minLength": 1
         },
         "only_in": {
-          "description": "Path prefixes where the extension is active. Absent: active everywhere. '~' is expanded.",
+          "description": "Path prefixes where the extension is active; a linked worktree of a repo under one of them counts as inside. Absent: active everywhere. '~' is expanded.",
           "type": "array",
           "items": {"type": "string", "minLength": 1}
         }

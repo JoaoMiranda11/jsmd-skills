@@ -44,6 +44,7 @@ def world(run_script, tmp_path):
     (docs / "site").mkdir()
     (docs / "site" / "index.mdx").write_text("---\ntitle: Home\n---\n{/*\n## Source of truth\n- `app/retry/*.py`\n*/}\n\n"
                                              "Setup:\n\n- `tools/lint.cfg`\n")
+    (docs / "manual.md").write_text("# Manual list\n\n## Source of truth\n\nNo code behind this doc.\n")
     (docs / "hidden.md").write_text("<!--\n## Source of truth\n- `app/billing/**`\n-->\n\n# Hidden\n\n- `tools/lint.cfg`\n")
 
     def run(*args, settings=None):
@@ -138,3 +139,19 @@ def test_docs_read_from_a_ref_without_checkout(world):
     del cfg["drift"]["docs"][0]["ref"]
     code, _, err = world(settings=cfg)
     assert code == 1 and "invalid" in err
+
+
+def test_double_star_slash_also_matches_no_folder():
+    from skills.jsmd.scripts.drift import glob_match
+    assert glob_match("app/x.py", "app/**/x.py")
+    assert glob_match("app/a/b/x.py", "app/**/x.py")
+    assert glob_match("a/b/c.ts", "a/**/b/**/c.ts")
+    assert glob_match("a/z/b/y/c.ts", "a/**/b/**/c.ts")
+    assert not glob_match("app/x.pyc", "app/**/x.py")
+
+
+def test_empty_section_links_nothing_and_is_not_missing(world):
+    out = world("--days", "3")[1]
+    docs = by_doc(out)
+    assert "manual.md" not in docs
+    assert all(not d.endswith("manual.md") for d in out["no_source_of_truth"])
