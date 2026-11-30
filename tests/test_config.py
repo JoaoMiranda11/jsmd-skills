@@ -375,7 +375,7 @@ def test_modes_prints_conduct_without_extensions(run_script, tmp_path):
         {"when": "a deploy fails", "do": "page the owner", "only_in": [str(work)]},
     ]}})
     here = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
-    assert "conduct settings" in here and "subject's thread" in here and "marked as relayed" in here
+    assert "conduct settings" in here and "subject's thread" in here and "(to confirm: <source>)" in here
     assert "When a PR gets change requests: fix them on the same branch" in here
     assert "page the owner" not in here and "drafted" not in here
     assert "page the owner" in run_script("config.py", "--file", path, "modes", "--cwd", work).stdout
@@ -385,3 +385,9 @@ def test_conduct_refuses_an_unknown_option(run_script, tmp_path):
     path = write(tmp_path, {"version": 1})
     result = run_script("config.py", "--file", path, "set", "conduct.asks", '"email"')
     assert result.returncode == 1 and "/conduct/asks: must be one of" in result.stderr
+
+
+def test_invalid_settings_say_conduct_was_not_loaded(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "reply": {"focus": "yes"}, "conduct": {"relayed": "mark"}})
+    out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+    assert "no extension or conduct setting was loaded" in out and "to confirm" not in out

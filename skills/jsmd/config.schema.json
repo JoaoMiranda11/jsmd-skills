@@ -40,11 +40,11 @@
           "enum": ["thread", "inline", "ask"]
         },
         "drafts": {
-          "description": "A message about an item that another session is working on. here: draft it in this session. owner: ask the session working on the item to draft it. ask: ask the user each time.",
+          "description": "A message about an item that another session is working on. here: draft it in this session. owner: ask the session working on the item to draft it; when that session cannot be reached or does not answer, say so and ask the user. ask: ask the user each time.",
           "enum": ["here", "owner", "ask"]
         },
         "relayed": {
-          "description": "A fact that another agent or session reported. verify: read the primary source before stating it. mark: state it, marked as relayed and naming where it came from. ask: ask the user whether to verify it.",
+          "description": "A fact that another agent or session reported. verify: read the primary source before stating it. mark: state it unread, with shared rule 1's marker `(to confirm: <source>)` naming the session or agent that reported it. ask: ask the user whether to verify it.",
           "enum": ["verify", "mark", "ask"]
         },
         "rules": {

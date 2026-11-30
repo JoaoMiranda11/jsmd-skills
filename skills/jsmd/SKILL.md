@@ -63,7 +63,7 @@ line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes
 | `help` | Another team asked for help and needs an answer they can act on | Your own failure with no requester: `investigate` |
 | `drift` | Docs may be stale after changes reached production; check them against those commits | Writing a new doc: `write` |
 | `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status |
-| `config` | Set or change personal settings: worktrees, branch names, commit style, reply, dispatch | Learning how the user writes: `comms learn` |
+| `config` | Set or change personal settings: worktrees, branch names, commit style, reply, dispatch, conduct | Learning how the user writes: `comms learn` |
 
 When a mode ends, report its result and stop. Name the next mode only when the user asks what comes next, or the
 user's goal cannot be met without it; then name it in one line and do not offer to start it.

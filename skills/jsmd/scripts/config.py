@@ -254,12 +254,14 @@ CONDUCT = {
     },
     "drafts": {
         "here": "A message about an item another session works on is drafted in this session.",
-        "owner": "A message about an item another session works on is drafted by that session; ask it.",
+        "owner": "A message about an item another session works on is drafted by that session; ask it. When that "
+                 "session cannot be reached or does not answer, say so and ask the user.",
         "ask": "A message about an item another session works on: ask the user which session drafts it.",
     },
     "relayed": {
         "verify": "A fact another agent or session reported is read in its primary source before you state it.",
-        "mark": "A fact another agent or session reported is stated marked as relayed, naming where it came from.",
+        "mark": "A fact another agent or session reported may be stated unread, marked `(to confirm: <source>)` "
+                "with the session or agent that reported it (shared rule 1).",
         "ask": "A fact another agent or session reported: ask the user whether to verify it before stating it.",
     },
 }
@@ -292,7 +294,7 @@ def command_modes(path: Path, cwd: Path) -> int:
     try:
         data, errors = load(path)
         if errors:
-            print(f"jsmd settings at {path} are invalid, so no extension was loaded. "
+            print(f"jsmd settings at {path} are invalid, so no extension or conduct setting was loaded. "
                   f"Run: python3 {Path(__file__)} check")
             return 0
         entries = [e for e in (data or {}).get("extensions", []) if is_active(e, cwd)]
