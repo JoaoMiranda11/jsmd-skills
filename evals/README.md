@@ -13,6 +13,7 @@ Cases for testing the `joao` skill itself. Nothing here is loaded when the skill
 
 ## Files
 
-- `routing.jsonl`: should this prompt start a mode, which one, or only suggest one? It includes near-misses that
+- `routing.jsonl`: should this prompt start a mode, which one, or only suggest one? A `setup` field, when present,
+  says what to prepare before sending the prompt (such as an active extension). It includes near-misses that
   must not trigger.
 - `review-levels.jsonl`: which rigor level `review` should recommend for a described change.

@@ -12,6 +12,16 @@ Pick one mode, read its file in `modes/`, follow it. Run one mode at a time.
 
 ## Routing
 
+First run `scripts/config.py modes`. It prints the extension modes active in this directory and their rules; empty
+output means none.
+- Extension modes join the table below. Read one from the file path its row prints. Never start one unasked:
+  suggest it in one line, even when it is the only fit.
+- An extension mode resolves `scripts/` and `templates/` against its extension directory, unless it names this
+  skill's.
+- Extension rules apply to every mode, on top of the shared rules. Where one would loosen a shared rule, the shared
+  rule wins.
+- Relay each `joao extension skipped:` line to the user once, in one line.
+
 If the user names a mode, use it. Without a name, pick only `review`, `investigate`, `cite`, or `pr`; for any other
 mode, suggest it in one line (`/joao <mode>`) and wait. If two modes fit, ask in one line which one.
 
@@ -81,7 +91,8 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, settings, todo).
 - `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
-  (`get routine`), and prints the always-on reply settings for the session-start hook (`session`).
+  (`get routine`), prints the always-on reply settings for the session-start hook (`session`), and prints the
+  extension modes and rules active here (`modes`).
 - `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
 - `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.
 

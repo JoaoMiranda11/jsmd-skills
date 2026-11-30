@@ -27,6 +27,17 @@ session-start hook runs `config.py session`, which prints the reply settings and
 Pitfalls of `modes/focus.md`: about 500 tokens per session, read from the mode file so the rules have one source.
 The hook prints nothing without settings and never fails a session.
 
+## Extensions
+
+Workplace-specific modes and rules sit in folders outside this repo, listed under `extensions`. The router runs
+`config.py modes`, which prints the routing rows and `rules.md` of each extension active in the current directory.
+
+- **No overriding.** A mode name has one owner: `check` refuses a name already taken by a built-in or an earlier
+  extension. To adjust a built-in mode, an extension writes a rule in `rules.md`, and a shared rule wins over it.
+- **Scoped.** `only_in` keeps an extension's modes and rules out of unrelated projects.
+- **Suggested, not started.** Extension modes often touch real systems, so the router never starts one unasked.
+- **Never blocks.** A broken extension is skipped with a one-line warning; the built-in modes keep working.
+
 ## Shared rules and where they come from
 
 | Rule | Came from |

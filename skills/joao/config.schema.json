@@ -64,6 +64,11 @@
       "propertyNames": {"pattern": "^[a-z][a-z0-9-]*$"},
       "additionalProperties": {"$ref": "#/$defs/audience"}
     },
+    "extensions": {
+      "description": "Directories that add modes and rules on top of the built-in ones. `config.py modes` prints the ones active in the current directory.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/extension"}
+    },
     "routine": {
       "description": "Settings for `/joao routine`.",
       "type": "object",
@@ -105,6 +110,23 @@
     }
   },
   "$defs": {
+    "extension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dir"],
+      "properties": {
+        "dir": {
+          "description": "Directory holding modes.md (the routing table), modes/<mode>.md, and optionally rules.md, templates/, scripts/. '~' is expanded.",
+          "type": "string",
+          "minLength": 1
+        },
+        "only_in": {
+          "description": "Path prefixes where the extension is active. Absent: active everywhere. '~' is expanded.",
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        }
+      }
+    },
     "audience": {
       "type": "object",
       "additionalProperties": false,

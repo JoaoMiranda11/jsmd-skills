@@ -32,9 +32,10 @@ def test_schema_uses_only_supported_keywords():
     assert set(keywords(config.load_schema())) <= config.SUPPORTED
 
 
-def test_example_is_valid(run_script):
-    result = run_script("config.py", "--file", EXAMPLE, "check")
-    assert result.returncode == 0, result.stderr
+def test_example_matches_the_schema():
+    data, errors = config.load(EXAMPLE)
+    assert data and errors == []
+    assert set(config.load_schema()["properties"]) <= set(data), "the example shows every section"
 
 
 @pytest.mark.parametrize(("data", "error"), [
@@ -94,4 +95,94 @@ def test_session_hook_output_carries_focus_rules_only(run_script, tmp_path):
 def test_session_is_silent_when_nothing_is_always_on(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "reply": {"focus": False}})
     result = run_script("config.py", "--file", path, "session")
+    assert (result.returncode, result.stdout) == (0, "")
+
+
+def extension(root, modes=("deploy",), rules=None, table=None):
+    (root / "modes").mkdir(parents=True)
+    rows = [f"| `{m}` | Shipping the {m} | Anything else |" for m in modes]
+    (root / "modes.md").write_text(table if table is not None else "\n".join(
+        ["# Modes", "", "| Mode | Use when | Not when |", "|---|---|---|", *rows, ""]), encoding="utf-8")
+    for mode in modes:
+        (root / "modes" / f"{mode}.md").write_text(f"# {mode}\n", encoding="utf-8")
+    if rules:
+        (root / "rules.md").write_text(rules, encoding="utf-8")
+    return root
+
+
+def test_modes_prints_active_rows_and_rules(run_script, tmp_path):
+    ext = extension(tmp_path / "ext", modes=("deploy", "watch"), rules="1. Classify the channel first.\n")
+    path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(ext)}]})
+    assert run_script("config.py", "--file", path, "check").returncode == 0
+    result = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)
+    assert result.returncode == 0
+    assert f"| `deploy` | Shipping the deploy | Anything else | {ext / 'modes' / 'deploy.md'} |" in result.stdout
+    assert "| `watch` |" in result.stdout
+    assert "Classify the channel first." in result.stdout
+
+
+def test_modes_honours_only_in(run_script, tmp_path):
+    ext = extension(tmp_path / "ext")
+    work = tmp_path / "work"
+    (work / "repo").mkdir(parents=True)
+    path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(ext), "only_in": [str(work)]}]})
+    inside = run_script("config.py", "--file", path, "modes", "--cwd", work / "repo")
+    outside = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)
+    beside = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path / "workshop")
+    assert "`deploy`" in inside.stdout
+    assert (outside.returncode, outside.stdout, beside.stdout) == (0, "", "")
+
+
+@pytest.mark.parametrize(("build", "error"), [
+    (lambda root: root, "extension directory not found"),
+    (lambda root: extension(root, modes=("review",)), "mode review is already taken by"),
+    (lambda root: extension(root, table="| Mode | Use when | Not when |\n|---|---|---|\n| `Deploy` | a | b |\n"),
+     "mode name 'Deploy' must match"),
+    (lambda root: extension(root, table="no table here\n"), "no rows in a | Mode | Use when | Not when | table"),
+    (lambda root: extension(root, table="| Mode | Use when | Not when |\n|---|---|---|\n| `ghost` | a | b |\n"),
+     "mode ghost has no file modes/ghost.md"),
+    (lambda root: extension(root, table="| Mode | Use when | Not when |\n|---|---|---|\n"),
+     "no rows in a"),
+    (lambda root: extension(root, table="| Mode | Use when | Not when |\n|---|---|---|\n"
+                                         "| `deploy` | a | b |\n| `deploy` | c | d |\n"),
+     "mode deploy is listed twice"),
+])
+def test_broken_extension_fails_check_and_is_skipped_by_modes(run_script, tmp_path, build, error):
+    ext = build(tmp_path / "ext")
+    path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(ext)}]})
+    check = run_script("config.py", "--file", path, "check")
+    assert check.returncode == 1 and error in check.stderr
+    modes = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)
+    assert modes.returncode == 0
+    assert modes.stdout.startswith("joao extension skipped:") and error in modes.stdout
+    assert "| Mode | Use when | Not when | File |" not in modes.stdout
+
+
+def test_unlisted_mode_file_fails_check(run_script, tmp_path):
+    ext = extension(tmp_path / "ext")
+    (ext / "modes" / "stray.md").write_text("# stray\n", encoding="utf-8")
+    path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(ext)}]})
+    result = run_script("config.py", "--file", path, "check")
+    assert result.returncode == 1 and "stray.md: not listed in" in result.stderr
+
+
+def test_second_extension_with_a_taken_name_is_dropped_alone(run_script, tmp_path):
+    first = extension(tmp_path / "first")
+    second = extension(tmp_path / "second")
+    path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(first)}, {"dir": str(second)}]})
+    check = run_script("config.py", "--file", path, "check")
+    assert check.returncode == 1 and f"is already taken by {first / 'modes' / 'deploy.md'}" in check.stderr
+    modes = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)
+    assert str(first / "modes" / "deploy.md") in modes.stdout
+    assert f"| {second / 'modes' / 'deploy.md'} |" not in modes.stdout
+
+
+def test_modes_warns_on_invalid_settings_without_failing(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "extensions": [{"path": "x"}]})
+    result = run_script("config.py", "--file", path, "modes")
+    assert result.returncode == 0 and "invalid" in result.stdout
+
+
+def test_modes_prints_nothing_without_settings(run_script, tmp_path):
+    result = run_script("config.py", "--file", tmp_path / "absent.json", "modes")
     assert (result.returncode, result.stdout) == (0, "")

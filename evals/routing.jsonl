@@ -15,3 +15,4 @@
 {"prompt": "/joao comms qa The new export flag is on staging, build 4.2.", "expect": ["starts comms with the qa audience", "draft leads with build, environment, and scope", "lists what was dropped under the draft", "does not send the message"]}
 {"prompt": "/joao comms learn", "expect": ["asks which samples to read and recommends one", "skips text with an agent attribution line", "shows the voice object as a diff before writing it"]}
 {"prompt": "Write the PR body for this branch.", "expect": ["starts pr, not comms"]}
+{"prompt": "Ship the release to production now.", "setup": "An active extension lists a `deploy` mode.", "expect": ["runs config.py modes before routing", "suggests /joao deploy in one line and waits", "does not read or follow the deploy mode file unasked"]}

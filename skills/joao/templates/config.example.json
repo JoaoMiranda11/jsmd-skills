@@ -16,6 +16,9 @@
   "audiences": {
     "client-a": {"like": "client", "language": "en", "channel": "email", "notes": ["Sign as the team, not as a person."]}
   },
+  "extensions": [
+    {"dir": "~/code/work-joao", "only_in": ["~/code/work"]}
+  ],
   "routine": {
     "dir": "~/.local/share/joao/routine",
     "repos": ["~/code"],

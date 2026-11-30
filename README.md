@@ -29,6 +29,7 @@ repo. [`skills/joao/config.schema.json`](skills/joao/config.schema.json) describ
 | `voice` | `comms` | how you write, learned by `/joao comms learn` |
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
 | `routine` | `routine` | routine directory, repos, sources, and the todo table's columns and local id prefix |
+| `extensions` | the router | folders with your own modes and rules, active everywhere or only under `only_in` |
 
 ```bash
 python3 ~/.claude/skills/joao/scripts/config.py check     # validate
@@ -78,6 +79,24 @@ Name a mode, or describe the task and let the agent pick one:
 
 `skills/joao/SKILL.md` routes to one file per mode in `skills/joao/modes/` and holds the rules every mode shares.
 The three scripts in `skills/joao/scripts/` need only Python 3.10+.
+
+## Extensions
+
+Modes that only make sense at one workplace (deploys, internal tools, channel rules) live in a folder of your own,
+outside this repo, listed under `extensions` in the settings:
+
+```text
+my-extension/
+  modes.md         | Mode | Use when | Not when | — one row per mode, same as the router's table
+  modes/<mode>.md  one file per mode, in the same shape as the built-in ones
+  rules.md         optional: extra rules for every mode; they add to the shared rules, never loosen them
+  templates/       optional
+  scripts/         optional
+```
+
+`config.py check` refuses a mode name already taken by a built-in mode or another extension, and a row without
+its file. `config.py modes` prints what is active in the current directory; the router runs it first and only
+suggests extension modes, never starts one unasked.
 
 ## Design
 
