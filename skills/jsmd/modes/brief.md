@@ -9,7 +9,7 @@ and conflicts, each fact with its source and the time it was read. Run as `/jsmd
    - An id from the user, the conversation, or `todo.md`. Without one, ask in one line.
    - Read the sources from `scripts/config.py get routine.sources`. Without settings, use `gh` when the id looks
      like `owner/repo#N`, else ask the user to paste the item.
-2. Gather in a separate context when the harness can start a subagent.
+2. Gather in a subagent (the Agent tool or the harness's equivalent) whenever one can start.
    - Send it the gatherer brief from `templates/brief.md`, with the sources and how to call each.
    - Its reply must be the screen and nothing else (shared rule 12). A reply in another shape is rerun once,
      then gathered here.
@@ -18,7 +18,7 @@ and conflicts, each fact with its source and the time it was read. Run as `/jsmd
 4. Add the item's personal state: run `scripts/todo.py status <id>`. A refusal means it has no events: write
    `todo none`.
 5. Check the screen before showing it:
-   - Every fact has a source and a read time.
+   - Every fact has a source and a read time as `HH:MM` (today) or `YYYY-MM-DD HH:MM`.
    - Every person has a source, or is `(to confirm: owner)` (shared rule 10).
    - Every source that failed is under Not read, with its reason.
    - Nothing past the limits slipped in, and no code was read.

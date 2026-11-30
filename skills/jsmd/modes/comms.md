@@ -42,8 +42,9 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
 1. Resolve the audience: a built-in name, a name under `audiences`, or else ask in one line, listing the names.
 2. Resolve the place: the channel, thread, or recipients, as the sending tool names them.
    - Read the place in full before writing: the whole thread, or the channel's topic and recent messages.
-   - Run `comms.py circle <place>`. On `null`, ask the user for the circle; after a yes, add the rule to
-     `comms.places` and run `config.py check`.
+   - Run `comms.py circle <place>`. On `null`, ask the user for the circle, listing the four with no pick of your
+     own: a channel's name does not show who reads it. After the answer, offer the rule for `comms.places`, then
+     run `config.py check`.
 3. Fill the card. Every fact keeps its source and that source's circle; turn each unsourced number, date, or
    cause into a question for the user. Stop at a missing place or goal.
 4. Run `comms.py check --dest <place> --fact <circle>` (one `--fact` per fact). A fact in `too_closed` leaves

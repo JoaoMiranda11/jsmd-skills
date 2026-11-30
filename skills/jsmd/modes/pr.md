@@ -4,7 +4,8 @@ Produces the body of a pull request. Does not create branches, push, or open the
 
 ## Steps
 
-1. Confirm the branch was reviewed. If not, stop and suggest `review`.
+1. Check whether the branch was reviewed (a `review` in this conversation or a review on its PR). If not, write the
+   body anyway, open Evidence with `Not reviewed yet.`, and suggest `/jsmd review` in one line after it.
 2. If the repo has a pull request template (for example `.github/pull_request_template.md`), fill it and fit the
    three sections below inside it. Otherwise use `templates/pr.md`.
 3. **Summary**: the smallest visual that makes the point. Pick one: call tree, file tree, short pseudo-code,

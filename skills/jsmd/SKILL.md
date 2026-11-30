@@ -28,7 +28,7 @@ output means none.
 
 If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs.
 Without a name, pick only `review`, `investigate`, `cite`, `pr`, or `brief`; for any other mode, suggest it in one
-line (`/jsmd <mode>`) and wait. If two modes fit, ask in one line which one.
+line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes fit, ask in one line which one.
 
 | Mode | Use when | Not when |
 |---|---|---|
@@ -38,7 +38,7 @@ line (`/jsmd <mode>`) and wait. If two modes fit, ask in one line which one.
 | `tickets` | A spec or agreed plan must become independent slices | The work fits one session |
 | `implement` | Build something already decided, with rigor sized to its risk: one ticket, or a ticket graph in parallel | Anything is still undecided |
 | `review` | Judge a diff, at a rigor level 1–5 the user picks (`/jsmd review 4`) | Writing the PR body: `pr` |
-| `pr` | Write the body of a reviewed branch's PR | The code has not been reviewed |
+| `pr` | Write a branch's PR body; an unreviewed branch gets it marked as such | Judging the code: `review` |
 | `retro` | A session was harder than it should have been | Judging the code: `review` |
 | `handoff` | Work must move to another harness, directory, person, or a parallel agent | Same place, phase done: compact instead |
 | `triage` | Issues or PRs arrived from outside in free form | Your own tickets: they are ready already |

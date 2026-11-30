@@ -33,7 +33,8 @@ their colours from `scripts/watch.py`, and a close that checks the plan's end co
    recommendation:
    - green: carry on to the next planned round.
    - yellow: name the source that is not green; offer a re-read in 15 minutes.
-   - red: draft a message for whoever `rollback` names, through `comms`. The decision is theirs.
+   - red: read `modes/comms.md` and draft through it a message for whoever `rollback` names. The decision is
+     theirs.
 4. On the last planned round, when the plan has a chat source, search it for mentions of the change and list
    them with links.
 5. Schedule the next round.
