@@ -12,15 +12,17 @@ If the user already gave one (`/jsmd review 4`), use it. Otherwise:
 
    | Axis | Question | High risk looks like |
    |---|---|---|
-   | Impact | Who is affected by this change? | All users, paying customers, other teams, external partners |
+   | Impact | Who is affected by this change? | All users, paying customers, other teams or jobs that read the data, external partners |
    | Reversibility | If it breaks, can we undo it fast without lasting damage? | Data migration, messages or payments sent, public contract changed |
    | Criticality | Is the changed code sensitive? | Auth, payments, personal data, security, concurrency core, infra |
    | Relevance | Does the change make sense and add value? | Unclear purpose, duplicates something, nobody asked for it |
    | Cost | Does it add running cost or slow anything down? | Hot path, new paid calls, N+1 queries, larger payloads |
 
-3. Recommend the lowest level that covers the riskiest axis: all low → 1; any medium → 3; any high → 4; two or more
-   high → 5. Doubtful relevance also goes at the top of the report as a question: should this ship at all?
-4. Show this table with the recommended level marked and the axis ratings above it, then wait for the user's pick.
+3. Recommend exactly the level this rule gives: all low → 1; any medium → 3; any high → 4; two or more high → 5.
+   A reason to go higher or lower is one line under the table, for the user to weigh. Doubtful relevance also goes
+   at the top of the report as a question: should this ship at all?
+4. Show this table with the recommended level marked and the axis ratings above it, and end the reply there. The
+   review starts once the user picks.
 
    | Level | Adds |
    |---|---|

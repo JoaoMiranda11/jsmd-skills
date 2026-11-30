@@ -11,7 +11,8 @@ hand: the user's clock, time and tokens per item, sessions with no item, and rew
    - On `refused:`, relay the reason.
    - For today, say the clock stops at the last message written so far; this session counts too.
 2. Show, for `day` and `range`:
-   - The clock in hours and minutes, and for `range` one line per day.
+   - The clock in hours and minutes, and for `range` one line per day. When `agent_minutes` is above the clock,
+     show both and say sessions ran in parallel.
    - The groups: each item origin (`team`, `personal`, `other-team`, `to-confirm`, `unknown`) or project, with
      minutes. When `overlap_minutes` is above zero, say that parallel sessions count in each group they touch,
      so the groups add up to more than the clock.

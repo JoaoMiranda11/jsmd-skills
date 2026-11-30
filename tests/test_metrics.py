@@ -83,6 +83,7 @@ def test_groups_use_todo_origin_then_project_and_report_overlap(world):
     out = world("day", DAY)
     assert out["groups"] == {"team": 13, "unknown": 10, "project:hobby": 5}
     assert out["overlap_minutes"] == 28 - 22
+    assert out["agent_minutes"] == 13 + 10 + 5
 
 
 def test_tokens_dedupe_message_lines_and_include_subagents(world):

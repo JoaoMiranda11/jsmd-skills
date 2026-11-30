@@ -5,6 +5,7 @@ by hand and nothing is stored; every run reads the transcripts again.
 Active time: consecutive messages of one session (the user's, the agent's, and its subagents') no more than
 metrics.idle_minutes apart (default 10) form an active period; longer gaps are idle and do not count.
   clock      the union of every session's periods: wall-clock time, parallel sessions counted once
+  agent      every session's periods summed: above the clock when sessions ran in parallel
   per item   each session's periods summed into its item: agent time, parallel sessions each counted
 
 A session's item is the first metrics.id_pattern match (default [A-Z][A-Z0-9]+-\\d+, case-insensitive) in its git
@@ -249,12 +250,15 @@ def report(sessions: list[Session], cfg: dict, routine_dir: Path | None) -> dict
         return {label: key, "minutes": sum(minutes(s.periods(idle)) for s in items),
                 "sessions": len(items), "tokens": tokens_of(items, prices)}
 
+    items = sorted((row(k, v, "item") for k, v in by_item.items()), key=lambda r: -r["minutes"])
+    loose = sorted((row(k, v, "project") for k, v in unassigned.items()), key=lambda r: -r["minutes"])
     return {
         "clock_minutes": clock,
+        "agent_minutes": sum(r["minutes"] for r in items + loose),
         "groups": groups,
         "overlap_minutes": sum(groups.values()) - clock,
-        "items": sorted((row(k, v, "item") for k, v in by_item.items()), key=lambda r: -r["minutes"]),
-        "unassigned": sorted((row(k, v, "project") for k, v in unassigned.items()), key=lambda r: -r["minutes"]),
+        "items": items,
+        "unassigned": loose,
         "tokens": tokens_of(sessions, prices),
         "rework": rework(read_events(routine_dir), by_item),
     }

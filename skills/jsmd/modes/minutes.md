@@ -34,8 +34,8 @@ timestamp and a verbatim quote from the full transcript. Run as `/jsmd minutes <
 6. Show the four lists. Under them, list what the transcript could not settle (inaudible parts, speakers not
    identified) and the checks you skipped.
 7. Propose, one line each, and do nothing without the user's yes:
-   - Action owned by the user: `todo add` with `from: team` and the `doc@time` in `next`.
-   - Action owned by someone else that the user follows: `todo add`, then `todo wait <item> <owner>`.
+   - Action owned by the user: the `add` step of `modes/todo.md` with `from: team` and the `doc@time` in `next`.
+   - Action owned by someone else that the user follows: that `add`, then `scripts/todo.py wait <item> --by <owner>`.
    - Action that needs a tracker ticket: a draft ticket, after searching for a duplicate (shared rule 11).
    - A follow-up message to the attendees: hand the lists to `comms`.
 8. Keep the minutes in the conversation. Write them to today's `routine` day file, or where the project says,

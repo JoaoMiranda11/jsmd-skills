@@ -2,12 +2,12 @@
 Produce the cause of a failure with evidence, a mitigation, and a fix plan.
 
 ## Steps
-1. Write the symptom precisely: what fails, where, since when, how often, who is affected.
+1. Before any tool call, write the symptom in the reply: what fails, where, since when, how often, who is affected.
 2. Collect correlation ids: request, session, trace.
 3. List hypotheses.
    - Order by cost to check times likelihood: cheapest first.
 4. For each hypothesis, name the one discriminating observation that confirms it and rules out the others.
-5. Check configuration and flags before code.
+5. Read configuration and flags before any code file.
    - Compare default in code with value in environment.
    - Identify which config source wins.
    - Check cache TTLs and config frozen in a session.

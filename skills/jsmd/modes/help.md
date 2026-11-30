@@ -14,8 +14,8 @@ the requester confirms. Run as `/jsmd help <id or link>` or `/jsmd help queue`.
 
 ## Steps
 
-1. Register it: `todo add <id>` with `from: other-team`, then `todo start <id>`. When `todo.py limits` reports
-   `from other-team` over its cap, say so and ask which help waits.
+1. Register it: the `add` step of `modes/todo.md` with `from: other-team`, then `scripts/todo.py start <id>`.
+   When `todo.py limits` reports `from other-team` over its cap, say so and ask which help waits.
 2. Run `brief <id>`. From it, write the ask in one line, in the requester's terms: what they see, where, since
    when, and what they expected.
 3. When the ask lacks what any check needs (an id, a time, an environment), go to the `need-info` outcome now.
@@ -38,7 +38,7 @@ the requester confirms. Run as `/jsmd help <id or link>` or `/jsmd help queue`.
    Wait for the user to confirm the cause and pick the outcome. Write nothing for the requester before that.
 8. Reply through `comms`, to the requester's thread, with the outcome's content. `comms` checks circles, reviews,
    and delivers a draft.
-9. Run `todo wait <id> --by <requester>` and set the item's `next` to the outcome.
+9. Run `scripts/todo.py wait <id> --by <requester>` and set the item's `next` to the outcome.
 10. Close only when the requester confirms in the thread. Read the thread for it, then run `todo done <id>` and
     link the confirmation. Without it, leave the follow-up to `todo review`.
 

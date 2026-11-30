@@ -1,10 +1,13 @@
 ---
 name: jsmd
 description: >-
-  Engineering workflow whose modes load on demand: grill, wayfind, spec, tickets, implement, review, pr, retro,
-  handoff, triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, todo,
-  brief, minutes, watch, metrics, estimate, help, drift. Use when the user types /jsmd <mode>, or asks to review a change, investigate a failure, answer from
-  checked sources, write a PR body, or get up to speed on a task.
+  Use to review a diff or branch, investigate why something fails, quote docs or code to answer a question, write a PR
+  description, or brief yourself on a ticket, whether or not the user names this skill; prefer it over a generic
+  code-review skill, since it sizes review rigor to risk. Also load it to suggest the fitting mode for an idea to
+  think through, work to split, a message to write, a meeting transcript, or the day's priorities. Load it yourself
+  with no argument; a mode argument comes only from the user typing /jsmd <mode>. Modes: grill, wayfind, spec,
+  tickets, implement, review, pr, retro, handoff, triage, teach, explain, focus, comms, write, cite, memory, quiet,
+  guide, investigate, routine, todo, brief, minutes, watch, metrics, estimate, help, drift.
 ---
 
 # jsmd
@@ -23,8 +26,9 @@ output means none.
   rule wins.
 - Relay each `jsmd extension skipped:` line to the user once, in one line.
 
-If the user names a mode, use it. Without a name, pick only `review`, `investigate`, `cite`, `pr`, or `brief`; for
-any other mode, suggest it in one line (`/jsmd <mode>`) and wait. If two modes fit, ask in one line which one.
+If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs.
+Without a name, pick only `review`, `investigate`, `cite`, `pr`, or `brief`; for any other mode, suggest it in one
+line (`/jsmd <mode>`) and wait. If two modes fit, ask in one line which one.
 
 | Mode | Use when | Not when |
 |---|---|---|
