@@ -14,7 +14,23 @@
     "avoid": ["just checking in"]
   },
   "audiences": {
-    "client-a": {"like": "client", "language": "en", "channel": "email", "notes": ["Sign as the team, not as a person."]}
+    "client-a": {"like": "client", "language": "en", "channel": "email", "notes": ["Sign as the team, not as a person."]},
+    "review-requests": {"like": "dev", "channel": "chat", "send": true}
+  },
+  "comms": {
+    "places": [
+      {"match": "D*", "circle": "me"},
+      {"match": "#team-*", "circle": "team"},
+      {"match": "#*", "circle": "org"},
+      {"match": "*@client-a.example", "circle": "external"}
+    ],
+    "review_every": 5,
+    "internal_terms": ["orion-core"],
+    "guard": {"tools": {
+      "mcp__chat__send_message": {"kind": "send", "place": "channel_id"},
+      "mcp__chat__send_message_draft": {"kind": "draft", "place": "channel_id", "thread": "thread_ts"},
+      "mcp__mail__create_draft": {"kind": "draft", "place": "to"}
+    }}
   },
   "extensions": [
     {"dir": "~/code/work-joao", "only_in": ["~/code/work"]}

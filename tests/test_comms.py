@@ -1,0 +1,160 @@
+import json
+import subprocess
+
+import pytest
+
+SETTINGS = {"version": 1, "comms": {
+    "places": [
+        {"match": "D*", "circle": "me"},
+        {"match": "#team-*", "circle": "team"},
+        {"match": "#*", "circle": "org"},
+        {"match": "*@client.example", "circle": "external"},
+        {"match": "C-EXT*", "circle": "external"},
+    ],
+    "review_every": 5,
+    "internal_terms": ["orion-core"],
+    "guard": {"tools": {
+        "chat_send": {"kind": "send", "place": "channel_id"},
+        "chat_draft": {"kind": "draft", "place": "channel_id", "thread": "thread_ts"},
+        "mail_draft": {"kind": "draft", "place": "to"},
+    }},
+}}
+
+
+@pytest.fixture
+def comms(script_command, tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps(SETTINGS), encoding="utf-8")
+
+    def run(*args, stdin=None, settings=config):
+        result = subprocess.run(script_command("comms.py", "--config", settings, *args), input=stdin,
+                                capture_output=True, encoding="utf-8", timeout=10)
+        out = json.loads(result.stdout) if result.stdout.strip() else None
+        return result.returncode, out, result.stderr
+
+    run.config = config
+    return run
+
+
+def guard(comms, tool, **tool_input):
+    code, out, _ = comms("guard", stdin=json.dumps({"tool_name": tool, "tool_input": tool_input}))
+    assert code == 0
+    if out is None:
+        return None, ""
+    hook = out["hookSpecificOutput"]
+    assert hook["hookEventName"] == "PreToolUse"
+    return hook["permissionDecision"], hook["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(("place", "circle"), [
+    ("D123", "me"), ("#team-core", "team"), ("#general", "org"), ("ana@client.example", "external"),
+    ("elsewhere", None),
+])
+def test_circle_first_matching_glob_wins(comms, place, circle):
+    assert comms("circle", place)[1]["circle"] == circle
+
+
+def test_check_refuses_facts_from_a_more_closed_circle(comms):
+    code, out, _ = comms("check", "--dest", "#general", "--fact", "org", "--fact", "team", "--fact", "me")
+    assert code == 0 and out["allowed"] is False and out["too_closed"] == ["me", "team"]
+    assert comms("check", "--dest", "#team-core", "--fact", "team", "--fact", "org")[1]["allowed"] is True
+    code, _, err = comms("check", "--dest", "elsewhere", "--fact", "org")
+    assert code == 1 and "not classified" in err
+
+
+def test_sample_is_one_in_n_and_seedable(comms):
+    picks = [comms("sample", "--seed", str(seed))[1]["review"] for seed in range(200)]
+    assert 20 < sum(picks) < 70
+    assert comms("sample", "--seed", "7")[1] == comms("sample", "--seed", "7")[1]
+
+
+def test_log_requires_a_reason_unless_approved_and_never_stores_text(comms, tmp_path):
+    log = tmp_path / "state" / "comms.jsonl"
+    base = ["log", "--log", str(log), "--audience", "dev", "--place", "#team-core", "--circle", "team",
+            "--reviewer", "approved", "--output", "draft"]
+    assert comms(*base, "--decision", "approved")[0] == 0
+    code, _, err = comms(*base, "--decision", "edited")
+    assert code == 1 and "--reason is required" in err
+    assert comms(*base, "--decision", "edited", "--reason", "too long")[0] == 0
+    records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert [r["decision"] for r in records] == ["approved", "edited"]
+    assert set(records[1]) == {"ts", "audience", "place", "circle", "reviewer", "decision", "reason", "output"}
+
+
+def test_stats_count_decisions_reasons_and_reviewer_misses(comms, tmp_path):
+    log = tmp_path / "comms.jsonl"
+    rows = [
+        ("approved", "approved", None), ("approved", "edited", "too long"), ("skipped", "edited", "too long"),
+        ("blocked", "refused", "wrong owner"), ("approved-with-notes", "refused", "not now"),
+    ]
+    log.write_text("".join(json.dumps({
+        "ts": "2026-11-30T10:00:00-03:00", "audience": "dev", "place": "#x", "circle": "org",
+        "reviewer": reviewer, "decision": decision, **({"reason": reason} if reason else {}), "output": "draft",
+    }) + "\n" for reviewer, decision, reason in rows), encoding="utf-8")
+    out = comms("stats", "--log", str(log))[1]
+    assert out["messages"] == 5 and out["approved_unchanged"] == 0.2
+    assert out["reasons"]["edited"] == [{"reason": "too long", "count": 2}]
+    assert (out["reviewed"], out["reviewer_passed_user_changed"]) == (4, 2)
+    assert comms("stats", "--log", str(log), "--since", "2026-12-01")[1]["messages"] == 0
+
+
+def test_guard_ignores_tools_it_does_not_know(comms):
+    assert guard(comms, "read_channel", channel_id="#general") == (None, "")
+
+
+def test_guard_denies_an_unclassified_place(comms):
+    decision, reason = guard(comms, "chat_draft", channel_id="C999", text="hi", thread_ts="1.2")
+    assert decision == "deny" and "not classified" in reason
+
+
+def test_guard_asks_before_any_send(comms):
+    decision, reason = guard(comms, "chat_send", channel_id="#team-core", text="deploy done")
+    assert decision == "ask" and "sends now" in reason and "(team)" in reason
+
+
+def test_guard_stays_silent_on_a_clean_internal_draft(comms):
+    assert guard(comms, "chat_draft", channel_id="#team-core", text="PR is up") == (None, "")
+
+
+def test_guard_asks_on_a_draft_at_the_root_of_an_external_place(comms):
+    decision, reason = guard(comms, "chat_draft", channel_id="C-EXT1", text="Hello")
+    assert decision == "ask" and "root of external place" in reason
+    assert guard(comms, "chat_draft", channel_id="C-EXT1", text="Hello", thread_ts="1.2") == (None, "")
+
+
+@pytest.mark.parametrize(("text", "warning"), [
+    ("write to someone@example.com", "e-mail address"),
+    ("card 4111 1111 1111 1111 failed", "card checksum"),
+    ("document 123.456.789-09 on file", "long number"),
+])
+def test_guard_warns_on_sensitive_content_without_quoting_it(comms, text, warning):
+    decision, reason = guard(comms, "chat_draft", channel_id="#team-core", text=text)
+    assert decision == "ask" and warning in reason
+    assert "4111" not in reason and "someone@" not in reason and "456" not in reason
+
+
+def test_guard_warns_on_internal_terms_only_for_external_places(comms):
+    decision, reason = guard(comms, "chat_draft", channel_id="C-EXT1", thread_ts="1", text="Orion-Core is slow")
+    assert decision == "ask" and "internal term 'orion-core'" in reason
+    assert guard(comms, "chat_draft", channel_id="#team-core", text="orion-core is slow") == (None, "")
+
+
+def test_guard_takes_the_most_open_circle_of_a_recipient_list(comms):
+    assert guard(comms, "mail_draft", to=["#team-core"], body="hi") == (None, "")
+    decision, reason = guard(comms, "mail_draft", to=["#team-core", "ana@client.example"], body="orion-core")
+    assert decision == "ask" and "internal term" in reason
+    assert guard(comms, "mail_draft", to=["#team-core", "x@unknown.example"], body="hi")[0] == "deny"
+
+
+def test_guard_asks_when_the_destination_field_is_missing(comms):
+    decision, reason = guard(comms, "chat_send", text="hi")
+    assert decision == "ask" and "no destination" in reason
+
+
+def test_guard_asks_instead_of_failing_open(comms, tmp_path):
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+    code, out, _ = comms("guard", stdin=json.dumps({"tool_name": "chat_send"}), settings=broken)
+    assert code == 0 and out["hookSpecificOutput"]["permissionDecision"] == "ask"
+    code, out, _ = comms("guard", stdin="not json")
+    assert out["hookSpecificOutput"]["permissionDecision"] == "ask"

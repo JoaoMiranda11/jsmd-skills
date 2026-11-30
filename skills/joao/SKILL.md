@@ -101,8 +101,11 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 ## Files
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
-- `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, settings, todo).
+- `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
+  todo).
 - `scripts/todo.py`: records todo events and prints ages, minutes, working days, nudge steps, and limits as JSON.
+- `scripts/comms.py`: circles of places, the review sample, the decision log, and `guard`, a PreToolUse hook on
+  the tools that send or draft messages.
 - `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
   (`get routine`), prints the always-on reply settings for the session-start hook (`session`), and prints the
   extension modes and rules active here (`modes`).

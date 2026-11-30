@@ -76,5 +76,10 @@ the review level each change should get. It sits outside `skills/joao/`, so it n
   minutes worked, working days (weekdays and a holidays file kept outside the repo), the nudge step to propose
   (one step at a time, never skipping), and limits. It refuses an event that contradicts the state, such as a
   second `start`, so a repeated command does not double-count.
+- `comms.py` holds what `comms` must not judge by eye: the circle of a place (first matching glob in the settings,
+  never a guess), whether a fact may go there, the 1-in-N review sample, and a log of decisions without message
+  text. Its `guard` command is a PreToolUse hook: it denies unclassified places, asks before any direct send, and
+  asks on sensitive-looking content, naming the kind of data without quoting it. On its own error it asks; it
+  never lets a call through silently.
 - `find_quote.py` finds a quote verbatim, computing line numbers on the original text (notebooklm-lite stored
   offsets taken before `.strip()`), and refuses when the quote is missing, ambiguous, or too short.

@@ -1,11 +1,14 @@
 # comms
 Produce messages in the user's own voice, shaped for one audience, and the voice profile they rest on.
-Run as `/joao comms learn [source]` or `/joao comms <audience> [draft, facts, or a pointer to them]`.
+Run as `/joao comms learn [source]`, `/joao comms retro [since]`, or
+`/joao comms <audience> [draft, facts, or a pointer to them]`.
 
 ## Settings
 - Read the profile with `scripts/config.py get voice` and the overrides with `scripts/config.py get audiences`.
 - Built-in audiences are the sections of `templates/audiences.md`: `product`, `dev`, `qa`, `client`, `lead`.
 - A config audience starts from the built-in named in its `like` field; its fields win over the built-in.
+- Places, review rate, and the log are under `comms`; `scripts/comms.py` does every check below that has a number
+  or a circle in it. The card and the reviewer brief are in `templates/card.md`.
 
 ## learn
 1. Ask which samples to read, and recommend the richest one available:
@@ -37,32 +40,54 @@ Run as `/joao comms learn [source]` or `/joao comms <audience> [draft, facts, or
 
 ## <audience>
 1. Resolve the audience: a built-in name, a name under `audiences`, or else ask in one line, listing the names.
-2. Collect the facts from the user's draft, the conversation, or the tickets, PRs, and logs the user points to.
-   - Every fact keeps its source.
-   - Turn each unsourced number, date, or cause into a question for the user.
-3. Select what this audience acts on, from the template's "Needs". List what you dropped in one line under the
-   draft.
-4. Write in the user's voice: follow `voice.traits`, use `prefer`, keep clear of `avoid`.
+2. Resolve the place: the channel, thread, or recipients, as the sending tool names them.
+   - Read the place in full before writing: the whole thread, or the channel's topic and recent messages.
+   - Run `comms.py circle <place>`. On `null`, ask the user for the circle; after a yes, add the rule to
+     `comms.places` and run `config.py check`.
+3. Fill the card. Every fact keeps its source and that source's circle; turn each unsourced number, date, or
+   cause into a question for the user. Stop at a missing place or goal.
+4. Run `comms.py check --dest <place> --fact <circle>` (one `--fact` per fact). A fact in `too_closed` leaves
+   the draft, unless the user releases it by name: record it under Released.
+5. Select what this audience acts on, from the template's "Needs". The rest goes under Dropped.
+6. Write in the user's voice: follow `voice.traits`, use `prefer`, keep clear of `avoid`.
    - Language: the audience's `language`, then `reply.language`, then the language of the user's draft.
+   - Shape: the audience's `channel`, else ask. A PR body goes to `pr` instead.
    - With no profile, write plainly and suggest `/joao comms learn` once.
-5. Fit the channel: the audience's `channel`, else ask. A PR body goes to `pr` instead.
-6. Check the draft before showing it:
-   - Every number, date, name, and id comes from step 2.
-   - Every owner and commitment has a source (shared rule 10).
-   - For `client` and any audience that starts from it, nothing internal reaches the text: systems, ids,
-     colleagues, or causes still unconfirmed.
-7. Show the draft in a code block, ready to paste, followed by the dropped line. Sending it through a connector
-   waits for the user's explicit yes, with the channel and recipient named (shared rule 7).
-8. When the user rewrites part of the draft, compare their version with yours. If it shows a trait missing from
-   the profile, offer to add it in one line.
+7. Check the draft yourself: every number, date, name, and id is on the card; every owner and commitment has a
+   source (shared rule 10); for an `external` place, nothing internal reaches the text.
+8. Independent review. It is required when the place is `external`, the card has a commitment, or Released is
+   not empty; otherwise run `comms.py sample` and review only on `true`.
+   - Start a subagent with the brief from `templates/card.md`. Its reply must be the JSON there (shared rule 12).
+   - On `blocked`, fix the draft once and review again. Blocked twice: go on, and show it to the user marked
+     blocked, with the notes.
+9. Show the user the card's Place and circle, the verdict, the draft verbatim in a code block, and the Dropped
+   line. Ask: approve, edit (and why), or refuse (and why).
+10. Deliver:
+    - By default, as a draft through the connector, for the user to send. Never send.
+    - Send directly only when the audience has `send: true` and the user said yes naming the place.
+    - Without a connector, the code block is the delivery.
+    - If the send guard denies the call, follow its reason (usually: classify the place), then retry once.
+11. Run `comms.py log` with the audience, place, circle, verdict (`skipped` when no review ran), decision,
+    reason, and output (`draft`, `sent`, or `none`). Never put the text in the log.
+12. When the user rewrites part of the draft, compare their version with yours. If it shows a trait missing from
+    the profile, offer to add it in one line.
+
+## retro
+1. Run `comms.py stats`, with `--since` when the user gave a date.
+2. Show approval without edits, the top edit and refusal reasons, and how often the reviewer passed a draft the
+   user then changed.
+3. Propose one change per recurring reason: a `voice.avoid` entry, an audience note, a `comms.places` rule, or a
+   check for the reviewer brief. Apply each only on the user's yes.
 
 ## Stop when
 - `learn`: the user approved the `voice` object and `config.py check` passes.
-- `<audience>`: the user accepted the draft or took it to edit.
+- `<audience>`: the draft is delivered or refused, and its line is in the log.
+- `retro`: the user accepted or declined each proposed change.
 
 ## Pitfalls
 - The same facts for two audiences are two messages, each built from its own "Needs".
 - Softer wording keeps the facts intact: a missed date stays a missed date, with the new one beside it.
-- A profile learned from agent-written text teaches the agent its own voice; step 2 exists for that.
+- A profile learned from agent-written text teaches the agent its own voice; step 2 of `learn` exists for that.
+- The send guard is a backstop, not the check: steps 4, 7, and 8 run with or without it.
 
 Next: usually none. For the body of a PR, `pr`.

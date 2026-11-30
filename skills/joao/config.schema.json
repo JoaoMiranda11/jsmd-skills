@@ -64,6 +64,60 @@
       "propertyNames": {"pattern": "^[a-z][a-z0-9-]*$"},
       "additionalProperties": {"$ref": "#/$defs/audience"}
     },
+    "comms": {
+      "description": "Settings for `/joao comms` and its send guard: where places sit, how often the reviewer runs, the log.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "places": {
+          "description": "Circle of each place a message can go, first matching glob wins. Unmatched places are asked for, never guessed.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["match", "circle"],
+            "properties": {
+              "match": {"description": "Glob on the place's name or id, as the sending tool receives it.", "type": "string", "minLength": 1},
+              "circle": {"enum": ["me", "team", "org", "external"]}
+            }
+          }
+        },
+        "review_every": {
+          "description": "The independent reviewer runs on 1 message in N outside the always-review cases. Default 5; 1 means always.",
+          "type": "integer"
+        },
+        "log": {
+          "description": "Decision log file. Default: ${XDG_STATE_HOME:-~/.local/state}/joao/comms.jsonl. '~' is expanded.",
+          "type": "string",
+          "minLength": 1
+        },
+        "internal_terms": {
+          "description": "Words that must not reach an external place: internal system names, codenames. The guard warns on them.",
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "guard": {
+          "description": "Tools the PreToolUse hook `comms.py guard` checks, keyed by exact tool name.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tools": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind", "place"],
+                "properties": {
+                  "kind": {"description": "send: delivers now. draft: leaves a draft for the user to send.", "enum": ["send", "draft"]},
+                  "place": {"description": "Input field holding the destination.", "type": "string", "minLength": 1},
+                  "thread": {"description": "Input field holding the thread, when the tool has one.", "type": "string", "minLength": 1}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "extensions": {
       "description": "Directories that add modes and rules on top of the built-in ones. `config.py modes` prints the ones active in the current directory.",
       "type": "array",
@@ -179,6 +233,10 @@
         "notes": {
           "type": "array",
           "items": {"type": "string", "minLength": 1}
+        },
+        "send": {
+          "description": "Allow `comms` to send to this audience directly, after the user's yes. Default false: drafts only.",
+          "type": "boolean"
         }
       }
     },

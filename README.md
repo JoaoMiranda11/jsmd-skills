@@ -28,6 +28,7 @@ repo. [`skills/joao/config.schema.json`](skills/joao/config.schema.json) describ
 | `reply` | every session | `focus` on or off, reply language, extra rules on how to talk to you |
 | `voice` | `comms` | how you write, learned by `/joao comms learn` |
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
+| `comms` | `comms` | the circle of each place (`me`, `team`, `org`, `external`), review rate, log, internal terms, guarded tools |
 | `routine` | `routine`, `todo` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo table |
 | `extensions` | the router | folders with your own modes and rules, active everywhere or only under `only_in` |
 
@@ -47,6 +48,17 @@ Skills load only when invoked, so `reply` needs a session-start hook to apply fr
 Codex (`~/.codex/hooks.json`) takes the same entry with the `~/.codex/skills/joao` path; approve it once in
 `/hooks`. Without settings, the hook prints nothing.
 
+In Claude Code, to stop messages going out unchecked, add the send guard for the tools listed under
+`comms.guard.tools`. It denies a draft or send to a place with no circle, asks before any direct send, and asks
+when the text holds an e-mail address, a long number, or an internal term bound for an external place:
+
+```json
+"PreToolUse": [{"matcher": "<tool name>|<tool name>", "hooks": [{"type": "command",
+  "command": "python3 -I ~/.claude/skills/joao/scripts/comms.py guard", "timeout": 10}]}]
+```
+
+The guard is not tested under Codex yet.
+
 ## Use
 
 Name a mode, or describe the task and let the agent pick one:
@@ -60,6 +72,7 @@ Name a mode, or describe the task and let the agent pick one:
 /joao pr             write the PR body
 /joao comms client   tell the client the release moved, in my voice
 /joao comms learn    learn how I write from my commits and PRs
+/joao comms retro    what I approved, edited, or refused, and what to change
 /joao focus always   action-first replies in every session
 /joao cite           answer with quotes I can check
 /joao guide          write an onboarding guide for this repo
@@ -79,7 +92,7 @@ Name a mode, or describe the task and let the agent pick one:
 | Evidence | `cite`, `investigate`, `quiet` |
 
 `skills/joao/SKILL.md` routes to one file per mode in `skills/joao/modes/` and holds the rules every mode shares.
-The four scripts in `skills/joao/scripts/` need only Python 3.10+.
+The five scripts in `skills/joao/scripts/` need only Python 3.10+.
 
 ## Extensions
 

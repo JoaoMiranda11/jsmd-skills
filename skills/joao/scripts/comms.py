@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Deterministic checks for messages sent in the user's name: circles, review sampling, the decision log, and a
+PreToolUse hook that guards the tools that send or draft messages.
+
+Circles, from most closed to most open: me, team, org, external. A fact may go to a place whose circle is the same
+as the fact's or more closed. Places are classified in comms.places of the settings, first matching glob wins.
+
+Commands (all print JSON except guard, which prints hook output or nothing):
+  circle PLACE                      the circle of PLACE, or null when no rule in comms.places matches
+  check --dest PLACE --fact CIRCLE  whether facts of these circles may go to PLACE (repeat --fact)
+  sample                            whether this message falls in the 1-in-N review sample (comms.review_every)
+  log --audience A --place P ...    append the outcome of one message to the decision log (never its text)
+  stats [--since YYYY-MM-DD]        decisions, reasons, and reviewer misses from the log, for `comms retro`
+  guard                             read a PreToolUse hook event on stdin and deny, ask, or stay silent
+
+The log is comms.log from the settings, else ${XDG_STATE_HOME:-~/.local/state}/joao/comms.jsonl.
+"""
+
+import argparse
+from collections import Counter
+from datetime import date, datetime
+from fnmatch import fnmatchcase
+import importlib.util
+import json
+import os
+from pathlib import Path
+import random
+import re
+import sys
+
+CIRCLES = ["me", "team", "org", "external"]
+VERDICTS = ["skipped", "approved", "approved-with-notes", "blocked"]
+DECISIONS = ["approved", "edited", "refused"]
+OUTPUTS = ["draft", "sent", "none"]
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+NUMBER = re.compile(r"\d(?:[ .-]?\d){10,}")
+
+
+class Refused(Exception):
+    """Input that would make the answer or the record wrong."""
+
+
+def comms_settings(config_file: Path | None) -> dict:
+    spec = importlib.util.spec_from_file_location("joao_config", Path(__file__).with_name("config.py"))
+    config = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(config)
+    path = (config_file or config.default_path()).expanduser()
+    data, errors = config.load(path)
+    if errors:
+        raise Refused(f"settings at {path} are invalid; run config.py check")
+    return (data or {}).get("comms", {})
+
+
+def circle_of(place: str, settings: dict) -> dict:
+    for rule in settings.get("places", []):
+        if fnmatchcase(place, rule["match"]):
+            return {"place": place, "circle": rule["circle"], "match": rule["match"]}
+    return {"place": place, "circle": None, "match": None}
+
+
+def log_path(settings: dict, override: Path | None) -> Path:
+    if override:
+        return override.expanduser()
+    if settings.get("log"):
+        return Path(settings["log"]).expanduser()
+    base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
+    return Path(base) / "joao" / "comms.jsonl"
+
+
+def read_log(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    records = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if line.strip():
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError as error:
+                raise Refused(f"{path}:{number}: bad log line ({error})") from None
+    return records
+
+
+def stats(records: list[dict], since: date | None) -> dict:
+    if since:
+        records = [r for r in records if datetime.fromisoformat(r["ts"]).date() >= since]
+    decisions = Counter(r["decision"] for r in records)
+    reasons = {d: Counter(r["reason"] for r in records if r["decision"] == d and r.get("reason"))
+               for d in ("edited", "refused")}
+    reviewed = [r for r in records if r["reviewer"] != "skipped"]
+    missed = [r for r in reviewed if r["reviewer"] != "blocked" and r["decision"] != "approved"]
+    return {
+        "messages": len(records),
+        "decisions": dict(decisions),
+        "approved_unchanged": round(decisions["approved"] / len(records), 2) if records else None,
+        "reasons": {d: [{"reason": k, "count": v} for k, v in c.most_common()] for d, c in reasons.items()},
+        "reviewed": len(reviewed),
+        "reviewer_passed_user_changed": len(missed),
+        "by_audience": dict(Counter(r["audience"] for r in records)),
+    }
+
+
+def luhn(digits: str) -> bool:
+    total = 0
+    for index, char in enumerate(reversed(digits)):
+        value = int(char) * (2 if index % 2 else 1)
+        total += value - 9 if value > 9 else value
+    return total % 10 == 0
+
+
+def strings(value, skip: set[str]):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key not in skip:
+                yield from strings(item, skip)
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings(item, skip)
+
+
+def content_warnings(text: str, circle: str, terms: list[str]) -> list[str]:
+    """Name what looks sensitive without quoting it."""
+    warnings = []
+    if EMAIL.search(text):
+        warnings.append("the text has an e-mail address")
+    for match in NUMBER.finditer(text):
+        digits = re.sub(r"\D", "", match.group())
+        if 13 <= len(digits) <= 19 and luhn(digits):
+            warnings.append("the text has a number that passes the card checksum")
+            break
+    else:
+        if NUMBER.search(text):
+            warnings.append("the text has a long number (11+ digits): a document or account id?")
+    if circle == "external":
+        for term in terms:
+            if re.search(rf"(?<!\w){re.escape(term)}(?!\w)", text, re.IGNORECASE):
+                warnings.append(f"internal term {term!r} going to an external place")
+    return warnings
+
+
+def guard(event: dict, settings: dict) -> tuple[str, str] | None:
+    """Return (decision, reason) for a guarded tool, or None to leave the call to the normal permission flow."""
+    spec = settings.get("guard", {}).get("tools", {}).get(event.get("tool_name", ""))
+    if not spec:
+        return None
+    tool_input = event.get("tool_input") or {}
+    value = tool_input.get(spec["place"])
+    places = [value] if isinstance(value, str) else value if isinstance(value, list) else []
+    places = [p for p in places if isinstance(p, str) and p]
+    if not places:
+        return "ask", f"no destination in field {spec['place']!r}; check where this goes"
+    circles = {p: circle_of(p, settings)["circle"] for p in places}
+    unknown = [p for p, c in circles.items() if c is None]
+    if unknown:
+        return "deny", (f"place {', '.join(map(repr, unknown))} is not classified in comms.places; classify it "
+                        f"first (/joao comms asks for the circle and saves it), then retry")
+    circle = max(circles.values(), key=CIRCLES.index)
+    place = ", ".join(places)
+    reasons = []
+    if spec["kind"] == "send":
+        reasons.append(f"this sends now, in the user's name, to {place} ({circle})")
+    elif circle == "external" and spec.get("thread") and not tool_input.get(spec["thread"]):
+        reasons.append(f"draft at the root of external place {place}, not in a thread")
+    text = "\n".join(strings(tool_input, {spec["place"], spec.get("thread", "")}))
+    reasons += content_warnings(text, circle, settings.get("internal_terms", []))
+    return ("ask", "; ".join(reasons)) if reasons else None
+
+
+def command_guard(config_file: Path | None) -> int:
+    try:
+        event = json.loads(sys.stdin.read() or "{}")
+        settings = comms_settings(config_file)
+        result = guard(event, settings)
+    except Exception as error:  # a guard that fails must not let the call through silently
+        result = ("ask", f"guard error ({error.__class__.__name__}: {error}); check the message by hand")
+    if result:
+        decision, reason = result
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": decision,
+            "permissionDecisionReason": f"joao comms guard: {reason}",
+        }}, ensure_ascii=False))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--config", type=Path, help="settings file (default: config.py's path)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    circle = commands.add_parser("circle", help="the circle of a place")
+    circle.add_argument("place")
+    check = commands.add_parser("check", help="may facts of these circles go to a place?")
+    check.add_argument("--dest", required=True, help="the place the message goes to")
+    check.add_argument("--fact", action="append", required=True, choices=CIRCLES,
+                       help="circle of one fact's source; repeat per fact")
+    sample = commands.add_parser("sample", help="is this message in the review sample?")
+    sample.add_argument("--seed", type=int, help="fixed seed, for tests")
+    log = commands.add_parser("log", help="append one message's outcome to the log")
+    log.add_argument("--log", type=Path, help="log file (default: comms.log, else the XDG state dir)")
+    log.add_argument("--audience", required=True)
+    log.add_argument("--place", required=True)
+    log.add_argument("--circle", required=True, choices=CIRCLES)
+    log.add_argument("--reviewer", required=True, choices=VERDICTS)
+    log.add_argument("--decision", required=True, choices=DECISIONS)
+    log.add_argument("--reason", help="required when the decision is edited or refused")
+    log.add_argument("--output", required=True, choices=OUTPUTS)
+    stat = commands.add_parser("stats", help="summarise the log for comms retro")
+    stat.add_argument("--log", type=Path, help="log file (default: comms.log, else the XDG state dir)")
+    stat.add_argument("--since", type=date.fromisoformat)
+    commands.add_parser("guard", help="PreToolUse hook: read the event on stdin")
+    args = parser.parse_args(argv)
+
+    if args.command == "guard":
+        return command_guard(args.config)
+    try:
+        settings = comms_settings(args.config)
+        if args.command == "circle":
+            result = circle_of(args.place, settings)
+        elif args.command == "check":
+            dest = circle_of(args.dest, settings)
+            if dest["circle"] is None:
+                raise Refused(f"place {args.dest!r} is not classified in comms.places; ask the user for its circle")
+            limit = CIRCLES.index(dest["circle"])
+            above = sorted({fact for fact in args.fact if CIRCLES.index(fact) < limit}, key=CIRCLES.index)
+            result = {"dest": dest, "allowed": not above, "too_closed": above}
+        elif args.command == "sample":
+            every = settings.get("review_every", 5)
+            result = {"review": every <= 1 or random.Random(args.seed).randrange(every) == 0, "every": every}
+        elif args.command == "log":
+            if args.decision != "approved" and not args.reason:
+                raise Refused(f"--reason is required when the decision is {args.decision}")
+            record = {"ts": datetime.now().astimezone().isoformat(timespec="seconds")}
+            record.update({k: getattr(args, k) for k in
+                           ("audience", "place", "circle", "reviewer", "decision", "reason", "output")
+                           if getattr(args, k)})
+            path = log_path(settings, args.log)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            result = record
+        else:
+            result = stats(read_log(log_path(settings, args.log)), args.since)
+    except Refused as error:
+        print(f"refused: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
