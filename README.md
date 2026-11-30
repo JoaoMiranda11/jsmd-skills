@@ -68,6 +68,8 @@ The guard is not tested under Codex yet.
 To hold an investigating subagent to deployed code, copy `skills/jsmd/templates/agents/investigator.md` into
 `~/.claude/agents/`. It gets only Bash, and its own hook (`deployed.py lock`) lets through only `deployed.py`'s read
 commands. Without it, `investigate` reads through `deployed.py` itself, with no mechanical lock.
+A copy in a project's `.claude/agents/` runs its hook only in a folder already trusted in an interactive session (`claude -p` does not grant trust).
+Without the hook, every Bash call of the subagent is refused, so it fails closed.
 
 ## Use
 
