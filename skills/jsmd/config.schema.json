@@ -219,6 +219,17 @@
         "days": {"description": "How far back to look. Default 7.", "type": "integer"}
       }
     },
+    "memory": {
+      "description": "Where the `memory` mode keeps notes. Without this section, notes are .memory/ files in the repo.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backend": {"description": "files (default), or ai-memory: an ai-memory server reached through scripts/aimem.py.", "enum": ["files", "ai-memory"]},
+        "url": {"description": "ai-memory server URL. Default $AI_MEMORY_SERVER_URL, else http://127.0.0.1:49374. The token comes from $AI_MEMORY_AUTH_TOKEN, never from this file.", "type": "string", "pattern": "^https?://"},
+        "workspace": {"description": "ai-memory workspace. Default 'default'.", "type": "string", "minLength": 1},
+        "project": {"description": "ai-memory project. Default: the name of the git top-level directory.", "type": "string", "minLength": 1}
+      }
+    },
     "extensions": {
       "description": "Directories that add modes and rules on top of the built-in ones. `config.py modes` prints the ones active in the current directory.",
       "type": "array",

@@ -11,7 +11,7 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | mattpocock/skills | MIT | grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, write, routine (dispatch with pointers, from `chief-of-staff`) | [note](notes/mattpocock-skills.md) |
 | llama-agents | MIT | shared rule 5, implement, investigate | [note](notes/llama-agents.md) |
 | langgraph | MIT | shared rule 5, implement (graph) | [note](notes/langgraph.md) |
-| ai-memory | MIT | memory | [note](notes/ai-memory.md) |
+| ai-memory | MIT | memory, `aimem.py` (optional backend over its MCP tools) | [note](notes/ai-memory.md) |
 | rtk | Apache-2.0; `engine/`, `proxy/` BUSL-1.1 (idea only) | quiet, `quiet_run.py` | [note](notes/rtk.md) |
 | langextract | Apache-2.0 | cite, `find_quote.py` | [note](notes/langextract.md) |
 | paper-qa | Apache-2.0; one package AGPL | cite | [note](notes/paper-qa.md) |
