@@ -89,15 +89,51 @@
           "type": "array",
           "items": {"$ref": "#/$defs/source"}
         },
+        "calendar": {
+          "description": "Working days for todo.py: ages and nudge steps count these days only.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "workdays": {
+              "description": "Days that count. Default: mon to fri.",
+              "type": "array",
+              "items": {"enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}
+            },
+            "holidays": {
+              "description": "File with one YYYY-MM-DD per line ('#' starts a comment). Keep it outside any public repo. '~' is expanded.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "nudge": {
+          "description": "Working days since an item began waiting at which todo.py proposes: nudge, nudge again, escalate. Default: [2, 4, 6].",
+          "type": "array",
+          "items": {"type": "integer"}
+        },
+        "limits": {
+          "description": "Caps that `todo.py limits` checks. now and p1 count the Now section; from counts open items (not Later) per origin. Default: now 3, p1 1, from other-team 3.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "now": {"type": "integer"},
+            "p1": {"type": "integer"},
+            "from": {
+              "type": "object",
+              "propertyNames": {"enum": ["team", "personal", "other-team", "to-confirm"]},
+              "additionalProperties": {"type": "integer"}
+            }
+          }
+        },
         "todo": {
-          "description": "How `/joao routine todo` lists and numbers items.",
+          "description": "How `/joao todo` lists and numbers items.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "columns": {
-              "description": "Table columns, in order. Default: id, prio, epic, name, desc, next, cx, due, pct.",
+              "description": "Table columns, in order. Default: id, prio, epic, name, desc, next, cx, due, pct. Also: from, state.",
               "type": "array",
-              "items": {"enum": ["id", "prio", "epic", "name", "desc", "next", "cx", "due", "pct"]}
+              "items": {"enum": ["id", "prio", "epic", "name", "desc", "next", "cx", "due", "pct", "from", "state"]}
             },
             "local_prefix": {
               "description": "Prefix for ids of items with no tracker, as in L-001. Default: L.",

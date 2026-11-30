@@ -28,6 +28,9 @@
       {"name": "work-board", "kind": "paste", "note": "Paste today's items or say 'none today'."},
       {"name": "calendar", "kind": "calendar", "server": "calendar connector, list today's events"}
     ],
-    "todo": {"columns": ["id", "prio", "name", "next", "due", "pct"], "local_prefix": "L"}
+    "calendar": {"workdays": ["mon", "tue", "wed", "thu", "fri"], "holidays": "~/.config/joao/holidays.txt"},
+    "nudge": [2, 4, 6],
+    "limits": {"now": 3, "p1": 1, "from": {"other-team": 3}},
+    "todo": {"columns": ["id", "prio", "name", "next", "from", "state", "due", "pct"], "local_prefix": "L"}
   }
 }

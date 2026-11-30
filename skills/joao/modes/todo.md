@@ -1,0 +1,80 @@
+# todo
+
+Keeps the user's personal priority list (`todo.md`) and each item's state (`events.jsonl`) on top of the team's
+trackers. Run as `/joao todo [verb] [args]`; `/joao routine todo ...` is the same.
+
+## Setup
+
+1. Read the settings with `scripts/config.py get routine`. If they are missing, run the Setup of `modes/routine.md`
+   first.
+2. Both files sit in the routine directory. `todo.md` follows `templates/todo.md`. `events.jsonl` is written only
+   by `scripts/todo.py`.
+3. Take every age, duration, working-day count, nudge step, and limit from `todo.py` output. Never compute one
+   yourself.
+4. Map the user's words in any language to a verb: "iniciar" → `start`, "aguardando" → `wait`, "minha vez" →
+   `back`, "concluir" → `done`.
+
+## The tracker rule
+
+- The tracker owns status, assignee, and every field it has.
+- `todo.md` owns order, personal items, origin (`from`), and the fields the tracker lacks.
+- A tracker item in `todo.md` is its linked id plus the fields the tracker has no slot for (always `next` and
+  `from`). Read its title, priority, epic, due date, and estimate live.
+- Never change a tracker. When it disagrees with reality (PR merged, ticket still "In progress"), list the fix for
+  the user to apply.
+
+## Verbs
+
+Each verb runs `todo.py <verb>`. When it prints `refused:`, relay the reason and do not retry. A refused `start`
+means a period is already open, not that the call failed.
+
+| Verb | Runs | Then |
+|---|---|---|
+| `start <item>` | `todo.py start` | Move the item to Now if it is elsewhere; check limits |
+| `stop [item]` | `todo.py stop`, all open periods without an item | Report the minutes |
+| `wait <item> <who>` | `todo.py wait --by` | Move it to Waiting |
+| `back <item>` | `todo.py back` | Move it back to Now or Next; ask which |
+| `block <item> <why>` | `todo.py block --note` | Leave it in place, marked blocked in the table |
+| `unblock <item>` | `todo.py unblock` | Nothing else |
+| `nudge <item>` | `todo.py nudge`, only after the user says the nudge went out | Nothing else |
+| `done <item>` | `todo.py done` | Move it out of `todo.md` into today's day file; for a tracker item, remind the user to close it there |
+
+## Show (no verb)
+
+1. Run `todo.py status` and `todo.py limits --p1 <tracker ids whose live priority is P1>`.
+2. Show Now, Next, Waiting, Later, each as a table with every item.
+   - Columns: `routine.todo.columns` from the settings, else ID, Priority, Epic, Name, Description, Next action,
+     Complexity, Due, %. Fill them as the Fields table in `templates/todo.md` says; an empty cell is `—`.
+   - The ID links to the tracker. A `~` before the % marks an estimate.
+   - Waiting rows add who and the working days waited. Blocked rows add the note.
+3. Below the tables, list each line of `over` from `limits`, and each waiting item whose `propose` is not `none`.
+
+## add <text or id>
+
+1. Ask which section.
+2. Ask `from` in one line, offering `team`, `personal`, `other-team`. With no answer, write `to-confirm`.
+3. With a tracker id, store only the fields the tracker lacks.
+4. Without one, give the item the next local id (`routine.todo.local_prefix`, default `L`: `L-001`, `L-002`,
+   ...), then ask for the name, `next`, and, in one line, the optional fields.
+5. Run `todo.py limits`. When anything is over, ask which item moves out. Move nothing yourself.
+
+## review
+
+1. Run `todo.py status`.
+2. For each waiting item whose `propose` is not `none`, offer that step:
+   - `nudge` and `nudge-again`: a short message for the person it waits on, through `comms`.
+   - `escalate`: ask the user who to escalate to.
+3. Flag Later items untouched for 30 days (drop?) and items whose `from` is `to-confirm` (ask the user).
+4. Change nothing without the user's yes.
+
+## Stop when
+
+The verb's event is written and `todo.md` matches it, or the user has seen the tables and the flags.
+
+## Pitfalls
+
+- An item missing from `events.jsonl` is idle with no time spent, not an error. `status <item>` refuses it.
+- The script records what happened; it does not send anything. Record `nudge` only after the message went out.
+- A wrong event is fixed by a new event, such as `back` after a mistaken `wait`. Never edit `events.jsonl`.
+
+Next: usually none. To plan the day from this list, `routine start`.

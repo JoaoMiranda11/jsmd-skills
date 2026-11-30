@@ -2,7 +2,7 @@
 name: joao
 description: >-
   Engineering workflow whose modes load on demand: grill, wayfind, spec, tickets, implement, review, pr, retro,
-  handoff, triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine. Use when the user types
+  handoff, triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, todo. Use when the user types
   /joao <mode>, or asks to review a change, investigate a failure, answer from checked sources, or write a PR body.
 ---
 
@@ -47,7 +47,8 @@ mode, suggest it in one line (`/joao <mode>`) and wait. If two modes fit, ask in
 | `quiet` | A command's output is long and mostly noise | You need the raw output to edit lines |
 | `guide` | Someone must learn a codebase from zero | A single question about it: `cite` |
 | `investigate` | Something fails and the cause is unknown | The cause is known: `implement` |
-| `routine` | Start or end the day, or order personal priorities (`start`, `end`, `todo`) | Changing a team tracker's status |
+| `routine` | Start or end the day (`start`, `end`) | Changing a team tracker's status |
+| `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status |
 
 When a mode ends, name the mode that usually comes next and stop. Start it only when the user says so.
 The main chain is `grill → spec → tickets → implement → review → pr → retro`.
@@ -101,6 +102,7 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, settings, todo).
+- `scripts/todo.py`: records todo events and prints ages, minutes, working days, nudge steps, and limits as JSON.
 - `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
   (`get routine`), prints the always-on reply settings for the session-start hook (`session`), and prints the
   extension modes and rules active here (`modes`).

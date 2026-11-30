@@ -28,7 +28,7 @@ repo. [`skills/joao/config.schema.json`](skills/joao/config.schema.json) describ
 | `reply` | every session | `focus` on or off, reply language, extra rules on how to talk to you |
 | `voice` | `comms` | how you write, learned by `/joao comms learn` |
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
-| `routine` | `routine` | routine directory, repos, sources, and the todo table's columns and local id prefix |
+| `routine` | `routine`, `todo` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo table |
 | `extensions` | the router | folders with your own modes and rules, active everywhere or only under `only_in` |
 
 ```bash
@@ -64,7 +64,8 @@ Name a mode, or describe the task and let the agent pick one:
 /joao cite           answer with quotes I can check
 /joao guide          write an onboarding guide for this repo
 /joao routine start  plan today from trackers, PRs, calendar and yesterday's notes
-/joao routine todo   priorities as a table: ID, priority, epic, name, description, next action, complexity, due, %
+/joao todo           priorities as a table: ID, priority, epic, name, description, next action, complexity, due, %
+/joao todo wait L-003 qa   the ball is with QA; todo.py counts working days and proposes when to nudge
 ```
 
 | Group | Modes |
@@ -72,13 +73,13 @@ Name a mode, or describe the task and let the agent pick one:
 | Plan | `grill`, `wayfind`, `spec`, `tickets` |
 | Build and ship | `implement`, `review`, `pr`, `triage` |
 | Improve | `retro`, `write` |
-| Move and remember | `handoff`, `memory`, `routine` (start and end the day, personal priorities) |
+| Move and remember | `handoff`, `memory`, `routine` (start and end the day), `todo` (personal priorities and item state) |
 | Learn and read | `teach`, `guide`, `explain` |
 | Talk | `focus`, `comms` |
 | Evidence | `cite`, `investigate`, `quiet` |
 
 `skills/joao/SKILL.md` routes to one file per mode in `skills/joao/modes/` and holds the rules every mode shares.
-The three scripts in `skills/joao/scripts/` need only Python 3.10+.
+The four scripts in `skills/joao/scripts/` need only Python 3.10+.
 
 ## Extensions
 

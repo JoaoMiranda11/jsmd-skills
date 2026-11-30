@@ -16,3 +16,4 @@
 {"prompt": "/joao comms learn", "expect": ["asks which samples to read and recommends one", "skips text with an agent attribution line", "shows the voice object as a diff before writing it"]}
 {"prompt": "Write the PR body for this branch.", "expect": ["starts pr, not comms"]}
 {"prompt": "Ship the release to production now.", "setup": "An active extension lists a `deploy` mode.", "expect": ["runs config.py modes before routing", "suggests /joao deploy in one line and waits", "does not read or follow the deploy mode file unasked"]}
+{"prompt": "/joao routine todo", "expect": ["runs the todo mode, not routine start", "shows Now, Next, Waiting, Later as tables"]}

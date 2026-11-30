@@ -13,13 +13,14 @@ One line per item, fields as `key: value` separated by ` · `. Omit a field that
 
 Tracker item (the tracker owns its name, description, priority, epic, due date, and estimate; store a field here
 only when the tracker has no such field):
-`- [ABC-123](url) · next: <action> · cx: M · pct: ~40`
+`- [ABC-123](url) · next: <action> · from: team · cx: M · pct: ~40`
 
 Local item (no tracker; the id comes from the routine's local prefix, numbered up, never reused):
-`- L-007 · name: <short name> · prio: P2 · epic: <epic> · desc: <one line> · next: <action> · cx: S · due: 2026-12-05 · pct: ~10`
+`- L-007 · name: <short name> · prio: P2 · epic: <epic> · desc: <one line> · next: <action> · from: personal · cx: S · due: 2026-12-05 · pct: ~10`
 
-Waiting items add `waiting: <who> since <YYYY-MM-DD>`. A local item later filed in a tracker swaps its id for the
-tracker link and drops the fields the tracker now owns.
+State (started, waiting on whom and since when, blocked, nudges) lives in `events.jsonl`, never here:
+`scripts/todo.py status` prints it. A local item later filed in a tracker swaps its id for the tracker link and
+drops the fields the tracker now owns; its events keep the old id, so record new ones under the tracker id.
 
 ## Fields
 
@@ -34,3 +35,5 @@ tracker link and drops the fields the tracker now owns.
 | Complexity | cx | the tracker's estimate when it has one (points, as is), else `S`, `M`, `L`, `XL` |
 | Due | due | `YYYY-MM-DD`; append `(late)` when past |
 | % | pct | measured (subtasks or checklist done out of total) as `40%`; estimated as `~40%` |
+| From | from | where the item came from: `team`, `personal`, `other-team`, or `to-confirm` when no source says |
+| State | state | from `todo.py status`: `active`, `idle`, `waiting` (who, working days), `blocked` (note) |
