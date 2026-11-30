@@ -17,8 +17,8 @@ Pick one mode, read its file in `modes/`, follow it. Run one mode at a time.
 
 ## Routing
 
-First run `scripts/config.py modes`. It prints the extension modes active in this directory and their rules; empty
-output means none.
+First run `scripts/config.py modes`. It prints the extension modes active in this directory, their rules, and the
+user's conduct settings; empty output means none. Follow the conduct settings in every mode.
 - Extension modes join the table below. Read one from the file path its row prints. Never start one unasked:
   suggest it in one line, even when it is the only fit.
 - An extension mode resolves `scripts/` and `templates/` against its extension directory, unless it names this

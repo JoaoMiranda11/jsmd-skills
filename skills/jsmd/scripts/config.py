@@ -22,8 +22,9 @@ Commands:
                        the same for a name chosen elsewhere: base and worktree path for NAME
   session [--json]     print the always-on reply settings for a session-start hook; prints
                        nothing when the file is missing, and never fails the session
-  modes [--cwd DIR]    print the extension modes and rules active in DIR (default: the current
-                       directory); skips a broken extension with a one-line warning, never fails
+  modes [--cwd DIR]    print the extension modes and rules, and the conduct settings, active in DIR
+                       (default: the current directory); skips a broken extension with a one-line
+                       warning, never fails
 
 `check` also checks every extension: its modes.md routing table, one modes/<mode>.md per row, and
 no mode name taken by a built-in mode or another extension.
@@ -243,6 +244,37 @@ def load_extensions(entries: list[dict]) -> tuple[list[dict], list[str]]:
     return loaded, errors
 
 
+CONDUCT = {
+    "asks": {
+        "thread": "A question other people must answer goes in its own message in the subject's thread; a status, "
+                  "standup or update only says it was asked.",
+        "inline": "A question other people must answer goes inside the status or update that raised it.",
+        "ask": "A question other people must answer, found while writing a status: ask the user whether it goes in "
+               "a thread or inside the status.",
+    },
+    "drafts": {
+        "here": "A message about an item another session works on is drafted in this session.",
+        "owner": "A message about an item another session works on is drafted by that session; ask it.",
+        "ask": "A message about an item another session works on: ask the user which session drafts it.",
+    },
+    "relayed": {
+        "verify": "A fact another agent or session reported is read in its primary source before you state it.",
+        "mark": "A fact another agent or session reported is stated marked as relayed, naming where it came from.",
+        "ask": "A fact another agent or session reported: ask the user whether to verify it before stating it.",
+    },
+}
+
+
+def conduct_text(data: dict, cwd: Path) -> str:
+    conduct = data.get("conduct", {})
+    lines = [CONDUCT[key][conduct[key]] for key in CONDUCT if key in conduct]
+    lines += [f"When {rule['when']}: {rule['do']}" for rule in conduct.get("rules", []) if is_active(rule, cwd)]
+    if not lines:
+        return ""
+    return "\n".join(["The user's conduct settings, on top of the shared rules (which win on conflict):", ""] +
+                     [f"- {line}" for line in lines])
+
+
 def modes_text(extensions: list[dict], cwd: Path) -> str:
     lines = [f"jsmd extension modes active in {cwd}:", "",
              "| Mode | Use when | Not when | File |", "|---|---|---|---|"]
@@ -267,8 +299,12 @@ def command_modes(path: Path, cwd: Path) -> int:
         loaded, problems = load_extensions(entries)
         for problem in problems:
             print(f"jsmd extension skipped: {problem}")
-        if loaded:
-            print(("\n" if problems else "") + modes_text(loaded, cwd))
+        parts = [modes_text(loaded, cwd)] if loaded else []
+        conduct = conduct_text(data or {}, cwd)
+        if conduct:
+            parts.append(conduct)
+        if parts:
+            print(("\n" if problems else "") + "\n\n".join(parts))
     except Exception as error:  # the router calls this on every invocation and must keep working
         print(f"jsmd extensions could not be read ({error.__class__.__name__}: {error}).")
     return 0
