@@ -1,0 +1,42 @@
+# drift
+
+Finds docs that changes in production may have made stale, and proposes each edit for the user to accept: which
+commits touched what a doc depends on, the stale passage, and the new text. Run as `/jsmd drift [since YYYY-MM-DD]`.
+
+## Steps
+
+1. Run `scripts/drift.py`, with `--since` when the user gave a date.
+   - On `refused:`, relay it. Missing `drift.docs` or `deployed.repos`: ask for the folders or repos and offer to
+     add them to the settings.
+2. Show the summary: the period, each repo's deployed sha and commit count, then three counts: docs touched,
+   undocumented commits, docs without a Source of truth section.
+3. For each touched doc, strong links first:
+   - Read the doc, and read each listed commit's change at the deployed ref (`scripts/deployed.py show`, shared
+     rule 3), limited to the matched files.
+   - Find the passage the change contradicts or leaves incomplete. Cite it as `path:line`, located with
+     `scripts/find_quote.py`.
+   - Propose the edit as a diff: the passage, the new text, and the commit that justifies it.
+   - When the change leaves the doc true, say "still accurate" in one line and move on.
+   - Weak links: say the link is only the doc's name in a subject; check before proposing anything.
+4. Apply edits one doc at a time, each on the user's yes. Never touch a doc without one.
+5. List the undocumented commits by repo, one line each. Ask whether any needs a doc; a new doc goes to `write`.
+6. For each doc without a Source of truth section, offer to add one. Infer the paths from what the doc describes,
+   mark each `(inferred)`, and let the user correct them before writing.
+
+## Stop when
+
+Every touched doc has a proposal or "still accurate", the user answered each, and the undocumented commits and
+missing sections were offered.
+
+## Pitfalls
+
+- A commit touching a doc's paths does not make the doc wrong. Propose an edit only for a passage the change
+  contradicts.
+- A doc's claims about behaviour come from the deployed ref, not from a branch the user is working on. A change not
+  yet deployed does not count, even when it is merged into another branch.
+- Globs are broad: `*` also crosses folders. When a doc keeps matching unrelated commits, suggest narrowing its
+  Source of truth.
+- Code beats docs (shared rule 2): when the doc and the deployed code disagree, the edit follows the code, and the
+  report says both.
+
+Next: usually none. On Fridays, `routine end` offers this mode.

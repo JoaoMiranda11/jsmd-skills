@@ -3,7 +3,7 @@ name: jsmd
 description: >-
   Engineering workflow whose modes load on demand: grill, wayfind, spec, tickets, implement, review, pr, retro,
   handoff, triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, todo,
-  brief, minutes, watch, metrics, estimate, help. Use when the user types /jsmd <mode>, or asks to review a change, investigate a failure, answer from
+  brief, minutes, watch, metrics, estimate, help, drift. Use when the user types /jsmd <mode>, or asks to review a change, investigate a failure, answer from
   checked sources, write a PR body, or get up to speed on a task.
 ---
 
@@ -55,6 +55,7 @@ any other mode, suggest it in one line (`/jsmd <mode>`) and wait. If two modes f
 | `metrics` | Where time and tokens went: a day, a range, or one item, measured from session transcripts | Planning the day: `routine` |
 | `estimate` | Someone needs a date for an item: ready and in production, from the team's history | Committing to a date: that is the user's, through `comms` |
 | `help` | Another team asked for help and needs an answer they can act on | Your own failure with no requester: `investigate` |
+| `drift` | Docs may be stale after changes reached production; check them against those commits | Writing a new doc: `write` |
 | `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status |
 
 When a mode ends, name the mode that usually comes next and stop. Start it only when the user says so.
@@ -116,6 +117,7 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
   `path:line@sha`; `lock` is the hook in `templates/agents/investigator.md` that holds that subagent to it.
 - `scripts/metrics.py`: the user's clock, time and tokens per item, and rework, read from session transcripts.
 - `scripts/estimate.py`: p50 and p85 dates for ready and in production, from a delivery history, in working days.
+- `scripts/drift.py`: which docs the commits that reached production touched, by each doc's Source of truth globs.
 - `scripts/watch.py`: a rollout watch's plan, round colours from thresholds, the next round's time, and the close
   check.
 - `scripts/comms.py`: circles of places, the review sample, the decision log, and `guard`, a PreToolUse hook on

@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Find docs that may have gone stale: match commits that reached the deployed ref against the code paths each doc
+says it depends on. Matching only; the agent writes the proposed edits.
+
+Docs: every *.md under the dirs in drift.docs. A doc declares its sources in a section headed `## Source of truth`,
+one bullet per glob, optionally scoped to a repo from deployed.repos:
+  - `app/retry/**`          any listed repo
+  - api: `app/retry/**`     only the repo named api
+Globs use fnmatch: `*` also crosses `/`. A doc without that section is linked weakly: only when its file name
+(before the first dot) appears as a word in a commit subject.
+
+Commits: those reachable from each repo's deployed ref (deployed.py's settings) since the start date, merges left
+out. Usage:
+  drift.py [--since YYYY-MM-DD | --days N] [--repo NAME ...]
+Prints JSON: docs with the commits that touch them, commits that touch no doc (undocumented), and docs without a
+Source of truth section.
+"""
+
+import argparse
+from datetime import date, timedelta
+from fnmatch import fnmatchcase
+import importlib.util
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+HEADING = re.compile(r"^##\s+source of truth\s*$", re.IGNORECASE)
+BULLET = re.compile(r"^\s*[-*]\s+(?:([A-Za-z0-9._-]+):\s*)?`?([^`\s]+)`?\s*$")
+
+
+def load_sibling(name: str):
+    spec = importlib.util.spec_from_file_location(f"jsmd_{name}", Path(__file__).with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def sources_of(text: str) -> list[tuple[str | None, str]] | None:
+    """Return (repo or None, glob) per bullet of the Source of truth section, or None when there is no section."""
+    lines, found, inside = text.splitlines(), None, False
+    for line in lines:
+        if HEADING.match(line.strip()):
+            found, inside = [], True
+            continue
+        if inside and line.startswith("#"):
+            inside = False
+        if inside:
+            match = BULLET.match(line)
+            if match:
+                found.append((match.group(1), match.group(2)))
+    return found
+
+
+def read_docs(dirs: list[str]) -> list[dict]:
+    docs = []
+    for folder in dirs:
+        root = Path(folder).expanduser()
+        if not root.is_dir():
+            raise RuntimeError(f"docs dir not found: {root}")
+        for path in sorted(root.rglob("*.md")):
+            sources = sources_of(path.read_text(encoding="utf-8", errors="replace"))
+            docs.append({"doc": str(path), "stem": path.name.split(".")[0].lower(), "sources": sources})
+    return docs
+
+
+def commits(deployed, repo: dict, settings: dict, since: date) -> tuple[dict, list[dict]]:
+    head = deployed.resolve(repo, settings)
+    out = deployed.git(repo["path"], "log", "--no-merges", f"--since={since.isoformat()}", "--name-only",
+                       "--date=short", "--format=%x1e%h%x1f%ad%x1f%s", head["sha"])
+    found = []
+    for block in out.split("\x1e")[1:]:
+        header, _, files = block.partition("\n")
+        sha, day, subject = header.split("\x1f", 2)
+        found.append({"repo": repo["name"], "sha": sha, "date": day, "subject": subject,
+                      "files": [f for f in files.splitlines() if f.strip()]})
+    return head, found
+
+
+def matches(doc: dict, commit: dict) -> list[str]:
+    if doc["sources"] is None:
+        return []
+    return [f for f in commit["files"]
+            if any((scope in (None, commit["repo"])) and fnmatchcase(f, glob) for scope, glob in doc["sources"])]
+
+
+def weak(doc: dict, commit: dict) -> bool:
+    return doc["sources"] is None and re.search(rf"(?<!\w){re.escape(doc['stem'])}(?!\w)", commit["subject"],
+                                                 re.IGNORECASE) is not None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--config", type=Path, help="settings file (default: config.py's path)")
+    parser.add_argument("--since", type=date.fromisoformat, help="first day to include")
+    parser.add_argument("--days", type=int, help="days back from today (default: drift.days, else 7)")
+    parser.add_argument("--repo", action="append", default=[], help="only these repos (default: every one)")
+    args = parser.parse_args(argv)
+
+    deployed = load_sibling("deployed")
+    try:
+        cfg_all = deployed.deployed_settings(args.config)
+        config = load_sibling("config")
+        data, _ = config.load((args.config or config.default_path()).expanduser())
+        drift = (data or {}).get("drift", {})
+        if not drift.get("docs"):
+            raise RuntimeError("no docs: set drift.docs to the folders holding the docs")
+        since = args.since or date.today() - timedelta(days=args.days or drift.get("days", 7))
+        names = args.repo or [e.get("name") or Path(e["path"]).name for e in cfg_all.get("repos", [])]
+        if not names:
+            raise RuntimeError("no repos: list them under deployed.repos")
+        docs = read_docs(drift["docs"])
+        heads, every = [], []
+        for name in names:
+            head, found = commits(deployed, deployed.find_repo(name, cfg_all), cfg_all, since)
+            heads.append({"repo": head["repo"], "ref": head["ref"], "sha": head["short"], "commits": len(found)})
+            every += found
+        touched, covered = [], set()
+        for doc in docs:
+            hits = []
+            for commit in every:
+                files = matches(doc, commit)
+                if files:
+                    covered.add((commit["repo"], commit["sha"]))
+                    hits.append({**{k: commit[k] for k in ("repo", "sha", "date", "subject")}, "files": files})
+                elif weak(doc, commit):
+                    hits.append({**{k: commit[k] for k in ("repo", "sha", "date", "subject")}, "files": []})
+            if hits:
+                touched.append({"doc": doc["doc"], "link": "weak" if doc["sources"] is None else "strong",
+                                "commits": hits})
+        result = {
+            "since": since.isoformat(),
+            "repos": heads,
+            "docs": touched,
+            "undocumented": [c for c in every if (c["repo"], c["sha"]) not in covered and c["files"]],
+            "no_source_of_truth": [d["doc"] for d in docs if d["sources"] is None],
+        }
+    except Exception as error:  # deployed.py raises its own Refused class
+        if type(error).__name__ not in ("Refused", "RuntimeError", "TimeoutExpired") and not isinstance(error, OSError):
+            raise
+        print(f"refused: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

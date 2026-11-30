@@ -49,6 +49,7 @@
     "critical": {"model": "model-large", "effort": "high", "notes": ["turn on the harness's deep-review flag"]}
   },
   "help": {"source": "tracker", "query": "label = help AND status != Done"},
+  "drift": {"docs": ["~/code/api/docs"], "days": 7},
   "extensions": [
     {"dir": "~/code/work-jsmd", "only_in": ["~/code/work"]}
   ],

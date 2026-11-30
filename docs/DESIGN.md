@@ -103,5 +103,9 @@ the review level each change should get. It sits outside `skills/jsmd/`, so it n
 - `estimate.py` dates an item from the team's delivery history: p50 and p85 working days to ready and to
   production, over items of the same size and type, falling back to looser matches when fewer than eight fit.
   Below eight rows in all it refuses: a date measured from a handful of items looks precise and is not.
+- `drift.py` matches the commits that reached each repo's deployed ref against the globs each doc lists under
+  `## Source of truth`. The matching is deterministic, so the same week gives the same list; only the proposed
+  wording goes through the model, and the user accepts each edit. A doc without that section links only by its
+  name in a commit subject, and is reported as weak.
 - `find_quote.py` finds a quote verbatim, computing line numbers on the original text (notebooklm-lite stored
   offsets taken before `.strip()`), and refuses when the quote is missing, ambiguous, or too short.
