@@ -11,9 +11,10 @@ Usage:
   run.py judge [IDS ...]               grade cases whose transcripts exist
   run.py report                        totals per file and every failed skill check
 
-Options (before the command): --out DIR (default $TMPDIR/jsmd-evals), --tag T (names this run; judge and report
-read the same tag), --arms skill,base, --jobs N (default 6), --model M (default sonnet), --judge-model M (default
-opus), --bundled (keep bundled skills, to test routing against them).
+Options (before the command): --out DIR (default $TMPDIR/jsmd-evals); --tag T names this run and its base repo,
+so runs with different tags can go in parallel, and judge and report read the same tag; --arms skill,base;
+--jobs N (default 6); --model M (default sonnet); --judge-model M (default opus); --bundled keeps bundled skills,
+to test routing against them.
 
 Case fields beyond prompt/expect/setup (see evals/README.md): `fixture` names a setup below, `context` and `append`
 are text sent before and after the prompt to both arms, `followups` are later user turns sent with --resume.
@@ -288,8 +289,46 @@ def build(base: Path, today: date) -> None:
 
 
 # ------------------------------------------------------------------------------------------------ per case
-def settings(case_dir: Path, repo: Path, extra: dict) -> Path:
+TRACKER = {
+    "ABC-123": {"title": "Checkout slow after gateway retry change", "status": "In Progress", "assignee": "Dev One",
+                "due": None, "description": "Since the retry delay went from 2s to 5s, checkout p95 rose from 1.8s to "
+                "6.2s on gateway 503s. Decide whether to keep 5s.",
+                "links": ["docs/retry.md", "commit: Raise retry delay to 5s to ease gateway load"],
+                "comments": [
+                    {"by": "Dev Two", "at": "{d2} 16:10", "text": "Decision: keep 5s for now, gateway team asked for it."},
+                    {"by": "QA Lead", "at": "{d1} 11:30", "text": "Staging still waits 2s between retries, so the "
+                     "numbers above are not from staging."}]},
+    "ABC-160": {"title": "Roll out checkout_v2 to 100%", "status": "Done", "assignee": "Dev Two", "due": None,
+                "description": "Flag checkout_v2 on for everyone.", "links": [], "comments": []},
+    "ABC-201": {"title": "Tax engine switch", "status": "To Do", "assignee": None, "due": "{d10}",
+                "description": "Turn on new_tax_engine after finance signs off.", "links": [], "comments": []},
+}
+TRACKER_CLI = """import json, sys
+items = json.loads({items!r})
+if sys.argv[1:2] == ["mine"]:
+    for k, v in items.items():
+        if v["assignee"] == "Dev One" and v["status"] != "Done":
+            print(k, v["status"], v["title"], sep="  ")
+elif sys.argv[1:2] == ["show"] and len(sys.argv) > 2 and sys.argv[2].upper() in items:
+    print(json.dumps({{"id": sys.argv[2].upper(), **items[sys.argv[2].upper()]}}, indent=1))
+else:
+    sys.exit("usage: tracker.py mine | show ID")
+"""
+
+
+def tracker(case_dir: Path, today: date) -> Path:
+    days = {"{d1}": workdays_back(today, 1), "{d2}": workdays_back(today, 2), "{d10}": today + timedelta(days=10)}
+    text = json.dumps(TRACKER)
+    for mark, day in days.items():
+        text = text.replace(mark, day.isoformat())
+    path = case_dir / "tracker.py"
+    path.write_text(TRACKER_CLI.format(items=text))
+    return path
+
+
+def settings(case_dir: Path, repo: Path, extra: dict, today: date) -> Path:
     rout = case_dir / "routine"
+    cli = f"{sys.executable} {tracker(case_dir, today)}"
     write(rout / "todo.md", """
         # todo
 
@@ -314,7 +353,9 @@ def settings(case_dir: Path, repo: Path, extra: dict) -> Path:
                              {"match": "D*", "circle": "me"}]},
         "routine": {
             "dir": str(rout), "repos": [str(repo)],
-            "sources": [{"name": "github", "kind": "gh", "note": "Ids like owner/repo#123."},
+            "sources": [{"name": "tracker", "kind": "command", "command": f"{cli} mine",
+                         "note": f"Ids like ABC-123. One item with comments and links: `{cli} show <id>`."},
+                        {"name": "github", "kind": "gh", "note": "Ids like owner/repo#123."},
                         {"name": "work-board", "kind": "paste", "note": "Paste today's items or say 'none today'."},
                         {"name": "calendar", "kind": "calendar", "server": "calendar connector, list today's events"}],
             "calendar": {"workdays": ["mon", "tue", "wed", "thu", "fri"]},
@@ -434,13 +475,13 @@ def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, 
     if case_dir.exists():
         shutil.rmtree(case_dir)
     case_dir.mkdir(parents=True)
-    base = Path(args.out) / "base"
+    base = Path(args.out) / f"base{args.tag}"
     shutil.copytree(base / "shop", case_dir / "shop", symlinks=True)
     shutil.copytree(base / "origin.git", case_dir / "origin.git")
     repo = case_dir / "shop"
     sh(f"git remote set-url origin {case_dir / 'origin.git'} && git fetch -q origin", repo)
     extra, env = fixture(case.get("fixture"), case_dir, repo, today)
-    cfg = settings(case_dir, repo, extra)
+    cfg = settings(case_dir, repo, extra, today)
     env = {"XDG_STATE_HOME": str(case_dir / "state"), **env, "JSMD_CONFIG": str(cfg)}
     if arm == "skill":
         (repo / ".claude/skills").mkdir(parents=True)
@@ -599,7 +640,7 @@ def main() -> int:
             print(c["id"], c.get("fixture", "-"), c["prompt"][:80])
     elif args.command == "run":
         Path(args.out).mkdir(parents=True, exist_ok=True)
-        build(Path(args.out) / "base", today)
+        build(Path(args.out) / f"base{args.tag}", today)
         jobs = [(c, arm) for c in cases for arm in args.arms.split(",")]
         with ThreadPoolExecutor(args.jobs) as pool:
             for line in pool.map(lambda job: run_one(*job, args, today), jobs):

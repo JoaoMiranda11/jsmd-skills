@@ -9,7 +9,7 @@ Brief <id> · <title> · read <YYYY-MM-DD HH:MM>
 Ask:        <what is asked> · asked by <who> · due <date or none> · <source @ time>
 State:      tracker <status> · PRs <link: state, checks, reviews> · todo <state from todo.py> · <source @ time>
 Decisions:  <decision> · <where it was made @ time>
-Open:       <question> · (to confirm: <who can answer>)
+Open:       <question> · raised in <source @ time> · (to confirm: <who can answer>)
 People:     owner <who> · reviewer <who> · waiting on <who> · each with <source>
 Timeline:   <YYYY-MM-DD> <event> · <source>        (5 to 8 lines, newest last)
 Conflicts:  <source A> says <X>; <source B> says <Y>

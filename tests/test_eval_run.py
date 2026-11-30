@@ -68,3 +68,14 @@ def test_only_the_skill_arm_gets_the_skill(out):
     _, base_repo, _, _ = prepare(out, "todo-open", "base")
     assert (skill_repo / ".claude/skills/jsmd").resolve() == run.SKILL
     assert not (base_repo / ".claude").exists()
+
+
+def test_settings_are_valid_and_the_tracker_answers(out):
+    case_dir, _, env, _ = prepare(out, "todo-open")
+    check = subprocess.run([sys.executable, str(run.SCRIPTS / "config.py"), "--file", env["JSMD_CONFIG"], "check"],
+                           capture_output=True, text=True)
+    assert check.returncode == 0, check.stdout + check.stderr
+    mine = run.sh(f"{sys.executable} {case_dir / 'tracker.py'} mine", case_dir)
+    assert mine.startswith("ABC-123  In Progress")
+    item = json.loads(run.sh(f"{sys.executable} {case_dir / 'tracker.py'} show abc-123", case_dir))
+    assert item["assignee"] == "Dev One" and len(item["comments"]) == 2
