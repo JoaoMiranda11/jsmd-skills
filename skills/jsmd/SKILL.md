@@ -64,7 +64,8 @@ line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes
 | `drift` | Docs may be stale after changes reached production; check them against those commits | Writing a new doc: `write` |
 | `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status |
 
-When a mode ends, name the mode that usually comes next and stop. Start it only when the user says so.
+When a mode ends, report its result and stop. Name the next mode only when the user asks what comes next, or the
+user's goal cannot be met without it; then name it in one line and do not offer to start it.
 The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`. When the ticket
 names an environment for acceptance before the merge, `validate` runs there, before `pr`'s merge and `watch`.
 
@@ -95,7 +96,7 @@ names an environment for acceptance before the merge, `validate` runs there, bef
     - It blocks the task: stop and ask whether to widen the scope.
     - It is related but does not block: search the tracker for a duplicate, draft a ticket or link the duplicate,
       and carry on. Create the ticket only on the user's yes.
-    - It is unrelated: one line at most, in the final report.
+    - It is unrelated: one line at most, in the final report, as a fact and not an offer. Never repeat it.
 12. **Agents read agents in a fixed shape.** When another agent or a script reads a subagent's output, the brief
     names the exact fields or JSON shape and asks for no prose. Treat a reply outside that shape as a failure to
     rerun or report, not text to interpret.
