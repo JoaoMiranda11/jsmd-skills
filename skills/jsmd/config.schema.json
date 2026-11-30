@@ -196,6 +196,37 @@
         "critical": {"$ref": "#/$defs/run"}
       }
     },
+    "git": {
+      "description": "Git habits for `implement` and any mode that branches or commits: base branch, worktrees, branch names, commit messages. Set with `/jsmd config git`. A convention written in the repo itself (AGENTS.md, CONTRIBUTING) wins over these.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "base": {"$ref": "#/$defs/git_base"},
+        "worktree": {"$ref": "#/$defs/git_worktree"},
+        "branch": {"$ref": "#/$defs/git_branch"},
+        "commit": {"$ref": "#/$defs/git_commit"},
+        "overrides": {
+          "description": "Habits that apply only under some directories, merged over the ones above in order; a later match wins. `config.py git` prints the result for the current directory.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["only_in"],
+            "properties": {
+              "only_in": {
+                "description": "Path prefixes where this override applies. '~' is expanded.",
+                "type": "array",
+                "items": {"type": "string", "minLength": 1}
+              },
+              "base": {"$ref": "#/$defs/git_base"},
+              "worktree": {"$ref": "#/$defs/git_worktree"},
+              "branch": {"$ref": "#/$defs/git_branch"},
+              "commit": {"$ref": "#/$defs/git_commit"}
+            }
+          }
+        }
+      }
+    },
     "help": {
       "description": "Where `/jsmd help queue` finds open requests from other teams.",
       "type": "object",
@@ -333,6 +364,67 @@
         "model": {"description": "Model id as the harness names it.", "type": "string", "minLength": 1},
         "effort": {"description": "Reasoning effort as the harness names it, such as low, medium, high.", "type": "string", "minLength": 1},
         "notes": {"description": "Harness flags or advice to show with the recommendation.", "type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "git_base": {
+      "description": "Branch that new work branches start from, such as develop. Absent: the remote's default branch.",
+      "type": "string",
+      "minLength": 1
+    },
+    "git_worktree": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "use": {
+          "description": "always: every branch gets its own worktree. parallel: only when agents run side by side (`implement graph`). never: work in the current checkout and ask before any parallel run.",
+          "enum": ["always", "parallel", "never"]
+        },
+        "dir": {
+          "description": "Where worktrees go, relative to the repo root unless absolute; {repo} is the repo folder name, {branch} the branch with '/' turned into '-'. Absent: ../{repo}-worktrees/{branch}.",
+          "type": "string",
+          "pattern": "\\{branch\\}"
+        }
+      }
+    },
+    "git_branch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pattern"],
+      "properties": {
+        "pattern": {
+          "description": "Branch name with placeholders: {type} (the work type, mapped through `types`), {id} (ticket id, kept as written), {slug} (title in lowercase ASCII, words joined by '-'). A placeholder with no value is dropped with its separator. Example: {type}/{id}-{slug}.",
+          "type": "string",
+          "pattern": "\\{(slug|id)\\}"
+        },
+        "types": {
+          "description": "Prefix for each work type, such as {\"feature\": \"feat\", \"bugfix\": \"fix\"}. When set, a type not listed here is refused. Absent: the type is used as written.",
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-z][a-z0-9-]*$"},
+          "additionalProperties": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$"}
+        },
+        "slug_words": {
+          "description": "Most words of the title kept in {slug}. Absent: 5.",
+          "type": "integer"
+        }
+      }
+    },
+    "git_commit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "style": {
+          "description": "conventional: 'type(scope): summary'. plain: an imperative sentence with no prefix.",
+          "enum": ["conventional", "plain"]
+        },
+        "id": {
+          "description": "Where the ticket id goes: summary (at its start, or after the conventional prefix), trailer (a 'Refs: <id>' line), or none.",
+          "enum": ["summary", "trailer", "none"]
+        },
+        "language": {
+          "description": "Language of commit messages, as a BCP 47 tag. Absent: the language of the repo's recent commits.",
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+        }
       }
     },
     "extension": {

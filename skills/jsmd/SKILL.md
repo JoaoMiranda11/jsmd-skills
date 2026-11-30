@@ -8,7 +8,7 @@ description: >-
   close. Load it yourself with no argument; a mode argument comes only from the user typing /jsmd <mode>. Modes:
   grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, focus, comms, write,
   cite, memory, quiet, guide, investigate, routine, todo, brief, minutes, watch, metrics, estimate, help, drift,
-  validate.
+  validate, config.
 ---
 
 # jsmd
@@ -63,6 +63,7 @@ line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes
 | `help` | Another team asked for help and needs an answer they can act on | Your own failure with no requester: `investigate` |
 | `drift` | Docs may be stale after changes reached production; check them against those commits | Writing a new doc: `write` |
 | `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status |
+| `config` | Set or change personal settings: worktrees, branch names, commit style, reply, dispatch | Learning how the user writes: `comms learn` |
 
 When a mode ends, report its result and stop. Name the next mode only when the user asks what comes next, or the
 user's goal cannot be met without it; then name it in one line and do not offer to start it.
@@ -131,8 +132,9 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 - `scripts/comms.py`: circles of places, the review sample, the decision log, and `guard`, a PreToolUse hook on
   the tools that send or draft messages.
 - `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
-  (`get routine`), prints the always-on reply settings for the session-start hook (`session`), and prints the
-  extension modes and rules active here (`modes`).
+  (`get routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here
+  and the branch name they give (`git`, `branch`), prints the always-on reply settings for the session-start hook
+  (`session`), and prints the extension modes and rules active here (`modes`).
 - `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
 - `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.
 

@@ -21,7 +21,8 @@ ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.codex/skills/jsmd    # Codex
 
 Personal settings live in one JSON file, `~/.config/jsmd/config.json` (or under `$XDG_CONFIG_HOME`), outside every
 repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describes it, and
-[`templates/config.example.json`](skills/jsmd/templates/config.example.json) shows every section:
+[`templates/config.example.json`](skills/jsmd/templates/config.example.json) shows every section.
+`/jsmd config` fills it with you, one question at a time, and writes only what validates:
 
 | Section | Used by | Holds |
 |---|---|---|
@@ -34,6 +35,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `memory` | `memory` | where notes live: `.memory/` files (default) or an ai-memory server, with its URL, workspace and project |
 | `help` | `help` | the source and query that list open help requests |
 | `dispatch` | `implement`, `routine start` | recommended model and effort per risk class; the agent still asks every time |
+| `git` | `implement` | base branch, worktrees (`always`, `parallel`, `never`), branch name pattern, commit style; per-folder overrides |
 | `estimate` | `estimate` | where the team's delivery history comes from: a file or a command |
 | `metrics` | `metrics`, `routine end` | idle gap, item id pattern, projects counted, prices per model |
 | `routine` | `routine`, `todo` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo table |
@@ -42,6 +44,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 ```bash
 python3 ~/.claude/skills/jsmd/scripts/config.py check     # validate
 python3 ~/.claude/skills/jsmd/scripts/config.py session   # what every session starts with
+python3 ~/.claude/skills/jsmd/scripts/config.py branch --type feature --id ABC-1 --title "Add login"   # name it would use
 ```
 
 Skills load only when invoked, so `reply` needs a session-start hook to apply from the first turn. Claude Code
@@ -87,6 +90,7 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd comms learn    learn how I write from my commits and PRs
 /jsmd comms retro    what I approved, edited, or refused, and what to change
 /jsmd focus always   action-first replies in every session
+/jsmd config git     set worktrees, branch names, and commit style, one question at a time
 /jsmd cite           answer with quotes I can check
 /jsmd guide          write an onboarding guide for this repo
 /jsmd routine start  plan today from trackers, PRs, calendar and yesterday's notes
@@ -110,6 +114,7 @@ Name a mode, or describe the task and let the agent pick one:
 | Move and remember | `handoff`, `memory`, `routine` (start and end the day), `todo` (personal priorities and item state), `minutes` |
 | Learn and read | `teach`, `guide`, `explain` |
 | Talk | `focus`, `comms`, `help` |
+| Set up | `config` |
 | Evidence | `cite`, `investigate`, `quiet`, `brief`, `watch` |
 
 The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`: an item closes

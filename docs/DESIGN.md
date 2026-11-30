@@ -24,7 +24,9 @@ agent reads only when it runs that mode.
 
 Everything personal sits in one JSON file outside the repos, checked by `config.py` against
 `config.schema.json` (stdlib only, so the validator covers just the keywords the schema uses; a test keeps the two
-in step). A mode reads only its section: `routine` reads `routine`, `comms` reads `voice` and `audiences`.
+in step). A mode reads only its section: `routine` reads `routine`, `comms` reads `voice` and `audiences`,
+`implement` reads `git`. The `config` mode writes through `config.py set`, which refuses any change that would
+leave the file invalid, so a typo in a hand-edited key cannot switch every setting off at the next session start.
 
 `reply` is the one section that must act before any mode runs, and a skill's body loads only when invoked. So a
 session-start hook runs `config.py session`, which prints the reply settings and, when `focus` is on, the Steps and
