@@ -10,7 +10,9 @@ bullet per glob, optionally scoped to a repo from deployed.repos:
   - api: `app/retry/**`     only the repo named api
 To keep the section off a rendered page, put it in a comment, each marker on its own line: `<!--` and `-->` in .md,
 `{/*` and `*/}` in .mdx. The section ends at the comment's close. In .mdx no glob may contain `*/`.
-Globs use fnmatch: `*` also crosses `/`. A doc without that section is linked weakly: only when its file name
+Globs use fnmatch: `*` also crosses `/`, and `**/` may also match no folder (`app/**/x.py` matches app/x.py).
+A section with no bullets is deliberate: the doc has no code source, so no commit links to it and it is not
+reported as missing one. A doc without that section is linked weakly: only when its file name
 (before the first dot) appears as a word in a commit subject.
 
 Commits: those reachable from each repo's deployed ref (deployed.py's settings) since the start date, merges left
@@ -24,6 +26,7 @@ import argparse
 from datetime import date, timedelta
 from fnmatch import fnmatchcase
 import importlib.util
+from itertools import product
 import json
 from pathlib import Path
 import re
@@ -96,11 +99,21 @@ def commits(deployed, repo: dict, settings: dict, since: date) -> tuple[dict, li
     return head, found
 
 
+def glob_match(path: str, glob: str) -> bool:
+    """fnmatch, except that each `**/` may also match no folder at all, as in .gitignore."""
+    parts = glob.split("**/")
+    for keep in product((True, False), repeat=len(parts) - 1):
+        candidate = parts[0] + "".join(("**/" if k else "") + part for k, part in zip(keep, parts[1:]))
+        if fnmatchcase(path, candidate):
+            return True
+    return False
+
+
 def matches(doc: dict, commit: dict) -> list[str]:
     if doc["sources"] is None:
         return []
     return [f for f in commit["files"]
-            if any((scope in (None, commit["repo"])) and fnmatchcase(f, glob) for scope, glob in doc["sources"])]
+            if any((scope in (None, commit["repo"])) and glob_match(f, glob) for scope, glob in doc["sources"])]
 
 
 def weak(doc: dict, commit: dict) -> bool:

@@ -27,6 +27,8 @@ commits touched what a doc depends on, the stale passage, and the new text. Run 
    - On a page that gets rendered, wrap the section in a comment so readers never see it: `<!--` / `-->` in .md,
      `{/*` / `*/}` in .mdx, each marker on its own line. In .mdx, write globs without `*/`; `*` already crosses
      folders.
+   - A doc with no code behind it (a manual list, a diagram of another team's system): add the heading with no
+     bullets, so later runs stop asking.
 
 ## Stop when
 
