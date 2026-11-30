@@ -9,6 +9,7 @@ Produce an answer where every claim has an openable source, or state not found.
    - exact short quote
    - the sub-question it serves
 4. Locate every quote verbatim with scripts/find_quote.py in the source it is attributed to.
+   - For deployed code, locate it with `scripts/deployed.py grep <repo> -F '<quote>'` instead (shared rule 3).
    - Do not use a fuzzy best match.
    - If not found, search again or drop the claim.
 5. Score each evidence item 0–10 for relevance to its sub-question.

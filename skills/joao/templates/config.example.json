@@ -32,6 +32,10 @@
       "mcp__mail__create_draft": {"kind": "draft", "place": "to"}
     }}
   },
+  "deployed": {
+    "repos": [{"path": "~/code/api", "ref": "origin/main"}, {"path": "~/code/web", "ref": "origin/release", "name": "web"}],
+    "remotes": ["git@git.example.com:*"]
+  },
   "extensions": [
     {"dir": "~/code/work-joao", "only_in": ["~/code/work"]}
   ],

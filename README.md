@@ -28,6 +28,7 @@ repo. [`skills/joao/config.schema.json`](skills/joao/config.schema.json) describ
 | `reply` | every session | `focus` on or off, reply language, extra rules on how to talk to you |
 | `voice` | `comms` | how you write, learned by `/joao comms learn` |
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
+| `deployed` | `investigate`, `cite`, rule 3 | each repo's local clone and deployed ref, and the remotes allowed |
 | `comms` | `comms` | the circle of each place (`me`, `team`, `org`, `external`), review rate, log, internal terms, guarded tools |
 | `routine` | `routine`, `todo` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo table |
 | `extensions` | the router | folders with your own modes and rules, active everywhere or only under `only_in` |
@@ -58,6 +59,10 @@ when the text holds an e-mail address, a long number, or an internal term bound 
 ```
 
 The guard is not tested under Codex yet.
+
+To hold an investigating subagent to deployed code, copy `skills/joao/templates/agents/investigator.md` into
+`~/.claude/agents/`. It gets only Bash, and its own hook (`deployed.py lock`) lets through only `deployed.py`'s read
+commands. Without it, `investigate` reads through `deployed.py` itself, with no mechanical lock.
 
 ## Use
 
@@ -93,7 +98,7 @@ Name a mode, or describe the task and let the agent pick one:
 | Evidence | `cite`, `investigate`, `quiet`, `brief` |
 
 `skills/joao/SKILL.md` routes to one file per mode in `skills/joao/modes/` and holds the rules every mode shares.
-The five scripts in `skills/joao/scripts/` need only Python 3.10+.
+The six scripts in `skills/joao/scripts/` need only Python 3.10+ (and `git` for `deployed.py`).
 
 ## Extensions
 

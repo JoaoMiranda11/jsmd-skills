@@ -13,6 +13,10 @@ Produce the cause of a failure with evidence, a mitigation, and a fix plan.
    - Check cache TTLs and config frozen in a session.
 6. Check each hypothesis.
    - Run the discriminating observation.
+   - For code in production, read it through `scripts/deployed.py` (shared rule 3).
+   - Phrase code checks as closed questions. With more than three, or on the user's yes, hand up to four to the
+     `investigator` subagent when it is installed (`templates/agents/investigator.md`); otherwise run
+     `deployed.py` yourself. Its JSON evidence goes into the record as given.
    - Record the result for each.
 7. Reproduce in the cheapest place that shows the bug.
    - Order: unit test, local, staging.

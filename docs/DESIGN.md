@@ -81,5 +81,9 @@ the review level each change should get. It sits outside `skills/joao/`, so it n
   text. Its `guard` command is a PreToolUse hook: it denies unclassified places, asks before any direct send, and
   asks on sensitive-looking content, naming the kind of data without quoting it. On its own error it asks; it
   never lets a call through silently.
+- `deployed.py` makes shared rule 3 mechanical: it reads only at the sha of each repo's deployed ref and prints
+  every line as `path:line@sha`. Its `lock` command is a hook declared inside the investigator subagent's own
+  definition, so it applies only while that subagent runs: with Bash as its only tool and every command but
+  `deployed.py`'s reads denied (no pipes, chains, redirects, or substitution), it cannot reach the working tree.
 - `find_quote.py` finds a quote verbatim, computing line numbers on the original text (notebooklm-lite stored
   offsets taken before `.strip()`), and refuses when the quote is missing, ambiguous, or too short.

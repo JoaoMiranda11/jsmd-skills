@@ -62,8 +62,9 @@ The main chain is `grill → spec → tickets → implement → review → pr �
    Locate quotes with `scripts/find_quote.py`; a quote it cannot find is not a quote.
 2. **Code beats docs.** When a doc, ADR, wiki page, or AGENTS.md disagrees with the code, follow the code and
    report the drift as "`doc` says X, `code` does Y", with both locations.
-3. **Read the ref that runs.** For behaviour in production, read the deployed branch (`git show <ref>:<path>`),
-   not the working tree. Say which ref you read.
+3. **Read the ref that runs.** For behaviour in production, read the deployed branch, not the working tree. For a
+   repo under `deployed` in the settings, read through `scripts/deployed.py`; otherwise `git show <ref>:<path>`.
+   Say which ref and sha you read.
 4. **Done means verified.** Report done only after running the check and reading its output. A completion marker,
    a cached test run, a skipped suite, or a check you did not see is not evidence.
 5. **Check before you repeat a side effect.** Before retrying a request, payment, migration, message, or deploy
@@ -106,6 +107,8 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
   todo).
 - `scripts/todo.py`: records todo events and prints ages, minutes, working days, nudge steps, and limits as JSON.
+- `scripts/deployed.py`: reads code at the deployed sha only (`ref`, `show`, `grep`, `log`), cited as
+  `path:line@sha`; `lock` is the hook in `templates/agents/investigator.md` that holds that subagent to it.
 - `scripts/comms.py`: circles of places, the review sample, the decision log, and `guard`, a PreToolUse hook on
   the tools that send or draft messages.
 - `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key

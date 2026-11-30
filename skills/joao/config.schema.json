@@ -118,6 +118,31 @@
         }
       }
     },
+    "deployed": {
+      "description": "Repos whose deployed code `deployed.py` reads, at the commit of each repo's deployed ref.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "ref"],
+            "properties": {
+              "path": {"description": "Local clone. '~' is expanded.", "type": "string", "minLength": 1},
+              "ref": {"description": "The ref that is deployed, such as origin/main or a release tag.", "type": "string", "minLength": 1},
+              "name": {"description": "Short name for commands. Default: the path's basename.", "type": "string", "pattern": "^[A-Za-z0-9._-]+$"}
+            }
+          }
+        },
+        "remotes": {
+          "description": "Globs every remote URL of a listed repo must match; others are refused. Absent: no check.",
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        }
+      }
+    },
     "extensions": {
       "description": "Directories that add modes and rules on top of the built-in ones. `config.py modes` prints the ones active in the current directory.",
       "type": "array",

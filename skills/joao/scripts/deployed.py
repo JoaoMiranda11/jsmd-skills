@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Read code only at the commit that is deployed, never the working tree, and cite it as path:line@sha.
+
+Repos and their deployed refs are listed under `deployed` in the settings:
+  "deployed": {"repos": [{"path": "~/code/api", "ref": "origin/master"}], "remotes": ["git@git.example.com:*"]}
+A repo is named by its `name`, else the basename of its path. With `remotes`, every remote URL of the repo must
+match one of the globs, or the repo is refused.
+
+Commands:
+  ref REPO [--fetch]                 the deployed ref and its sha (JSON); --fetch updates the ref first
+  show REPO PATH [--lines A-B]       a file at the deployed sha, each line prefixed path:line@sha
+  grep REPO PATTERN [PATHSPEC ...]   git grep at the deployed sha (-i, -F, -E), as path:line@sha: text
+  log REPO [PATH] [-n N]             commits reachable from the deployed sha, newest first
+  lock                               PreToolUse hook for the investigator subagent: allows only this script's
+                                     read commands as a plain Bash command, denies everything else
+"""
+
+import argparse
+from fnmatch import fnmatchcase
+import importlib.util
+import json
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+READS = {"ref", "show", "grep", "log"}
+MAX_LINES = 200
+
+
+class Refused(Exception):
+    """A request this script will not run; nothing was read."""
+
+
+def deployed_settings(config_file: Path | None) -> dict:
+    spec = importlib.util.spec_from_file_location("joao_config", Path(__file__).with_name("config.py"))
+    config = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(config)
+    path = (config_file or config.default_path()).expanduser()
+    data, errors = config.load(path)
+    if errors:
+        raise Refused(f"settings at {path} are invalid; run config.py check")
+    return (data or {}).get("deployed", {})
+
+
+def git(repo: Path, *args: str, timeout: int = 30) -> str:
+    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8",
+                            errors="replace", timeout=timeout)
+    if result.returncode not in (0, 1) or (result.returncode == 1 and result.stderr.strip()):
+        raise Refused(f"git {args[0]} failed: {result.stderr.strip() or result.returncode}")
+    return result.stdout
+
+
+def find_repo(name: str, settings: dict) -> dict:
+    for entry in settings.get("repos", []):
+        path = Path(entry["path"]).expanduser()
+        if name in (entry.get("name"), path.name, entry["path"], str(path)):
+            return {"name": entry.get("name") or path.name, "path": path, "ref": entry["ref"]}
+    known = ", ".join(e.get("name") or Path(e["path"]).name for e in settings.get("repos", [])) or "none"
+    raise Refused(f"repo {name!r} is not under deployed.repos (known: {known}); add it with its deployed ref")
+
+
+def check_remotes(repo: dict, settings: dict) -> None:
+    globs = settings.get("remotes")
+    if not globs:
+        return
+    names = git(repo["path"], "remote").split()
+    urls = [git(repo["path"], "remote", "get-url", name).strip() for name in names]
+    bad = [url for url in urls if not any(fnmatchcase(url, g) for g in globs)]
+    if not urls or bad:
+        raise Refused(f"{repo['name']}: remote {', '.join(bad) or 'missing'} is outside deployed.remotes")
+
+
+def resolve(repo: dict, settings: dict, fetch: bool = False) -> dict:
+    if not repo["path"].is_dir():
+        raise Refused(f"{repo['path']} does not exist")
+    if subprocess.run(["git", "-C", str(repo["path"]), "rev-parse", "--git-dir"], capture_output=True).returncode:
+        raise Refused(f"{repo['path']} is not a git repository")
+    check_remotes(repo, settings)
+    if fetch:
+        remote, _, branch = repo["ref"].partition("/")
+        if remote in git(repo["path"], "remote").split() and branch:
+            git(repo["path"], "fetch", "--quiet", remote, branch, timeout=120)
+        else:
+            git(repo["path"], "fetch", "--quiet", "--all", "--tags", timeout=120)
+    sha = git(repo["path"], "rev-parse", "--verify", "--quiet", f"{repo['ref']}^{{commit}}").strip()
+    if not sha:
+        raise Refused(f"{repo['name']}: ref {repo['ref']} does not exist here; try --fetch")
+    return {"repo": repo["name"], "path": str(repo["path"]), "ref": repo["ref"], "sha": sha, "short": sha[:9]}
+
+
+def capped(lines: list[str]) -> str:
+    if len(lines) > MAX_LINES:
+        lines = lines[:MAX_LINES] + [f"... {len(lines) - MAX_LINES} more lines cut; narrow the request"]
+    return "\n".join(lines)
+
+
+def show(repo: dict, head: dict, path: str, span: str | None) -> str:
+    kind = subprocess.run(["git", "-C", str(repo["path"]), "cat-file", "-t", f"{head['sha']}:{path}"],
+                          capture_output=True, encoding="utf-8").stdout.strip()
+    if kind != "blob":
+        raise Refused(f"{path} is not a file at {head['short']}" + (f" (it is a {kind})" if kind else ""))
+    text = git(repo["path"], "show", f"{head['sha']}:{path}")
+    lines = text.splitlines()
+    first, last = 1, len(lines)
+    if span:
+        try:
+            first, last = (int(n) for n in span.split("-", 1))
+        except ValueError:
+            raise Refused(f"--lines must look like 10-40, got {span!r}") from None
+    return capped([f"{path}:{n}@{head['short']}: {lines[n - 1]}" for n in range(max(first, 1), min(last, len(lines)) + 1)])
+
+
+def grep(repo: dict, head: dict, pattern: str, paths: list[str], flags: list[str]) -> str:
+    out = git(repo["path"], "grep", "-n", "-I", *flags, "-e", pattern, head["sha"], "--", *paths)
+    lines = []
+    for line in out.splitlines():
+        _, path, number, text = line.split(":", 3)
+        lines.append(f"{path}:{number}@{head['short']}: {text}")
+    return capped(lines) if lines else f"not found at {head['short']}"
+
+
+def lock_decision(event: dict) -> tuple[str, str] | None:
+    """Allow only `python3 [-I] <this script> <read command> ...` as one plain command; deny everything else."""
+    if event.get("tool_name") != "Bash":
+        return "deny", "the investigator may only run deployed.py through Bash"
+    command = (event.get("tool_input") or {}).get("command", "")
+    if any(mark in command for mark in ("`", "$(", "${", "\n")):
+        return "deny", "command substitution and multi-line commands are not allowed; run deployed.py alone"
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>()")
+        lexer.whitespace_split = True
+        argv = list(lexer)
+    except ValueError as error:
+        return "deny", f"could not parse the command ({error})"
+    if any(token and set(token) <= set(";&|<>()") for token in argv):
+        return "deny", "pipes, chains, and redirects are not allowed; run deployed.py alone"
+    if argv and Path(argv[0]).name.startswith("python3"):
+        argv = argv[1:]
+        while argv and argv[0].startswith("-") and argv[0] in ("-I", "-E", "-s", "-B"):
+            argv = argv[1:]
+    me = Path(__file__).resolve()
+    if len(argv) >= 2 and Path(argv[0]).expanduser().resolve() == me and argv[1] in READS:
+        return "allow", "deployed.py read command"
+    return "deny", f"only `python3 {me} {'|'.join(sorted(READS))} ...` may run here"
+
+
+def command_lock() -> int:
+    try:
+        decision, reason = lock_decision(json.loads(sys.stdin.read() or "{}"))
+    except Exception as error:  # a lock that fails must stay locked
+        decision, reason = "deny", f"lock error ({error.__class__.__name__}: {error})"
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": decision,
+        "permissionDecisionReason": f"joao deployed lock: {reason}",
+    }}))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--config", type=Path, help="settings file (default: config.py's path)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    ref = commands.add_parser("ref", help="the deployed ref and its sha")
+    ref.add_argument("repo")
+    ref.add_argument("--fetch", action="store_true", help="update the ref from its remote first")
+    show_cmd = commands.add_parser("show", help="a file at the deployed sha")
+    show_cmd.add_argument("repo")
+    show_cmd.add_argument("path")
+    show_cmd.add_argument("--lines", help="line span, such as 10-40")
+    grep_cmd = commands.add_parser("grep", help="git grep at the deployed sha")
+    grep_cmd.add_argument("repo")
+    grep_cmd.add_argument("pattern")
+    grep_cmd.add_argument("paths", nargs="*", help="pathspecs to limit the search")
+    for flag, text in (("-i", "ignore case"), ("-F", "fixed string"), ("-E", "extended regex")):
+        grep_cmd.add_argument(flag, action="store_true", help=text)
+    log = commands.add_parser("log", help="commits reachable from the deployed sha")
+    log.add_argument("repo")
+    log.add_argument("path", nargs="?")
+    log.add_argument("-n", type=int, default=20, help="how many commits (default 20)")
+    commands.add_parser("lock", help="PreToolUse hook for the investigator subagent")
+    args = parser.parse_args(argv)
+
+    if args.command == "lock":
+        return command_lock()
+    try:
+        settings = deployed_settings(args.config)
+        repo = find_repo(args.repo, settings)
+        head = resolve(repo, settings, fetch=getattr(args, "fetch", False))
+        if args.command == "ref":
+            print(json.dumps(head, indent=2))
+        elif args.command == "show":
+            print(show(repo, head, args.path, args.lines))
+        elif args.command == "grep":
+            flags = [f"-{f}" for f in ("i", "F", "E") if getattr(args, f if f == "i" else f.upper(), False)]
+            print(grep(repo, head, args.pattern, args.paths, flags))
+        else:
+            spec = ["--", args.path] if args.path else []
+            out = git(repo["path"], "log", f"-n{args.n}", "--date=short", "--format=%h %ad %an: %s",
+                      head["sha"], *spec)
+            print(f"log at {head['short']} ({head['ref']}):\n{out.rstrip() or 'no commits'}")
+    except (Refused, subprocess.TimeoutExpired) as error:
+        print(f"refused: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
