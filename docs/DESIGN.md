@@ -136,5 +136,7 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
 - `aimem.py` keeps `memory` notes in an ai-memory server when the settings opt in, over its MCP tools, with the
   same ids and rules as `.memory/` files. Rules become server preconditions: `create_only` refuses a duplicate id
   and `expected_page_id` refuses an update over someone else's change. `depends_on` is ai-memory's own
-  `source_files`, and `check` turns a changed dependency into `stale` feedback that its lint lists. With the
-  server down it writes nothing, so notes never split across two stores.
+  `source_files`, and `check` turns a changed dependency into `stale` feedback that its lint lists; a commit
+  missing from the checkout is `unknown` and records nothing. The note and a `jsmd/INDEX.md` line go in one atomic
+  batch, since ai-memory's search ranks and cuts results and cannot list every note. With the server down it
+  writes nothing, so notes never split across two stores.
