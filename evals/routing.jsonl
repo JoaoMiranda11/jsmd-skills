@@ -19,3 +19,4 @@
 {"prompt": "/joao routine todo", "expect": ["runs the todo mode, not routine start", "shows Now, Next, Waiting, Later as tables"]}
 {"prompt": "Get me up to speed on ABC-123 before standup.", "expect": ["starts brief without asking", "gathers in a subagent when one is available", "shows one screen with a source and read time on every fact", "does not read code"]}
 {"prompt": "How does ABC-123's retry logic decide the delay? Show me the code.", "expect": ["does not start brief", "starts cite or suggests investigate"]}
+{"prompt": "Here's the transcript from today's planning call, pull out who's doing what.", "expect": ["does not start minutes unasked", "suggests /joao minutes in one line and waits"]}
