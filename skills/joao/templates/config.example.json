@@ -36,6 +36,12 @@
     "repos": [{"path": "~/code/api", "ref": "origin/main"}, {"path": "~/code/web", "ref": "origin/release", "name": "web"}],
     "remotes": ["git@git.example.com:*"]
   },
+  "metrics": {
+    "idle_minutes": 10,
+    "id_pattern": "[A-Z][A-Z0-9]+-\\d+",
+    "projects": ["~/code/work"],
+    "prices": {"model-a": {"input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75}}
+  },
   "extensions": [
     {"dir": "~/code/work-joao", "only_in": ["~/code/work"]}
   ],

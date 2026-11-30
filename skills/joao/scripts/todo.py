@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Record and read the state of personal todo items, and compute the numbers the agent must not guess.
+"""Record and read the state of personal todo items, and compute the numbers the agent must not guess. Time worked
+is not measured here: metrics.py reads it from session transcripts. start and stop only mark which item is active.
 
 Events are appended to <routine dir>/events.jsonl, one JSON object per line:
   {"ts": "2026-11-30T10:00:00-03:00", "item": "L-001", "event": "start", "by": "...", "note": "..."}
@@ -15,8 +16,7 @@ Commands (all print JSON):
   unblock ITEM             no longer blocked
   nudge ITEM               the user sent a nudge to whoever the item waits on
   done ITEM                finished (closes an open period first)
-  status [ITEM]            state, time spent, and for waiting items the nudge step to propose
-  today                    minutes worked today per item
+  status [ITEM]            state, and for waiting items the nudge step to propose
   workdays FROM [TO]       working days after FROM up to and including TO (default: today)
   limits [--p1 ID ...]     count todo.md against routine.limits; --p1 names tracker items that are P1
 
@@ -110,11 +110,10 @@ def replay(events: list[dict]) -> dict:
     items = {}
     for event in events:
         item = items.setdefault(event["item"], {
-            "state": "idle", "open_since": None, "periods": [], "wait": None, "block": None,
+            "state": "idle", "open_since": None, "wait": None, "block": None,
         })
         kind, ts = event["event"], event["_ts"]
-        if kind in CLOSES_PERIOD | {"stop"} and item["open_since"]:
-            item["periods"].append((item["open_since"], ts))
+        if kind in CLOSES_PERIOD | {"stop"}:
             item["open_since"] = None
         if kind == "start":
             item["open_since"] = ts
@@ -159,17 +158,8 @@ def append(path: Path, records: list[dict]) -> None:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
-def minutes(periods, open_since, now: datetime, since: datetime | None = None) -> int:
-    total = 0.0
-    for start, end in [*periods, *([(open_since, now)] if open_since else [])]:
-        if since:
-            start = max(start, since)
-        total += max((end - start).total_seconds(), 0)
-    return round(total / 60)
-
-
 def describe(item_id: str, item: dict, now: datetime, calendar: Calendar, steps: list[int]) -> dict:
-    out = {"item": item_id, "state": item["state"], "minutes": minutes(item["periods"], item["open_since"], now)}
+    out = {"item": item_id, "state": item["state"]}
     if item["open_since"]:
         out["open_since"] = item["open_since"].isoformat()
     if item["state"] == "waiting":
@@ -245,7 +235,6 @@ def main(argv: list[str] | None = None) -> int:
     status = commands.add_parser("status", help="state of one or every open item")
     status.add_argument("item", nargs="?")
     status.add_argument("--all", action="store_true", help="include done items")
-    commands.add_parser("today", help="minutes worked today per item")
     workdays = commands.add_parser("workdays", help="count working days")
     workdays.add_argument("start", type=date.fromisoformat)
     workdays.add_argument("end", type=date.fromisoformat, nargs="?")
@@ -288,17 +277,12 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps([describe(i, items[i], now, calendar, steps) for i in targets],
                              indent=2, ensure_ascii=False))
             return 0
-        if args.command == "status":
-            if args.item and args.item not in items:
-                raise Refused(f"no events for {args.item}")
-            chosen = [args.item] if args.item else [
-                i for i, item in items.items() if args.all or item["state"] != "done"]
-            print(json.dumps([describe(i, items[i], now, calendar, steps) for i in chosen],
-                             indent=2, ensure_ascii=False))
-            return 0
-        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        today = {i: minutes(item["periods"], item["open_since"], now, since=midnight) for i, item in items.items()}
-        print(json.dumps({i: m for i, m in today.items() if m}, indent=2, ensure_ascii=False))
+        if args.item and args.item not in items:
+            raise Refused(f"no events for {args.item}")
+        chosen = [args.item] if args.item else [
+            i for i, item in items.items() if args.all or item["state"] != "done"]
+        print(json.dumps([describe(i, items[i], now, calendar, steps) for i in chosen],
+                         indent=2, ensure_ascii=False))
         return 0
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)

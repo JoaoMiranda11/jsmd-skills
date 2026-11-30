@@ -143,6 +143,33 @@
         }
       }
     },
+    "metrics": {
+      "description": "Settings for `metrics.py`, which measures time and tokens from Claude Code transcripts.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idle_minutes": {"description": "A gap longer than this between messages is idle. Default 10.", "type": "integer"},
+        "id_pattern": {"description": "Regex for item ids in branches and first messages, case-insensitive. Default [A-Z][A-Z0-9]+-\\d+.", "type": "string", "minLength": 1},
+        "projects": {
+          "description": "Path prefixes a session's cwd must start with to count. Absent: every project.",
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "transcripts": {"description": "Transcripts root. Default ~/.claude/projects.", "type": "string", "minLength": 1},
+        "prices": {
+          "description": "USD per million tokens, keyed by model id. Absent: tokens only, no cost.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "input": {"type": "number"}, "output": {"type": "number"},
+              "cache_read": {"type": "number"}, "cache_write": {"type": "number"}
+            }
+          }
+        }
+      }
+    },
     "extensions": {
       "description": "Directories that add modes and rules on top of the built-in ones. `config.py modes` prints the ones active in the current directory.",
       "type": "array",

@@ -9,8 +9,8 @@ trackers. Run as `/joao todo [verb] [args]`; `/joao routine todo ...` is the sam
    first.
 2. Both files sit in the routine directory. `todo.md` follows `templates/todo.md`. `events.jsonl` is written only
    by `scripts/todo.py`.
-3. Take every age, duration, working-day count, nudge step, and limit from `todo.py` output. Never compute one
-   yourself.
+3. Take every age, working-day count, nudge step, and limit from `todo.py` output, and time worked from
+   `scripts/metrics.py`. Never compute one yourself. `start` and `stop` only mark which item is active.
 4. Map the user's words in any language to a verb: "iniciar" → `start`, "aguardando" → `wait`, "minha vez" →
    `back`, "concluir" → `done`.
 
@@ -26,12 +26,12 @@ trackers. Run as `/joao todo [verb] [args]`; `/joao routine todo ...` is the sam
 ## Verbs
 
 Each verb runs `todo.py <verb>`. When it prints `refused:`, relay the reason and do not retry. A refused `start`
-means a period is already open, not that the call failed.
+means the item is already active, not that the call failed.
 
 | Verb | Runs | Then |
 |---|---|---|
 | `start <item>` | `todo.py start` | Move the item to Now if it is elsewhere; check limits; offer `brief` in one line |
-| `stop [item]` | `todo.py stop`, all open periods without an item | Report the minutes |
+| `stop [item]` | `todo.py stop`, every active item without an item | Nothing else: time comes from `metrics` |
 | `wait <item> <who>` | `todo.py wait --by` | Move it to Waiting |
 | `back <item>` | `todo.py back` | Move it back to Now or Next; ask which |
 | `block <item> <why>` | `todo.py block --note` | Leave it in place, marked blocked in the table |
@@ -73,7 +73,7 @@ The verb's event is written and `todo.md` matches it, or the user has seen the t
 
 ## Pitfalls
 
-- An item missing from `events.jsonl` is idle with no time spent, not an error. `status <item>` refuses it.
+- An item missing from `events.jsonl` is idle, not an error. `status <item>` refuses it.
 - The script records what happened; it does not send anything. Record `nudge` only after the message went out.
 - A wrong event is fixed by a new event, such as `back` after a mistaken `wait`. Never edit `events.jsonl`.
 

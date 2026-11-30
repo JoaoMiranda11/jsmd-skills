@@ -73,7 +73,7 @@ the review level each change should get. It sits outside `skills/joao/`, so it n
 - `quiet_run.py` keeps failures, their context and the tail, and falls back to raw output when compacting would not
   shrink it or would drop a signal line (the never-worse guard, from rtk).
 - `todo.py` keeps item state as append-only events and computes every number the `todo` and `routine` modes show:
-  minutes worked, working days (weekdays and a holidays file kept outside the repo), the nudge step to propose
+  working days (weekdays and a holidays file kept outside the repo), the nudge step to propose
   (one step at a time, never skipping), and limits. It refuses an event that contradicts the state, such as a
   second `start`, so a repeated command does not double-count.
 - `comms.py` holds what `comms` must not judge by eye: the circle of a place (first matching glob in the settings,
@@ -89,5 +89,9 @@ the review level each change should get. It sits outside `skills/joao/`, so it n
   arithmetic, not an impression. A source with no number is `unknown` and counts as yellow, never green. It
   computes the next round's time from the plan, which keeps scheduling one-shot, and checks the end condition on
   close.
+- `metrics.py` measures time from what ran, not from marks the user may forget: consecutive messages of a
+  session within an idle gap form an active period, the clock is their union across sessions, and per-item time
+  sums each session separately. A session's item comes from its branch, then its first message. Nothing is
+  indexed or stored; costs appear only with prices the user sets, since a built-in price table goes stale.
 - `find_quote.py` finds a quote verbatim, computing line numbers on the original text (notebooklm-lite stored
   offsets taken before `.strip()`), and refuses when the quote is missing, ambiguous, or too short.

@@ -40,7 +40,8 @@ here.
 
 ## end
 
-1. Run `scripts/todo.py stop` to close open work periods, then `scripts/todo.py today` for minutes per item.
+1. Run `scripts/todo.py stop` to clear active items, then `scripts/metrics.py day` for the clock and the minutes
+   per item.
 2. Collect what happened today, with evidence: per repo in the config,
    `git log --since=midnight --author="$(git config user.email)" --oneline`, plus PRs opened, merged, or reviewed
    today (`gh search prs --author=@me --updated=">=$(date +%F)"`), tracker transitions where a source exposes them, and the
@@ -49,7 +50,8 @@ here.
    interrupted, or reprioritized, and by what).
 4. List tracker fixes the user should make (the tracker rule). Apply none.
 5. Update `todo.md`: carry-over into Now or Next. For anything now waiting or blocked, run the `todo` verb.
-6. Write the end section: done with minutes, carry-over, blockers, and tomorrow's first action in one line.
+6. Write the end section: the clock, done with minutes, carry-over, blockers, and tomorrow's first action in one
+   line.
 7. Offer a standup text to paste (yesterday, today, blockers) using only tracker ids and the user's own words.
 
 ## Stop when

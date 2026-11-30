@@ -33,12 +33,12 @@ def test_workdays_skip_weekends_and_holidays(todo):
     assert todo("workdays", "2026-12-24", "2026-12-28")[1] == {"workdays": 1}  # Christmas, weekend
 
 
-def test_start_stop_counts_minutes_and_refuses_a_second_start(todo):
+def test_start_stop_and_a_second_start_is_refused(todo):
     assert todo("start", "L-001", at="2026-11-30T09:00:00")[0] == 0
     code, _, err = todo("start", "L-001", at="2026-11-30T09:05:00")
     assert code == 1 and "already started" in err
     code, out, _ = todo("stop", "L-001", at="2026-11-30T10:30:00")
-    assert (code, out[0]["state"], out[0]["minutes"]) == (0, "idle", 90)
+    assert (code, out[0]["state"]) == (0, "idle") and "minutes" not in out[0]
     lines = (todo.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
     assert [json.loads(line)["event"] for line in lines] == ["start", "stop"]
 
@@ -54,7 +54,7 @@ def test_stop_without_item_closes_every_open_period(todo):
 def test_wait_closes_the_open_period(todo):
     todo("start", "L-001", at="2026-11-30T09:00:00")
     code, out, _ = todo("wait", "L-001", "--by", "qa team", at="2026-11-30T09:20:00")
-    assert (code, out[0]["state"], out[0]["minutes"]) == (0, "waiting", 20)
+    assert (code, out[0]["state"]) == (0, "waiting")
     assert "open_since" not in out[0]
 
 
@@ -98,13 +98,6 @@ def test_status_hides_done_items_unless_asked(todo):
     assert [i["item"] for i in todo("status", at="2026-11-30T09:20:00")[1]] == ["L-002"]
     assert len(todo("status", "--all", at="2026-11-30T09:20:00")[1]) == 2
     assert todo("done", "L-001", at="2026-11-30T09:30:00")[0] == 1
-
-
-def test_today_counts_only_minutes_after_midnight(todo):
-    todo("start", "L-001", at="2026-11-29T23:00:00")
-    todo("stop", "L-001", at="2026-11-30T01:00:00")
-    todo("start", "L-002", at="2026-11-30T09:00:00")
-    assert todo("today", at="2026-11-30T09:45:00")[1] == {"L-001": 60, "L-002": 45}
 
 
 def test_bad_event_line_is_refused_with_its_line_number(todo):

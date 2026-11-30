@@ -30,6 +30,7 @@ repo. [`skills/joao/config.schema.json`](skills/joao/config.schema.json) describ
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
 | `deployed` | `investigate`, `cite`, rule 3 | each repo's local clone and deployed ref, and the remotes allowed |
 | `comms` | `comms` | the circle of each place (`me`, `team`, `org`, `external`), review rate, log, internal terms, guarded tools |
+| `metrics` | `metrics`, `routine end` | idle gap, item id pattern, projects counted, prices per model |
 | `routine` | `routine`, `todo` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo table |
 | `extensions` | the router | folders with your own modes and rules, active everywhere or only under `only_in` |
 
@@ -85,6 +86,7 @@ Name a mode, or describe the task and let the agent pick one:
 /joao brief ABC-123  one screen on a task: ask, state, decisions, open questions, people, conflicts
 /joao minutes <doc>  decisions, actions, owners, and open questions from a transcript, each with a timestamp
 /joao watch start <slug>  watch a rollout in rounds, colours from agreed thresholds; never rolls back
+/joao metrics        today's clock, time and tokens per item, rework, read from session transcripts
 /joao todo           priorities as a table: ID, priority, epic, name, description, next action, complexity, due, %
 /joao todo wait L-003 qa   the ball is with QA; todo.py counts working days and proposes when to nudge
 ```
@@ -93,14 +95,14 @@ Name a mode, or describe the task and let the agent pick one:
 |---|---|
 | Plan | `grill`, `wayfind`, `spec`, `tickets` |
 | Build and ship | `implement`, `review`, `pr`, `triage` |
-| Improve | `retro`, `write` |
+| Improve | `retro`, `write`, `metrics` |
 | Move and remember | `handoff`, `memory`, `routine` (start and end the day), `todo` (personal priorities and item state), `minutes` |
 | Learn and read | `teach`, `guide`, `explain` |
 | Talk | `focus`, `comms` |
 | Evidence | `cite`, `investigate`, `quiet`, `brief`, `watch` |
 
 `skills/joao/SKILL.md` routes to one file per mode in `skills/joao/modes/` and holds the rules every mode shares.
-The seven scripts in `skills/joao/scripts/` need only Python 3.10+ (and `git` for `deployed.py`).
+The eight scripts in `skills/joao/scripts/` need only Python 3.10+ (and `git` for `deployed.py`).
 
 ## Extensions
 
