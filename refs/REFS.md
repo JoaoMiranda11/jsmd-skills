@@ -1,0 +1,38 @@
+# References
+
+Projects studied while writing `skills/joao`. Nothing here is vendored: `refs/fetch.sh` clones them, at the commits
+in `repos.tsv`, into the gitignored `refs/src/`. Each note in `notes/` says what was taken and what was avoided.
+
+Licences were read from each clone's licence files, headers and manifests at that commit. That was not a full
+audit of transitive dependencies. "Idea only" means no code or text from that project is used here.
+
+| Reference | Licence | Fed | Note |
+|---|---|---|---|
+| mattpocock/skills | MIT | grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, write | [note](notes/mattpocock-skills.md) |
+| llama-agents | MIT | shared rule 5, implement, investigate | [note](notes/llama-agents.md) |
+| langgraph | MIT | shared rule 5, implement (graph) | [note](notes/langgraph.md) |
+| ai-memory | MIT | memory | [note](notes/ai-memory.md) |
+| rtk | Apache-2.0; `engine/`, `proxy/` BUSL-1.1 (idea only) | quiet, `quiet_run.py` | [note](notes/rtk.md) |
+| langextract | Apache-2.0 | cite, `find_quote.py` | [note](notes/langextract.md) |
+| paper-qa | Apache-2.0; one package AGPL | cite | [note](notes/paper-qa.md) |
+| agent-orchestrator | Apache-2.0 | review, handoff | [note](notes/agent-orchestrator.md) |
+| n8n | Sustainable Use 1.0 (idea only) | shared rule 5, review | [note](notes/n8n.md) |
+| graphiti | Apache-2.0 | memory | [note](notes/graphiti.md) |
+| mem0 | Apache-2.0 | memory | [note](notes/mem0.md) |
+| cognee | Apache-2.0 | memory | [note](notes/cognee.md) |
+| i-have-adhd | MIT | focus | [note](notes/i-have-adhd.md) |
+| beads | MIT | tickets, implement, handoff, memory | [note](notes/beads.md) |
+| ralph | MIT | tickets, implement, shared rule 4 | [note](notes/ralph.md) |
+| logseq | AGPL-3.0 (idea only) | memory | [note](notes/logseq.md) |
+| open-notebook | MIT | cite | [note](notes/open-notebook.md) |
+| notebooklm-lite | Apache-2.0 | cite, `find_quote.py` | [note](notes/notebooklm-lite.md) |
+| voltagent | MIT | router (load modes on demand) | [note](notes/voltagent.md) |
+| langflow | MIT | shared rule 4 | [note](notes/langflow.md) |
+| kotaemon | Apache-2.0 | cite | [note](notes/kotaemon.md) |
+| openskills | Apache-2.0 | router (resolve files from the skill root) | [note](notes/openskills.md) |
+| pm-skills | MIT | spec, tickets | [note](notes/pm-skills.md) |
+| anytype-ts | Any Source Available 1.0 (idea only) | memory | [note](notes/anytype-ts.md) |
+| semantic-router | MIT | router (ask instead of guessing) | [note](notes/semantic-router.md) |
+
+The `guide`, `investigate` and `review` modes also draw on two long onboarding guides for production systems
+from the author's work. They are private, so only general lessons were kept, with no system-specific detail.

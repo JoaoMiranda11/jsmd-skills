@@ -1,0 +1,41 @@
+# investigate
+Produce the cause of a failure with evidence, a mitigation, and a fix plan.
+
+## Steps
+1. Write the symptom precisely: what fails, where, since when, how often, who is affected.
+2. Collect correlation ids: request, session, trace.
+3. List hypotheses.
+   - Order by cost to check times likelihood: cheapest first.
+4. For each hypothesis, name the one discriminating observation that confirms it and rules out the others.
+5. Check configuration and flags before code.
+   - Compare default in code with value in environment.
+   - Identify which config source wins.
+   - Check cache TTLs and config frozen in a session.
+6. Check each hypothesis.
+   - Run the discriminating observation.
+   - Record the result for each.
+7. Reproduce in the cheapest place that shows the bug.
+   - Order: unit test, local, staging.
+   - Never use real payments or real personal data in production.
+8. If users are affected, propose a mitigation that needs no deploy (flag, config, rollback) before hunting the
+   root cause, and apply it once the user agrees.
+9. Determine root cause from the recorded evidence.
+10. Plan prevention: test, check, alert.
+11. Prepare the output:
+    - Timeline.
+    - Cause with evidence.
+    - Mitigation done.
+    - Fix plan.
+    - Prevention items.
+    - For incidents, a blameless post-mortem section.
+
+## Stop when
+- Cause is linked to evidence and the fix plan is written.
+
+## Pitfalls
+- Log retention may hide the first occurrence.
+- Log backends may use different field names; a filter with the old name returns zero without error.
+- Alerts with thresholds may miss partial degradation.
+- Opaque errors may be returned on purpose.
+
+Next: `implement`, with a failing test that reproduces the failure first.

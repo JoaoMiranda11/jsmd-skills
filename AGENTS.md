@@ -1,0 +1,26 @@
+# joao-skills: rules for agents editing this repo
+
+One skill, `skills/joao/`, with a router (`SKILL.md`) and one file per mode (`modes/<mode>.md`).
+`refs/` records where the ideas came from; it holds no third-party code.
+
+## Writing a mode file
+
+- English. Imperative, addressed to the agent running the mode ("Ask...", "Stop when...").
+- Shape: `# <mode>`, one line on what it produces, then `## Steps` (numbered), `## Stop when`, and only if needed
+  `## Pitfalls`. Move long formats to `templates/` and point to them.
+- 40 to 120 lines. Every line must change what the agent does: delete a line, and if behaviour would not change,
+  leave it deleted. No motivation paragraphs, no restating the router's shared rules.
+- Name the next mode at the end; never start it.
+- Examples only where the rule is ambiguous without one. Keep them generic: no real companies, products, people,
+  hosts, or repositories.
+
+## Originality and licences
+
+- Write from scratch. Do not paste or closely paraphrase text from a reference, even an MIT one.
+- Never copy code from refs licensed AGPL, BUSL, Sustainable Use, or source-available (see `refs/REFS.md`).
+- When a mode takes an idea from a reference, add the reference to that mode's row in `refs/REFS.md`.
+
+## Scripts
+
+- Python 3.10+, standard library only, one file each, `--help` that explains usage.
+- Tests in `tests/`, run with `python3 -m pytest -q`.

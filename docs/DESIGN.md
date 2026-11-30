@@ -1,0 +1,46 @@
+# Design
+
+## One skill, many modes
+
+`SKILL.md` is a router: a table of modes, the rules they share, and where artifacts live. Each mode is a file the
+agent reads only when it runs that mode.
+
+- **Why one skill.** The shared rules (cite, verify, do not repeat side effects, do not copy) are written once instead
+  of in every skill. Installing one folder gets the whole loop, so there are no missing dependencies between skills.
+- **Cost.** Only the description (about 330 characters) is in context at the start of a conversation. The router
+  body loads when the skill is invoked, and a mode file only when that mode runs. Templates and scripts load only
+  when a mode points to them.
+- **On demand by default.** Without an explicit `/joao <mode>`, the agent may start only `review`, `investigate`,
+  `cite`, and `pr`. The rest are suggested, never started unasked.
+- **Trade-off.** One description has to cover every trigger, so automatic routing is coarser than with separate
+  skills. To be exact, the user can name the mode: `/joao <mode>`. When two modes fit, the router asks instead of
+  guessing.
+
+## Shared rules and where they come from
+
+| Rule | Came from |
+|---|---|
+| Cite `path:line@sha`; mark `(inferred)` and `(to confirm)` | Onboarding guides written for large production codebases; langextract offsets |
+| Code beats docs; report drift with both sides | The same guides, where docs, wikis and agent files had drifted |
+| Read the ref that runs | The same guides: the working tree is not production |
+| Done means verified | ralph (a marker in the output is not proof), langflow (an empty error list from a failed check) |
+| Check before repeating a side effect | llama-agents, langgraph, n8n idempotency keys |
+| Point, do not copy | mattpocock/skills handoff and implement-spec |
+| The user decides | mattpocock/skills grilling, triage, retro |
+
+## Left out on purpose
+
+- **A catalogue or loader for many skills** (openskills, voltagent): one skill does not need one.
+- **Embedding routers** (semantic-router): the mode table plus "ask when two fit" is enough.
+- **A model judging contradictions on every memory write** (graphiti): `memory` checks only notes on the same
+  subject, and ids come from the procedure, not the model (mem0).
+- **Telemetry on by default** (mem0, cognee): nothing here phones home.
+- **Fuzzy citation matching** (kotaemon): `find_quote.py` refuses instead of guessing.
+- **Executing user-supplied code by design** (langflow).
+
+## Scripts
+
+- `quiet_run.py` keeps failures, their context and the tail, and falls back to raw output when compacting would not
+  shrink it or would drop a signal line (the never-worse guard, from rtk).
+- `find_quote.py` finds a quote verbatim, computing line numbers on the original text (notebooklm-lite stored
+  offsets taken before `.strip()`), and refuses when the quote is missing, ambiguous, or too short.

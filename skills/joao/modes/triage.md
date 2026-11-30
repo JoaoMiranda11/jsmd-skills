@@ -1,0 +1,29 @@
+# triage
+
+Produces a recommended category and state for each issue or PR that came from outside. Applies nothing until the
+user confirms.
+
+States: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `blocked`, `wontfix`.
+Categories: `bug`, `enhancement`.
+
+## Steps
+
+1. Read the body and every comment. A comment saying "already fixed" or linking a duplicate changes the verdict.
+2. Verify before recommending: reproduce the bug, or run the PR's branch. Record what you ran and what happened.
+3. Search open and closed items for duplicates by meaning, not by wording.
+4. Check `.out-of-scope/` for a rejected concept that matches by meaning. It holds one file per concept, not per
+   issue, so a request for a "night theme" matches `dark-mode.md`.
+5. Recommend a category and a state. `wontfix` has three cases, each recorded with its reason:
+   - duplicate: name the canonical item;
+   - not reproducible: what you tried;
+   - out of scope: the matching concept. Only an out-of-scope enhancement writes or updates `.out-of-scope/`.
+6. For `ready-for-agent`, write a brief that stays true as the code changes: problem, acceptance criteria,
+   constraints. No file paths or line numbers.
+7. If the tracker lacks a label you need, ask the user to create it once. Do not invent labels.
+8. Show all recommendations and wait. Every comment you post starts with `Written by an AI agent.`
+
+## Stop when
+
+Every item has a recommendation and the user has confirmed which to apply.
+
+Next: `implement` for `ready-for-agent` items.

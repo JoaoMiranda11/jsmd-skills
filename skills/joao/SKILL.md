@@ -1,0 +1,83 @@
+---
+name: joao
+description: >-
+  Engineering workflow whose modes load on demand: grill, wayfind, spec, tickets, implement, review, pr, retro,
+  handoff, triage, teach, explain, focus, write, cite, memory, quiet, guide, investigate. Use when the user types
+  /joao <mode>, or asks to review a change, investigate a failure, answer from checked sources, or write a PR body.
+---
+
+# joao
+
+Pick one mode, read its file in `modes/`, follow it. Run one mode at a time.
+
+## Routing
+
+If the user names a mode, use it. Without a name, pick only `review`, `investigate`, `cite`, or `pr`; for any other
+mode, suggest it in one line (`/joao <mode>`) and wait. If two modes fit, ask in one line which one.
+
+| Mode | Use when | Not when |
+|---|---|---|
+| `grill` | An idea or plan is still vague | It can already be written down precisely: `spec` |
+| `wayfind` | The effort spans sessions and the route is unknown | It fits one session: `grill` |
+| `spec` | Decisions are made and the build spans sessions | Still deciding: `grill`. Fits one session: `implement` |
+| `tickets` | A spec or agreed plan must become independent slices | The work fits one session |
+| `implement` | Build something already decided: one ticket, or a ticket graph in parallel | Anything is still undecided |
+| `review` | Judge a diff against standards and the spec | Writing the PR body: `pr` |
+| `pr` | Write the body of a reviewed branch's PR | The code has not been reviewed |
+| `retro` | A session was harder than it should have been | Judging the code: `review` |
+| `handoff` | Work must move to another harness, directory, person, or a parallel agent | Same place, phase done: compact instead |
+| `triage` | Issues or PRs arrived from outside in free form | Your own tickets: they are ready already |
+| `teach` | Learning a topic across many sessions is the project | A one-off question |
+| `explain` | The user is lost in a message you wrote | Preventing jargon up front: `grill` |
+| `focus` | The user wants every reply shaped for action | A one-off short answer |
+| `write` | Creating or editing a skill, AGENTS.md, CLAUDE.md, spec, ticket, or prompt | Finding out what a codebase contains |
+| `cite` | An answer must rest on sources the user can check | Opinion or brainstorming |
+| `memory` | A fact must outlive the session, or stored notes must be read or pruned | Work in progress: `handoff` or a ticket |
+| `quiet` | A command's output is long and mostly noise | You need the raw output to edit lines |
+| `guide` | Someone must learn a codebase from zero | A single question about it: `cite` |
+| `investigate` | Something fails and the cause is unknown | The cause is known: `implement` |
+
+When a mode ends, name the mode that usually comes next and stop. Start it only when the user says so.
+The main chain is `grill → spec → tickets → implement → review → pr → retro`.
+
+## Rules for every mode
+
+1. **Cite what you claim.** A claim about code carries `path:line@sha`, with the short sha of the ref you read.
+   Mark what you deduced without reading as `(inferred)` and what the repo cannot prove as `(to confirm: who)`.
+   Locate quotes with `scripts/find_quote.py`; a quote it cannot find is not a quote.
+2. **Code beats docs.** When a doc, ADR, wiki page, or AGENTS.md disagrees with the code, follow the code and
+   report the drift as "`doc` says X, `code` does Y", with both locations.
+3. **Read the ref that runs.** For behaviour in production, read the deployed branch (`git show <ref>:<path>`),
+   not the working tree. Say which ref you read.
+4. **Done means verified.** Report done only after running the check and reading its output. A completion marker,
+   a cached test run, a skipped suite, or a check you did not see is not evidence.
+5. **Check before you repeat a side effect.** Before retrying a request, payment, migration, message, or deploy
+   that may have run, look for its effect or receipt. An error after the call does not prove it did nothing.
+6. **Point, do not copy.** Refer to specs, ADRs, tickets, and commits by path or URL. Copies drift.
+7. **The user decides.** Recommend one option and wait. Show the plan before you write to a tracker, push,
+   publish, or delete.
+8. **No secrets or real personal data in any artifact.** Use env var names, never values. Use synthetic data.
+   Mask logs before quoting them.
+9. **Say what you did not check.** End any report that drew conclusions with the checks you skipped.
+
+## Where artifacts live
+
+The project's AGENTS.md or CLAUDE.md overrides these defaults.
+
+| Artifact | Default location |
+|---|---|
+| Glossary | `GLOSSARY.md` at the repo root |
+| Decision records | `docs/adr/NNNN-slug.md` |
+| Spec and tickets | `docs/specs/<slug>/spec.md` and `docs/specs/<slug>/tickets/NN-slug.md`, or the tracker the project names |
+| Rejected ideas | `.out-of-scope/<concept>.md` |
+| Memory | `.memory/` at the repo root (see `modes/memory.md`) |
+| Handoff | A file in the system temp dir; the path goes to the user |
+
+## Files
+
+- `modes/<mode>.md`: one file per mode. Read only the one you run.
+- `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide).
+- `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
+- `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.
+
+Run scripts with `python3 <skill-dir>/scripts/<name>.py --help`. Resolve `<skill-dir>` from this file's location.

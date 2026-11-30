@@ -1,0 +1,26 @@
+name	url	commit	license
+agent-orchestrator	https://github.com/OrchestratorInc/agent-orchestrator	86e46e5e13ce9b24e08de8cbfb779f462320971c	Apache-2.0
+ai-memory	https://github.com/akitaonrails/ai-memory	ccc7dc0db1271e94785b3e7e5a1758a89fde202d	MIT
+anytype-ts	https://github.com/anyproto/anytype-ts	be98dc4f23c28cde0cec63e6fcf734a16f951a80	Any Source Available 1.0 (idea only)
+beads	https://github.com/gastownhall/beads	0c9c8e697843f6f3e4f90b0e9f905ef532827b67	MIT
+cognee	https://github.com/topoteretes/cognee	1961133d0c68b450fe8e71941a756371e94f7c04	Apache-2.0
+graphiti	https://github.com/getzep/graphiti	38eef1eb9f9e993effc9801d64cb73aaf9d3cbbd	Apache-2.0
+i-have-adhd	https://github.com/ayghri/i-have-adhd	f3e783bae5f4820416492091b3abeb670616c23a	MIT
+kotaemon	https://github.com/Cinnamon/kotaemon	9ad3e4e49aa35b8acddd235918a5d9753c1cfdf9	Apache-2.0
+langextract	https://github.com/google/langextract	23c3eba059b1e85cea60dc6154745eade64112f8	Apache-2.0
+langflow	https://github.com/langflow-ai/langflow	21381e5b2964fb4c714dc91fcd5187d4cfc2a67f	MIT
+langgraph	https://github.com/langchain-ai/langgraph	c6335a4255dc1d8abc25a7677f9c072c7ab27b9c	MIT
+llama-agents	https://github.com/run-llama/llama-agents	76ed8b6ae645e87ccabe37bd21a3395317da112a	MIT
+logseq	https://github.com/logseq/logseq	a94a536f3bb3217121801726141d4213b070005c	AGPL-3.0 (idea only)
+mem0	https://github.com/mem0ai/mem0	a330119bda245ad05bf1d5e6779fc588b5f19443	Apache-2.0
+n8n	https://github.com/n8n-io/n8n	38e96d402dffbc2f12e1a8b990ef6fb2a90724e1	Sustainable Use 1.0 (idea only)
+notebooklm-lite	https://github.com/LRriver/NotebookLM-Lite	0fb41d0d79267b29300ba31c12b8a5217cf416ad	Apache-2.0
+open-notebook	https://github.com/lfnovo/open-notebook	0c1e7abbd77411057d8feef02fc4588ec9a556d6	MIT
+openskills	https://github.com/numman-ali/openskills	57d933a4f0d5c8659bd8b285f50fb9554360f0b3	Apache-2.0
+paper-qa	https://github.com/Future-House/paper-qa	c692d0dfeac4a0296599f7fe21a253a58b7ac12a	Apache-2.0
+pm-skills	https://github.com/phuryn/pm-skills	9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef	MIT
+ralph	https://github.com/snarktank/ralph	6c53cb0b831ebe8739c6a003e22af14902d8b0b5	MIT
+rtk	https://github.com/rtk-ai/rtk	97e68d5358aa5d91d1540ea64df58c9688bcf83d	Apache-2.0; engine/ and proxy/ BUSL-1.1 (idea only)
+semantic-router	https://github.com/aurelio-labs/semantic-router	0b08fd70af338f9981223c1046c4819c6d1d67b0	MIT
+mattpocock-skills	https://github.com/mattpocock/skills	6f7f7831a625f040a8e06a0e7954826b87ce775a	MIT
+voltagent	https://github.com/voltagent/voltagent	e9fc599f6059afcd88b34f2bfc50d0d1d6a0877c	MIT
