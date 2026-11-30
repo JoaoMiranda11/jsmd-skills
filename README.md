@@ -2,7 +2,7 @@
 
 One skill for coding agents, with modes for the whole loop: shape an idea, spec it, slice it, build it, review it,
 ship it, and learn from it. It also covers grounded answers, durable memory, quiet command output, codebase
-onboarding guides, and incident investigation.
+onboarding guides, incident investigation, and messages in your own voice for each audience.
 
 It works with any agent that reads [Agent Skills](https://agentskills.io) (`SKILL.md` folders), such as Claude Code
 and Codex.
@@ -17,6 +17,35 @@ ln -s "$PWD/joao-skills/skills/joao" ~/.claude/skills/joao   # Claude Code
 ln -s "$PWD/joao-skills/skills/joao" ~/.codex/skills/joao    # Codex
 ```
 
+## Settings
+
+Personal settings live in one JSON file, `~/.config/joao/config.json` (or under `$XDG_CONFIG_HOME`), outside every
+repo. [`skills/joao/config.schema.json`](skills/joao/config.schema.json) describes it, and
+[`templates/config.example.json`](skills/joao/templates/config.example.json) shows every section:
+
+| Section | Used by | Holds |
+|---|---|---|
+| `reply` | every session | `focus` on or off, reply language, extra rules on how to talk to you |
+| `voice` | `comms` | how you write, learned by `/joao comms learn` |
+| `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
+| `routine` | `routine` | routine directory, repos, sources, and the todo table's columns and local id prefix |
+
+```bash
+python3 ~/.claude/skills/joao/scripts/config.py check     # validate
+python3 ~/.claude/skills/joao/scripts/config.py session   # what every session starts with
+```
+
+Skills load only when invoked, so `reply` needs a session-start hook to apply from the first turn. Claude Code
+(`~/.claude/settings.json`):
+
+```json
+"hooks": {"SessionStart": [{"hooks": [{"type": "command",
+  "command": "python3 -I ~/.claude/skills/joao/scripts/config.py session --json", "timeout": 10}]}]}
+```
+
+Codex (`~/.codex/hooks.json`) takes the same entry with the `~/.codex/skills/joao` path; approve it once in
+`/hooks`. Without settings, the hook prints nothing.
+
 ## Use
 
 Name a mode, or describe the task and let the agent pick one:
@@ -28,9 +57,13 @@ Name a mode, or describe the task and let the agent pick one:
 /joao implement      build ticket 03
 /joao review         rate the change on 5 risk axes, recommend a rigor level 1–5, then review
 /joao pr             write the PR body
+/joao comms client   tell the client the release moved, in my voice
+/joao comms learn    learn how I write from my commits and PRs
+/joao focus always   action-first replies in every session
 /joao cite           answer with quotes I can check
 /joao guide          write an onboarding guide for this repo
 /joao routine start  plan today from trackers, PRs, calendar and yesterday's notes
+/joao routine todo   priorities as a table: ID, priority, epic, name, description, next action, complexity, due, %
 ```
 
 | Group | Modes |
@@ -39,11 +72,12 @@ Name a mode, or describe the task and let the agent pick one:
 | Build and ship | `implement`, `review`, `pr`, `triage` |
 | Improve | `retro`, `write` |
 | Move and remember | `handoff`, `memory`, `routine` (start and end the day, personal priorities) |
-| Learn and read | `teach`, `guide`, `explain`, `focus` |
+| Learn and read | `teach`, `guide`, `explain` |
+| Talk | `focus`, `comms` |
 | Evidence | `cite`, `investigate`, `quiet` |
 
 `skills/joao/SKILL.md` routes to one file per mode in `skills/joao/modes/` and holds the rules every mode shares.
-The two scripts in `skills/joao/scripts/` need only Python 3.10+.
+The three scripts in `skills/joao/scripts/` need only Python 3.10+.
 
 ## Design
 

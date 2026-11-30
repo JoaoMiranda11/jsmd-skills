@@ -2,7 +2,7 @@
 name: joao
 description: >-
   Engineering workflow whose modes load on demand: grill, wayfind, spec, tickets, implement, review, pr, retro,
-  handoff, triage, teach, explain, focus, write, cite, memory, quiet, guide, investigate, routine. Use when the user types
+  handoff, triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine. Use when the user types
   /joao <mode>, or asks to review a change, investigate a failure, answer from checked sources, or write a PR body.
 ---
 
@@ -29,7 +29,8 @@ mode, suggest it in one line (`/joao <mode>`) and wait. If two modes fit, ask in
 | `triage` | Issues or PRs arrived from outside in free form | Your own tickets: they are ready already |
 | `teach` | Learning a topic across many sessions is the project | A one-off question |
 | `explain` | The user is lost in a message you wrote | Preventing jargon up front: `grill` |
-| `focus` | The user wants every reply shaped for action | A one-off short answer |
+| `focus` | The user wants every reply shaped for action (`always` keeps it on in every session) | A one-off short answer |
+| `comms` | A message for product, dev, QA, a client, or a lead, in the user's voice; or `learn` that voice | A PR body: `pr` |
 | `write` | Creating or editing a skill, AGENTS.md, CLAUDE.md, spec, ticket, or prompt | Finding out what a codebase contains |
 | `cite` | An answer must rest on sources the user can check | Opinion or brainstorming |
 | `memory` | A fact must outlive the session, or stored notes must be read or pruned | Work in progress: `handoff` or a ticket |
@@ -73,11 +74,14 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 | Rejected ideas | `.out-of-scope/<concept>.md` |
 | Memory | `.memory/` at the repo root (see `modes/memory.md`) |
 | Handoff | A file in the system temp dir; the path goes to the user |
+| Personal settings | `${XDG_CONFIG_HOME:-~/.config}/joao/config.json`, shape in `config.schema.json`; never in a repo |
 
 ## Files
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
-- `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide).
+- `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, settings, todo).
+- `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
+  (`get routine`), and prints the always-on reply settings for the session-start hook (`session`).
 - `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
 - `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.
 

@@ -5,9 +5,10 @@ of the team's trackers without competing with them. Run as `/joao routine start|
 
 ## Setup
 
-1. Read the config: `${XDG_CONFIG_HOME:-$HOME/.config}/joao/routine.md`. If it is missing, create it from
-   `templates/routine-config.md` with the user, then continue.
-2. The config names the routine directory (default `$HOME/.local/share/joao/routine`) and the sources. The directory
+1. Read the settings with `scripts/config.py get routine`. If they are missing, build the `routine` object with
+   the user from `templates/config.example.json` and `config.schema.json`, write it into the settings file
+   (`scripts/config.py path`), run `scripts/config.py check`, then continue.
+2. The settings name the routine directory (default `$HOME/.local/share/joao/routine`) and the sources. The directory
    holds `todo.md` and `days/YYYY-MM-DD.md` (from `templates/day.md`). It is personal: never inside a project repo.
 3. Read each source the way its kind says:
    - `gh`: `gh search issues --assignee=@me --state=open`, `gh search prs --review-requested=@me --state=open`,
@@ -21,9 +22,10 @@ of the team's trackers without competing with them. Run as `/joao routine start|
 
 ## The tracker rule
 
-The tracker owns status, assignee, and estimates. `todo.md` owns only order and personal items.
-- A tracker item in `todo.md` is a link to its id plus your own note: `- [ABC-123](url) note`. Never copy its title,
-  status, or fields; read them live.
+The tracker owns status, assignee, and every field it has. `todo.md` owns order, personal items, and the fields
+the tracker lacks; its format is `templates/todo.md`.
+- A tracker item in `todo.md` is its linked id plus the fields the tracker has no slot for (always `next`). Read
+  its title, priority, epic, due date, and estimate live.
 - Never change a tracker. When it disagrees with reality (PR merged, ticket still "In progress"), list the fix for
   the user to apply.
 
@@ -55,8 +57,14 @@ The tracker owns status, assignee, and estimates. `todo.md` owns only order and 
 
 ## todo
 
-- No argument: show Now, Next, Waiting (with days waited), Later.
+- No argument: show Now, Next, Waiting (with days waited), Later, each as a table with every item.
+  - Columns: `routine.todo.columns` from the settings, else ID, Priority, Epic, Name, Description, Next action,
+    Complexity, Due, %. Fill them as the Fields table in `templates/todo.md` says; an empty cell is `—`.
+  - The ID links to the tracker. A `~` before the % marks an estimate.
 - `add <text or id>`: ask which section; Now holds at most three, so a fourth means moving one out.
+  - With a tracker id, store only the fields the tracker lacks.
+  - Without one, give it the next local id (`routine.todo.local_prefix`, default `L`: `L-001`, `L-002`, ...),
+    then ask for the name, `next`, and, in one line, the optional fields.
 - `done <item>`: move it out of `todo.md` into today's day file. For a tracker item, remind the user to close it
   there.
 - `review`: flag Waiting items older than five working days (nudge someone?) and Later items untouched for 30

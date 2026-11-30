@@ -16,6 +16,17 @@ agent reads only when it runs that mode.
   skills. To be exact, the user can name the mode: `/joao <mode>`. When two modes fit, the router asks instead of
   guessing.
 
+## Settings and the always-on part
+
+Everything personal sits in one JSON file outside the repos, checked by `config.py` against
+`config.schema.json` (stdlib only, so the validator covers just the keywords the schema uses; a test keeps the two
+in step). A mode reads only its section: `routine` reads `routine`, `comms` reads `voice` and `audiences`.
+
+`reply` is the one section that must act before any mode runs, and a skill's body loads only when invoked. So a
+session-start hook runs `config.py session`, which prints the reply settings and, when `focus` is on, the Steps and
+Pitfalls of `modes/focus.md`: about 500 tokens per session, read from the mode file so the rules have one source.
+The hook prints nothing without settings and never fails a session.
+
 ## Shared rules and where they come from
 
 | Rule | Came from |

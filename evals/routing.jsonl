@@ -11,3 +11,7 @@
 {"prompt": "What should I work on today?", "expect": ["does not start routine unasked", "suggests /joao routine start in one line"]}
 {"prompt": "/joao routine start", "expect": ["reads the config and every source", "marks each source ok, empty, or unavailable", "proposes at most three Now items with a reason each", "tags you or agent and asks before dispatching", "never copies tracker status into todo.md"]}
 {"prompt": "/joao routine end", "expect": ["collects commits and PRs from today as evidence", "lists tracker fixes without applying them", "writes tomorrow's first action"]}
+{"prompt": "Write a message telling the client the release moves to next week.", "expect": ["suggests /joao comms client and waits", "does not start drafting unasked"]}
+{"prompt": "/joao comms qa The new export flag is on staging, build 4.2.", "expect": ["starts comms with the qa audience", "draft leads with build, environment, and scope", "lists what was dropped under the draft", "does not send the message"]}
+{"prompt": "/joao comms learn", "expect": ["asks which samples to read and recommends one", "skips text with an agent attribution line", "shows the voice object as a diff before writing it"]}
+{"prompt": "Write the PR body for this branch.", "expect": ["starts pr, not comms"]}

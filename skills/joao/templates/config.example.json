@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/JoaoMiranda11/joao-skills/main/skills/joao/config.schema.json",
+  "version": 1,
+  "reply": {
+    "focus": true,
+    "language": "en",
+    "notes": ["Name files with path:line so they can be clicked."]
+  },
+  "voice": {
+    "updated": "2026-01-15",
+    "learned_from": ["40 commit bodies via git", "12 pasted chat messages"],
+    "traits": ["Short sentences; one idea each.", "Opens with the ask, then the reason."],
+    "prefer": ["heads-up"],
+    "avoid": ["just checking in"]
+  },
+  "audiences": {
+    "client-a": {"like": "client", "language": "en", "channel": "email", "notes": ["Sign as the team, not as a person."]}
+  },
+  "routine": {
+    "dir": "~/.local/share/joao/routine",
+    "repos": ["~/code"],
+    "sources": [
+      {"name": "github", "kind": "gh", "note": "Ids like owner/repo#123."},
+      {"name": "tracker", "kind": "command", "command": "tracker-cli mine --open", "note": "Ids like ABC-123."},
+      {"name": "work-board", "kind": "paste", "note": "Paste today's items or say 'none today'."},
+      {"name": "calendar", "kind": "calendar", "server": "calendar connector, list today's events"}
+    ],
+    "todo": {"columns": ["id", "prio", "name", "next", "due", "pct"], "local_prefix": "L"}
+  }
+}
