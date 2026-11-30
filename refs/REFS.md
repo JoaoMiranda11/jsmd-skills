@@ -8,7 +8,7 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 
 | Reference | Licence | Fed | Note |
 |---|---|---|---|
-| mattpocock/skills | MIT | grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, write | [note](notes/mattpocock-skills.md) |
+| mattpocock/skills | MIT | grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, write, routine (dispatch with pointers, from `chief-of-staff`) | [note](notes/mattpocock-skills.md) |
 | llama-agents | MIT | shared rule 5, implement, investigate | [note](notes/llama-agents.md) |
 | langgraph | MIT | shared rule 5, implement (graph) | [note](notes/langgraph.md) |
 | ai-memory | MIT | memory | [note](notes/ai-memory.md) |
@@ -21,7 +21,7 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | mem0 | Apache-2.0 | memory | [note](notes/mem0.md) |
 | cognee | Apache-2.0 | memory | [note](notes/cognee.md) |
 | i-have-adhd | MIT | focus | [note](notes/i-have-adhd.md) |
-| beads | MIT | tickets, implement, handoff, memory | [note](notes/beads.md) |
+| beads | MIT | tickets, implement, handoff, memory, routine (finish in-progress first) | [note](notes/beads.md) |
 | ralph | MIT | tickets, implement, shared rule 4 | [note](notes/ralph.md) |
 | logseq | AGPL-3.0 (idea only) | memory | [note](notes/logseq.md) |
 | open-notebook | MIT | cite | [note](notes/open-notebook.md) |
@@ -42,6 +42,9 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | showboat | Apache-2.0 | pr, handoff (replayable evidence) | [note](notes/showboat.md) |
 | aider | Apache-2.0 | guide (module map by references) | [note](notes/aider.md) |
 | madr | MIT OR CC0-1.0 | ADR template (Confirmation field) | no note: one field |
+| knowledge-work-plugins (`productivity` only) | Apache-2.0 | routine (waiting since, stale triage) | [note](notes/knowledge-work-plugins.md) |
+| super-productivity | MIT | routine (tracker keeps status; the personal list only orders) | no note: one idea |
+| git-standup | MIT | routine `end` (commits of the day across repos) | no note: one idea |
 
 The `guide`, `investigate` and `review` modes also draw on two long onboarding guides for production systems
 from the author's work. They are private, so only general lessons were kept, with no system-specific detail.

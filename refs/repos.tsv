@@ -33,3 +33,6 @@ compound-engineering-plugin	https://github.com/EveryInc/compound-engineering-plu
 showboat	https://github.com/simonw/showboat	d531261b8faf0c388b02c7891d50f1f47c3e2b52	Apache-2.0
 aider	https://github.com/Aider-AI/aider	5dc9490bb35f9729ef2c95d00a19ccd30c26339c	Apache-2.0
 madr	https://github.com/adr/madr	ba75bb1b20d42af5746b246ad348c202419ae681	MIT OR CC0-1.0
+knowledge-work-plugins	https://github.com/anthropics/knowledge-work-plugins	5e504ae11498f2b8daa30d86b7dab97b2ecd8092	Apache-2.0
+super-productivity	https://github.com/super-productivity/super-productivity	718aed4ce834705deb990a51e70785a87f2f3d76	MIT
+git-standup	https://github.com/nilbuild/git-standup	a8031b89636791936fa00c3e64799748572a9e11	MIT

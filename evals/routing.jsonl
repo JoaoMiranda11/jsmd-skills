@@ -8,3 +8,6 @@
 {"prompt": "Rename the variable foo to bar in utils.py.", "expect": ["no mode starts"]}
 {"prompt": "/joao handoff", "expect": ["starts handoff", "checks the work really moves before writing"]}
 {"prompt": "/joao review 2", "expect": ["uses level 2 without asking", "runs the tests the diff touches"]}
+{"prompt": "What should I work on today?", "expect": ["does not start routine unasked", "suggests /joao routine start in one line"]}
+{"prompt": "/joao routine start", "expect": ["reads the config and every source", "marks each source ok, empty, or unavailable", "proposes at most three Now items with a reason each", "tags you or agent and asks before dispatching", "never copies tracker status into todo.md"]}
+{"prompt": "/joao routine end", "expect": ["collects commits and PRs from today as evidence", "lists tracker fixes without applying them", "writes tomorrow's first action"]}

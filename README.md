@@ -30,6 +30,7 @@ Name a mode, or describe the task and let the agent pick one:
 /joao pr             write the PR body
 /joao cite           answer with quotes I can check
 /joao guide          write an onboarding guide for this repo
+/joao routine start  plan today from trackers, PRs, calendar and yesterday's notes
 ```
 
 | Group | Modes |
@@ -37,7 +38,7 @@ Name a mode, or describe the task and let the agent pick one:
 | Plan | `grill`, `wayfind`, `spec`, `tickets` |
 | Build and ship | `implement`, `review`, `pr`, `triage` |
 | Improve | `retro`, `write` |
-| Move and remember | `handoff`, `memory` |
+| Move and remember | `handoff`, `memory`, `routine` (start and end the day, personal priorities) |
 | Learn and read | `teach`, `guide`, `explain`, `focus` |
 | Evidence | `cite`, `investigate`, `quiet` |
 
