@@ -1,7 +1,7 @@
 # minutes
 
 Produces a meeting's decisions, actions, open questions, and things that only sounded decided, each tied to a
-timestamp and a verbatim quote from the full transcript. Run as `/joao minutes <transcript: path, link, or paste>`.
+timestamp and a verbatim quote from the full transcript. Run as `/jsmd minutes <transcript: path, link, or paste>`.
 
 ## Steps
 

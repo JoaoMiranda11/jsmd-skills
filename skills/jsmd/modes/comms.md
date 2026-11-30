@@ -1,7 +1,7 @@
 # comms
 Produce messages in the user's own voice, shaped for one audience, and the voice profile they rest on.
-Run as `/joao comms learn [source]`, `/joao comms retro [since]`, or
-`/joao comms <audience> [draft, facts, or a pointer to them]`.
+Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
+`/jsmd comms <audience> [draft, facts, or a pointer to them]`.
 
 ## Settings
 - Read the profile with `scripts/config.py get voice` and the overrides with `scripts/config.py get audiences`.
@@ -52,7 +52,7 @@ Run as `/joao comms learn [source]`, `/joao comms retro [since]`, or
 6. Write in the user's voice: follow `voice.traits`, use `prefer`, keep clear of `avoid`.
    - Language: the audience's `language`, then `reply.language`, then the language of the user's draft.
    - Shape: the audience's `channel`, else ask. A PR body goes to `pr` instead.
-   - With no profile, write plainly and suggest `/joao comms learn` once.
+   - With no profile, write plainly and suggest `/jsmd comms learn` once.
 7. Check the draft yourself: every number, date, name, and id is on the card; every owner and commitment has a
    source (shared rule 10); for an `external` place, nothing internal reaches the text.
 8. Independent review. It is required when the place is `external`, the card has a commitment, or Released is

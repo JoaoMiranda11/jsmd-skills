@@ -1,6 +1,6 @@
 # Evals
 
-Cases for testing the `joao` skill itself. Nothing here is loaded when the skill is used.
+Cases for testing the `jsmd` skill itself. Nothing here is loaded when the skill is used.
 
 ## How to run a case
 

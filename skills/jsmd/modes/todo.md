@@ -1,7 +1,7 @@
 # todo
 
 Keeps the user's personal priority list (`todo.md`) and each item's state (`events.jsonl`) on top of the team's
-trackers. Run as `/joao todo [verb] [args]`; `/joao routine todo ...` is the same.
+trackers. Run as `/jsmd todo [verb] [args]`; `/jsmd routine todo ...` is the same.
 
 ## Setup
 

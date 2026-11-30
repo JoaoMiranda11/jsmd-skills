@@ -1,6 +1,6 @@
-# joao-skills: rules for agents editing this repo
+# jsmd-skills: rules for agents editing this repo
 
-One skill, `skills/joao/`, with a router (`SKILL.md`) and one file per mode (`modes/<mode>.md`).
+One skill, `skills/jsmd/`, with a router (`SKILL.md`) and one file per mode (`modes/<mode>.md`).
 `refs/` records where the ideas came from; it holds no third-party code.
 
 ## Writing a mode file

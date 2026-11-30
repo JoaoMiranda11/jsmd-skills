@@ -1,6 +1,6 @@
 # References
 
-Projects studied while writing `skills/joao`. Nothing here is vendored: `refs/fetch.sh` clones them, at the commits
+Projects studied while writing `skills/jsmd`. Nothing here is vendored: `refs/fetch.sh` clones them, at the commits
 in `repos.tsv`, into the gitignored `refs/src/`. Each note in `notes/` says what was taken and what was avoided.
 
 Licences were read from each clone's licence files, headers and manifests at that commit. That was not a full

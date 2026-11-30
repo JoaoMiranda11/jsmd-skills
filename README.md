@@ -1,4 +1,4 @@
-# joao-skills
+# jsmd-skills
 
 One skill for coding agents, with modes for the whole loop: shape an idea, spec it, slice it, build it, review it,
 ship it, and learn from it. It also covers grounded answers, durable memory, quiet command output, codebase
@@ -9,24 +9,24 @@ and Codex.
 
 ## Install
 
-Copy or symlink `skills/joao` into your agent's skills directory:
+Copy or symlink `skills/jsmd` into your agent's skills directory:
 
 ```bash
-git clone https://github.com/JoaoMiranda11/joao-skills
-ln -s "$PWD/joao-skills/skills/joao" ~/.claude/skills/joao   # Claude Code
-ln -s "$PWD/joao-skills/skills/joao" ~/.codex/skills/joao    # Codex
+git clone https://github.com/JoaoMiranda11/jsmd-skills
+ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.claude/skills/jsmd   # Claude Code
+ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.codex/skills/jsmd    # Codex
 ```
 
 ## Settings
 
-Personal settings live in one JSON file, `~/.config/joao/config.json` (or under `$XDG_CONFIG_HOME`), outside every
-repo. [`skills/joao/config.schema.json`](skills/joao/config.schema.json) describes it, and
-[`templates/config.example.json`](skills/joao/templates/config.example.json) shows every section:
+Personal settings live in one JSON file, `~/.config/jsmd/config.json` (or under `$XDG_CONFIG_HOME`), outside every
+repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describes it, and
+[`templates/config.example.json`](skills/jsmd/templates/config.example.json) shows every section:
 
 | Section | Used by | Holds |
 |---|---|---|
 | `reply` | every session | `focus` on or off, reply language, extra rules on how to talk to you |
-| `voice` | `comms` | how you write, learned by `/joao comms learn` |
+| `voice` | `comms` | how you write, learned by `/jsmd comms learn` |
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
 | `deployed` | `investigate`, `cite`, rule 3 | each repo's local clone and deployed ref, and the remotes allowed |
 | `comms` | `comms` | the circle of each place (`me`, `team`, `org`, `external`), review rate, log, internal terms, guarded tools |
@@ -35,8 +35,8 @@ repo. [`skills/joao/config.schema.json`](skills/joao/config.schema.json) describ
 | `extensions` | the router | folders with your own modes and rules, active everywhere or only under `only_in` |
 
 ```bash
-python3 ~/.claude/skills/joao/scripts/config.py check     # validate
-python3 ~/.claude/skills/joao/scripts/config.py session   # what every session starts with
+python3 ~/.claude/skills/jsmd/scripts/config.py check     # validate
+python3 ~/.claude/skills/jsmd/scripts/config.py session   # what every session starts with
 ```
 
 Skills load only when invoked, so `reply` needs a session-start hook to apply from the first turn. Claude Code
@@ -44,10 +44,10 @@ Skills load only when invoked, so `reply` needs a session-start hook to apply fr
 
 ```json
 "hooks": {"SessionStart": [{"hooks": [{"type": "command",
-  "command": "python3 -I ~/.claude/skills/joao/scripts/config.py session --json", "timeout": 10}]}]}
+  "command": "python3 -I ~/.claude/skills/jsmd/scripts/config.py session --json", "timeout": 10}]}]}
 ```
 
-Codex (`~/.codex/hooks.json`) takes the same entry with the `~/.codex/skills/joao` path; approve it once in
+Codex (`~/.codex/hooks.json`) takes the same entry with the `~/.codex/skills/jsmd` path; approve it once in
 `/hooks`. Without settings, the hook prints nothing.
 
 In Claude Code, to stop messages going out unchecked, add the send guard for the tools listed under
@@ -56,12 +56,12 @@ when the text holds an e-mail address, a long number, or an internal term bound 
 
 ```json
 "PreToolUse": [{"matcher": "<tool name>|<tool name>", "hooks": [{"type": "command",
-  "command": "python3 -I ~/.claude/skills/joao/scripts/comms.py guard", "timeout": 10}]}]
+  "command": "python3 -I ~/.claude/skills/jsmd/scripts/comms.py guard", "timeout": 10}]}]
 ```
 
 The guard is not tested under Codex yet.
 
-To hold an investigating subagent to deployed code, copy `skills/joao/templates/agents/investigator.md` into
+To hold an investigating subagent to deployed code, copy `skills/jsmd/templates/agents/investigator.md` into
 `~/.claude/agents/`. It gets only Bash, and its own hook (`deployed.py lock`) lets through only `deployed.py`'s read
 commands. Without it, `investigate` reads through `deployed.py` itself, with no mechanical lock.
 
@@ -70,25 +70,25 @@ commands. Without it, `investigate` reads through `deployed.py` itself, with no 
 Name a mode, or describe the task and let the agent pick one:
 
 ```text
-/joao grill          interview me about this plan until nothing is open
-/joao spec           write down what we decided
-/joao tickets        split the spec into vertical slices
-/joao implement      build ticket 03
-/joao review         rate the change on 5 risk axes, recommend a rigor level 1–5, then review
-/joao pr             write the PR body
-/joao comms client   tell the client the release moved, in my voice
-/joao comms learn    learn how I write from my commits and PRs
-/joao comms retro    what I approved, edited, or refused, and what to change
-/joao focus always   action-first replies in every session
-/joao cite           answer with quotes I can check
-/joao guide          write an onboarding guide for this repo
-/joao routine start  plan today from trackers, PRs, calendar and yesterday's notes
-/joao brief ABC-123  one screen on a task: ask, state, decisions, open questions, people, conflicts
-/joao minutes <doc>  decisions, actions, owners, and open questions from a transcript, each with a timestamp
-/joao watch start <slug>  watch a rollout in rounds, colours from agreed thresholds; never rolls back
-/joao metrics        today's clock, time and tokens per item, rework, read from session transcripts
-/joao todo           priorities as a table: ID, priority, epic, name, description, next action, complexity, due, %
-/joao todo wait L-003 qa   the ball is with QA; todo.py counts working days and proposes when to nudge
+/jsmd grill          interview me about this plan until nothing is open
+/jsmd spec           write down what we decided
+/jsmd tickets        split the spec into vertical slices
+/jsmd implement      build ticket 03
+/jsmd review         rate the change on 5 risk axes, recommend a rigor level 1–5, then review
+/jsmd pr             write the PR body
+/jsmd comms client   tell the client the release moved, in my voice
+/jsmd comms learn    learn how I write from my commits and PRs
+/jsmd comms retro    what I approved, edited, or refused, and what to change
+/jsmd focus always   action-first replies in every session
+/jsmd cite           answer with quotes I can check
+/jsmd guide          write an onboarding guide for this repo
+/jsmd routine start  plan today from trackers, PRs, calendar and yesterday's notes
+/jsmd brief ABC-123  one screen on a task: ask, state, decisions, open questions, people, conflicts
+/jsmd minutes <doc>  decisions, actions, owners, and open questions from a transcript, each with a timestamp
+/jsmd watch start <slug>  watch a rollout in rounds, colours from agreed thresholds; never rolls back
+/jsmd metrics        today's clock, time and tokens per item, rework, read from session transcripts
+/jsmd todo           priorities as a table: ID, priority, epic, name, description, next action, complexity, due, %
+/jsmd todo wait L-003 qa   the ball is with QA; todo.py counts working days and proposes when to nudge
 ```
 
 | Group | Modes |
@@ -101,8 +101,8 @@ Name a mode, or describe the task and let the agent pick one:
 | Talk | `focus`, `comms` |
 | Evidence | `cite`, `investigate`, `quiet`, `brief`, `watch` |
 
-`skills/joao/SKILL.md` routes to one file per mode in `skills/joao/modes/` and holds the rules every mode shares.
-The eight scripts in `skills/joao/scripts/` need only Python 3.10+ (and `git` for `deployed.py`).
+`skills/jsmd/SKILL.md` routes to one file per mode in `skills/jsmd/modes/` and holds the rules every mode shares.
+The eight scripts in `skills/jsmd/scripts/` need only Python 3.10+ (and `git` for `deployed.py`).
 
 ## Extensions
 

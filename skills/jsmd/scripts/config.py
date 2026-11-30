@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Read, validate, and print the joao skill's personal settings.
+"""Read, validate, and print the jsmd skill's personal settings.
 
-The settings live in one JSON file, ${XDG_CONFIG_HOME:-~/.config}/joao/config.json, described by
-config.schema.json at the skill root. Set JOAO_CONFIG, or pass --file, to use another file.
+The settings live in one JSON file, ${XDG_CONFIG_HOME:-~/.config}/jsmd/config.json, described by
+config.schema.json at the skill root. Set JSMD_CONFIG, or pass --file, to use another file.
 
 Commands:
   path                 print the settings file path
@@ -40,10 +40,10 @@ TYPES = {
 
 
 def default_path() -> Path:
-    if os.environ.get("JOAO_CONFIG"):
-        return Path(os.environ["JOAO_CONFIG"]).expanduser()
+    if os.environ.get("JSMD_CONFIG"):
+        return Path(os.environ["JSMD_CONFIG"]).expanduser()
     base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
-    return Path(base) / "joao" / "config.json"
+    return Path(base) / "jsmd" / "config.json"
 
 
 def is_type(value, name: str) -> bool:
@@ -202,7 +202,7 @@ def load_extensions(entries: list[dict]) -> tuple[list[dict], list[str]]:
 
 
 def modes_text(extensions: list[dict], cwd: Path) -> str:
-    lines = [f"joao extension modes active in {cwd}:", "",
+    lines = [f"jsmd extension modes active in {cwd}:", "",
              "| Mode | Use when | Not when | File |", "|---|---|---|---|"]
     for extension in extensions:
         for name, use, avoid in extension["rows"]:
@@ -218,23 +218,23 @@ def command_modes(path: Path, cwd: Path) -> int:
     try:
         data, errors = load(path)
         if errors:
-            print(f"joao settings at {path} are invalid, so no extension was loaded. "
+            print(f"jsmd settings at {path} are invalid, so no extension was loaded. "
                   f"Run: python3 {Path(__file__)} check")
             return 0
         entries = [e for e in (data or {}).get("extensions", []) if is_active(e, cwd)]
         loaded, problems = load_extensions(entries)
         for problem in problems:
-            print(f"joao extension skipped: {problem}")
+            print(f"jsmd extension skipped: {problem}")
         if loaded:
             print(("\n" if problems else "") + modes_text(loaded, cwd))
     except Exception as error:  # the router calls this on every invocation and must keep working
-        print(f"joao extensions could not be read ({error.__class__.__name__}: {error}).")
+        print(f"jsmd extensions could not be read ({error.__class__.__name__}: {error}).")
     return 0
 
 
 def session_text(data: dict, path: Path) -> str:
     reply = data.get("reply", {})
-    lines = [f"joao settings, always on (source: {path}):"]
+    lines = [f"jsmd settings, always on (source: {path}):"]
     if reply.get("language"):
         lines.append(f"- Reply in {reply['language']}.")
     lines += [f"- {note}" for note in reply.get("notes", [])]
@@ -243,7 +243,7 @@ def session_text(data: dict, path: Path) -> str:
             "- Focus is on from the first reply. 'stop focus' turns it off for this session only;",
             "  `reply.focus: false` in the settings turns it off for good.",
             "",
-            "Focus rules (skills/joao/modes/focus.md):",
+            "Focus rules (skills/jsmd/modes/focus.md):",
             "",
             focus_rules(),
         ]
@@ -254,12 +254,12 @@ def command_session(path: Path, as_json: bool) -> int:
     try:
         data, errors = load(path)
         if errors:
-            text = (f"joao settings at {path} are invalid, so none were applied. "
+            text = (f"jsmd settings at {path} are invalid, so none were applied. "
                     f"Tell the user and run: python3 {Path(__file__)} check")
         else:
             text = session_text(data, path) if data else ""
     except Exception as error:  # a session-start hook must never block the session
-        text = f"joao settings could not be read ({error.__class__.__name__}: {error})."
+        text = f"jsmd settings could not be read ({error.__class__.__name__}: {error})."
     if not text:
         return 0
     if as_json:

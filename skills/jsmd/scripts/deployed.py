@@ -33,7 +33,7 @@ class Refused(Exception):
 
 
 def deployed_settings(config_file: Path | None) -> dict:
-    spec = importlib.util.spec_from_file_location("joao_config", Path(__file__).with_name("config.py"))
+    spec = importlib.util.spec_from_file_location("jsmd_config", Path(__file__).with_name("config.py"))
     config = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(config)
     path = (config_file or config.default_path()).expanduser()
@@ -152,7 +152,7 @@ def command_lock() -> int:
         decision, reason = "deny", f"lock error ({error.__class__.__name__}: {error})"
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": decision,
-        "permissionDecisionReason": f"joao deployed lock: {reason}",
+        "permissionDecisionReason": f"jsmd deployed lock: {reason}",
     }}))
     return 0
 

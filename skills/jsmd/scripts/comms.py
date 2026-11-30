@@ -13,7 +13,7 @@ Commands (all print JSON except guard, which prints hook output or nothing):
   stats [--since YYYY-MM-DD]        decisions, reasons, and reviewer misses from the log, for `comms retro`
   guard                             read a PreToolUse hook event on stdin and deny, ask, or stay silent
 
-The log is comms.log from the settings, else ${XDG_STATE_HOME:-~/.local/state}/joao/comms.jsonl.
+The log is comms.log from the settings, else ${XDG_STATE_HOME:-~/.local/state}/jsmd/comms.jsonl.
 """
 
 import argparse
@@ -41,7 +41,7 @@ class Refused(Exception):
 
 
 def comms_settings(config_file: Path | None) -> dict:
-    spec = importlib.util.spec_from_file_location("joao_config", Path(__file__).with_name("config.py"))
+    spec = importlib.util.spec_from_file_location("jsmd_config", Path(__file__).with_name("config.py"))
     config = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(config)
     path = (config_file or config.default_path()).expanduser()
@@ -64,7 +64,7 @@ def log_path(settings: dict, override: Path | None) -> Path:
     if settings.get("log"):
         return Path(settings["log"]).expanduser()
     base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
-    return Path(base) / "joao" / "comms.jsonl"
+    return Path(base) / "jsmd" / "comms.jsonl"
 
 
 def read_log(path: Path) -> list[dict]:
@@ -154,7 +154,7 @@ def guard(event: dict, settings: dict) -> tuple[str, str] | None:
     unknown = [p for p, c in circles.items() if c is None]
     if unknown:
         return "deny", (f"place {', '.join(map(repr, unknown))} is not classified in comms.places; classify it "
-                        f"first (/joao comms asks for the circle and saves it), then retry")
+                        f"first (/jsmd comms asks for the circle and saves it), then retry")
     circle = max(circles.values(), key=CIRCLES.index)
     place = ", ".join(places)
     reasons = []
@@ -178,7 +178,7 @@ def command_guard(config_file: Path | None) -> int:
         decision, reason = result
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": decision,
-            "permissionDecisionReason": f"joao comms guard: {reason}",
+            "permissionDecisionReason": f"jsmd comms guard: {reason}",
         }}, ensure_ascii=False))
     return 0
 

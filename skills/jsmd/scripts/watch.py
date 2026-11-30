@@ -2,7 +2,7 @@
 """Keep the numbers of a rollout watch: the plan, each round's colours, when the next round is due, and whether
 the watch is done. The agent reads the sources; this script decides colours and times.
 
-A watch lives in <dir>/<slug>/ (default dir: ${XDG_STATE_HOME:-~/.local/state}/joao/watch):
+A watch lives in <dir>/<slug>/ (default dir: ${XDG_STATE_HOME:-~/.local/state}/jsmd/watch):
   plan.json     the plan, written once by `start`
   rounds.jsonl  one line per round, append-only
   closed.json   written by `close`; no round is accepted after it
@@ -47,7 +47,7 @@ class Refused(Exception):
 
 def default_dir() -> Path:
     base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
-    return Path(base) / "joao" / "watch"
+    return Path(base) / "jsmd" / "watch"
 
 
 def offset(text: str) -> timedelta:

@@ -8,7 +8,7 @@ import pytest
 
 @pytest.fixture
 def script_command():
-    scripts = Path(__file__).resolve().parents[1] / "skills" / "joao" / "scripts"
+    scripts = Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "scripts"
 
     def command(name, *args):
         return [sys.executable, str(scripts / name), *map(str, args)]

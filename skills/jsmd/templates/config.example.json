@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/JoaoMiranda11/joao-skills/main/skills/joao/config.schema.json",
+  "$schema": "https://raw.githubusercontent.com/JoaoMiranda11/jsmd-skills/main/skills/jsmd/config.schema.json",
   "version": 1,
   "reply": {
     "focus": true,
@@ -43,10 +43,10 @@
     "prices": {"model-a": {"input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75}}
   },
   "extensions": [
-    {"dir": "~/code/work-joao", "only_in": ["~/code/work"]}
+    {"dir": "~/code/work-jsmd", "only_in": ["~/code/work"]}
   ],
   "routine": {
-    "dir": "~/.local/share/joao/routine",
+    "dir": "~/.local/share/jsmd/routine",
     "repos": ["~/code"],
     "sources": [
       {"name": "github", "kind": "gh", "note": "Ids like owner/repo#123."},
@@ -54,7 +54,7 @@
       {"name": "work-board", "kind": "paste", "note": "Paste today's items or say 'none today'."},
       {"name": "calendar", "kind": "calendar", "server": "calendar connector, list today's events"}
     ],
-    "calendar": {"workdays": ["mon", "tue", "wed", "thu", "fri"], "holidays": "~/.config/joao/holidays.txt"},
+    "calendar": {"workdays": ["mon", "tue", "wed", "thu", "fri"], "holidays": "~/.config/jsmd/holidays.txt"},
     "nudge": [2, 4, 6],
     "limits": {"now": 3, "p1": 1, "from": {"other-team": 3}},
     "todo": {"columns": ["id", "prio", "name", "next", "from", "state", "due", "pct"], "local_prefix": "L"}

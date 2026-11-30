@@ -2,7 +2,7 @@
 
 Watches a change after it goes live: a plan fixed before the first round, rounds that read every source and get
 their colours from `scripts/watch.py`, and a close that checks the plan's end condition. Never rolls back. Run as
-`/joao watch start|round|status|close <slug>`.
+`/jsmd watch start|round|status|close <slug>`.
 
 ## start
 
@@ -42,7 +42,7 @@ their colours from `scripts/watch.py`, and a close that checks the plan's end co
 
 - Run `watch.py next <slug>`. `now` means overdue: run the round at once. `null` means no round is left: suggest
   `close`.
-- With a one-shot scheduler in the harness, schedule `/joao watch round <slug>` at that time. One round at a time,
+- With a one-shot scheduler in the harness, schedule `/jsmd watch round <slug>` at that time. One round at a time,
   never a repeating job.
 - Without one, tell the user the time of the next round and stop.
 

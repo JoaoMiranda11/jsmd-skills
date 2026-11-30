@@ -45,7 +45,7 @@ class Refused(Exception):
 
 
 def load_config_module():
-    spec = importlib.util.spec_from_file_location("joao_config", Path(__file__).with_name("config.py"))
+    spec = importlib.util.spec_from_file_location("jsmd_config", Path(__file__).with_name("config.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

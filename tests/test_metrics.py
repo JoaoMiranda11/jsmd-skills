@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "joao" / "scripts" / "metrics.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "scripts" / "metrics.py"
 DAY = "2026-11-30"
 
 

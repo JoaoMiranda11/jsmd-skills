@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "joao" / "scripts" / "deployed.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "scripts" / "deployed.py"
 GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_GLOBAL": os.devnull}
 

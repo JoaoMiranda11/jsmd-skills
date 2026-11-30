@@ -1,14 +1,14 @@
 # routine
 
-Produces the day's plan (`start`) and the day's record (`end`). Run as `/joao routine start|end`.
-`/joao routine todo ...` runs the `todo` mode (`modes/todo.md`).
+Produces the day's plan (`start`) and the day's record (`end`). Run as `/jsmd routine start|end`.
+`/jsmd routine todo ...` runs the `todo` mode (`modes/todo.md`).
 
 ## Setup
 
 1. Read the settings with `scripts/config.py get routine`. If they are missing, build the `routine` object with
    the user from `templates/config.example.json` and `config.schema.json`, write it into the settings file
    (`scripts/config.py path`), run `scripts/config.py check`, then continue.
-2. The settings name the routine directory (default `$HOME/.local/share/joao/routine`) and the sources. The directory
+2. The settings name the routine directory (default `$HOME/.local/share/jsmd/routine`) and the sources. The directory
    holds `todo.md` and `days/YYYY-MM-DD.md` (from `templates/day.md`). It is personal: never inside a project repo.
 3. Read each source the way its kind says:
    - `gh`: `gh search issues --assignee=@me --state=open`, `gh search prs --review-requested=@me --state=open`,

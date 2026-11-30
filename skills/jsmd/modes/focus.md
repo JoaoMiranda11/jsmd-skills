@@ -25,7 +25,7 @@ Produce a reply style that holds across the session: action first, context after
       and that setting `reply.focus` to `false` turns it off for good.
 
 ## Turning it on for every session
-- `/joao focus always`: set `reply.focus` to `true` in the settings file (`scripts/config.py path`), run
+- `/jsmd focus always`: set `reply.focus` to `true` in the settings file (`scripts/config.py path`), run
   `scripts/config.py check`, and confirm.
 - The always-on effect needs the session-start hook from the README; when `scripts/config.py session` prints
   nothing at session start, say the hook is missing.

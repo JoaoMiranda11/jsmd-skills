@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/JoaoMiranda11/joao-skills/main/skills/joao/config.schema.json",
-  "title": "joao skill settings",
-  "description": "Personal settings for the joao skill. Lives at ${XDG_CONFIG_HOME:-~/.config}/joao/config.json, outside every repo.",
+  "$id": "https://raw.githubusercontent.com/JoaoMiranda11/jsmd-skills/main/skills/jsmd/config.schema.json",
+  "title": "jsmd skill settings",
+  "description": "Personal settings for the jsmd skill. Lives at ${XDG_CONFIG_HOME:-~/.config}/jsmd/config.json, outside every repo.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version"],
@@ -31,7 +31,7 @@
       }
     },
     "voice": {
-      "description": "How the user writes, learned by `/joao comms learn`. Style traits only: no quotes from real messages, no names, no data.",
+      "description": "How the user writes, learned by `/jsmd comms learn`. Style traits only: no quotes from real messages, no names, no data.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -65,7 +65,7 @@
       "additionalProperties": {"$ref": "#/$defs/audience"}
     },
     "comms": {
-      "description": "Settings for `/joao comms` and its send guard: where places sit, how often the reviewer runs, the log.",
+      "description": "Settings for `/jsmd comms` and its send guard: where places sit, how often the reviewer runs, the log.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -87,7 +87,7 @@
           "type": "integer"
         },
         "log": {
-          "description": "Decision log file. Default: ${XDG_STATE_HOME:-~/.local/state}/joao/comms.jsonl. '~' is expanded.",
+          "description": "Decision log file. Default: ${XDG_STATE_HOME:-~/.local/state}/jsmd/comms.jsonl. '~' is expanded.",
           "type": "string",
           "minLength": 1
         },
@@ -176,7 +176,7 @@
       "items": {"$ref": "#/$defs/extension"}
     },
     "routine": {
-      "description": "Settings for `/joao routine`.",
+      "description": "Settings for `/jsmd routine`.",
       "type": "object",
       "additionalProperties": false,
       "required": ["dir", "sources"],
@@ -232,7 +232,7 @@
           }
         },
         "todo": {
-          "description": "How `/joao todo` lists and numbers items.",
+          "description": "How `/jsmd todo` lists and numbers items.",
           "type": "object",
           "additionalProperties": false,
           "properties": {

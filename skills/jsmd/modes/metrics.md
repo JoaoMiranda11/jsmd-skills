@@ -2,7 +2,7 @@
 
 Shows where time and tokens went, measured from the session transcripts rather than from anything marked by
 hand: the user's clock, time and tokens per item, sessions with no item, and rework. Run as
-`/joao metrics [day [YYYY-MM-DD] | range FROM TO | item ID]`.
+`/jsmd metrics [day [YYYY-MM-DD] | range FROM TO | item ID]`.
 
 ## Steps
 

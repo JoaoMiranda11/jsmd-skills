@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from skills.joao.scripts import quiet_run
+from skills.jsmd.scripts import quiet_run
 
 
 def split_output(output):

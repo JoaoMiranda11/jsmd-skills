@@ -41,7 +41,7 @@ class Refused(Exception):
 
 
 def load_sibling(name: str):
-    spec = importlib.util.spec_from_file_location(f"joao_{name}", Path(__file__).with_name(f"{name}.py"))
+    spec = importlib.util.spec_from_file_location(f"jsmd_{name}", Path(__file__).with_name(f"{name}.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

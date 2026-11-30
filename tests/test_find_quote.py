@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from skills.joao.scripts import find_quote
+from skills.jsmd.scripts import find_quote
 
 
 def test_single_match_keeps_indentation_and_blank_first_line(tmp_path):

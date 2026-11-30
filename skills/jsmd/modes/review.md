@@ -5,7 +5,7 @@ picks.
 
 ## 1. Pick the level
 
-If the user already gave one (`/joao review 4`), use it. Otherwise:
+If the user already gave one (`/jsmd review 4`), use it. Otherwise:
 
 1. Read only the changed file list, the diff size, and the ticket or spec.
 2. Rate each axis low, medium, or high risk, with one line of evidence:

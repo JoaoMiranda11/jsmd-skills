@@ -1,7 +1,7 @@
 # brief
 
 Produces one screen of context on a task: the ask, its state, decisions, open questions, people, recent events,
-and conflicts, each fact with its source and the time it was read. Run as `/joao brief <id>`.
+and conflicts, each fact with its source and the time it was read. Run as `/jsmd brief <id>`.
 
 ## Steps
 

@@ -10,10 +10,10 @@ agent reads only when it runs that mode.
 - **Cost.** Only the description (about 330 characters) is in context at the start of a conversation. The router
   body loads when the skill is invoked, and a mode file only when that mode runs. Templates and scripts load only
   when a mode points to them.
-- **On demand by default.** Without an explicit `/joao <mode>`, the agent may start only `review`, `investigate`,
+- **On demand by default.** Without an explicit `/jsmd <mode>`, the agent may start only `review`, `investigate`,
   `cite`, `pr`, and `brief`, which only read. The rest are suggested, never started unasked.
 - **Trade-off.** One description has to cover every trigger, so automatic routing is coarser than with separate
-  skills. To be exact, the user can name the mode: `/joao <mode>`. When two modes fit, the router asks instead of
+  skills. To be exact, the user can name the mode: `/jsmd <mode>`. When two modes fit, the router asks instead of
   guessing.
 
 ## Settings and the always-on part
@@ -66,7 +66,7 @@ Workplace-specific modes and rules sit in folders outside this repo, listed unde
 ## Evals
 
 `evals/` holds cases for testing the skill against a baseline without it, including routing near-misses and
-the review level each change should get. It sits outside `skills/joao/`, so it never reaches an agent's context.
+the review level each change should get. It sits outside `skills/jsmd/`, so it never reaches an agent's context.
 
 ## Scripts
 

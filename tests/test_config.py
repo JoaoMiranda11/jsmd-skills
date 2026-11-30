@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from skills.joao.scripts import config
+from skills.jsmd.scripts import config
 
 EXAMPLE = Path(config.SKILL_DIR) / "templates" / "config.example.json"
 
@@ -154,7 +154,7 @@ def test_broken_extension_fails_check_and_is_skipped_by_modes(run_script, tmp_pa
     assert check.returncode == 1 and error in check.stderr
     modes = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)
     assert modes.returncode == 0
-    assert modes.stdout.startswith("joao extension skipped:") and error in modes.stdout
+    assert modes.stdout.startswith("jsmd extension skipped:") and error in modes.stdout
     assert "| Mode | Use when | Not when | File |" not in modes.stdout
 
 

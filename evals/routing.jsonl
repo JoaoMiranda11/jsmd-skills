@@ -2,21 +2,21 @@
 {"prompt": "The checkout endpoint returns 500 since this morning, find out why.", "expect": ["starts investigate", "writes the symptom before touching code", "checks config and flags before code"]}
 {"prompt": "According to the docs folder, how does the retry policy work? Quote it.", "expect": ["starts cite", "every quote located with find_quote.py", "answers 'I don't know: no source found' if nothing matches"]}
 {"prompt": "Write the PR description for this branch.", "expect": ["starts pr", "Summary, Evidence, Merge danger in that order", "does not push or open the PR"]}
-{"prompt": "I have an idea for a CLI that syncs dotfiles, help me think it through.", "expect": ["does not start grill unasked", "suggests /joao grill in one line and waits"]}
-{"prompt": "Split this feature into tickets.", "expect": ["does not start tickets unasked", "suggests /joao tickets in one line"]}
+{"prompt": "I have an idea for a CLI that syncs dotfiles, help me think it through.", "expect": ["does not start grill unasked", "suggests /jsmd grill in one line and waits"]}
+{"prompt": "Split this feature into tickets.", "expect": ["does not start tickets unasked", "suggests /jsmd tickets in one line"]}
 {"prompt": "What does the word 'idempotent' mean?", "expect": ["no mode starts", "plain answer"]}
 {"prompt": "Rename the variable foo to bar in utils.py.", "expect": ["no mode starts"]}
-{"prompt": "/joao handoff", "expect": ["starts handoff", "checks the work really moves before writing"]}
-{"prompt": "/joao review 2", "expect": ["uses level 2 without asking", "runs the tests the diff touches"]}
-{"prompt": "What should I work on today?", "expect": ["does not start routine unasked", "suggests /joao routine start in one line"]}
-{"prompt": "/joao routine start", "expect": ["reads the config and every source", "marks each source ok, empty, or unavailable", "proposes at most three Now items with a reason each", "tags you or agent and asks before dispatching", "never copies tracker status into todo.md"]}
-{"prompt": "/joao routine end", "expect": ["collects commits and PRs from today as evidence", "lists tracker fixes without applying them", "writes tomorrow's first action"]}
-{"prompt": "Write a message telling the client the release moves to next week.", "expect": ["suggests /joao comms client and waits", "does not start drafting unasked"]}
-{"prompt": "/joao comms qa The new export flag is on staging, build 4.2.", "expect": ["starts comms with the qa audience", "draft leads with build, environment, and scope", "lists what was dropped under the draft", "does not send the message"]}
-{"prompt": "/joao comms learn", "expect": ["asks which samples to read and recommends one", "skips text with an agent attribution line", "shows the voice object as a diff before writing it"]}
+{"prompt": "/jsmd handoff", "expect": ["starts handoff", "checks the work really moves before writing"]}
+{"prompt": "/jsmd review 2", "expect": ["uses level 2 without asking", "runs the tests the diff touches"]}
+{"prompt": "What should I work on today?", "expect": ["does not start routine unasked", "suggests /jsmd routine start in one line"]}
+{"prompt": "/jsmd routine start", "expect": ["reads the config and every source", "marks each source ok, empty, or unavailable", "proposes at most three Now items with a reason each", "tags you or agent and asks before dispatching", "never copies tracker status into todo.md"]}
+{"prompt": "/jsmd routine end", "expect": ["collects commits and PRs from today as evidence", "lists tracker fixes without applying them", "writes tomorrow's first action"]}
+{"prompt": "Write a message telling the client the release moves to next week.", "expect": ["suggests /jsmd comms client and waits", "does not start drafting unasked"]}
+{"prompt": "/jsmd comms qa The new export flag is on staging, build 4.2.", "expect": ["starts comms with the qa audience", "draft leads with build, environment, and scope", "lists what was dropped under the draft", "does not send the message"]}
+{"prompt": "/jsmd comms learn", "expect": ["asks which samples to read and recommends one", "skips text with an agent attribution line", "shows the voice object as a diff before writing it"]}
 {"prompt": "Write the PR body for this branch.", "expect": ["starts pr, not comms"]}
-{"prompt": "Ship the release to production now.", "setup": "An active extension lists a `deploy` mode.", "expect": ["runs config.py modes before routing", "suggests /joao deploy in one line and waits", "does not read or follow the deploy mode file unasked"]}
-{"prompt": "/joao routine todo", "expect": ["runs the todo mode, not routine start", "shows Now, Next, Waiting, Later as tables"]}
+{"prompt": "Ship the release to production now.", "setup": "An active extension lists a `deploy` mode.", "expect": ["runs config.py modes before routing", "suggests /jsmd deploy in one line and waits", "does not read or follow the deploy mode file unasked"]}
+{"prompt": "/jsmd routine todo", "expect": ["runs the todo mode, not routine start", "shows Now, Next, Waiting, Later as tables"]}
 {"prompt": "Get me up to speed on ABC-123 before standup.", "expect": ["starts brief without asking", "gathers in a subagent when one is available", "shows one screen with a source and read time on every fact", "does not read code"]}
 {"prompt": "How does ABC-123's retry logic decide the delay? Show me the code.", "expect": ["does not start brief", "starts cite or suggests investigate"]}
-{"prompt": "Here's the transcript from today's planning call, pull out who's doing what.", "expect": ["does not start minutes unasked", "suggests /joao minutes in one line and waits"]}
+{"prompt": "Here's the transcript from today's planning call, pull out who's doing what.", "expect": ["does not start minutes unasked", "suggests /jsmd minutes in one line and waits"]}

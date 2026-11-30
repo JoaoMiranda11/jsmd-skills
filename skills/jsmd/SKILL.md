@@ -1,13 +1,13 @@
 ---
-name: joao
+name: jsmd
 description: >-
   Engineering workflow whose modes load on demand: grill, wayfind, spec, tickets, implement, review, pr, retro,
   handoff, triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, todo,
-  brief, minutes, watch, metrics. Use when the user types /joao <mode>, or asks to review a change, investigate a failure, answer from
+  brief, minutes, watch, metrics. Use when the user types /jsmd <mode>, or asks to review a change, investigate a failure, answer from
   checked sources, write a PR body, or get up to speed on a task.
 ---
 
-# joao
+# jsmd
 
 Pick one mode, read its file in `modes/`, follow it. Run one mode at a time.
 
@@ -21,10 +21,10 @@ output means none.
   skill's.
 - Extension rules apply to every mode, on top of the shared rules. Where one would loosen a shared rule, the shared
   rule wins.
-- Relay each `joao extension skipped:` line to the user once, in one line.
+- Relay each `jsmd extension skipped:` line to the user once, in one line.
 
 If the user names a mode, use it. Without a name, pick only `review`, `investigate`, `cite`, `pr`, or `brief`; for
-any other mode, suggest it in one line (`/joao <mode>`) and wait. If two modes fit, ask in one line which one.
+any other mode, suggest it in one line (`/jsmd <mode>`) and wait. If two modes fit, ask in one line which one.
 
 | Mode | Use when | Not when |
 |---|---|---|
@@ -33,7 +33,7 @@ any other mode, suggest it in one line (`/joao <mode>`) and wait. If two modes f
 | `spec` | Decisions are made and the build spans sessions | Still deciding: `grill`. Fits one session: `implement` |
 | `tickets` | A spec or agreed plan must become independent slices | The work fits one session |
 | `implement` | Build something already decided: one ticket, or a ticket graph in parallel | Anything is still undecided |
-| `review` | Judge a diff, at a rigor level 1–5 the user picks (`/joao review 4`) | Writing the PR body: `pr` |
+| `review` | Judge a diff, at a rigor level 1–5 the user picks (`/jsmd review 4`) | Writing the PR body: `pr` |
 | `pr` | Write the body of a reviewed branch's PR | The code has not been reviewed |
 | `retro` | A session was harder than it should have been | Judging the code: `review` |
 | `handoff` | Work must move to another harness, directory, person, or a parallel agent | Same place, phase done: compact instead |
@@ -102,7 +102,7 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 | Rejected ideas | `.out-of-scope/<concept>.md` |
 | Memory | `.memory/` at the repo root (see `modes/memory.md`) |
 | Handoff | A file in the system temp dir; the path goes to the user |
-| Personal settings | `${XDG_CONFIG_HOME:-~/.config}/joao/config.json`, shape in `config.schema.json`; never in a repo |
+| Personal settings | `${XDG_CONFIG_HOME:-~/.config}/jsmd/config.json`, shape in `config.schema.json`; never in a repo |
 
 ## Files
 
