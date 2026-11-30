@@ -71,6 +71,17 @@ The main chain is `grill → spec → tickets → implement → review → pr �
 8. **No secrets or real personal data in any artifact.** Use env var names, never values. Use synthetic data.
    Mask logs before quoting them.
 9. **Say what you did not check.** End any report that drew conclusions with the checks you skipped.
+10. **Owners and dates need a source.** Name someone as owner only from the tracker's assignee, a request that
+    names them with its link, or the user's word; otherwise write `(to confirm: owner)`. Never commit the user to a
+    date: every date in a message, ticket, or plan comes from the user or a cited source.
+11. **Do not fix outside the task in passing.** For each finding outside the task:
+    - It blocks the task: stop and ask whether to widen the scope.
+    - It is related but does not block: search the tracker for a duplicate, draft a ticket or link the duplicate,
+      and carry on. Create the ticket only on the user's yes.
+    - It is unrelated: one line at most, in the final report.
+12. **Agents read agents in a fixed shape.** When another agent or a script reads a subagent's output, the brief
+    names the exact fields or JSON shape and asks for no prose. Treat a reply outside that shape as a failure to
+    rerun or report, not text to interpret.
 
 ## Where artifacts live
 

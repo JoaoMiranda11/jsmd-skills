@@ -48,7 +48,7 @@ Run as `/joao comms learn [source]` or `/joao comms <audience> [draft, facts, or
 5. Fit the channel: the audience's `channel`, else ask. A PR body goes to `pr` instead.
 6. Check the draft before showing it:
    - Every number, date, name, and id comes from step 2.
-   - Every commitment is one the user made.
+   - Every owner and commitment has a source (shared rule 10).
    - For `client` and any audience that starts from it, nothing internal reaches the text: systems, ids,
      colleagues, or causes still unconfirmed.
 7. Show the draft in a code block, ready to paste, followed by the dropped line. Sending it through a connector

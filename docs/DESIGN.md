@@ -49,6 +49,9 @@ Workplace-specific modes and rules sit in folders outside this repo, listed unde
 | Check before repeating a side effect | llama-agents, langgraph, n8n idempotency keys |
 | Point, do not copy | mattpocock/skills handoff and implement-spec |
 | The user decides | mattpocock/skills grilling, triage, retro |
+| Owners and dates need a source | The author's own work agent, where a guessed owner or a promised date in a draft was the costliest slip |
+| Do not fix outside the task in passing | The same agent: silent side fixes hid scope changes from review |
+| Agents read agents in a fixed shape | The same agent: subagent prose read by another step was misparsed |
 
 ## Left out on purpose
 
