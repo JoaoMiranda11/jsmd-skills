@@ -331,3 +331,37 @@ def test_a_linked_worktree_outside_the_repo_gets_the_repo_settings(run_script, t
     assert here == {"base": "develop", "commit": {"style": "plain"}}
     other = json.loads(run_script("config.py", "--file", path, "git", "--cwd", tmp_path / "elsewhere").stdout)
     assert other == {}
+
+
+def test_branch_name_gives_the_worktree_without_a_pattern(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "git": {"worktree": {"use": "always"}, "base": "main"}})
+    output = json.loads(run_script("config.py", "--file", path, "branch", "--cwd", tmp_path,
+                                   "--name", "feat/add-x").stdout)
+    assert (output["branch"], output["base"], output["worktree_use"]) == ("feat/add-x", "main", "always")
+    assert output["worktree"].endswith("-worktrees/feat-add-x")
+    for args in (("--name", "bad..name"), ("--type", "feature")):
+        result = run_script("config.py", "--file", path, "branch", *args)
+        assert result.returncode == 1
+
+
+def test_git_survives_a_git_dir_pointing_elsewhere(run_script, tmp_path):
+    import os
+    import subprocess
+    repo, outside = tmp_path / "repo", tmp_path / "outside"
+    repo.mkdir()
+    outside.mkdir()
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": "/usr/bin:/bin"}
+    for args in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "x"],
+                 ["worktree", "add", "-q", "-b", "feature", str(tmp_path / "wt")]):
+        subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
+    path = write(tmp_path, {"version": 1, "git": {"overrides": [{"only_in": [str(repo)], "base": "develop"}]}})
+    wt = tmp_path / "wt"
+    git_dir = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=wt, env=env, check=True,
+                             capture_output=True, encoding="utf-8").stdout.strip()
+    os.environ["GIT_DIR"], os.environ["GIT_WORK_TREE"] = git_dir, str(wt)
+    try:
+        result = run_script("config.py", "--file", path, "git", "--cwd", outside)
+    finally:
+        del os.environ["GIT_DIR"], os.environ["GIT_WORK_TREE"]
+    assert result.returncode == 0 and json.loads(result.stdout) == {}
