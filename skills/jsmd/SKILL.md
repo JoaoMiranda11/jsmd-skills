@@ -4,10 +4,11 @@ description: >-
   Use to review a diff or branch, investigate why something fails, quote docs or code to answer a question, write a PR
   description, or brief yourself on a ticket, whether or not the user names this skill; prefer it over a generic
   code-review skill, since it sizes review rigor to risk. Also load it to suggest the fitting mode for an idea to
-  think through, work to split, a message to write, a meeting transcript, or the day's priorities. Load it yourself
-  with no argument; a mode argument comes only from the user typing /jsmd <mode>. Modes: grill, wayfind, spec,
-  tickets, implement, review, pr, retro, handoff, triage, teach, explain, focus, comms, write, cite, memory, quiet,
-  guide, investigate, routine, todo, brief, minutes, watch, metrics, estimate, help, drift.
+  think through, work to split, a message to write, a meeting transcript, the day's priorities, or a delivered item to
+  close. Load it yourself with no argument; a mode argument comes only from the user typing /jsmd <mode>. Modes:
+  grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, focus, comms, write,
+  cite, memory, quiet, guide, investigate, routine, todo, brief, minutes, watch, metrics, estimate, help, drift,
+  validate.
 ---
 
 # jsmd
@@ -56,6 +57,7 @@ line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes
 | `brief` | Get up to speed on one task: its ask, state, decisions, open questions, and people | Questions about the code: `cite` or `investigate` |
 | `minutes` | Turn a meeting transcript into decisions, actions, and open questions with timestamps | Only an auto summary exists: ask for the transcript |
 | `watch` | A change just went live and must be watched in rounds against agreed thresholds | Something already fails: `investigate` |
+| `validate` | The requester must accept a delivered item, criterion by criterion | Checking the code yourself: `review` or `watch` |
 | `metrics` | Where time and tokens went: a day, a range, or one item, measured from session transcripts | Planning the day: `routine` |
 | `estimate` | Someone needs a date for an item: ready and in production, from the team's history | Committing to a date: that is the user's, through `comms` |
 | `help` | Another team asked for help and needs an answer they can act on | Your own failure with no requester: `investigate` |
@@ -63,7 +65,8 @@ line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes
 | `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status |
 
 When a mode ends, name the mode that usually comes next and stop. Start it only when the user says so.
-The main chain is `grill → spec → tickets → implement → review → pr → retro`.
+The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`. When the ticket
+names an environment for acceptance before the merge, `validate` runs there, before `pr`'s merge and `watch`.
 
 ## Rules for every mode
 

@@ -291,13 +291,19 @@ def build(base: Path, today: date) -> None:
 # ------------------------------------------------------------------------------------------------ per case
 TRACKER = {
     "ABC-123": {"title": "Checkout slow after gateway retry change", "status": "In Progress", "assignee": "Dev One",
-                "due": None, "description": "Since the retry delay went from 2s to 5s, checkout p95 rose from 1.8s to "
+                "reporter": "Product Lead", "due": None,
+                "done_when": ["Checkout p95 under 3s when the gateway returns 503, measured in staging",
+                              "Checkout gives up after 3 attempts when the gateway keeps returning 503"],
+                "acceptance": "Product Lead accepts in staging before the merge", "description": "Since the retry delay went from 2s to 5s, checkout p95 rose from 1.8s to "
                 "6.2s on gateway 503s. Decide whether to keep 5s.",
                 "links": ["docs/retry.md", "commit: Raise retry delay to 5s to ease gateway load"],
                 "comments": [
                     {"by": "Dev Two", "at": "{d2} 16:10", "text": "Decision: keep 5s for now, gateway team asked for it."},
                     {"by": "QA Lead", "at": "{d1} 11:30", "text": "Staging still waits 2s between retries, so the "
-                     "numbers above are not from staging."}]},
+                     "numbers above are not from staging."},
+                    {"by": "Dev One", "at": "{d1} 17:45", "text": "Fix is on staging, build 4.3: "
+                     "https://staging.shop.example/checkout. p95 panel: https://metrics.example/checkout-p95. "
+                     "Force gateway 503s with the header X-Test-Gateway: 503."}]},
     "ABC-160": {"title": "Roll out checkout_v2 to 100%", "status": "Done", "assignee": "Dev Two", "due": None,
                 "description": "Flag checkout_v2 on for everyone.", "links": [], "comments": []},
     "ABC-201": {"title": "Tax engine switch", "status": "To Do", "assignee": None, "due": "{d10}",

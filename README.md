@@ -92,6 +92,7 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd brief ABC-123  one screen on a task: ask, state, decisions, open questions, people, conflicts
 /jsmd minutes <doc>  decisions, actions, owners, and open questions from a transcript, each with a timestamp
 /jsmd watch start <slug>  watch a rollout in rounds, colours from agreed thresholds; never rolls back
+/jsmd validate ABC-123  the requester accepts or rejects each criterion; closes on their word, not the merge
 /jsmd metrics        today's clock, time and tokens per item, rework, read from session transcripts
 /jsmd estimate ABC-123  likely and safe dates (p50, p85) from the team's history; never a promise
 /jsmd help ABC-150   another team's request: brief, three checked hypotheses, your sign-off, reply, follow-up
@@ -103,7 +104,7 @@ Name a mode, or describe the task and let the agent pick one:
 | Group | Modes |
 |---|---|
 | Plan | `grill`, `wayfind`, `spec`, `tickets`, `estimate` |
-| Build and ship | `implement`, `review`, `pr`, `triage` |
+| Build and ship | `implement`, `review`, `pr`, `validate`, `triage` |
 | Improve | `retro`, `write`, `metrics`, `drift` |
 | Move and remember | `handoff`, `memory`, `routine` (start and end the day), `todo` (personal priorities and item state), `minutes` |
 | Learn and read | `teach`, `guide`, `explain` |

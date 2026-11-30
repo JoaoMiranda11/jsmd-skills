@@ -73,4 +73,4 @@ one colour per source.
   both the same way, and keep the window in `how`.
 - Rollback, flag changes, and deploys stay with the person the plan names, even when a tool could do them.
 
-Next: usually `retro` if the rollout went badly, or none.
+Next: `validate` when the item has a requester; `retro` if the rollout went badly.

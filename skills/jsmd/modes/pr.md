@@ -22,4 +22,5 @@ Produces the body of a pull request. Does not create branches, push, or open the
 
 The body has Summary, Evidence, and Merge danger in that order, and reads without the diff.
 
-Next: `retro`, if the work was hard.
+Next: `watch` once it is deployed, or `validate` first when the ticket names an environment for acceptance before
+the merge.

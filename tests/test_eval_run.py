@@ -78,4 +78,4 @@ def test_settings_are_valid_and_the_tracker_answers(out):
     mine = run.sh(f"{sys.executable} {case_dir / 'tracker.py'} mine", case_dir)
     assert mine.startswith("ABC-123  In Progress")
     item = json.loads(run.sh(f"{sys.executable} {case_dir / 'tracker.py'} show abc-123", case_dir))
-    assert item["assignee"] == "Dev One" and len(item["comments"]) == 2
+    assert item["assignee"] == "Dev One" and len(item["comments"]) == 3
