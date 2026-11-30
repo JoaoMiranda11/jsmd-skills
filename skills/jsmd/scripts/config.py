@@ -46,7 +46,9 @@ def default_path() -> Path:
     return Path(base) / "jsmd" / "config.json"
 
 
-def is_type(value, name: str) -> bool:
+def is_type(value, name: str | list[str]) -> bool:
+    if isinstance(name, list):
+        return any(is_type(value, one) for one in name)
     if isinstance(value, bool) and name in ("integer", "number"):
         return False
     return isinstance(value, TYPES[name])

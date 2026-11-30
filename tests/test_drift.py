@@ -41,6 +41,10 @@ def world(run_script, tmp_path):
                                         "- other: `app/billing/**`\n\n## Notes\n- `ignored/**`\n")
     (docs / "billing.md").write_text("# Billing\n\n## Source of truth\n- `app/billing/*.py`\n")
     (docs / "onboarding.md").write_text("# Onboarding\n\nNo sources listed.\n")
+    (docs / "site").mkdir()
+    (docs / "site" / "index.mdx").write_text("---\ntitle: Home\n---\n{/*\n## Source of truth\n- `app/retry/*.py`\n*/}\n\n"
+                                             "Setup:\n\n- `tools/lint.cfg`\n")
+    (docs / "hidden.md").write_text("<!--\n## Source of truth\n- `app/billing/**`\n-->\n\n# Hidden\n\n- `tools/lint.cfg`\n")
 
     def run(*args, settings=None):
         cfg = settings or {"version": 1,
@@ -52,6 +56,8 @@ def world(run_script, tmp_path):
         return result.returncode, json.loads(result.stdout) if result.stdout.strip() else None, result.stderr
 
     run.docs = docs
+    run.tmp = tmp_path
+    run.clone = clone
     return run
 
 
@@ -100,3 +106,35 @@ def test_missing_settings_are_refused(world, tmp_path):
     assert code == 1 and "deployed.repos" in err
     code, _, err = world(settings={"version": 1, "deployed": {"repos": []}, "drift": {"docs": [str(tmp_path / "x")]}})
     assert code == 1
+
+
+def test_mdx_and_comment_hidden_sources(world):
+    out = world("--days", "3")[1]
+    docs = by_doc(out)
+    assert docs["index.mdx"]["link"] == "strong"
+    assert [c["subject"] for c in docs["index.mdx"]["commits"]] == ["Add retry policy"]
+    assert [c["subject"] for c in docs["hidden.md"]["commits"]] == ["Add invoice"]  # page bullets after --> ignored
+    assert "Tune lint" in [c["subject"] for c in out["undocumented"]]
+
+
+def test_docs_read_from_a_ref_without_checkout(world):
+    site = world.tmp / "site"
+    site.mkdir()
+    git(site, "init", "-q", "-b", "main")
+    commit(site, "README.md", "x\n", "Init")
+    git(site, "switch", "-q", "-c", "pages")
+    commit(site, "content/retry.mdx", "{/*\n## Source of truth\n- `app/retry/**`\n*/}\n", "Add page")
+    commit(site, "other/skip.md", "## Source of truth\n- `**`\n", "Add other")
+    git(site, "switch", "-q", "main")
+    cfg = {"version": 1, "deployed": {"repos": [{"path": str(world.clone), "ref": "origin/main"}]},
+           "drift": {"docs": [{"repo": str(site), "ref": "pages", "dir": "content"}]}}
+    code, out, err = world("--days", "3", settings=cfg)
+    assert code == 0, err
+    assert [d["doc"] for d in out["docs"]] == ["site@pages:content/retry.mdx"]
+    assert [c["subject"] for c in out["docs"][0]["commits"]] == ["Add retry policy"]
+    cfg["drift"]["docs"][0]["ref"] = "missing"
+    code, _, err = world(settings=cfg)
+    assert code == 1 and "ls-tree" in err
+    del cfg["drift"]["docs"][0]["ref"]
+    code, _, err = world(settings=cfg)
+    assert code == 1 and "invalid" in err

@@ -212,9 +212,23 @@
       "additionalProperties": false,
       "properties": {
         "docs": {
-          "description": "Folders whose *.md files are checked. Each doc lists its code paths under '## Source of truth'. '~' is expanded.",
+          "description": "Where the docs are: a folder, or {repo, ref, dir} to read a folder as committed at a ref without checking it out. Its *.md and *.mdx files are checked; each doc lists its code paths under '## Source of truth'. '~' is expanded.",
           "type": "array",
-          "items": {"type": "string", "minLength": 1}
+          "items": {
+            "type": ["string", "object"],
+            "allOf": [
+              {"if": {"type": "string"}, "then": {"minLength": 1}},
+              {"if": {"type": "object"}, "then": {
+                "required": ["repo", "ref"],
+                "additionalProperties": false,
+                "properties": {
+                  "repo": {"description": "Path to a local clone.", "type": "string", "minLength": 1},
+                  "ref": {"description": "Branch, tag or sha the clone has, e.g. origin/site. Fetch it yourself.", "type": "string", "minLength": 1},
+                  "dir": {"description": "Folder inside the repo. Default: the whole tree.", "type": "string", "minLength": 1}
+                }
+              }}
+            ]
+          }
         },
         "days": {"description": "How far back to look. Default 7.", "type": "integer"}
       }
