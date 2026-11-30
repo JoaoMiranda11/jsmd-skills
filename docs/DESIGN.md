@@ -133,3 +133,8 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
   name in a commit subject, and is reported as weak.
 - `find_quote.py` finds a quote verbatim, computing line numbers on the original text (notebooklm-lite stored
   offsets taken before `.strip()`), and refuses when the quote is missing, ambiguous, or too short.
+- `aimem.py` keeps `memory` notes in an ai-memory server when the settings opt in, over its MCP tools, with the
+  same ids and rules as `.memory/` files. Rules become server preconditions: `create_only` refuses a duplicate id
+  and `expected_page_id` refuses an update over someone else's change. `depends_on` is ai-memory's own
+  `source_files`, and `check` turns a changed dependency into `stale` feedback that its lint lists. With the
+  server down it writes nothing, so notes never split across two stores.

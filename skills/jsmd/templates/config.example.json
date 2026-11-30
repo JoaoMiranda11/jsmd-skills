@@ -50,6 +50,7 @@
   },
   "help": {"source": "tracker", "query": "label = help AND status != Done"},
   "drift": {"docs": ["~/code/api/docs"], "days": 7},
+  "memory": {"backend": "ai-memory", "url": "http://127.0.0.1:49374", "workspace": "default"},
   "extensions": [
     {"dir": "~/code/work-jsmd", "only_in": ["~/code/work"]}
   ],
