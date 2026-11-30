@@ -10,7 +10,7 @@ Produces one spec document using templates/spec.md that records decisions for a 
 2. If a decision is missing, list it under Open questions.
    - After drafting, ask the user once for all open questions together.
 3. Before writing prose, sketch the test seams.
-   - For each behaviour, decide where it will be tested.
+   - For each behaviour, write one observable statement with MUST or SHALL, and decide where it will be tested.
    - Prefer existing seams and the highest seam that works.
    - Confirm the seams with the user before continuing.
 4. If the work crosses services or front/back, plan a Contract section.

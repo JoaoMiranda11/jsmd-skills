@@ -33,6 +33,15 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | pm-skills | MIT | spec, tickets | [note](notes/pm-skills.md) |
 | anytype-ts | Any Source Available 1.0 (idea only) | memory | [note](notes/anytype-ts.md) |
 | semantic-router | MIT | router (ask instead of guessing) | [note](notes/semantic-router.md) |
+| superpowers | MIT | write, investigate | [note](notes/superpowers.md) |
+| anthropics/skills (`skills/skill-creator` only) | Apache-2.0 for that folder; no root licence | write, `evals/` | [note](notes/anthropic-skills.md) |
+| agentskills | Apache-2.0 | `evals/` (routing near-misses) | [note](notes/agentskills.md) |
+| spec-kit | MIT | tickets (coverage) | [note](notes/spec-kit.md) |
+| OpenSpec | MIT | spec (MUST statements) | [note](notes/OpenSpec.md) |
+| compound-engineering-plugin | MIT | review (repo review-criteria files) | [note](notes/compound-engineering-plugin.md) |
+| showboat | Apache-2.0 | pr, handoff (replayable evidence) | [note](notes/showboat.md) |
+| aider | Apache-2.0 | guide (module map by references) | [note](notes/aider.md) |
+| madr | MIT OR CC0-1.0 | ADR template (Confirmation field) | no note: one field |
 
 The `guide`, `investigate` and `review` modes also draw on two long onboarding guides for production systems
 from the author's work. They are private, so only general lessons were kept, with no system-specific detail.

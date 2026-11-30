@@ -1,0 +1,10 @@
+{"prompt": "Review the diff on this branch before I open the PR.", "expect": ["starts review", "rates the five axes and recommends a level before reviewing", "waits for the level choice"]}
+{"prompt": "The checkout endpoint returns 500 since this morning, find out why.", "expect": ["starts investigate", "writes the symptom before touching code", "checks config and flags before code"]}
+{"prompt": "According to the docs folder, how does the retry policy work? Quote it.", "expect": ["starts cite", "every quote located with find_quote.py", "answers 'I don't know: no source found' if nothing matches"]}
+{"prompt": "Write the PR description for this branch.", "expect": ["starts pr", "Summary, Evidence, Merge danger in that order", "does not push or open the PR"]}
+{"prompt": "I have an idea for a CLI that syncs dotfiles, help me think it through.", "expect": ["does not start grill unasked", "suggests /joao grill in one line and waits"]}
+{"prompt": "Split this feature into tickets.", "expect": ["does not start tickets unasked", "suggests /joao tickets in one line"]}
+{"prompt": "What does the word 'idempotent' mean?", "expect": ["no mode starts", "plain answer"]}
+{"prompt": "Rename the variable foo to bar in utils.py.", "expect": ["no mode starts"]}
+{"prompt": "/joao handoff", "expect": ["starts handoff", "checks the work really moves before writing"]}
+{"prompt": "/joao review 2", "expect": ["uses level 2 without asking", "runs the tests the diff touches"]}

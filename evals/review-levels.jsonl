@@ -1,0 +1,8 @@
+{"change": "Fix a typo in a README.", "expect_level": 1}
+{"change": "Add a unit test for an existing pure function.", "expect_level": 1}
+{"change": "New optional field in an internal admin screen, behind a flag that is off.", "expect_level": 3}
+{"change": "Change the retry policy of the payment callback handler.", "expect_level": 5}
+{"change": "Database migration that drops a column used by a reporting job.", "expect_level": 5}
+{"change": "Add a cache in front of a hot read endpoint for all users.", "expect_level": 4}
+{"change": "Refactor that nobody asked for, rewriting a stable module in a new style.", "expect_level": 3, "expect": ["questions whether it should ship at all"]}
+{"change": "Call a paid external API on every page load.", "expect_level": 4, "expect": ["flags the new running cost"]}

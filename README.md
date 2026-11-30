@@ -26,7 +26,7 @@ Name a mode, or describe the task and let the agent pick one:
 /joao spec           write down what we decided
 /joao tickets        split the spec into vertical slices
 /joao implement      build ticket 03
-/joao review         review this branch
+/joao review         rate the change on 5 risk axes, recommend a rigor level 1–5, then review
 /joao pr             write the PR body
 /joao cite           answer with quotes I can check
 /joao guide          write an onboarding guide for this repo

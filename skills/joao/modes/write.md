@@ -3,6 +3,7 @@ Produce or review an agent-facing document: skill, AGENTS.md, CLAUDE.md, spec, t
 
 ## Steps
 1. Identify whether the task is creating, editing, or reviewing.
+   - Editing a skill: first run one prompt where the agent fails without the change, then confirm it passes with it.
 2. For every line in the document, run the no-op test.
    - Remove the line.
    - If the agent's behaviour would not change, delete it permanently.
@@ -18,6 +19,7 @@ Produce or review an agent-facing document: skill, AGENTS.md, CLAUDE.md, spec, t
    - No-ops: lines with no behavioural effect.
    - Loose premises: claims nobody verified are shown as facts.
 6. For a skill description, write the trigger in the user's words.
+   - Match the form to the failure: a prohibition when the agent skips a rule, a recipe when the output has the wrong shape.
    - State what the skill does.
    - State when to use it.
 7. Generalize when the source material is a single run.

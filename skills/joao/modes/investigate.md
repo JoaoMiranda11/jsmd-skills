@@ -20,6 +20,7 @@ Produce the cause of a failure with evidence, a mitigation, and a fix plan.
 8. If users are affected, propose a mitigation that needs no deploy (flag, config, rollback) before hunting the
    root cause, and apply it once the user agrees.
 9. Determine root cause from the recorded evidence.
+   - If three fixes have already failed, say so and question the design before proposing a fourth.
 10. Plan prevention: test, check, alert.
 11. Prepare the output:
     - Timeline.

@@ -22,7 +22,7 @@ mode, suggest it in one line (`/joao <mode>`) and wait. If two modes fit, ask in
 | `spec` | Decisions are made and the build spans sessions | Still deciding: `grill`. Fits one session: `implement` |
 | `tickets` | A spec or agreed plan must become independent slices | The work fits one session |
 | `implement` | Build something already decided: one ticket, or a ticket graph in parallel | Anything is still undecided |
-| `review` | Judge a diff against standards and the spec | Writing the PR body: `pr` |
+| `review` | Judge a diff, at a rigor level 1–5 the user picks (`/joao review 4`) | Writing the PR body: `pr` |
 | `pr` | Write the body of a reviewed branch's PR | The code has not been reviewed |
 | `retro` | A session was harder than it should have been | Judging the code: `review` |
 | `handoff` | Work must move to another harness, directory, person, or a parallel agent | Same place, phase done: compact instead |

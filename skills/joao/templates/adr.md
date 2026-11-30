@@ -10,6 +10,9 @@
 ## Decision
 <the chosen option and the change it causes>
 
+## Confirmation
+<the test, check, or command that shows the code follows this decision>
+
 ## Consequences
 - <what improves after this decision>
 - <what gets harder or more expensive>

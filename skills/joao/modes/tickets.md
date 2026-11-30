@@ -4,7 +4,7 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
 
 ## Steps
 
-1. Read the spec or agreed plan.
+1. Read the spec or agreed plan. Map every requirement and decision to at least one ticket; list any left uncovered.
 2. Identify vertical slices:
    - Each ticket crosses every layer it needs.
    - Each ticket can be demonstrated alone.

@@ -38,6 +38,11 @@ agent reads only when it runs that mode.
 - **Fuzzy citation matching** (kotaemon): `find_quote.py` refuses instead of guessing.
 - **Executing user-supplied code by design** (langflow).
 
+## Evals
+
+`evals/` holds cases for testing the skill against a baseline without it, including routing near-misses and
+the review level each change should get. It sits outside `skills/joao/`, so it never reaches an agent's context.
+
 ## Scripts
 
 - `quiet_run.py` keeps failures, their context and the tail, and falls back to raw output when compacting would not
