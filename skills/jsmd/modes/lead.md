@@ -86,9 +86,8 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
 4. Context the user feeds you goes to the sessions it concerns, as their words or pointers. Note it in the ledger.
 5. After the user talks to a session directly, its next report is the source. Do not ask again what they settled.
 6. Writes to a tracker, chat, or mail: show the exact change; on the user's yes a subagent makes only that change and
-   returns `{done, receipt}`; check the receipt. A message: a subagent runs `comms` steps 1–7, returning `{card, draft,
-   dropped, asks}`; settle the asks, run steps 8–9; another runs step 10, returning `{output, receipt}`; check it, then
-   run step 11. Never call those tools yourself: the only exception to `modes/todo.md`'s tracker rule.
+   returns `{done, receipt}`; check the receipt. A message follows "Through subagents" in `modes/comms.md`. Never call
+   those tools yourself: the only exception to `modes/todo.md`'s tracker rule.
 7. A task added mid-day goes through `start` steps 3 to 7 alone, and gets one line in the day file marked
    mid-day instead of a new start section. Mirror ledger changes in `todo` with its verbs.
 

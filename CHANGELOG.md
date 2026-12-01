@@ -25,8 +25,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   allowed as patterns. Copy `templates/agents/investigator.md` to `~/.claude/agents/` again: the old copy's reads
   are now denied.
 - `triage` reads an outside PR's whole diff and waits for the user's yes before running its branch.
-- `lead` drafts a message through `comms` in one subagent, runs the review and the user's approval itself, and
-  has a second subagent only deliver the approved text; the log is written after the delivery's receipt.
+- `lead` sends a message through `comms` "Through subagents": one subagent drafts, the lead settles the
+  questions and runs the review and the user's approval, a second subagent delivers only an approved text, and
+  the log records what the delivery returned.
 - Shared rule 3 also pins one sha for a repo read with `git show`, outside `deployed`.
 
 ### Fixed
@@ -38,8 +39,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `deployed.remotes` is checked against push URLs too, and a remote path with a space is one URL.
 - With a settings file that cannot be read or is invalid, `aimem.py` reports the store unavailable, with the
   reason, instead of pointing to `.memory/` files, so notes are not split across two stores.
-- A value ending in a line break no longer passes any settings field with a pattern, a watch slug or round
-  offset, or a taskdocs item id.
+- A value with a line break no longer passes any settings field with a pattern; one ending in a newline no longer
+  passes a watch slug or round offset, or a taskdocs item id.
 
 ## 0.2.0 (2026-12-01)
 

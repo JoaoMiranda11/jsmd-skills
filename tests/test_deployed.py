@@ -207,7 +207,15 @@ def test_lock_allows_the_script_path_with_a_tilde():
 
 def test_the_investigator_template_forms_parse(deployed):
     sha = json.loads(deployed("ref", "api").stdout)["sha"][:9]
-    assert deployed("grep", "api", "--sha", sha, "DELAY", "app/").returncode == 0
+    assert deployed("grep", "api", "--sha", sha, "--", "DELAY", "app/").returncode == 0
+    dash = deployed("grep", "api", "--sha", sha, "-F", "--", "-> ", "app/")
+    assert dash.returncode == 0 and dash.stdout.startswith("not found")
+
+
+def test_a_pattern_starting_with_a_dash_needs_the_double_dash(deployed):
+    sha = json.loads(deployed("ref", "api").stdout)["sha"][:9]
+    assert deployed("grep", "api", "--sha", sha, "-F", "--nope").returncode != 0
+    assert deployed("grep", "api", "--sha", sha, "-F", "--", "--nope").stdout.startswith("not found")
     assert deployed("log", "api", "app/retry.py", "--sha", sha).returncode == 0
     assert deployed("show", "api", "app/retry.py", "--sha", sha, "--lines", "1-1").returncode == 0
 

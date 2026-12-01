@@ -47,6 +47,7 @@ def test_example_matches_the_schema():
     ({"version": 1, "lead": {"call": "Chief\n"}}, "/lead/call: does not match"),
     ({"version": 1, "memory": {"url": "http://127.0.0.1:49374\n"}}, "/memory/url: does not match"),
     ({"version": 1, "memory": {"url": "http://127.0.0.1:49374\r"}}, "/memory/url: does not match"),
+    ({"version": 1, "memory": {"url": "http://127.0.0.1:49374\nfoo"}}, "/memory/url: does not match"),
     ({"version": 1, "comms": {"guard": {"tools": {"t": {"kind": "draft", "place": []}}}}},
      "/comms/guard/tools/t/place: must not be empty"),
     ({"version": 1, "audiences": {"Client": {}}}, "/audiences/Client (name): does not match"),

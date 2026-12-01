@@ -107,9 +107,9 @@ def is_type(value, name: str | list[str]) -> bool:
 
 
 def pattern_matches(pattern: str, value: str) -> bool:
-    """re.search, refusing any value that ends in a line break: no setting with a pattern takes one, and Python's
-    `$` would let it through before a final newline."""
-    return not value.endswith(("\n", "\r")) and bool(re.search(pattern, value))
+    """re.search, refusing any value with a line break in it: no setting with a pattern takes one, and Python's `$`
+    would let one through before a final newline."""
+    return "\n" not in value and "\r" not in value and bool(re.search(pattern, value))
 
 
 def validate(value, schema: dict, root: dict, where: str = "") -> list[str]:
