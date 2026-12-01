@@ -8,7 +8,7 @@ description: >-
   transcript, the day's priorities, a task or idea to file in the repo's backlog, or a delivered item to close. Load
   it yourself with no argument; a mode argument comes only from the user typing /jsmd <mode>. Modes: grill, wayfind,
   spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, focus, comms, write, cite, memory,
-  quiet, guide, investigate, routine, lead, go-on, todo, backlog, brief, minutes, watch, metrics, estimate, help,
+  quiet, guide, investigate, routine, lead, go-on, todo, overview, backlog, brief, minutes, watch, metrics, estimate, help,
   drift, validate, config.
 ---
 
@@ -70,7 +70,8 @@ line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes
 | `estimate` | Someone needs a date for an item: ready and in production, from the team's history | Committing to a date: that is the user's, through `comms` |
 | `help` | Another team asked for help and needs an answer they can act on | Your own failure with no requester: `investigate` |
 | `drift` | Docs may be stale after changes reached production; check them against those commits | Writing a new doc: `write` |
-| `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status |
+| `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status. One table of what needs the user: `overview` |
+| `overview` | See the board in one table: each item's state, next step, due date, and whether it needs the user | Changing an item or its order: `todo` |
 | `backlog` | Keep a repo's task files: work agents can pick up, tracker work, actions only the user can do, ideas | Personal priorities across projects: `todo` |
 | `config` | Set or change personal settings: worktrees, branch names, commit style, reply, dispatch, conduct | Learning how the user writes: `comms learn` |
 
@@ -135,7 +136,8 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
   todo, day, week, lead ledger, backlog, brief, security-review checklist) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
 - `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
-- `scripts/todo.py`: records todo events and prints states, working days, nudge steps, and limits as JSON.
+- `scripts/todo.py`: records todo events and prints states, working days, nudge steps, limits, and the overview
+  rows, with which items need the user and why, as JSON.
 - `scripts/deployed.py`: reads code at the deployed sha only (`ref`, `show`, `grep`, `log`), cited as
   `path:line@sha`; `lock` is the hook in `templates/agents/investigator.md` that holds that subagent to it.
 - `scripts/metrics.py`: the user's clock, time and tokens per item, and rework, read from session transcripts.

@@ -135,9 +135,9 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
 
 - `quiet_run.py` keeps failures, their context and the tail, and falls back to raw output when compacting would not
   shrink it or would drop a signal line (the never-worse guard, from rtk).
-- `todo.py` keeps item state as append-only events and computes every number the `todo` and `routine` modes show:
+- `todo.py` keeps item state as append-only events and computes every number the `todo`, `overview`, and `routine` modes show:
   working days (weekdays and a holidays file kept outside the repo), the nudge step to propose
-  (one step at a time, never skipping), and limits. It refuses an event that contradicts the state, such as a
+  (one step at a time, never skipping), limits, and which overview rows need the user and in what order. It refuses an event that contradicts the state, such as a
   second `start`, so a repeated command does not double-count.
 - `comms.py` holds what `comms` must not judge by eye: the circle of a place (first matching glob in the settings,
   never a guess), whether a fact may go there, the 1-in-N review sample, and a log of decisions without message
