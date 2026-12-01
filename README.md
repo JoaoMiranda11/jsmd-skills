@@ -8,8 +8,8 @@ It works with any agent that reads [Agent Skills](https://agentskills.io) (`SKIL
 and Codex.
 
 Nothing in it is tied to one company, tracker, chat tool, or language. You adapt it with your own
-[settings](#settings) and with [extensions](#extensions): folders of your own modes and rules, active everywhere or
-only in some projects.
+[settings](#settings), by turning on [mods](#mods) (optional modes that ship with it), and with
+[extensions](#extensions): folders of your own modes and rules, active everywhere or only in some projects.
 
 ## Install
 
