@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "taskdocs mod settings",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "dir": {
+      "description": "Root folder of the epic and item folders. Default: ~/.local/share/jsmd/taskdocs. '~' is expanded.",
+      "type": "string",
+      "minLength": 1
+    },
+    "no_epic": {
+      "description": "Folder, under the root, for items without an epic. Default: _no-epic.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "slug_words": {
+      "description": "Words of the title kept in a folder name after the id. Default: 5.",
+      "type": "integer"
+    }
+  }
+}

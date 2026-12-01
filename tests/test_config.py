@@ -405,7 +405,7 @@ def test_conduct_refuses_an_unknown_option(run_script, tmp_path):
 def test_invalid_settings_say_conduct_was_not_loaded(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "reply": {"focus": "yes"}, "conduct": {"relayed": "mark"}})
     out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
-    assert "no extension or conduct setting was loaded" in out and "to confirm" not in out
+    assert "no mod, extension, or conduct setting was loaded" in out and "to confirm" not in out
 
 
 def git_repo(tmp_path):
@@ -476,3 +476,64 @@ def test_backlog_calls_a_folder_with_a_file_name_other(run_script, tmp_path):
     (repo / ".jsmd" / "TODO.md").mkdir(parents=True)
     output = json.loads(run_script("config.py", "--file", tmp_path / "none.json", "backlog", "--cwd", repo).stdout)
     assert output["files"]["todo"]["state"] == "other"
+
+
+def test_mods_turn_on_by_name_and_print_their_rows_and_rules(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "mods": {"taskdocs": {}}})
+    assert run_script("config.py", "--file", path, "check").returncode == 0
+    out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+    assert "| `taskdocs` |" in out and str(config.MODS_DIR / "taskdocs" / "modes" / "taskdocs.md") in out
+    assert "taskdocs.py where <id>" in out
+
+
+def test_mods_off_by_default(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "conduct": {"asks": "thread"}})
+    assert "taskdocs" not in run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+
+
+def test_mod_honours_only_in(run_script, tmp_path):
+    (tmp_path / "work").mkdir()
+    path = write(tmp_path, {"version": 1, "mods": {"taskdocs": {"only_in": [str(tmp_path / "work")]}}})
+    assert "taskdocs" in run_script("config.py", "--file", path, "modes", "--cwd", tmp_path / "work").stdout
+    assert "taskdocs" not in run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+
+
+def test_unknown_mod_fails_check_and_is_skipped_by_modes(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "mods": {"nope": {}}, "conduct": {"asks": "thread"}})
+    error = "mods/nope: no such mod (available: taskdocs)"
+    result = run_script("config.py", "--file", path, "check")
+    assert result.returncode == 1 and error in result.stderr
+    out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)
+    assert out.returncode == 0 and f"jsmd extension skipped: {error}" in out.stdout and "subject's thread" in out.stdout
+
+
+@pytest.mark.parametrize("settings, error", [
+    ({"color": "red"}, "/mods/taskdocs/settings: unknown key color"),
+    ({"slug_words": "five"}, "/mods/taskdocs/settings/slug_words: expected integer"),
+])
+def test_mod_settings_are_checked_against_the_mod_schema(run_script, tmp_path, settings, error):
+    path = write(tmp_path, {"version": 1, "mods": {"taskdocs": {"settings": settings}}})
+    result = run_script("config.py", "--file", path, "check")
+    assert result.returncode == 1 and error in result.stderr
+    refused = run_script("config.py", "--file", path, "set", "mods.taskdocs.settings", json.dumps(settings))
+    assert refused.returncode == 1
+    fixed = write(tmp_path, {"version": 1})
+    assert run_script("config.py", "--file", fixed, "set", "mods.taskdocs", json.dumps({"settings": settings})
+                      ).returncode == 1
+    assert "mods" not in json.loads(fixed.read_text(encoding="utf-8"))
+
+
+def test_an_extension_cannot_take_a_mod_name(run_script, tmp_path):
+    ext = extension(tmp_path / "ext", modes=("taskdocs",))
+    path = write(tmp_path, {"version": 1, "mods": {"taskdocs": {}}, "extensions": [{"dir": str(ext)}]})
+    result = run_script("config.py", "--file", path, "check")
+    assert result.returncode == 1 and "is already taken by" in result.stderr and "mods/taskdocs" in result.stderr
+
+
+def test_every_mod_is_a_valid_extension():
+    for mod in config.MODS_DIR.iterdir():
+        loaded, errors = config.load_extensions([{"dir": str(mod)}])
+        assert errors == [] and loaded, mod
+        schema = mod / "settings.schema.json"
+        if schema.exists():
+            assert set(keywords(json.loads(schema.read_text(encoding="utf-8")))) <= config.SUPPORTED

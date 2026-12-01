@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Keep one folder of documents per tracker item, grouped by epic, for the jsmd taskdocs mod.
+
+Layout under the root (mods.taskdocs.settings.dir, default ~/.local/share/jsmd/taskdocs):
+
+  <EPIC>-<slug>/epic.md                    the epic's goal and one row per task
+  <EPIC>-<slug>/<ID>-<slug>/scope.md       problem, acceptance criteria, in and out, decisions
+                            timeline.md    one line per event, append only
+                            plan-vX.Y.Z.md one file per plan version, never edited after the next exists
+                            resume.md      the current summary for a person, rewritten
+                            evidence/ drafts/  created when first used
+
+An item without an epic goes under the `no_epic` folder (default _no-epic).
+
+Commands:
+  where ID             print, as JSON, the item's folder, its files, and its plan versions;
+                       exit 1 when the item has no folder
+  list [--epic EPIC]   print, as JSON, every item with its epic and last timeline line
+  init ID --title T [--epic EPIC --epic-title T] [--link URL]
+                       create the item's folder and its scope, timeline, and resume from the mod's
+                       templates, and the epic's folder and epic.md when new; never overwrites
+  log ID TEXT [--source S]
+                       append "- YYYY-MM-DD HH:MM · TEXT · S" to the item's timeline, local time now
+  plan ID --bump major|minor|patch
+                       create the next plan file from the template (v1.0.0 for the first, whatever
+                       the bump) and print, as JSON, its path, version, and the previous plan's path
+
+The settings come from `config.py get mods.taskdocs.settings`; --dir overrides the root.
+"""
+
+import argparse
+import datetime
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import unicodedata
+
+MOD_DIR = Path(__file__).resolve().parents[1]
+CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
+TEMPLATES = MOD_DIR / "templates"
+DEFAULTS = {"dir": "~/.local/share/jsmd/taskdocs", "no_epic": "_no-epic", "slug_words": 5}
+ITEM_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._#/-]*$")
+PLAN = re.compile(r"^plan-v(\d+)\.(\d+)\.(\d+)\.md$")
+FILES = ("scope.md", "timeline.md", "resume.md")
+
+
+def settings(root: str | None) -> dict:
+    result = subprocess.run([sys.executable, str(CONFIG), "get", "mods.taskdocs.settings"],
+                            capture_output=True, encoding="utf-8", timeout=10)
+    if result.returncode != 0 and "not set" not in result.stderr and "no settings file" not in result.stderr:
+        sys.exit(f"taskdocs settings could not be read:\n{result.stderr.strip()}")
+    found = json.loads(result.stdout) if result.returncode == 0 else {}
+    merged = {**DEFAULTS, **found}
+    if root:
+        merged["dir"] = root
+    merged["dir"] = Path(merged["dir"]).expanduser()
+    return merged
+
+
+def slugify(title: str, words: int) -> str:
+    ascii_text = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
+    return "-".join(re.findall(r"[a-z0-9]+", ascii_text.lower())[:max(words, 1)])
+
+
+def folder_name(item: str, title: str | None, words: int) -> str:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", item).strip("-")
+    slug = slugify(title or "", words)
+    return f"{safe}-{slug}" if slug else safe
+
+
+def find(parent: Path, item: str) -> Path | None:
+    """The folder named <item> or <item>-<slug> under parent, matched without case."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", item).strip("-").lower()
+    if not parent.is_dir():
+        return None
+    for path in sorted(parent.iterdir()):
+        name = path.name.lower()
+        if path.is_dir() and (name == safe or name.startswith(safe + "-")):
+            return path
+    return None
+
+
+def find_item(root: Path, item: str) -> Path | None:
+    if not root.is_dir():
+        return None
+    for epic in sorted(p for p in root.iterdir() if p.is_dir()):
+        found = find(epic, item)
+        if found:
+            return found
+    return None
+
+
+def plans(folder: Path) -> list[tuple[tuple[int, int, int], Path]]:
+    found = [(tuple(map(int, m.groups())), p) for p in folder.glob("plan-v*.md") if (m := PLAN.match(p.name))]
+    return sorted(found)
+
+
+def describe(folder: Path) -> dict:
+    versions = plans(folder)
+    return {
+        "dir": str(folder),
+        "epic_dir": str(folder.parent),
+        "files": {name: str(folder / name) for name in FILES if (folder / name).is_file()},
+        "plans": [str(path) for _, path in versions],
+        "latest_plan": str(versions[-1][1]) if versions else None,
+        "evidence": str(folder / "evidence"),
+        "drafts": str(folder / "drafts"),
+    }
+
+
+def render(template: str, fields: dict) -> str:
+    text = (TEMPLATES / template).read_text(encoding="utf-8")
+    return re.sub(r"\{(\w+)\}", lambda m: fields.get(m.group(1), m.group(0)), text)
+
+
+def now() -> str:
+    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
+def append_line(path: Path, line: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text + ("" if text.endswith("\n") or not text else "\n") + line + "\n", encoding="utf-8")
+
+
+def command_init(conf: dict, item: str, title: str, epic: str | None, epic_title: str | None,
+                 link: str | None) -> int:
+    root, words = conf["dir"], conf["slug_words"]
+    existing = find_item(root, item)
+    if existing:
+        print(f"{item} already has a folder: {existing}", file=sys.stderr)
+        return 1
+    if epic:
+        epic_dir = find(root, epic) or root / folder_name(epic, epic_title, words)
+    else:
+        epic_dir = root / conf["no_epic"]
+    folder = epic_dir / folder_name(item, title, words)
+    folder.mkdir(parents=True)
+    fields = {"id": item, "title": title, "link": link or "none", "epic": epic or "none",
+              "date": now()[:10], "epic_title": epic_title or ("" if epic else "items without an epic")}
+    for name in FILES:
+        (folder / name).write_text(render(name, fields), encoding="utf-8")
+    append_line(folder / "timeline.md", f"- {now()} · folder created")
+    index = epic_dir / "epic.md"
+    if not index.exists():
+        index.write_text(render("epic.md", {**fields, "id": epic or conf["no_epic"]}), encoding="utf-8")
+    append_line(index, f"| [{item}]({folder.name}/resume.md) | {title} | started | {fields['date']} |")
+    print(json.dumps(describe(folder), indent=2, ensure_ascii=False))
+    return 0
+
+
+def command_plan(folder: Path, item: str, bump: str) -> int:
+    versions = plans(folder)
+    if versions:
+        major, minor, patch = versions[-1][0]
+        version = {"major": (major + 1, 0, 0), "minor": (major, minor + 1, 0),
+                   "patch": (major, minor, patch + 1)}[bump]
+    else:
+        version = (1, 0, 0)
+    label = ".".join(map(str, version))
+    path = folder / f"plan-v{label}.md"
+    previous = versions[-1][1] if versions else None
+    path.write_text(render("plan.md", {"id": item, "version": label, "date": now()[:10],
+                                       "previous": previous.name if previous else "none",
+                                       "bump": bump if previous else "first"}), encoding="utf-8")
+    print(json.dumps({"path": str(path), "version": label, "previous": str(previous) if previous else None},
+                     indent=2, ensure_ascii=False))
+    return 0
+
+
+def command_list(root: Path, epic: str | None) -> int:
+    rows = []
+    epics = [find(root, epic)] if epic else sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+    for epic_dir in filter(None, epics):
+        for folder in sorted(p for p in epic_dir.iterdir() if p.is_dir()):
+            timeline = folder / "timeline.md"
+            events = [l for l in timeline.read_text(encoding="utf-8").splitlines() if l.startswith("- ")] \
+                if timeline.is_file() else []
+            rows.append({"epic": epic_dir.name, "item": folder.name, "dir": str(folder),
+                         "last_event": events[-1][2:] if events else None})
+    print(json.dumps(rows, indent=2, ensure_ascii=False))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--dir", help="root folder, instead of the settings")
+    commands = parser.add_subparsers(dest="command", required=True)
+    where = commands.add_parser("where", help="print the item's folder, files, and plan versions")
+    where.add_argument("id")
+    listing = commands.add_parser("list", help="print every item with its last timeline line")
+    listing.add_argument("--epic")
+    init = commands.add_parser("init", help="create the item's folder and files")
+    init.add_argument("id")
+    init.add_argument("--title", required=True)
+    init.add_argument("--epic")
+    init.add_argument("--epic-title")
+    init.add_argument("--link")
+    log = commands.add_parser("log", help="append one event to the item's timeline")
+    log.add_argument("id")
+    log.add_argument("text")
+    log.add_argument("--source")
+    plan = commands.add_parser("plan", help="create the next plan version")
+    plan.add_argument("id")
+    plan.add_argument("--bump", required=True, choices=("major", "minor", "patch"))
+    args = parser.parse_args(argv)
+
+    conf = settings(args.dir)
+    if args.command == "list":
+        return command_list(conf["dir"], args.epic)
+    if not ITEM_ID.match(args.id):
+        print(f"{args.id!r} is not an item id", file=sys.stderr)
+        return 1
+    if args.command == "init":
+        return command_init(conf, args.id, args.title, args.epic, args.epic_title, args.link)
+    folder = find_item(conf["dir"], args.id)
+    if folder is None:
+        print(f"{args.id} has no folder under {conf['dir']}; create it with init", file=sys.stderr)
+        return 1
+    if args.command == "where":
+        print(json.dumps(describe(folder), indent=2, ensure_ascii=False))
+        return 0
+    if args.command == "log":
+        if "\n" in args.text or (args.source and "\n" in args.source):
+            print("an event is one line", file=sys.stderr)
+            return 1
+        line = f"- {now()} · {args.text}" + (f" · {args.source}" if args.source else "")
+        append_line(folder / "timeline.md", line)
+        print(line)
+        return 0
+    return command_plan(folder, args.id, args.bump)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

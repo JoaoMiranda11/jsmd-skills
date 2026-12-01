@@ -313,6 +313,12 @@
       "type": "array",
       "items": {"$ref": "#/$defs/extension"}
     },
+    "mods": {
+      "description": "Optional modes shipped in the skill's mods/ folder, turned on by name, such as {\"taskdocs\": {}}. Each folder's modes.md says what its modes do. `config.py modes` prints the ones active in the current directory.",
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9-]*$"},
+      "additionalProperties": {"$ref": "#/$defs/mod"}
+    },
     "routine": {
       "description": "Settings for `/jsmd routine`.",
       "type": "object",
@@ -574,6 +580,21 @@
           "description": "Path prefixes where the extension is active; a linked worktree of a repo under one of them counts as inside. Absent: active everywhere. '~' is expanded.",
           "type": "array",
           "items": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "mod": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "only_in": {
+          "description": "Path prefixes where the mod is active; a linked worktree of a repo under one of them counts as inside. Absent: active everywhere. '~' is expanded.",
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "settings": {
+          "description": "The mod's own settings, checked against settings.schema.json in its folder. Absent: the mod's defaults.",
+          "type": "object"
         }
       }
     },

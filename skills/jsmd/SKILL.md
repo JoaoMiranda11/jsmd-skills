@@ -17,14 +17,15 @@ Pick one mode, read its file in `modes/`, follow it. Run one mode at a time.
 
 ## Routing
 
-First run `scripts/config.py modes`. It prints the extension modes active in this directory, their rules, and the
-user's conduct settings; empty output means none. Follow the conduct settings in every mode.
-- Extension modes join the table below. Read one from the file path its row prints. Never start one unasked:
-  suggest it in one line, even when it is the only fit.
-- An extension mode resolves `scripts/` and `templates/` against its extension directory, unless it names this
+First run `scripts/config.py modes`. It prints the mod and extension modes active in this directory, their rules,
+and the user's conduct settings; empty output means none. Follow the conduct settings in every mode. A mod is an
+optional mode in this skill's `mods/` folder that the user turned on; an extension is a folder of their own.
+- Mod and extension modes join the table below. Read one from the file path its row prints. Never start one
+  unasked: suggest it in one line, even when it is the only fit.
+- A mod or extension mode resolves `scripts/` and `templates/` against its own folder, unless it names this
   skill's.
-- Extension rules apply to every mode, on top of the shared rules. Where one would loosen a shared rule, the shared
-  rule wins.
+- Mod and extension rules apply to every mode, on top of the shared rules. Where one would loosen a shared rule,
+  the shared rule wins.
 - Relay each `jsmd extension skipped:` line to the user once, in one line.
 
 If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A
@@ -140,7 +141,8 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 - `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
   (`get routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here
   and the branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`), prints the always-on reply settings and the lead's call name for the
-  session-start hook (`session`), and prints the extension modes and rules active here (`modes`).
+  session-start hook (`session`), and prints the mod and extension modes and rules active here (`modes`).
+- `mods/<name>/`: optional modes, each in the shape of an extension, turned on under `mods` in the settings.
 - `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
 - `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.
 

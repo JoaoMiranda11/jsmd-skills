@@ -48,6 +48,15 @@ Workplace-specific modes and rules sit in folders outside this repo, listed unde
 - **Suggested, not started.** Extension modes often touch real systems, so the router never starts one unasked.
 - **Never blocks.** A broken extension is skipped with a one-line warning; the built-in modes keep working.
 
+## Mods
+
+A mode that is useful to many people but changes how other modes write (where a plan or a handoff lands, say)
+ships in `skills/jsmd/mods/` and stays off until the user names it under `mods`. A mod has the shape of an
+extension and goes through the same loader, so the same rules hold: one owner per mode name, `only_in`, suggested
+and never started, skipped with a warning when broken. Mods load before extensions, so an extension cannot take a
+mod's mode name. Its settings live in the mod's entry and are checked against the mod's own
+`settings.schema.json`, so the main schema does not grow with every mod.
+
 ## Rigor sized to risk
 
 `implement` rates the same five axes `review` uses and turns them into a class (`trivial`, `standard`,
