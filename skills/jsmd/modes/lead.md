@@ -12,11 +12,23 @@ the verb, and anything else in it is an event for the reactive part.
 2. State lives in the routine directory, never in a repo: `lead/YYYY-MM-DD.md` (the ledger, from
    `templates/lead.md`), `lead/briefs/<id>.md`, and `weeks/YYYY-Www.md` (from `templates/week.md`).
 3. Session commands, by setting:
-   - `lead.open` (fields `{name}`, `{dir}`, `{model}`, `{effort}`, `{brief}`). Default: in `{dir}`, run
-     `claude --bg -n "{name}" --model {model} --effort {effort} "Read {brief} and follow it."`.
-   - `lead.send` (fields `{name}`, `{file}`). Default: `SendMessage` to the session `ListAgents` shows by name.
+   - `lead.open` (fields `{name}`, `{dir}`, `{worktree}`, `{model}`, `{effort}`, `{brief}`, `{prompt}`). Default:
+     in `{dir}`, run `claude --bg -w {worktree} -n {name} --model {model} --effort {effort} {prompt}`. `-w` makes
+     the session's own worktree, which Claude Code trusts; in a folder made by hand the open fails as untrusted.
+   - `lead.send` (fields `{name}`, `{file}`). Default: `SendMessage` to the session `ListAgents` shows by name,
+     with `notify_when_idle: true`.
+   - `lead.reply` (field `{lead}`): how a session sends its report to the lead, written into each brief. Default:
+     `SendMessage` to `{lead}`, this session's own name as `ListAgents` prints it.
    - `lead.status`. Default: `claude agents --json`.
-   - Waiting: by default, `notify_when_idle` on each open session. With a configured launcher, its own wait.
+4. Filling a command:
+   - Reduce `{epic}`, `{id}`, and `{title}` to letters, digits, spaces, and `-_.:/#` before they go into `{name}`.
+   - `{worktree}` is the item id in lower case with every run of other characters than `a-z0-9` made one `-`, none
+     at the ends (`owner/repo#12` → `owner-repo-12`). `{prompt}` is `Read <brief path> and follow it.`
+   - Expand `~` in paths, then wrap every field value in single quotes, writing each `'` inside it as `'\''`.
+     Templates never quote fields themselves.
+5. Waiting: an idle notice fires once per subscription, so every send subscribes again. Silence makes no event:
+   keep one recurring check-in every `lead.check` minutes (default 60) with the harness's scheduler (`CronCreate`
+   in Claude Code). With a configured launcher, its own wait.
 
 ## start
 
@@ -25,9 +37,12 @@ the verb, and anything else in it is an event for the reactive part.
    the week first: per item, the outcome by the week's end, the days it needs around the calendar's meetings, and
    what it waits on. Show it, wait for the user's edits, write it. Skip this step on other days.
 3. For each item the user will work on today, draft a session line:
-   - Name from `lead.name` (default `[{epic}] {id}: {title}`; drop a part whose field is empty).
-   - Directory: the repo, or the package inside a monorepo, that the ticket points to; worktree and branch as
-     `scripts/config.py git` and `branch` print for that directory.
+   - Name from `lead.name` (default `[{epic}] {id}: {title}`; drop a part whose field is empty), with the fields
+     reduced as Setup step 4 says, so the name shown, opened, and looked up is the same.
+   - Directory: the repo the ticket points to; for a package inside a monorepo, the brief names its path. Every
+     session runs in its own worktree (`{worktree}`): never two sessions in one checkout. With `git` settings,
+     the branch is what `scripts/config.py branch` prints for that directory. The default open places worktrees
+     with `-w` whatever `git.worktree` says; a configured `lead.open` places them itself.
    - Model and effort from `dispatch.<class>`, with the class rated as `implement` step 1 does.
    - `agent` (runs until done or blocked) or `you` (opened for the user to work in).
 4. Show the day plan and the session table in one message. Wait for the user to confirm or edit. One confirmation
@@ -35,10 +50,14 @@ the verb, and anything else in it is an event for the reactive part.
 5. Write each brief to `lead/briefs/<id>.md`, as pointers, never pasted context:
    - Goal with the ticket link; spec, files, and decisions by path or URL; done when.
    - Boundaries: no tracker, chat, or mail writes; questions and blockers go to the lead.
-   - The report shape below, sent on every blocker, question, and finish.
-6. Before opening a session, look for one with that name in `lead.status` (rule 5). Open the rest, confirm each
-   shows up, and write the ledger. Run the `todo` verb that marks each item started.
-7. Arrange the waits, then end the turn. Never sleep or poll in the foreground: replies arrive between turns.
+   - The branch from step 3, if any: rename the worktree's branch to it before the first commit.
+   - The report shape below, sent with `lead.reply` (the lead's name filled in) on every blocker, question, and
+     finish. A report the session only prints never reaches the lead.
+6. Before opening a session, look for one with that name in `lead.status` (rule 5). Send each one found, such as
+   a session kept from yesterday, this lead's name for its reports. Open the rest, confirm each shows up, and write
+   the ledger. Run the `todo` verb that marks each item started.
+7. Subscribe to each session's idle notice and set the check-in (Setup step 5) if none is set, then end the turn.
+   Never sleep or poll in the foreground: replies arrive between turns.
 
 ## Report shape
 
@@ -46,11 +65,16 @@ Sessions report in one line, and the lead reads only these fields (rule 12):
 `STATUS <id> state=<working|blocked|needs-user|done|failed> done=<what> blocker=<what|none> next=<milestone>
 ask=<question|none> links=<PR, branch, check>`.
 A reply in any other shape gets one request to resend it in shape; a second miss counts as a nudge.
+An idle notice is not a report: its excerpt is cut short and may not be the STATUS line. A notice with no report
+behind it gets a request to send the report with `lead.reply`; from the second in a row, each request is a nudge.
 
 ## Reactive (between start and end)
 
-Each event is a user message, a session report, or an idle notice. For each:
+Each event is a user message, a session report, an idle notice, or a check-in. For each:
 1. Update the ledger row: state, blocker, next milestone, last contact, nudges, links. Nothing else.
+   Any report resets the session's nudges to 0. At a check-in, refresh from `lead.status`: each `agent` session
+   that is idle with no report since the last check-in gets a nudge, a send asking for its STATUS line. A session
+   busy with no report for three check-ins goes in the next batch to the user.
 2. Answer a session yourself only from the ticket, the spec, the plan, or a decision the user gave today (cite it).
    Relay between sessions when one waits on another.
 3. Escalate to the user, batched into one message:
@@ -75,10 +99,11 @@ open asks for the user. Nothing more.
 
 ## end
 
-1. Ask each open session for a final report. Wait for the replies or idle notices.
+1. Ask each open session for a final report. Wait for the reports; a bare idle notice gets the request in Report
+   shape.
 2. Run `modes/routine.md` `end`, with the ledger as the evidence for each session's result.
 3. Per session, propose: close it (done, evidence linked), keep it for tomorrow, or close it after a `handoff` the
-   session writes. Act on the user's choice.
+   session writes. Act on the user's choice, then delete the check-in.
 4. Add the day's line to the week file's progress. On the week's last working day, add a one-line week summary.
 
 ## Stop when
@@ -93,4 +118,3 @@ open asks for the user. Nothing more.
   session instead.
 - Fixing something yourself because it looks small: dispatch it, or put it in the session that owns the area.
 - `state=done` without a PR link or a passing check is not done (rule 4). Ask for the evidence.
-- An error after opening a session does not prove it failed to open; check `lead.status` before reopening.

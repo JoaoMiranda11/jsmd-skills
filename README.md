@@ -50,7 +50,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `estimate` | `estimate` | where the team's delivery history comes from: a file or a command |
 | `metrics` | `metrics`, `routine end` | idle gap, item id pattern, projects counted, prices per model |
 | `routine` | `routine`, `todo`, `lead` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo table |
-| `lead` | `lead` | the name that calls the lead, session names, the commands that open, message, and list sessions, nudges before escalating |
+| `lead` | `lead` | the name that calls the lead, session names, the commands that open, message, and list sessions, how sessions report back, nudges before escalating, minutes between check-ins |
 | `backlog` | `backlog`, `implement`, `tickets` | where a repo's task files live (default `.jsmd/`), their names, whether they are committed; per-folder overrides |
 | `extensions` | the router | folders with your own modes and rules, active everywhere or only under `only_in` |
 

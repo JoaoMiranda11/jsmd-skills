@@ -12,7 +12,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   relays between the user and the sessions, keeping only each task's state. Writes to trackers, chat, and mail
   go through a subagent after the user's yes.
 - `lead` settings: the name that calls the lead, the session name template, the commands that open, message,
-  and list sessions (a Claude Code background session by default), and the nudges before escalating.
+  and list sessions (a Claude Code background session in its own worktree by default), how a session sends its
+  report back, the nudges before escalating, and the minutes between check-ins.
 - Each version tag publishes a GitHub Release whose notes are that version's section of this file.
 
 ## 0.1.0 (2026-11-30)

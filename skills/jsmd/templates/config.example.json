@@ -83,10 +83,12 @@
   "lead": {
     "call": "Lead",
     "name": "[{epic}] {id}: {title}",
-    "open": "launcher open --name \"{name}\" --cwd {dir} -- agent --model {model} --effort {effort} \"Read {brief} and follow it.\"",
-    "send": "launcher send --name \"{name}\" --file {file}",
+    "open": "launcher open --name {name} --cwd {dir} --worktree {worktree} -- agent --model {model} --effort {effort} {prompt}",
+    "send": "launcher send --name {name} --file {file}",
+    "reply": "launcher send --name {lead} --file <a file holding the STATUS line>",
     "status": "launcher list --json",
-    "nudges": 2
+    "nudges": 2,
+    "check": 60
   },
   "backlog": {
     "dir": ".jsmd",
