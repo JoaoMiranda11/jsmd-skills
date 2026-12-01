@@ -212,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
     conf = settings(args.dir)
     if args.command == "list":
         return command_list(conf["dir"], args.epic)
-    if not ITEM_ID.match(args.id):
+    if not ITEM_ID.fullmatch(args.id):
         print(f"{args.id!r} is not an item id", file=sys.stderr)
         return 1
     if args.command == "init":

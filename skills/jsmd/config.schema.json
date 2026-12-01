@@ -142,7 +142,11 @@
                 "required": ["kind", "place"],
                 "properties": {
                   "kind": {"description": "send: delivers now. draft: leaves a draft for the user to send.", "enum": ["send", "draft"]},
-                  "place": {"description": "Input field holding the destination.", "type": "string", "minLength": 1},
+                  "place": {
+                    "description": "Input field or list of fields holding destinations.",
+                    "type": ["string", "array"], "minLength": 1, "minItems": 1,
+                    "items": {"type": "string", "minLength": 1}
+                  },
                   "thread": {"description": "Input field holding the thread, when the tool has one.", "type": "string", "minLength": 1}
                 }
               }

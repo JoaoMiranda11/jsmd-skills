@@ -12,6 +12,30 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   (rated even when the user names the level), or alone as `/jsmd review security`. It checks only the sections of
   `templates/security-review.md` the changed files touch, reports one line per section, and names the changed
   files no section covers. An extension or mod can replace the checklist with its own from `overrides/`.
+- `deployed.py show`, `grep`, and `log` take `--sha`: read a commit in the deployed ref's history instead of its
+  tip. Shared rule 3 now has modes fetch once and pass that sha to every read, so an answer never mixes two commits.
+- `comms.guard.tools.<tool>.place` may list several input fields, such as `["to", "cc", "bcc"]`.
+
+### Changed
+
+- The investigator's lock denies a read without `--sha`, any `--fetch`, and whatever the shell would expand
+  outside single quotes (`$`, braces, globs). Copy `templates/agents/investigator.md` to `~/.claude/agents/`
+  again: the old copy's reads are now denied.
+- `triage` reads an outside PR's whole diff and waits for the user's yes before running its branch.
+- `lead` drafts a message through `comms` in one subagent, runs the review and the user's approval itself, and
+  has a second subagent only deliver the approved text.
+
+### Fixed
+
+- The send guard classifies every recipient: a field holding several addresses was matched as one place, and
+  entries it could not read were dropped. One unknown recipient now denies the call; an unreadable one asks.
+  A tool whose `place` is an empty list is refused by `config.py check`.
+- `review` of uncommitted work also reads untracked files, which `git diff` does not show.
+- `deployed.remotes` is checked against push URLs too, and a remote path with a space is one URL.
+- With a settings file that cannot be read, `aimem.py` reports the store unavailable instead of pointing to
+  `.memory/` files, so notes are not split across two stores.
+- A value ending in a newline no longer passes a settings pattern, a watch slug or round offset, or a taskdocs
+  item id.
 
 ## 0.2.0 (2026-12-01)
 

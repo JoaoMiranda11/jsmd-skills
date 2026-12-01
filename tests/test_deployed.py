@@ -76,6 +76,23 @@ def test_log_starts_at_the_deployed_sha(deployed):
     assert "first" in out and "local only" not in out
 
 
+def test_reads_stay_at_the_recorded_sha_after_the_ref_moves(deployed, repo):
+    sha = json.loads(deployed("ref", "api").stdout)["sha"]
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    citation = f"app/retry.py:1@{sha[:9]}: DELAY = 5"
+    assert deployed("show", "api", "app/retry.py", "--lines", "1-1", "--sha", sha).stdout.strip() == citation
+    assert deployed("grep", "api", "DELAY = 5", "--sha", sha[:7]).stdout.strip() == citation
+    log = deployed("log", "api", f"--sha={sha}").stdout
+    assert f"log at {sha[:9]}" in log and "first" in log and "local only" not in log
+
+
+@pytest.mark.parametrize("revision", ["local commit", "main", "deadbeef"])
+def test_sha_refuses_unreachable_or_invalid_commits(deployed, repo, revision):
+    sha = git(repo, "rev-parse", "HEAD") if revision == "local commit" else revision
+    result = deployed("show", "api", "app/retry.py", "--sha", sha)
+    assert result.returncode == 1 and result.stderr.startswith("refused:") and not result.stdout
+
+
 def test_unknown_repo_and_missing_ref_are_refused(deployed, repo):
     result = deployed("ref", "web")
     assert result.returncode == 1 and "not under deployed.repos (known: api)" in result.stderr
@@ -103,30 +120,56 @@ def lock(run_script, tmp_path, command, tool="Bash"):
 
 
 @pytest.mark.parametrize("command", [
-    f"python3 {SCRIPT} show api app/retry.py",
-    f"python3 -I {SCRIPT} grep api 'DELAY$'",
-    f"{SCRIPT} ref api --fetch",
+    f"python3 {SCRIPT} show api app/retry.py --sha 123abcd",
+    f"python3 -I {SCRIPT} grep api 'DELAY$' --sha=123abcd",
+    f"{SCRIPT} ref api",
+    f"python3 {SCRIPT} grep api --sha 123abcd -F -- --fetch",
+    f"python3 {SCRIPT} grep api 'a{{1,2}}$X*' --sha=123abcd",
 ])
 def test_lock_allows_only_this_script_read_commands(run_script, tmp_path, command):
     assert lock(run_script, tmp_path, command) == "allow"
 
 
+@pytest.mark.parametrize("args", ["ref api --fetch", "ref api --fet", "show api app/retry.py", "grep api DELAY",
+                                  "log api", "log api --sha=", "show api -- --sha=123abcd", "ref api extra", "ref"])
+def test_lock_requires_the_sha_from_ref(args):
+    event = {"tool_name": "Bash", "tool_input": {"command": f"python3 {SCRIPT} {args}"}}
+    result = subprocess.run(["python3", str(SCRIPT), "lock"], input=json.dumps(event), capture_output=True,
+                            encoding="utf-8", timeout=10)
+    hook = json.loads(result.stdout)["hookSpecificOutput"]
+    assert hook["permissionDecision"] == "deny"
+    assert "ref" in hook["permissionDecisionReason"] and "--sha" in hook["permissionDecisionReason"]
+
+
 @pytest.mark.parametrize("command", [
     "cat app/retry.py",
     f"python3 {SCRIPT} lock",
-    f"python3 {SCRIPT} show api x; cat /etc/passwd",
-    f"python3 {SCRIPT} show api x && rm -rf y",
-    f"python3 {SCRIPT} show api x | tee out",
-    f"python3 {SCRIPT} show api x > out",
-    f"python3 {SCRIPT} show api $(cat x)",
-    f"python3 {SCRIPT} show api `cat x`",
-    f"python3 {SCRIPT} show api x\ncat y",
-    "python3 /tmp/elsewhere/deployed.py show api x",
+    f"python3 {SCRIPT} show api x --sha 123abcd; cat /etc/passwd",
+    f"python3 {SCRIPT} show api x --sha 123abcd && rm -rf y",
+    f"python3 {SCRIPT} show api x --sha 123abcd | tee out",
+    f"python3 {SCRIPT} show api x --sha 123abcd > out",
+    f"python3 {SCRIPT} show api $(cat x) --sha 123abcd",
+    f"python3 {SCRIPT} show api `cat x` --sha 123abcd",
+    f"python3 {SCRIPT} show api x --sha 123abcd\ncat y",
+    "python3 /tmp/elsewhere/deployed.py show api x --sha 123abcd",
     "python3 -c 'print(1)'",
     f"python3 {SCRIPT} show api 'unclosed",
 ])
 def test_lock_denies_everything_else(run_script, tmp_path, command):
     assert lock(run_script, tmp_path, command) == "deny"
+
+
+@pytest.mark.parametrize("args", [
+    "ref api --{fetch,}", "ref api $X--fetch", "ref api --fetch$X", "ref api $'--fetch'", 'ref "api$X"',
+    "grep api DELAY -{-,} --sha=123abcd .", "grep api DELAY --$X --sha 123abcd .", "show api app/*.py --sha 123abcd",
+    "show api app/retry.py --sha 123abcd # note", "grep api DE\\LAY --sha 123abcd", "show api app/[r]etry.py --sha=123abcd",
+])
+def test_lock_denies_what_the_shell_would_expand(args):
+    event = {"tool_name": "Bash", "tool_input": {"command": f"python3 {SCRIPT} {args}"}}
+    result = subprocess.run(["python3", str(SCRIPT), "lock"], input=json.dumps(event), capture_output=True,
+                            encoding="utf-8", timeout=10)
+    hook = json.loads(result.stdout)["hookSpecificOutput"]
+    assert hook["permissionDecision"] == "deny" and "single quotes" in hook["permissionDecisionReason"]
 
 
 def test_lock_denies_other_tools_and_bad_input(run_script, tmp_path):
@@ -137,8 +180,8 @@ def test_lock_denies_other_tools_and_bad_input(run_script, tmp_path):
 
 
 @pytest.mark.parametrize("command", [
-    f"/tmp/python3 {SCRIPT} show api app/retry.py",
-    f"python3-evil {SCRIPT} show api app/retry.py",
+    f"/tmp/python3 {SCRIPT} show api app/retry.py --sha 123abcd",
+    f"python3-evil {SCRIPT} show api app/retry.py --sha 123abcd",
 ])
 def test_lock_denies_an_untrusted_interpreter(run_script, tmp_path, command):
     assert lock(run_script, tmp_path, command) == "deny"
@@ -149,6 +192,20 @@ def test_remotes_check_every_url_and_an_empty_list_refuses(deployed, repo):
     git(repo, "remote", "set-url", "--add", "origin", "git@git.example.com:other/api.git")
     result = deployed("ref", "api", remotes=["*/upstream"])
     assert result.returncode == 1 and "git.example.com" in result.stderr
+
+
+def test_remotes_check_all_push_urls_on_every_remote(deployed, repo):
+    git(repo, "remote", "add", "mirror", "git@git.example.com:mirror")
+    git(repo, "remote", "set-url", "--add", "--push", "mirror", "git@git.example.com:mirror")
+    git(repo, "remote", "set-url", "--add", "--push", "mirror", "git@other.example:mirror")
+    result = deployed("ref", "api", remotes=["*/upstream", "git@git.example.com:*"])
+    assert result.returncode == 1 and "git@other.example:mirror" in result.stderr
+
+
+def test_remote_url_with_spaces_is_matched_as_one_path(deployed, repo):
+    git(repo, "remote", "set-url", "origin", "/shared/deployed projects/api")
+    result = deployed("ref", "api", remotes=["/shared/deployed projects/*"])
+    assert result.returncode == 0, result.stderr
 
 
 def test_grep_keeps_a_colon_in_the_path(run_script, tmp_path):

@@ -85,10 +85,10 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
    - When only the user can supply the context, say so and give the command that opens that session.
 4. Context the user feeds you goes to the sessions it concerns, as their words or pointers. Note it in the ledger.
 5. After the user talks to a session directly, its next report is the source. Do not ask again what they settled.
-6. Writes to a tracker, chat, or mail: draft the exact change, show it, and on the user's yes hand it to a
-   subagent that does only that change and returns `{done, receipt}`. A message goes through `comms` in that
-   subagent. Check the receipt before telling the user. Never call those tools yourself. This is the only
-   exception to the tracker rule in `modes/todo.md`.
+6. Writes to a tracker, chat, or mail: draft the exact change, show it, and on the user's yes a subagent makes only that
+   change and returns `{done, receipt}`; check the receipt first. A message: a subagent runs `comms` steps 1 to 7 and
+   returns `{card, draft, dropped, asks}`; you run steps 8, 9, and 11 (review, the user, the log); another delivers the
+   approved text. Never call those tools yourself: the only exception to `modes/todo.md`'s tracker rule.
 7. A task added mid-day goes through `start` steps 3 to 7 alone, and gets one line in the day file marked
    mid-day instead of a new start section. Mirror ledger changes in `todo` with its verbs.
 

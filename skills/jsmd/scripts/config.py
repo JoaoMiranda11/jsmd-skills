@@ -61,7 +61,7 @@ REPLACEABLE = ("spec.md", "ticket.md", "adr.md", "handoff.md", "pr.md", "guide.m
                "security-review.md")  # and the review checklist
 SUPPORTED = {
     "$schema", "$id", "$defs", "$ref", "title", "description", "type", "properties", "required",
-    "additionalProperties", "propertyNames", "items", "enum", "const", "pattern", "minLength",
+    "additionalProperties", "propertyNames", "items", "minItems", "enum", "const", "pattern", "minLength",
     "allOf", "if", "then",
 }
 SCHEMA_URL = ("https://raw.githubusercontent.com/JoaoMiranda11/jsmd-skills/main/skills/jsmd/"
@@ -106,6 +106,11 @@ def is_type(value, name: str | list[str]) -> bool:
     return isinstance(value, TYPES[name])
 
 
+def pattern_matches(pattern: str, value: str) -> bool:
+    """re.search, except that `$` does not match before a final newline: JSON Schema's `$` never does."""
+    return bool(re.search(pattern, value)) and (not value.endswith("\n") or bool(re.search(pattern, value + "\n")))
+
+
 def validate(value, schema: dict, root: dict, where: str = "") -> list[str]:
     """Return error lines for the subset of JSON Schema 2020-12 listed in SUPPORTED."""
     if "$ref" in schema:
@@ -124,8 +129,10 @@ def validate(value, schema: dict, root: dict, where: str = "") -> list[str]:
     if isinstance(value, str):
         if len(value) < schema.get("minLength", 0):
             errors.append(f"{at}: must not be empty")
-        if "pattern" in schema and not re.search(schema["pattern"], value):
+        if "pattern" in schema and not pattern_matches(schema["pattern"], value):
             errors.append(f"{at}: does not match {schema['pattern']}")
+    if isinstance(value, list) and len(value) < schema.get("minItems", 0):
+        errors.append(f"{at}: must not be empty")
     if isinstance(value, list) and "items" in schema:
         for index, item in enumerate(value):
             errors += validate(item, schema["items"], root, f"{where}/{index}")

@@ -21,7 +21,8 @@ the requester confirms. Run as `/jsmd help <id or link>` or `/jsmd help queue`.
 3. When the ask lacks what any check needs (an id, a time, an environment), go to the `need-info` outcome now.
 4. List at most three hypotheses, cheapest to check first, each with the one observation that would confirm it.
 5. Check each one.
-   - Production code: `scripts/deployed.py` (shared rule 3), or the `investigator` subagent with the user's yes.
+   - Production code: `scripts/deployed.py` (shared rule 3), or, when it is installed and the user says yes, the
+     `investigator` subagent, given the repo and the sha you read at.
    - Business rules and docs: as `cite` does, with every quote located.
    - Record per hypothesis: confirmed, refuted, or open, with its evidence.
 6. Stop after three. When none is confirmed, show what was ruled out and how, and let the user choose:

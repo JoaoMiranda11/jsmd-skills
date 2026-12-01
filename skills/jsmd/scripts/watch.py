@@ -52,7 +52,7 @@ def default_dir() -> Path:
 
 
 def offset(text: str) -> timedelta:
-    match = OFFSET.match(text)
+    match = OFFSET.fullmatch(text)
     if not match:
         raise Refused(f"round offset {text!r} must look like +15m, +1h, or +1d")
     return timedelta(**{UNITS[match.group(2)]: int(match.group(1))})
@@ -127,7 +127,7 @@ def overall(colours: list[str]) -> str:
 
 class Watch:
     def __init__(self, root: Path, slug: str):
-        if not re.match(r"^[a-z0-9][a-z0-9-]*$", slug):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
             raise Refused(f"slug {slug!r} must be lowercase letters, digits, and hyphens")
         self.slug, self.dir = slug, root / slug
 

@@ -84,9 +84,10 @@ names an environment for acceptance before the merge, `validate` runs there, bef
    Locate quotes with `scripts/find_quote.py`; a quote it cannot find is not a quote.
 2. **Code beats docs.** When a doc, ADR, wiki page, or AGENTS.md disagrees with the code, follow the code and
    report the drift as "`doc` says X, `code` does Y", with both locations.
-3. **Read the ref that runs.** For behaviour in production, read the deployed branch, not the working tree. For a
-   repo under `deployed` in the settings, read through `scripts/deployed.py`; otherwise `git show <ref>:<path>`.
-   Say which ref and sha you read.
+3. **Read the ref that runs.** For behaviour in production, read the deployed branch, not the working tree. For a repo
+   under `deployed` in the settings, read through `scripts/deployed.py`: run `ref <repo> --fetch` once and pass its
+   sha as `--sha` to every `show`, `grep`, and `log`, so one answer never mixes two commits. When the fetch fails,
+   read the ref as it is and say it may be stale. Otherwise `git show <ref>:<path>`. Say which ref and sha you read.
 4. **Done means verified.** Report done only after running the check and reading its output. A completion marker,
    a cached test run, a skipped suite, or a check you did not see is not evidence.
 5. **Check before you repeat a side effect.** Before retrying a request, payment, migration, message, or deploy

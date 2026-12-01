@@ -146,6 +146,64 @@ def test_guard_takes_the_most_open_circle_of_a_recipient_list(comms):
     assert guard(comms, "mail_draft", to=["#team-core", "x@unknown.example"], body="hi")[0] == "deny"
 
 
+@pytest.mark.parametrize("to", [" ana@client.example, #team-core ", [" ana@client.example; #team-core "]])
+def test_guard_classifies_each_delimited_recipient(comms, to):
+    assert guard(comms, "mail_draft", to=to) == (None, "")
+
+
+def test_guard_names_only_unknown_recipients(comms):
+    decision, reason = guard(comms, "mail_draft", to="#team-core, stranger; outsider")
+    assert decision == "deny" and "stranger" in reason and "outsider" in reason and "#team-core" not in reason
+
+
+@pytest.mark.parametrize("invalid", [{"address": "stranger"}, 17])
+def test_guard_asks_about_malformed_recipient_elements(comms, invalid):
+    decision, reason = guard(comms, "mail_draft", to=["#team-core", invalid])
+    assert decision == "ask" and "'to'" in reason
+
+
+def test_an_unknown_recipient_denies_even_beside_a_malformed_one(comms):
+    decision, reason = guard(comms, "mail_draft", to=["stranger", {"address": "other"}])
+    assert decision == "deny" and "stranger" in reason
+
+
+def test_guard_splits_recipients_on_newlines(comms):
+    decision, reason = guard(comms, "mail_draft", to="#team-core\nstranger")
+    assert decision == "deny" and "stranger" in reason and "#team-core" not in reason
+
+
+@pytest.fixture
+def mail(comms):
+    settings = json.loads(comms.config.read_text(encoding="utf-8"))
+    settings["comms"]["guard"]["tools"]["mail_draft"]["place"] = ["to", "cc", "bcc"]
+    comms.config.write_text(json.dumps(settings), encoding="utf-8")
+    return comms
+
+
+def test_an_unknown_recipient_denies_even_when_another_field_is_malformed(mail):
+    decision, reason = guard(mail, "mail_draft", to="stranger", cc=17)
+    assert decision == "deny" and "stranger" in reason
+    decision, reason = guard(mail, "mail_draft", to="#team-core", cc=17)
+    assert decision == "ask" and "'cc'" in reason
+
+
+def test_guard_denies_an_unknown_cc(mail):
+    decision, reason = guard(mail, "mail_draft", to="#team-core", cc="stranger")
+    assert decision == "deny" and "stranger" in reason and "#team-core" not in reason
+
+
+def test_external_cc_widens_the_circle_for_content_checks(mail):
+    decision, reason = guard(mail, "mail_draft", to="#team-core", cc="ana@client.example", body="orion-core")
+    assert decision == "ask" and "internal term" in reason and "e-mail address" not in reason
+
+
+def test_guard_skips_empty_fields_and_excludes_recipients_from_content(mail):
+    assert guard(mail, "mail_draft", cc="", bcc=["ana@client.example"], body="hi") == (None, "")
+    assert guard(mail, "mail_draft", to="#team-core", cc=None, body="hi") == (None, "")
+    decision, reason = guard(mail, "mail_draft", to=[], cc=" ; , ")
+    assert decision == "ask" and "no destination" in reason
+
+
 def test_guard_asks_when_the_destination_field_is_missing(comms):
     decision, reason = guard(comms, "chat_send", text="hi")
     assert decision == "ask" and "no destination" in reason

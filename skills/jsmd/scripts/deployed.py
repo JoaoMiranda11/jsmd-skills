@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read code only at the commit that is deployed, never the working tree, and cite it as path:line@sha.
+"""Read code only at a deployed commit, never the working tree, and cite it as path:line@sha.
 
 Repos and their deployed refs are listed under `deployed` in the settings:
   "deployed": {"repos": [{"path": "~/code/api", "ref": "origin/master"}], "remotes": ["git@git.example.com:*"]}
@@ -13,6 +13,10 @@ Commands:
   log REPO [PATH] [-n N]             commits reachable from the deployed sha, newest first
   lock                               PreToolUse hook for the investigator subagent: allows only this script's
                                      read commands as a plain Bash command, denies everything else
+
+show, grep, and log take --sha SHA: read that commit instead of the ref's tip. It must be a full or abbreviated
+hash of the tip or of a commit in its history. Take it from `ref` once and pass it to every read, so one
+answer never mixes two commits when the ref moves. Under `lock`, a read without --sha and any --fetch are denied.
 """
 
 import argparse
@@ -66,14 +70,16 @@ def check_remotes(repo: dict, settings: dict) -> None:
     globs = settings.get("remotes")
     if globs is None:  # absent: no check; an empty list allows no remote
         return
-    names = git(repo["path"], "remote").split()
-    urls = [url for name in names for url in git(repo["path"], "remote", "get-url", "--all", name).split()]
-    bad = [url for url in urls if not any(fnmatchcase(url, g) for g in globs)]
+    urls = set()
+    for name in git(repo["path"], "remote").splitlines():
+        for flags in ((), ("--push",)):
+            urls.update(git(repo["path"], "remote", "get-url", *flags, "--all", name).splitlines())
+    bad = sorted(url for url in urls if not any(fnmatchcase(url, g) for g in globs))
     if not urls or bad:
         raise Refused(f"{repo['name']}: remote {', '.join(bad) or 'missing'} is outside deployed.remotes")
 
 
-def resolve(repo: dict, settings: dict, fetch: bool = False) -> dict:
+def resolve(repo: dict, settings: dict, fetch: bool = False, pinned: str | None = None) -> dict:
     if not repo["path"].is_dir():
         raise Refused(f"{repo['path']} does not exist")
     if subprocess.run(["git", "-C", str(repo["path"]), "rev-parse", "--git-dir"], capture_output=True).returncode:
@@ -88,6 +94,17 @@ def resolve(repo: dict, settings: dict, fetch: bool = False) -> dict:
     sha = git(repo["path"], "rev-parse", "--verify", "--quiet", f"{repo['ref']}^{{commit}}").strip()
     if not sha:
         raise Refused(f"{repo['name']}: ref {repo['ref']} does not exist here; try --fetch")
+    if pinned is not None:
+        if not re.fullmatch(r"[0-9a-fA-F]+", pinned):
+            raise Refused(f"--sha expects a commit hash, got {pinned!r}")
+        commit = git(repo["path"], "rev-parse", "--verify", "--quiet", f"{pinned}^{{commit}}").strip()
+        if not commit or not commit.startswith(pinned.lower()):
+            raise Refused(f"{pinned!r} does not identify a commit here")
+        ancestor = subprocess.run(["git", "-C", str(repo["path"]), "merge-base", "--is-ancestor", commit, sha],
+                                  capture_output=True, timeout=30)
+        if ancestor.returncode:
+            raise Refused(f"{pinned} is not verified as an ancestor of {repo['ref']} ({sha[:9]})")
+        sha = commit
     return {"repo": repo["name"], "path": str(repo["path"]), "ref": repo["ref"], "sha": sha, "short": sha[:9]}
 
 
@@ -132,6 +149,22 @@ def trusted_pythons() -> set[Path]:
     return found
 
 
+def shell_would_expand(command: str) -> bool:
+    """True when a character outside single quotes makes Bash build words this lock would not see:
+    variables, braces, globs, escapes, comments."""
+    single = double = False
+    for char in command:
+        if single:
+            single = char != "'"
+        elif char == "'" and not double:
+            single = True
+        elif char == '"':
+            double = not double
+        elif char in "$\\{}*?[]#!":
+            return True
+    return False
+
+
 def lock_decision(event: dict) -> tuple[str, str] | None:
     """Allow only `python3 [-I] <this script> <read command> ...` as one plain command; deny everything else."""
     if event.get("tool_name") != "Bash":
@@ -139,9 +172,12 @@ def lock_decision(event: dict) -> tuple[str, str] | None:
     command = (event.get("tool_input") or {}).get("command", "")
     if any(mark in command for mark in ("`", "$(", "${", "\n")):
         return "deny", "command substitution and multi-line commands are not allowed; run deployed.py alone"
+    if shell_would_expand(command):
+        return "deny", "the shell would expand $ \\ { } * ? [ ] # or ! here; put the pattern or path in single quotes"
     try:
         lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>()")
         lexer.whitespace_split = True
+        lexer.commenters = ""
         argv = list(lexer)
     except ValueError as error:
         return "deny", f"could not parse the command ({error})"
@@ -155,6 +191,19 @@ def lock_decision(event: dict) -> tuple[str, str] | None:
             argv = argv[1:]
     me = Path(__file__).resolve()
     if len(argv) >= 2 and Path(argv[0]).expanduser().resolve() == me and argv[1] in READS:
+        args = argv[2:]
+        guidance = "take the sha from `ref <repo>` once, without --fetch, and pass it with --sha to each read"
+        if argv[1] == "ref":  # one repo name and nothing else: no --fetch in any spelling
+            return ("allow", "deployed.py read command") if len(args) == 1 and not args[0].startswith("-") \
+                else ("deny", guidance)
+        if "--" in args:
+            args = args[:args.index("--")]
+        if not any(
+            (arg == "--sha" and i + 1 < len(args) and args[i + 1] and not args[i + 1].startswith("-"))
+            or (arg.startswith("--sha=") and arg != "--sha=")
+            for i, arg in enumerate(args)
+        ):
+            return "deny", guidance
         return "allow", "deployed.py read command"
     return "deny", f"only `python3 {me} {'|'.join(sorted(READS))} ...` may run here"
 
@@ -195,6 +244,8 @@ def main(argv: list[str] | None = None) -> int:
     log.add_argument("repo")
     log.add_argument("path", nargs="?")
     log.add_argument("-n", type=int, default=20, help="how many commits (default 20)")
+    for command in (show_cmd, grep_cmd, log):
+        command.add_argument("--sha", help="read this commit from the deployed ref's history")
     commands.add_parser("lock", help="PreToolUse hook for the investigator subagent")
     args = parser.parse_args(argv)
 
@@ -203,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = deployed_settings(args.config)
         repo = find_repo(args.repo, settings)
-        head = resolve(repo, settings, fetch=getattr(args, "fetch", False))
+        head = resolve(repo, settings, fetch=getattr(args, "fetch", False), pinned=getattr(args, "sha", None))
         if args.command == "ref":
             print(json.dumps(head, indent=2))
         elif args.command == "show":
