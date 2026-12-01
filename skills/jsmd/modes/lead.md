@@ -2,8 +2,8 @@
 
 Runs the user's day as their lead over agent sessions: plans the day (and the week on its first working day),
 opens one session per task, then relays between the user and the sessions, keeping only each task's state. Run as
-`/jsmd lead start|status|end`. A message that opens with the name in `lead.call` names this mode; its words pick
-the verb, and anything else in it is an event for the reactive part.
+`/jsmd lead start|status|end`, or with a message that opens with `lead.call` and a comma or colon ("Lead, start
+the day"); its words pick the verb, and anything else in it is an event for the reactive part.
 
 ## Setup
 
@@ -14,12 +14,14 @@ the verb, and anything else in it is an event for the reactive part.
 3. Session commands, by setting:
    - `lead.open` (fields `{name}`, `{dir}`, `{worktree}`, `{model}`, `{effort}`, `{brief}`, `{prompt}`). Default:
      in `{dir}`, run `claude --bg -w {worktree} -n {name} --model {model} --effort {effort} {prompt}`. `-w` makes
-     the session's own worktree, which Claude Code trusts; in a folder made by hand the open fails as untrusted.
+     a worktree Claude Code trusts; a session opened in a folder made by hand fails as untrusted.
    - `lead.send` (fields `{name}`, `{file}`). Default: `SendMessage` to the session `ListAgents` shows by name,
      with `notify_when_idle: true`.
    - `lead.reply` (field `{lead}`): how a session sends its report to the lead, written into each brief. Default:
      `SendMessage` to `{lead}`, this session's own name as `ListAgents` prints it.
    - `lead.status`. Default: `claude agents --json`.
+   - `lead.close` (field `{name}`). Default: `claude stop` with that name's id from `lead.status`. Remove the
+     worktree only on the user's word, after its branch is pushed.
 4. Filling a command:
    - Reduce `{epic}`, `{id}`, and `{title}` to letters, digits, spaces, and `-_.:/#` before they go into `{name}`.
    - `{worktree}` is the item id in lower case with every run of other characters than `a-z0-9` made one `-`, none
@@ -28,7 +30,7 @@ the verb, and anything else in it is an event for the reactive part.
      Templates never quote fields themselves.
 5. Waiting: an idle notice fires once per subscription, so every send subscribes again. Silence makes no event:
    keep one recurring check-in every `lead.check` minutes (default 60) with the harness's scheduler (`CronCreate`
-   in Claude Code). With a configured launcher, its own wait.
+   in Claude Code), or the configured launcher's own wait.
 
 ## start
 
@@ -40,10 +42,10 @@ the verb, and anything else in it is an event for the reactive part.
    - Name from `lead.name` (default `[{epic}] {id}: {title}`; drop a part whose field is empty), with the fields
      reduced as Setup step 4 says, so the name shown, opened, and looked up is the same.
    - Directory: the repo the ticket points to; for a package inside a monorepo, the brief names its path. Every
-     session runs in its own worktree (`{worktree}`): never two sessions in one checkout. With `git` settings,
-     the branch is what `scripts/config.py branch` prints for that directory. The default open places worktrees
-     with `-w` whatever `git.worktree` says; a configured `lead.open` places them itself.
-   - Model and effort from `dispatch.<class>`, with the class rated as `implement` step 1 does.
+     session runs in its own worktree (`{worktree}`), placed by `lead.open` whatever `git.worktree` says. With
+     `git` settings, the branch is what `scripts/config.py branch` prints for that directory.
+   - Model and effort from `dispatch.<class>`, the class rated as `implement` step 1 does. Without `dispatch`, the
+     table cell holds a recommendation in words, as `implement` step 2 gives one.
    - `agent` (runs until done or blocked) or `you` (opened for the user to work in).
 4. Show the day plan and the session table in one message. Wait for the user to confirm or edit. One confirmation
    covers every listed session with its model and effort.
@@ -51,11 +53,13 @@ the verb, and anything else in it is an event for the reactive part.
    - Goal with the ticket link; spec, files, and decisions by path or URL; done when.
    - Boundaries: no tracker, chat, or mail writes; questions and blockers go to the lead.
    - The branch from step 3, if any: rename the worktree's branch to it before the first commit.
+   - For a `you` session: read the pointers, report `needs-user`, and change nothing until the user writes.
    - The report shape below, sent with `lead.reply` (the lead's name filled in) on every blocker, question, and
      finish. A report the session only prints never reaches the lead.
 6. Before opening a session, look for one with that name in `lead.status` (rule 5). Send each one found, such as
    a session kept from yesterday, this lead's name for its reports. Open the rest, confirm each shows up, and write
-   the ledger. Run the `todo` verb that marks each item started.
+   the ledger. Write today's day file and `todo.md` as `modes/routine.md` `start` step 5 says, and run the `todo`
+   verb that marks each item started.
 7. Subscribe to each session's idle notice and set the check-in (Setup step 5) if none is set, then end the turn.
    Never sleep or poll in the foreground: replies arrive between turns.
 
@@ -64,9 +68,8 @@ the verb, and anything else in it is an event for the reactive part.
 Sessions report in one line, and the lead reads only these fields (rule 12):
 `STATUS <id> state=<working|blocked|needs-user|done|failed> done=<what> blocker=<what|none> next=<milestone>
 ask=<question|none> links=<PR, branch, check>`.
-A reply in any other shape gets one request to resend it in shape; a second miss counts as a nudge.
-An idle notice is not a report: its excerpt is cut short and may not be the STATUS line. A notice with no report
-behind it gets a request to send the report with `lead.reply`; from the second in a row, each request is a nudge.
+Any other shape gets one request to resend it; a second miss is a nudge. An idle notice is not a report (its
+excerpt is cut short): one with no report behind it gets a request for one, and from the second in a row, a nudge.
 
 ## Reactive (between start and end)
 
@@ -89,32 +92,29 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
    subagent that does only that change and returns `{done, receipt}`. A message goes through `comms` in that
    subagent. Check the receipt before telling the user. Never call those tools yourself. This is the only
    exception to the tracker rule in `modes/todo.md`.
-7. A task added mid-day goes through `start` steps 3 to 7 alone.
-8. Mirror ledger changes in `todo` with its verbs (waits, blocked, done).
+7. A task added mid-day goes through `start` steps 3 to 7 alone. Mirror ledger changes in `todo` with its verbs.
 
 ## status
 
-Refresh from `lead.status`, then print the ledger table (session, state, blocker, next, last contact) and the
-open asks for the user. Nothing more.
+Refresh from `lead.status`, then print only the ledger table (session, state, blocker, next, last contact) and
+the open asks for the user.
 
 ## end
 
-1. Ask each open session for a final report. Wait for the reports; a bare idle notice gets the request in Report
-   shape.
+1. Ask each open session for a final report, and wait for the reports (a bare idle notice: see Report shape).
 2. Run `modes/routine.md` `end`, with the ledger as the evidence for each session's result.
-3. Per session, propose: close it (done, evidence linked), keep it for tomorrow, or close it after a `handoff` the
-   session writes. Act on the user's choice, then delete the check-in.
+3. Per session, propose: close it with `lead.close` (done, evidence linked), keep it for tomorrow, or close it
+   after a `handoff` the session writes. Act on the user's choice, then delete the check-in.
 4. Add the day's line to the week file's progress. On the week's last working day, add a one-line week summary.
 
 ## Stop when
 
-- `start`: sessions are open, the ledger is written, and the waits are set.
+- `start`: sessions are open, the ledger and day file are written, and the waits are set.
 - Reactive: the event is handled and its ledger row updated.
 - `end`: `routine end` is done and every session is closed or kept by the user's choice.
 
 ## Pitfalls
 
-- Reading code, a diff, or a transcript "to understand" a task fills the context needed for coordination. Ask the
-  session instead.
+- Reading code, a diff, or a transcript "to understand" a task fills the context coordination needs. Ask instead.
 - Fixing something yourself because it looks small: dispatch it, or put it in the session that owns the area.
 - `state=done` without a PR link or a passing check is not done (rule 4). Ask for the evidence.

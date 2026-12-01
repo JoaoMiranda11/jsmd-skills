@@ -394,7 +394,7 @@
       "additionalProperties": false,
       "properties": {
         "call": {
-          "description": "Name the user addresses the lead by, as in '<call>, start the day'. A message that opens with it names `lead`.",
+          "description": "Name the user addresses the lead by, as in '<call>, start the day'. A message that opens with it and a comma or colon names `lead`; the session-start hook (`config.py session`) announces it, so it works from a new session's first message.",
           "type": "string",
           "minLength": 1
         },
@@ -420,6 +420,11 @@
         },
         "status": {
           "description": "Command that prints every session's state. Default: claude agents --json.",
+          "type": "string",
+          "minLength": 1
+        },
+        "close": {
+          "description": "Command that ends a session and keeps its worktree. Field: {name}, filled single-quoted. Default: claude stop with the id lead.status shows for that name.",
           "type": "string",
           "minLength": 1
         },

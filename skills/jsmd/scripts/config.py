@@ -326,6 +326,10 @@ def session_text(data: dict, path: Path) -> str:
     if reply.get("language"):
         lines.append(f"- Reply in {reply['language']}.")
     lines += [f"- {note}" for note in reply.get("notes", [])]
+    call = data.get("lead", {}).get("call")
+    if call:
+        lines.append(f"- A message that opens with '{call}' and a comma or colon runs the jsmd skill's lead mode "
+                     "(/jsmd lead, skills/jsmd/modes/lead.md).")
     if reply.get("focus"):
         lines += [
             "- Focus is on from the first reply. 'stop focus' turns it off for this session only;",
