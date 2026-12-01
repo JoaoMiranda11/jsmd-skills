@@ -6,6 +6,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Added
+
+- `review` has a security-review step, run at levels 4 and 5, and at any level when Criticality is medium or high
+  (rated even when the user names the level), or alone as `/jsmd review security`. It checks only the sections of
+  `templates/security-review.md` the changed files touch, reports one line per section, and names the changed
+  files no section covers. An extension or mod can replace the checklist with its own from `overrides/`.
+
 ## 0.2.0 (2026-12-01)
 
 The `lead` mode and mods. `lead` runs the day's agent sessions for you: one session per task, relayed through
@@ -34,10 +41,6 @@ is the first. Extensions and mods can also replace the skill's document template
   week plan) with their own, from an `overrides/` folder. `config.py modes` lists the replacements in effect;
   `check` refuses any other template and two replacements of the same one. A folder that only adds rules or
   overrides no longer needs a `modes.md`.
-- `review` has a security-review step, run at any level when Criticality is medium or high and always at levels
-  4 and 5, or alone as `/jsmd review security`. It checks only the sections of `templates/security-review.md` the
-  changed files touch, and reports one line per section. An extension or mod can replace the checklist with its
-  own from `overrides/`.
 
 ### Changed
 

@@ -35,8 +35,8 @@ A mod is an optional mode shipped in this skill's mods/ folder, in the same shap
 turned on by naming it under `mods` in the settings. `check` also checks every mod and extension: its
 modes.md routing table, one modes/<mode>.md per row, no mode name taken by a built-in mode or another
 mod or extension, each mod's settings against its settings.schema.json, and overrides/: a file there
-replaces the skill's template of the same name, only for spec, ticket, adr, handoff, pr, guide, and week,
-and only one mod or extension may replace each.
+replaces the skill's template of the same name, only for spec, ticket, adr, handoff, pr, guide, week,
+and security-review, and only one mod or extension may replace each.
 """
 
 import argparse

@@ -639,3 +639,11 @@ def test_a_folder_without_modes_rules_or_overrides_is_refused(run_script, tmp_pa
 
 def test_every_replaceable_template_exists():
     assert all((Path(config.SKILL_DIR) / "templates" / name).is_file() for name in config.REPLACEABLE)
+
+
+def test_help_and_schema_name_every_replaceable_template():
+    schema = (Path(config.SKILL_DIR) / "config.schema.json").read_text(encoding="utf-8")
+    help_text = " ".join(config.__doc__.split())
+    for name in config.REPLACEABLE:
+        stem = name.removesuffix(".md")
+        assert stem in help_text and stem in schema, stem
