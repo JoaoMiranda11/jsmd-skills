@@ -29,11 +29,18 @@ Commands (all print JSON; a refusal prints "refused: <reason>" on stderr, record
 and exits 1):
   start RUN --plan FILE                  validate the plan and open the run
   next RUN                               what to do now: the run's dir, ready items, free slots, stop and pause
-  claim RUN ITEM [--change TEXT]         open the next attempt of a ready item and record its base (HEAD of the
-                                         item's dir, or null outside git); after a failed attempt it needs --change
-  attach RUN ATTEMPT --worker NAME       record the worker running an attempt
+  claim RUN ITEM [--from SHA] [--change TEXT]
+                                         open the next attempt of a ready item and record its base: SHA (a commit
+                                         of the item's repo: the run branch's tip, or the last attempt's sha when
+                                         a retry keeps its work), else HEAD of the item's dir, null outside git;
+                                         after a failed attempt it needs --change
+  attach RUN ATTEMPT --worker NAME [--worktree DIR]
+                                         record the worker running an attempt and the work tree it commits in
+                                         (required in git: the top of a work tree of the item's repo; outside
+                                         git it is the item's dir); an attempt is attached once
   seen RUN ATTEMPT                       record that the worker of a running attempt reported state=working
-  check RUN ATTEMPT --cwd DIR            run the item's check in DIR and keep a receipt (see Checks)
+  check RUN ATTEMPT [--cwd DIR]          run the item's check in the attached work tree and keep a receipt (see
+                                         Checks); a --cwd that is not that work tree is refused
   check RUN --final --cwd DIR            run final_check once every item is done or skipped; it may run again,
                                          the last result counts
   verdict RUN ATTEMPT (--pass | --fail) --by NAME [--note TEXT]
@@ -47,22 +54,22 @@ and exits 1):
   skip RUN ITEM [--reason TEXT]          drop an item; its dependents become held
   stop RUN [--reason TEXT]               refuse claims until resume
   resume RUN --ack [--minutes N]         clear a stop, reset the breaker, add N minutes to the budget
-  status RUN                             next, plus one entry per item
+  status RUN                             next, plus one entry per item and the answered questions
   list                                   every run: name, goal, stop (or error for a run that cannot be read)
 
-Checks: when the item's dir is in a git work tree, DIR must be a work tree of the same repository (a linked
-worktree counts), with no uncommitted changes to tracked files, and its HEAD must differ from the attempt's base;
-the receipt keeps that sha. Untracked files are refused, by name, unless --untracked-ok says they are caches or
-build output; the receipt lists them. When the item's
-dir is outside git, DIR must be that dir and sha is null. The final check runs in any DIR; uncommitted tracked
+Checks: when the item's dir is in a git work tree, the attached work tree must still be one of the same
+repository, with no uncommitted changes to tracked files, and its HEAD must be a commit built on the attempt's
+base (a descendant, never the base itself); the receipt keeps that sha and the worker. Untracked files anywhere in
+the work tree are refused, by name, unless --untracked-ok says they are caches or build output; the receipt lists
+them. When the item's dir is outside git, the check runs in that dir and sha is null. The final check runs in any DIR; uncommitted tracked
 changes are refused there too, and sha is kept when DIR is in git. While a check runs, a second
 check of the same attempt (or of final) is refused. Nothing is written unless the attempt is still running when
 its check ends.
 
 Attempts: a failed attempt counts toward limits.attempts and adds one to the breaker; a passed one resets the
-breaker; a released one does neither, and a retry after it needs no --change unless an earlier attempt failed.
+breaker unless it already tripped (only resume clears a tripped breaker); a released one does neither, and a retry after it needs no --change unless an earlier attempt failed.
 
-Time: busy minutes are the union of the attempts' intervals (claim to end, or now), each minus the windows in
+Time: a check's event is dated when the check ends. Busy minutes are the union of the attempts' intervals (claim to end, or now), each minus the windows in
 which an ask on its item was open (from ask to answer). An attempt's quiet minutes run from its latest claim,
 attach, seen, or answer to an ask on its item, minus open-ask time since then; it is overdue when they exceed
 limits.attempt_minutes, and never while an ask on its item is open. Writing verbs refuse a --now earlier than the
@@ -70,7 +77,8 @@ last event; next, status, and list accept any --now.
 
 Stop: stopped (until resume), breaker (limits.breaker failed attempts in a row), budget (busy minutes reached
 max_minutes plus resumed minutes), final (every item done or skipped and the final check pending), finished
-(nothing left to do; final reports passed, failed, blocked, or none).
+(nothing left to do; final reports passed, failed, blocked, or none). An open ask on an item that is done,
+failed, skipped, or held no longer holds the run.
 """
 
 import argparse
@@ -332,6 +340,7 @@ class State:
         self.attempts, self.tries = {}, {iid: [] for iid in self.items}
         self.skips, self.asks, self.finals = {}, {}, []
         self.stopped, self.breaker, self.extra, self.claims, self.last = None, 0, 0, 0, None
+        self.tripped = False
         for event in events:
             self.apply(event)
         self.states = {}
@@ -342,7 +351,8 @@ class State:
         attempt.update(state=state, ended=at, reason=reason)
         if state == "failed":
             self.breaker += 1
-        elif state == "passed":
+            self.tripped = self.tripped or self.breaker >= self.limits["breaker"]
+        elif state == "passed" and not self.tripped:
             self.breaker = 0
 
     def apply(self, event: dict) -> None:
@@ -352,12 +362,12 @@ class State:
         if kind == "claim":
             attempt = {"attempt": event["attempt"], "item": event["item"], "n": event["n"], "state": "running",
                        "worker": None, "claimed": at, "contact": at, "ended": None, "reason": None,
-                       "receipt": None, "sha": None, "base": event.get("base")}
+                       "receipt": None, "sha": None, "base": event.get("base"), "worktree": None}
             self.attempts[attempt["attempt"]] = attempt
             self.tries[event["item"]].append(attempt)
             self.claims += 1
         elif kind == "attach":
-            attempt.update(worker=event["worker"], contact=at)
+            attempt.update(worker=event["worker"], worktree=event.get("worktree"), contact=at)
         elif kind == "seen":
             attempt["contact"] = at
         elif kind == "check" and event["attempt"] == "final":
@@ -389,11 +399,15 @@ class State:
         elif kind == "stop":
             self.stopped = event.get("reason") or "stopped"
         elif kind == "resume":
-            self.stopped, self.breaker = None, 0
+            self.stopped, self.breaker, self.tripped = None, 0, False
             self.extra += event.get("minutes") or 0
 
     def open_asks(self, iid=False) -> list[dict]:
         return [q for q in self.asks.values() if q["answer"] is None and (iid is False or q["item"] == iid)]
+
+    def pending_asks(self) -> list[dict]:
+        """Open asks that still hold something: run-level ones, and those on items not yet terminal."""
+        return [q for q in self.open_asks() if q["item"] is None or self.states[q["item"]][0] not in TERMINAL]
 
     def item_state(self, iid: str) -> tuple:
         if iid in self.states:
@@ -470,20 +484,20 @@ class State:
         states = [state for state, _ in self.states.values()]
         if self.stopped:
             return "stopped"
-        if self.breaker >= self.limits["breaker"]:
+        if self.tripped:
             return "breaker"
         if self.busy_minutes() >= self.budget():
             return "budget"
         if self.final() == "pending" and all(s in ("done", "skipped") for s in states):
             return "final"
-        if all(s in TERMINAL for s in states) and not self.open_asks():
+        if all(s in TERMINAL for s in states) and not self.pending_asks():
             return "finished"
         return None
 
     def next(self, name: str) -> dict:
         stop = self.stop()
         ready = [] if stop == "finished" else [iid for iid, (s, _) in self.states.items() if s == "ready"]
-        running, judging, asks = self.live("running"), self.live("judging"), self.open_asks()
+        running, judging, asks = self.live("running"), self.live("judging"), self.pending_asks()
         counts = {state: 0 for state in STATES}
         for state, _ in self.states.values():
             counts[state] += 1
@@ -512,7 +526,9 @@ class State:
             rows.append({"id": iid, "title": self.items[iid]["title"], "state": state, "attempts": len(self.tries[iid]),
                          "attempt": last.get("attempt"), "worker": last.get("worker"), "receipt": last.get("receipt"),
                          "sha": last.get("sha"), "reason": reason})
-        return {**self.next(name), "items": rows}
+        answered = [{"q": q["q"], "item": q["item"], "text": q["text"], "answer": q["answer"]}
+                    for q in self.asks.values() if q["answer"] is not None]
+        return {**self.next(name), "items": rows, "answered": answered}
 
     def attempt(self, attempt: str, *allowed: str) -> dict:
         found = self.attempts.get(attempt)
@@ -561,6 +577,21 @@ def head_of(path: Path) -> str | None:
     return head.stdout.strip() if head is not None and head.returncode == 0 else None
 
 
+def top_of(path: Path) -> Path | None:
+    top = git(path, "rev-parse", "--show-toplevel")
+    return Path(top.stdout.strip()).resolve() if top is not None and top.returncode == 0 else None
+
+
+def commit_of(path: Path, ref: str) -> str | None:
+    found = git(path, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}")
+    return found.stdout.strip() if found is not None and found.returncode == 0 else None
+
+
+def builds_on(path: Path, base: str, sha: str) -> bool:
+    found = git(path, "merge-base", "--is-ancestor", base, sha)
+    return found is not None and found.returncode == 0
+
+
 def item_dir(item: dict) -> tuple[Path, bool]:
     """The item's dir, resolved, and whether it is inside a git work tree."""
     path = Path(item["dir"]).expanduser().resolve()
@@ -580,8 +611,9 @@ def head_sha(cwd: Path) -> str | None:
 
 
 def untracked(cwd: Path) -> list[str]:
-    """Untracked, not ignored files in cwd, at most 20, for the receipt."""
-    found = git(cwd, "ls-files", "--others", "--exclude-standard") if in_work_tree(cwd) else None
+    """Untracked, not ignored files in the whole work tree of cwd, at most 20, for the receipt."""
+    found = (git(cwd, "ls-files", "--others", "--exclude-standard", "--full-name", "--", ":/")
+             if in_work_tree(cwd) else None)
     if found is None or found.returncode != 0:
         return []
     return found.stdout.splitlines()[:20]
@@ -598,9 +630,29 @@ def attempt_sha(item: dict, attempt: dict, cwd: Path) -> str | None:
     if theirs is None or not in_work_tree(cwd) or common_dir(cwd) != theirs:
         raise Refused(f"--cwd {cwd} is not a work tree of {home}")
     sha = head_sha(cwd)
-    if attempt["base"] is not None and sha == attempt["base"]:
+    base = attempt["base"]
+    if base is not None and sha == base:
         raise Refused(f"no commit since the claim in {cwd}")
+    if base is not None and not builds_on(cwd, base, sha):
+        raise Refused(f"HEAD {sha[:12]} in {cwd} does not build on the attempt's base {base[:12]}")
     return sha
+
+
+def worktree_for(item: dict, given: Path | None) -> str:
+    """The work tree an attempt of the item commits in, checked at attach."""
+    home, in_git = item_dir(item)
+    if not in_git:
+        if given is not None and given.expanduser().resolve() != home:
+            raise Refused(f"--worktree must be {home} for an item outside git")
+        return str(home)
+    if given is None:
+        raise Refused(f"--worktree is required: {home} is in git, and the check runs where the worker commits")
+    path = given.expanduser().resolve()
+    if not path.is_dir() or not in_work_tree(path) or common_dir(path) != common_dir(home):
+        raise Refused(f"--worktree {path} is not a work tree of {home}")
+    if top_of(path) != path:
+        raise Refused(f"--worktree {path} is not the top of its work tree ({top_of(path)})")
+    return str(path)
 
 
 def as_text(output) -> str:
@@ -645,8 +697,8 @@ def final_ready(state: State) -> None:
         raise Refused(f"the final check needs every item done or skipped; not yet: {', '.join(open_items)}")
 
 
-def check(run: Run, plan: dict, attempt: str | None, final: bool, cwd: Path, now: datetime,
-          untracked_ok: bool = False) -> dict:
+def check(run: Run, plan: dict, attempt: str | None, final: bool, cwd: Path | None, now: datetime,
+          untracked_ok: bool = False, clock: bool = False) -> dict:
     if final == bool(attempt):
         raise Refused("check takes an ATTEMPT, or --final, not both or neither")
     timeout = plan["limits"]["attempt_minutes"] * 60
@@ -664,6 +716,14 @@ def check(run: Run, plan: dict, attempt: str | None, final: bool, cwd: Path, now
         still_allowed(state)
         found = None if final else state.attempts[attempt]
         item = None if final else state.items[found["item"]]
+    if final and cwd is None:
+        raise Refused("check --final needs --cwd: the work tree of the run branch")
+    if not final:
+        attached = Path(found["worktree"] or item_dir(item)[0])
+        if cwd is not None and cwd.expanduser().resolve() != attached:
+            raise Refused(f"--cwd {cwd.expanduser().resolve()} is not the work tree attached to {attempt} "
+                          f"({attached})")
+        cwd = attached
     cwd = cwd.expanduser().resolve()
     if not cwd.is_dir():
         raise Refused(f"--cwd {cwd} is not a directory")
@@ -681,13 +741,16 @@ def check(run: Run, plan: dict, attempt: str | None, final: bool, cwd: Path, now
             state = run.state(plan, now)
             if not final and state.attempts[attempt]["state"] != "running":
                 raise Refused(f"attempt {attempt} stopped running while its check ran; the result was not recorded")
-            at = max(now, state.last) if state.last else now
+            ended = now + timedelta(seconds=seconds)
+            at = ended if clock else now  # a fixed --now (tests) stays as given
+            at = max(at, state.last) if state.last else at
             receipts = run.dir / "receipts"
             receipts.mkdir(exist_ok=True)
             log, path = receipts / f"{name}.log", receipts / f"{name}.json"
-            receipt = {"attempt": name, "item": None if final else item["id"], "cmd": cmd, "cwd": str(cwd),
+            receipt = {"attempt": name, "item": None if final else item["id"],
+                       "worker": None if final else found["worker"], "cmd": cmd, "cwd": str(cwd),
                        "sha": sha, "exit": code, "pass": code == 0, "started": stamp(now),
-                       "ended": stamp(now + timedelta(seconds=seconds)), "log": str(log),
+                       "ended": stamp(ended), "log": str(log),
                        "untracked": loose}
             log.write_text(output, encoding="utf-8")
             path.write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -746,14 +809,23 @@ def change(run: Run, plan: dict, args, now: datetime) -> dict:
                 raise Refused("a retry after a failed attempt must say what differs: pass --change")
             attempt = f"{args.item}@{n}"
             home, in_git = item_dir(item)
-            base = head_of(home) if in_git else None
+            if args.start is not None and not in_git:
+                raise Refused(f"--from needs an item in git; {home} is not")
+            base = commit_of(home, args.start) if args.start is not None else head_of(home) if in_git else None
+            if args.start is not None and base is None:
+                raise Refused(f"--from {args.start!r} is not a commit of the repository at {home}")
             run.append(now, "claim", {"attempt": attempt, "item": args.item, "n": n, "change": args.change,
                                       "base": base})
             return {"attempt": attempt, "item": item, "base": base}
         if verb == "attach":
-            state.attempt(args.attempt, "running")
-            run.append(now, "attach", {"attempt": args.attempt, "worker": args.worker})
-            return {"attempt": args.attempt, "worker": args.worker}
+            found = state.attempt(args.attempt, "running")
+            if found["worker"] is not None:
+                raise Refused(f"{args.attempt} is already attached to {found['worker']!r}")
+            if not is_text(args.worker):
+                raise Refused("--worker must name the worker")
+            worktree = worktree_for(state.items[found["item"]], args.worktree)
+            run.append(now, "attach", {"attempt": args.attempt, "worker": args.worker, "worktree": worktree})
+            return {"attempt": args.attempt, "worker": args.worker, "worktree": worktree}
         if verb == "seen":
             found = state.attempt(args.attempt, "running")
             run.append(now, "seen", {"attempt": args.attempt})
@@ -761,6 +833,8 @@ def change(run: Run, plan: dict, args, now: datetime) -> dict:
             found = state.attempt(args.attempt, "judging")
             if found["worker"] is None:
                 raise Refused(f"attach the worker of {args.attempt} first, so a reviewer can be told apart from it")
+            if not is_text(args.by):
+                raise Refused("--by must name the reviewer")
             if args.by.strip().casefold() == found["worker"].strip().casefold():
                 raise Refused(f"a worker cannot judge its own attempt ({args.by} ran {args.attempt})")
             run.append(now, "verdict", {"attempt": args.attempt, "pass": args.verdict, "by": args.by,
@@ -825,10 +899,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("run")
     sub.add_argument("item")
     sub.add_argument("--change", help="what this retry does differently (required from the second attempt)")
+    sub.add_argument("--from", dest="start", metavar="SHA",
+                     help="the commit the attempt starts from (default: HEAD of the item's dir)")
     sub = commands.add_parser("attach", help="record the worker of an attempt")
     sub.add_argument("run")
     sub.add_argument("attempt")
     sub.add_argument("--worker", required=True)
+    sub.add_argument("--worktree", type=Path, help="the work tree the worker commits in (required in git)")
     sub = commands.add_parser("seen", help="record that the worker of a running attempt reported working")
     sub.add_argument("run")
     sub.add_argument("attempt")
@@ -836,7 +913,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("run")
     sub.add_argument("attempt", nargs="?")
     sub.add_argument("--final", action="store_true", help="run final_check instead of an attempt's check")
-    sub.add_argument("--cwd", type=Path, required=True, help="directory to run the check in")
+    sub.add_argument("--cwd", type=Path,
+                     help="the run branch's work tree for --final; for an attempt, only the attached work tree")
     sub.add_argument("--untracked-ok", action="store_true",
                      help="the untracked files in DIR are caches or build output; list them in the receipt")
     sub = commands.add_parser("verdict", help="a reviewer decides a judged attempt")
@@ -905,7 +983,8 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.command == "status":
                     result = run.state(plan, now).status(run.name)
                 elif args.command == "check":
-                    result = check(run, plan, args.attempt, args.final, args.cwd, now, args.untracked_ok)
+                    result = check(run, plan, args.attempt, args.final, args.cwd, now, args.untracked_ok,
+                                   clock=args.now is None)
                 else:
                     result = change(run, plan, args, now)
     except Refused as error:

@@ -19,7 +19,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   guard asks and checks the text as if it went outside.
 - `go-on` mode: works through a fixed list of tasks without the user. Each task has a check command; one worker
   per task runs in its own worktree, and a task is done only when `go_on.py` ran its check on the committed result
-  (a separate reviewer confirms what no command can show). The user confirms the plan, limits, and allowed
+  (a separate reviewer confirms what no command can show). Done tasks merge into a local run branch, where later
+  tasks start and the final check runs. The user confirms the plan, limits, and allowed
   actions once, then gets only questions, batched while the other tasks keep moving, and confirmations for
   actions outside what was allowed. Two attempts per task, a breaker after failures in a row, a time budget, and
   `resume` after a crash or a new session.

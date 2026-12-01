@@ -178,7 +178,7 @@ def test_claim_records_the_head_of_the_item_repository(go, repo, tmp_path):
 def test_check_refuses_uncommitted_tracked_changes_and_lists_untracked_files(go, repo, tmp_path):
     go.start(plan(item("T1", dir=str(repo), check="test -f ok")))
     go("claim", "r1", "T1")
-    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1", "--worktree", repo)
     commit(repo, "work")
     (repo / "ok").write_text("edited, not committed\n", encoding="utf-8")
     code, _, err = go("check", "r1", "T1@1", "--cwd", repo)
@@ -199,34 +199,53 @@ def test_check_refuses_uncommitted_tracked_changes_and_lists_untracked_files(go,
     assert row["state"] == "done" and row["sha"] == head(repo) and row["receipt"] == out["receipt"]
 
 
-def test_check_refuses_a_cwd_in_another_repository(go, repo, tmp_path):
+def test_attach_refuses_a_worktree_in_another_repository_or_below_the_top(go, repo, tmp_path):
     other = make_repo(tmp_path / "other")
+    (repo / "sub").mkdir()
     go.start(plan(item("T1", dir=str(repo))))
     go("claim", "r1", "T1")
-    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    code, _, err = go("attach", "r1", "T1@1", "--worker", "w1")
+    assert code == 1 and "--worktree is required" in err
+    code, _, err = go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", other)
+    assert code == 1 and f"--worktree {other.resolve()} is not a work tree of {repo.resolve()}" in err
+    code, _, err = go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", tmp_path / "plain")
+    assert code == 1 and "is not a work tree of" in err
+    code, _, err = go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo / "sub")
+    assert code == 1 and "is not the top of its work tree" in err
+    assert go.states() == {"T1": "running"}
+
+
+def test_check_runs_only_in_the_attached_worktree(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo), check="test -f work")))
+    go("claim", "r1", "T1")
+    side, other = tmp_path / "side", tmp_path / "other"
+    git(repo, "worktree", "add", "-q", "-b", "side", str(side))
+    git(repo, "worktree", "add", "-q", "-b", "other", str(other))
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
     commit(other, "work")
     code, _, err = go("check", "r1", "T1@1", "--cwd", other)
-    assert code == 1 and f"--cwd {other.resolve()} is not a work tree of {repo.resolve()}" in err
-    code, _, err = go("check", "r1", "T1@1", "--cwd", tmp_path / "plain")
-    assert code == 1 and "is not a work tree of" in err
+    assert code == 1 and f"--cwd {other.resolve()} is not the work tree attached to T1@1" in err
 
 
 def test_check_accepts_a_worktree_of_the_same_repository(go, repo, tmp_path):
     go.start(plan(item("T1", dir=str(repo), check="test -f work")))
     go("claim", "r1", "T1")
-    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
     side = tmp_path / "side"
     git(repo, "worktree", "add", "-q", "-b", "side", str(side))
+    out = go("attach", "r1", "T1@1", "--worker", "w-T1@1", "--worktree", side)[1]
+    assert out["worktree"] == str(side.resolve())
     commit(side, "work")
-    code, out, err = go("check", "r1", "T1@1", "--cwd", side)
+    code, out, err = go("check", "r1", "T1@1")
     assert code == 0, err
     assert out["pass"] is True and out["sha"] == head(side) and out["item_state"] == "done"
+    assert out["cwd"] == str(side.resolve()) and out["worker"] == "w-T1@1"
+    assert json.loads(open(out["receipt"], encoding="utf-8").read())["worker"] == "w-T1@1"
 
 
 def test_check_refuses_when_nothing_was_committed_since_the_claim(go, repo):
     go.start(plan(item("T1", dir=str(repo))))
     go("claim", "r1", "T1")
-    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1", "--worktree", repo)
     code, _, err = go("check", "r1", "T1@1", "--cwd", repo)
     assert code == 1 and f"no commit since the claim in {repo.resolve()}" in err
     commit(repo, "work")
@@ -238,22 +257,28 @@ def test_an_item_outside_git_is_checked_only_in_its_dir(go, tmp_path):
     elsewhere.mkdir()
     go.start(plan())
     go("claim", "r1", "T1")
-    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    code, _, err = go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", elsewhere)
+    assert code == 1 and f"--worktree must be {(tmp_path / 'plain').resolve()} for an item outside git" in err
+    go("attach", "r1", "T1@1", "--worker", "w1")
     code, _, err = go("check", "r1", "T1@1", "--cwd", elsewhere)
-    assert code == 1 and f"--cwd must be {(tmp_path / 'plain').resolve()} for an item outside git" in err
+    assert code == 1 and "is not the work tree attached to T1@1" in err
+    assert go("check", "r1", "T1@1")[1]["sha"] is None
 
 
-def test_check_refuses_a_missing_cwd(go, tmp_path):
-    go.start(plan())
+def test_check_refuses_a_missing_worktree(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo))))
     go("claim", "r1", "T1")
-    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
-    assert "not a directory" in go("check", "r1", "T1@1", "--cwd", tmp_path / "absent")[2]
+    side = tmp_path / "side"
+    git(repo, "worktree", "add", "-q", "-b", "side", str(side))
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
+    git(repo, "worktree", "remove", "--force", str(side))
+    assert "not a directory" in go("check", "r1", "T1@1")[2]
 
 
 def test_a_failing_check_fails_the_attempt_and_the_item_is_ready_again(go, repo):
     go.start(plan(item("T1", dir=str(repo), check="echo nope; test -f missing")))
     go("claim", "r1", "T1")
-    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1", "--worktree", repo)
     commit(repo, "work")
     code, out, _ = go("check", "r1", "T1@1", "--cwd", repo)
     assert code == 0 and out["pass"] is False and out["exit"] == 1 and out["item_state"] == "ready"
@@ -562,11 +587,12 @@ def test_the_final_check_runs_once_everything_is_done(go, repo):
     go.start(plan(item("T1", dir=str(repo), check="test -f ok"), final_check="test -f ok"))
     assert "every item done or skipped" in go("check", "r1", "--final", "--cwd", repo)[2]
     go("claim", "r1", "T1")
-    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1", "--worktree", repo)
     commit(repo, "work")
     go("check", "r1", "T1@1", "--cwd", repo)
     out = go("next", "r1")[1]
     assert out["stop"] == "final" and out["final"] == "pending"
+    assert "needs --cwd" in go("check", "r1", "--final")[2]
     code, out, _ = go("check", "r1", "--final", "--cwd", repo)
     assert code == 0 and out["pass"] is True and out["sha"] == head(repo) and out["final"] == "passed"
     assert out["receipt"].endswith("final.json")
@@ -577,7 +603,7 @@ def test_the_final_check_runs_once_everything_is_done(go, repo):
 def test_a_failing_final_check_finishes_the_run_and_can_run_again(go, repo):
     go.start(plan(item("T1", dir=str(repo), check="test -f ok"), final_check="test -f missing"))
     go("claim", "r1", "T1")
-    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1", "--worktree", repo)
     commit(repo, "work")
     go("check", "r1", "T1@1", "--cwd", repo)
     code, out, _ = go("check", "r1", "--final", "--cwd", repo)
@@ -685,3 +711,127 @@ def test_list_and_unknown_runs(go):
                              {"run": "two", "goal": "ship the thing", "stop": None}]
     assert "no run 'absent'" in go("next", "absent")[2]
     assert "no run 'absent'" in go("status", "absent")[2]
+
+
+def test_check_refuses_a_head_that_does_not_build_on_the_base(go, repo, tmp_path):
+    old = head(repo)
+    commit(repo, "newer")
+    go.start(plan(item("T1", dir=str(repo))))
+    go("claim", "r1", "T1")
+    side = tmp_path / "side"
+    git(repo, "worktree", "add", "-q", "-b", "side", str(side), old)
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
+    code, _, err = go("check", "r1", "T1@1")
+    assert code == 1 and f"HEAD {old[:12]} in {side.resolve()} does not build on the attempt's base" in err
+
+
+def test_a_retry_from_the_last_sha_needs_a_new_commit(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo), check="test -f fixed")))
+    go("claim", "r1", "T1")
+    one = tmp_path / "one"
+    git(repo, "worktree", "add", "-q", "-b", "go-on/T1-1", str(one))
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", one)
+    commit(one, "half")
+    assert go("check", "r1", "T1@1")[1]["pass"] is False
+    kept = head(one)
+    assert "is not a commit" in go("claim", "r1", "T1", "--change", "x", "--from", "nope")[2]
+    out = go("claim", "r1", "T1", "--change", "finish it", "--from", kept[:10])[1]
+    assert out["base"] == kept
+    two = tmp_path / "two"
+    git(repo, "worktree", "add", "-q", "-b", "go-on/T1-2", str(two), kept)
+    go("attach", "r1", "T1@2", "--worker", "w2", "--worktree", two)
+    assert "no commit since the claim" in go("check", "r1", "T1@2")[2]
+    commit(two, "fixed")
+    assert go("check", "r1", "T1@2")[1]["item_state"] == "done"
+
+
+def test_from_needs_an_item_in_git(go):
+    go.start(plan())
+    assert "--from needs an item in git" in go("claim", "r1", "T1", "--from", "HEAD")[2]
+
+
+def test_untracked_files_are_found_from_the_top_of_the_worktree(go, repo):
+    (repo / "tests").mkdir()
+    commit(repo, "tests/keep")
+    go.start(plan(item("T1", dir=str(repo)), final_check="true"))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
+    commit(repo, "work")
+    go("check", "r1", "T1@1", "--cwd", repo)
+    (repo / "new_module.py").write_text("x = 1\n", encoding="utf-8")
+    code, _, err = go("check", "r1", "--final", "--cwd", repo / "tests")
+    assert code == 1 and "new_module.py" in err
+
+
+def test_an_attempt_is_attached_once_and_names_are_not_blank(go, plain):
+    go.start(plan(item("T1", judge="reads well")))
+    go("claim", "r1", "T1")
+    assert "--worker must name the worker" in go("attach", "r1", "T1@1", "--worker", "  ")[2]
+    go("attach", "r1", "T1@1", "--worker", "alice")
+    code, _, err = go("attach", "r1", "T1@1", "--worker", "bob")
+    assert code == 1 and "already attached to 'alice'" in err
+    go("check", "r1", "T1@1")
+    assert "--by must name the reviewer" in go("verdict", "r1", "T1@1", "--pass", "--by", " ")[2]
+    assert "cannot judge its own attempt" in go("verdict", "r1", "T1@1", "--pass", "--by", "alice")[2]
+
+
+def test_a_tripped_breaker_stays_open_until_resume(go, plain):
+    go.start(plan(item("T1"), item("T2"), item("T3"), limits={"parallel": 2, "breaker": 2}))
+    go("claim", "r1", "T1")
+    go("claim", "r1", "T2")
+    go("attach", "r1", "T2@1", "--worker", "w2")
+    go("fail", "r1", "T1@1", "--reason", "a")
+    go("claim", "r1", "T1", "--change", "b")
+    go("fail", "r1", "T1@2", "--reason", "b")
+    assert go("next", "r1")[1]["stop"] == "breaker"
+    assert go("check", "r1", "T2@1")[1]["item_state"] == "done"
+    out = go("next", "r1")[1]
+    assert out["stop"] == "breaker" and out["used"]["breaker"] == 2
+    assert "breaker" in go("claim", "r1", "T3")[2]
+    go("resume", "r1", "--ack")
+    assert go("claim", "r1", "T3")[0] == 0
+
+
+def test_an_open_ask_on_a_finished_item_does_not_hold_the_run(go):
+    go.start(plan(limits={"attempts": 1}))
+    go("claim", "r1", "T1")
+    go("ask", "r1", "--item", "T1", "--text", "Which format?")
+    go("fail", "r1", "T1@1", "--reason", "overdue")
+    out = go("next", "r1")[1]
+    assert out["stop"] == "finished" and out["pause"] is None and out["asks"] == []
+
+
+def test_an_open_run_level_ask_still_holds_the_run(go, plain):
+    go.start(plan())
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1")
+    go("ask", "r1", "--text", "Push at the end?")
+    go("check", "r1", "T1@1")
+    out = go("next", "r1")[1]
+    assert out["stop"] is None and out["pause"] == "waiting_user"
+
+
+def test_status_lists_the_answered_questions(go):
+    go.start(plan())
+    go("ask", "r1", "--text", "Which database?")
+    go("answer", "r1", "Q1", "--text", "SQLite")
+    out = go("status", "r1")[1]
+    assert out["asks"] == [] and out["answered"] == [
+        {"q": "Q1", "item": None, "text": "Which database?", "answer": "SQLite"}]
+
+
+def test_a_check_on_the_clock_is_dated_when_it_ends(run_script, tmp_path):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(plan(item("T1", dir=str(plain), check="sleep 2"))), encoding="utf-8")
+    state = ["--dir", tmp_path / "state"]
+    run_script("go_on.py", *state, "start", "r1", "--plan", path)
+    run_script("go_on.py", *state, "claim", "r1", "T1")
+    run_script("go_on.py", *state, "attach", "r1", "T1@1", "--worker", "w1")
+    out = json.loads(run_script("go_on.py", *state, "check", "r1", "T1@1").stdout)
+    events = [json.loads(line) for line in events_file(tmp_path).read_text(encoding="utf-8").splitlines()]
+    claimed = datetime.fromisoformat(events[1]["at"])
+    checked = datetime.fromisoformat(events[-1]["at"])
+    assert events[-1]["event"] == "check" and (checked - claimed).total_seconds() >= 2
+    assert checked >= datetime.fromisoformat(out["ended"]) - timedelta(seconds=1)

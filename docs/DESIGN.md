@@ -162,10 +162,10 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
   close.
 - `go_on.py` is what lets `go-on` run without the user: the plan is frozen at `start`, and a task becomes done
   only inside `check`, which runs the plan's own command on an attached worker's work and writes the receipt
-  (exit code, sha, log). The work must be committed, in a work tree of the item's repository, on a commit newer
-  than the one the claim recorded. There is no `done` verb, so neither a worker nor the manager can declare one.
+  (exit code, sha, worker, log). The work must be committed in the work tree attached to the attempt, on a
+  commit that builds on the one the claim recorded: the run branch's tip, so a task sees the tasks it follows. There is no `done` verb, so neither a worker nor the manager can declare one.
   A retry after a failure must say what changed, a reviewer cannot be the attempt's worker, and three failed
-  attempts in a row stop the run, the breaker from ralph-claude-code; an attempt lost for reasons outside the
+  attempts in a row stop the run until the user resumes it, the breaker from ralph-claude-code; an attempt lost for reasons outside the
   work is released instead, which neither counts nor trips it. Budget counts only minutes with a worker running
   and no question open on its task, so a night waiting on an answer does not use it up. As in Symphony, the state
   is rebuilt from disk: a manager that crashed between `claim` and `attach` finds the attempt with no worker and

@@ -148,8 +148,9 @@ when its requester accepts it, not when it merges. A mode ends on its result and
 when you ask what comes next or the goal needs it, and you start it.
 
 `skills/jsmd/SKILL.md` routes to one file per mode in `skills/jsmd/modes/` and holds the rules every mode shares.
-The eleven scripts in `skills/jsmd/scripts/` need only Python 3.10+, plus `git` for `deployed.py`, `drift.py` and
-`aimem.py`. `aimem.py` runs only when the settings point `memory` at an ai-memory server.
+The twelve scripts in `skills/jsmd/scripts/` need only Python 3.10+, plus `git` for `deployed.py`, `drift.py`,
+`go_on.py`, `config.py`, and `aimem.py`. `aimem.py` runs only when the settings point `memory` at an ai-memory
+server.
 
 ## Extensions
 
