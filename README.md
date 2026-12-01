@@ -50,7 +50,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `estimate` | `estimate` | where the team's delivery history comes from: a file or a command |
 | `metrics` | `metrics`, `routine end` | idle gap, item id pattern, projects counted, prices per model |
 | `routine` | `routine`, `todo`, `lead` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo table |
-| `lead` | `lead` | the name that calls the lead, session names, the commands that open, message, and list sessions, how sessions report back, nudges before escalating, minutes between check-ins |
+| `lead` | `lead` | the name that calls the lead, session names, the commands that open, message, list, and close sessions, how sessions report back, nudges before escalating, minutes between check-ins |
 | `backlog` | `backlog`, `implement`, `tickets` | where a repo's task files live (default `.jsmd/`), their names, whether they are committed; per-folder overrides |
 | `extensions` | the router | folders with your own modes and rules, active everywhere or only under `only_in` |
 | `mods` | the router | optional modes shipped in `skills/jsmd/mods/`, turned on by name, with their own settings |
@@ -61,7 +61,7 @@ python3 ~/.claude/skills/jsmd/scripts/config.py session   # what every session s
 python3 ~/.claude/skills/jsmd/scripts/config.py branch --type feature --id ABC-1 --title "Add login"   # name it would use
 ```
 
-Skills load only when invoked, so `reply` needs a session-start hook to apply from the first turn. Claude Code
+Skills load only when invoked, so `reply` and `lead.call` need a session-start hook to apply from the first turn. Claude Code
 (`~/.claude/settings.json`):
 
 ```json
@@ -108,7 +108,7 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd cite           answer with quotes I can check
 /jsmd guide          write an onboarding guide for this repo
 /jsmd routine start  plan today from trackers, PRs, calendar and yesterday's notes
-/jsmd lead start     plan the day (the week on Mondays), open one agent session per task, then relay between you and them
+/jsmd lead start     plan the day (the week on its first working day), open one agent session per task, then relay between you and them
 /jsmd brief ABC-123  one screen on a task: ask, state, decisions, open questions, people, conflicts
 /jsmd minutes <doc>  decisions, actions, owners, and open questions from a transcript, each with a timestamp
 /jsmd watch start <slug>  watch a rollout in rounds, colours from agreed thresholds; never rolls back

@@ -10,9 +10,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 - `lead` mode: plans the day (and the week on its first working day), opens one agent session per task, then
   relays between the user and the sessions, keeping only each task's state. Writes to trackers, chat, and mail
-  go through a subagent after the user's yes.
+  go through a subagent after the user's yes. A message that opens with the lead's call name and a comma or colon
+  starts it, also from a new session's first message: the session-start hook announces the name.
 - `lead` settings: the name that calls the lead, the session name template, the commands that open, message,
-  and list sessions (a Claude Code background session in its own worktree by default), how a session sends its
+  list, and close sessions (a Claude Code background session in its own worktree by default), how a session sends its
   report back, the nudges before escalating, and the minutes between check-ins.
 - Mods: optional modes shipped in `skills/jsmd/mods/`, in the shape of an extension, turned on by name under
   `mods` in the settings, each with its own settings checked against its `settings.schema.json`.

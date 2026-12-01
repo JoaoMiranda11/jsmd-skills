@@ -90,6 +90,7 @@
     "send": "launcher send --name {name} --file {file}",
     "reply": "launcher send --name {lead} --file <a file holding the STATUS line>",
     "status": "launcher list --json",
+    "close": "launcher stop --name {name}",
     "nudges": 2,
     "check": 60
   },
