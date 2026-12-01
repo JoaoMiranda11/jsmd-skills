@@ -79,6 +79,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   work nobody asked for.
 - `brief` takes a screenshot of the item: it transcribes the ask, decisions, and people verbatim, cites the
   image, and marks unreadable text `[illegible]`. Its Ask line quotes the source.
+- `handoff` to a receiver that builds adds Scope: the ask quoted, each task tied to the part of the ask it
+  serves, out of scope, checks as commands, and the report shape. A task that adds data or behaviour the ask does
+  not name becomes a question instead.
 
 ### Fixed
 
