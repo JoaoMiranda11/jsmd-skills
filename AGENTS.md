@@ -29,6 +29,12 @@ One skill, `skills/jsmd/`, with a router (`SKILL.md`) and one file per mode (`mo
   tags `vX.Y.Z` on `main` after the merge. Pushing the tag publishes the GitHub Release: `release.yml` copies
   that version's CHANGELOG section as its notes. Never write release notes by hand.
 
+## Backlog
+
+- Pending work for this repo is in `.jsmd/TODO.md`, read and changed only through `/jsmd backlog`.
+- The folder is git-ignored and exists only in the main checkout; `skills/jsmd/scripts/config.py backlog` prints
+  its path, also from a worktree. Never commit it.
+
 ## Scripts
 
 - Python 3.10+, standard library only, one file each, `--help` that explains usage.
