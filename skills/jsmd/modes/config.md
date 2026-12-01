@@ -23,7 +23,8 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - Worktrees: `git worktree list`.
    - Repo rules: branch or commit conventions in AGENTS.md, CLAUDE.md, CONTRIBUTING, or the PR template.
    - Not in a repo: skip this step and say the recommendations are generic.
-5. Ask one question at a time.
+5. Ask one question at a time, or in rounds when the `questions` conduct setting is `rounds`. The orders in steps 6
+   to 10 hold either way: a round asks every question in that order whose answer does not depend on another.
    - Each question shows the current value, a recommended answer with its evidence, and the options.
    - Take options and limits from the field's `description` in `config.schema.json`; never offer a value the
      schema refuses.
@@ -38,7 +39,9 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - Base branch, only when it is not the remote's default.
    - Scope: everywhere, or only under some folders through `overrides` with `only_in`. Recommend an override when
      this repo's evidence differs from the user's other repos or from habits already set.
-7. For `conduct`, ask one situation at a time, in the schema's order: `asks`, `drafts`, `relayed`, `start`.
+7. For `conduct`, ask `questions` first and alone, since it changes how the rest are asked; recommend `one` unless
+   the user has asked for batched questions before. Then ask the situations in the schema's order, `asks`,
+   `drafts`, `relayed`, `start`, one at a time or as one round, as the answer to `questions` says.
    - Show each option with what it does, from the field's description, and a free answer: "other: say what to do".
    - Recommend the option the user's past corrections point to; with none, recommend `ask`.
    - For `start`, list the modes its schema accepts and ask which ones a plain request may start. Recommend only

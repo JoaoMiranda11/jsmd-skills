@@ -41,7 +41,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | Section | Used by | Holds |
 |---|---|---|
 | `reply` | every session | `focus` on or off, reply language, extra rules on how to talk to you |
-| `conduct` | every mode, through the router | what to do in recurring situations: where questions for others go, who drafts messages about another session's item, whether relayed facts are verified, which modes a plain request may start; plus your own rules |
+| `conduct` | every mode, through the router | what to do in recurring situations: where questions for others go, who drafts messages about another session's item, whether relayed facts are verified, which modes a plain request may start, whether interviews ask one question or in rounds; plus your own rules |
 | `voice` | `comms` | how you write, learned by `/jsmd comms learn` |
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
 | `deployed` | `investigate`, `cite`, rule 3 | each repo's local clone and deployed ref, and the remotes allowed |

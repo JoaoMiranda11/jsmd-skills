@@ -381,6 +381,12 @@ CONDUCT = {
                 "with the session or agent that reported it (shared rule 1).",
         "ask": "A fact another agent or session reported: ask the user whether to verify it before stating it.",
     },
+    "questions": {
+        "one": "An interview (grill, config) asks one question per message.",
+        "rounds": "An interview (grill, config) asks in rounds: every question that can be asked now, in one "
+                  "message, numbered, each with its recommended answer and one reason. A bare yes accepts them "
+                  "all; an answer by number settles only that question.",
+    },
 }
 
 

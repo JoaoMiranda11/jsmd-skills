@@ -47,6 +47,10 @@
           "description": "A fact that another agent or session reported. verify: read the primary source before stating it. mark: state it unread, with shared rule 1's marker `(to confirm: <source>)` naming the session or agent that reported it. ask: ask the user whether to verify it.",
           "enum": ["verify", "mark", "ask"]
         },
+        "questions": {
+          "description": "How an interview (grill, config) asks. one: one question per message. rounds: every question that can be asked now, in one message, numbered, each with its recommended answer and one reason; a bare yes accepts them all, and an answer by number settles only that question. Absent: one.",
+          "enum": ["one", "rounds"]
+        },
         "start": {
           "description": "Built-in modes a plain request may start without `/jsmd <mode>`: the agent says the mode and arguments it took in one line, then runs it; the mode's own confirmations still hold. A mode not listed is suggested in one line, as without this setting. `review`, `investigate`, `cite`, `pr`, and `brief` always start and are not listed. Mod and extension modes cannot be listed: they are only suggested.",
           "type": "array",

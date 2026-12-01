@@ -817,3 +817,15 @@ def test_artifacts_settings_refuse_paths_outside_the_repo(run_script, tmp_path, 
     result = run_script("config.py", "--file", write(tmp_path, {"version": 1, "artifacts": artifacts}), "check")
     assert result.returncode == 1
     assert error in result.stderr
+
+
+def test_modes_prints_the_questions_conduct(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "conduct": {"questions": "rounds"}})
+    output = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+    assert config.CONDUCT["questions"]["rounds"] in output
+
+
+def test_conduct_questions_refuses_other_values(run_script, tmp_path):
+    result = run_script("config.py", "--file", write(tmp_path, {"version": 1, "conduct": {"questions": "many"}}),
+                        "check")
+    assert result.returncode == 1 and "/conduct/questions: must be one of" in result.stderr

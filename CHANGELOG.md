@@ -50,6 +50,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   per-folder overrides. A location the repo's AGENTS.md or CLAUDE.md names still wins. `config.py artifacts`
   prints the paths in effect, with no exclude pattern for a path the repo already commits; `/jsmd config artifacts`
   sets them.
+- `conduct.questions`: `rounds` makes `grill` and `config` ask every question that can be asked now in one
+  message, numbered, each with its recommended answer; a bare yes accepts them all. `one`, the default, keeps one
+  question per message.
 
 ### Changed
 

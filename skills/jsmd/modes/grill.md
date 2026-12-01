@@ -11,10 +11,13 @@ Produces a plan with no open questions; in `grill docs`, also writes settled ter
 3. Before asking, check code, docs, and GLOSSARY.md for an existing answer.
    - If found, state the answer and move on.
    - Facts are yours to find; decisions are the user's.
-4. Ask exactly one frontier question per message.
+4. Ask exactly one frontier question per message, or the whole frontier when the `questions` conduct setting is
+   `rounds`.
    - A frontier question is one whose prerequisites are already answered. Never ask one that depends on an answer
      not yet given.
    - Give the recommended answer and one reason so the user can say yes.
+   - In rounds, number the questions. A bare yes accepts every recommendation; an answer by number settles only
+     that question, and the rest stay open. The answers make the next round's frontier.
 5. Record each answer as decided, deferred, or open risk.
    - Accept "don't know" as an answer.
    - Never insist on an answer.

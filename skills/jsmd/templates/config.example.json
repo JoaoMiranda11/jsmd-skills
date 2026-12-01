@@ -61,7 +61,7 @@
   "drift": {"docs": ["~/code/api/docs"], "days": 7},
   "memory": {"backend": "ai-memory", "url": "http://127.0.0.1:49374", "workspace": "default"},
   "conduct": {
-    "asks": "thread", "drafts": "here", "relayed": "verify",
+    "asks": "thread", "drafts": "here", "relayed": "verify", "questions": "rounds",
     "rules": [{"when": "a reviewer asks for changes on my PR", "do": "fix them on the same branch and reply on the PR with the commit", "only_in": ["~/code/work"]}]
   },
   "extensions": [],
