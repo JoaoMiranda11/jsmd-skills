@@ -428,8 +428,9 @@
           "type": "integer"
         },
         "check": {
-          "description": "Minutes between the lead's check-ins, when each session with no report since the last one gets a nudge. Default: 60.",
-          "type": "integer"
+          "description": "Minutes between the lead's check-ins, when each idle agent session with no report since the last one gets a nudge. Default: 60.",
+          "type": "integer",
+          "enum": [10, 15, 20, 30, 60]
         }
       }
     },
