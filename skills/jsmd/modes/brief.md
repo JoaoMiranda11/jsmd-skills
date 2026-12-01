@@ -22,8 +22,7 @@ and conflicts, each fact with its source and the time it was read. Run as `/jsmd
    - Every person has a source, or is `(to confirm: owner)` (shared rule 10).
    - Every source that failed is under Not read, with its reason.
    - Nothing past the limits slipped in, and no code was read.
-6. Show the screen as it is. Below it, only one line: the most useful next mode, such as `grill` when Open is long,
-   `implement` when nothing is open, or `investigate` when the item is a failure with no known cause.
+6. Show the screen as it is, with nothing after it.
 
 ## Stop when
 
@@ -37,4 +36,4 @@ The screen is shown, and every gap is under Open, Conflicts, or Not read.
   newest message, and keep the older one under Conflicts when they differ.
 - Do not refresh by editing the old screen. Run the brief again; it is cheap.
 
-Next: `grill` if Open is long, else `implement`.
+Next: `grill` if Open is long, `investigate` if the item is a failure with no known cause, else `implement`.

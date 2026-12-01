@@ -21,7 +21,7 @@ Produce and maintain durable notes in `.memory/` or an ai-memory server, with pr
 
 ```yaml
 ---
-id: <content-hash-or-counter>
+id: <12-char content hash>
 observed: <YYYY-MM-DD>
 source: user said | code at <path>@<sha> | doc <path>@<sha> | inferred
 trust: user | code | doc | inferred

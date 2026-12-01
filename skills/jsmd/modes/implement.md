@@ -71,7 +71,6 @@ plan.
     - Never report done with a marker string.
 11. If a test is skipped inside a worktree, treat it as not run.
     - Examples: missing gitignored file, missing env var.
-12. For `critical`, offer `watch` once the change is deployed.
 
 ## Stop when
 
@@ -86,4 +85,4 @@ plan.
 - Env vars that make a test hit a real external service: override or disconnect them.
 - A class picked from the ticket's wording alone: read the files the change touches before rating Criticality.
 
-Next: `review`, then `pr`.
+Next: `review`, then `pr`; for `critical`, `watch` once the change is deployed.

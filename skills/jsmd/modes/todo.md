@@ -30,7 +30,7 @@ means the item is already active, not that the call failed.
 
 | Verb | Runs | Then |
 |---|---|---|
-| `start <item>` | `todo.py start` | Move the item to Now if it is elsewhere; check limits; offer `brief` in one line |
+| `start <item>` | `todo.py start` | Move the item to Now if it is elsewhere; check limits |
 | `stop [item]` | `todo.py stop`, every active item without an item | Nothing else: time comes from `metrics` |
 | `wait <item> <who>` | `todo.py wait --by` | Move it to Waiting |
 | `back <item>` | `todo.py back` | Move it back to Now or Next; ask which |

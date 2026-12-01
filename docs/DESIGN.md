@@ -19,6 +19,9 @@ agent reads only when it runs that mode.
   before the router is read. The description therefore opens with its trigger branches, says to prefer `review` over
   a generic code-review skill (a bundled one took diff reviews otherwise), and keeps the mode argument for the
   user: the agent loads the skill with no argument, because a mode it passed itself read as the user's choice.
+- **A mode ends on its result.** The next mode lives in the file's `Next:` line, for the agent; no step offers it
+  to the user. A closing "want me to run X?" made finished work read as unfinished, so the router, `focus`, and
+  every mode keep the reply ending on what was done.
 
 ## Settings and the always-on part
 
@@ -51,6 +54,10 @@ Workplace-specific modes and rules sit in folders outside this repo, listed unde
 `critical`), so building and reviewing never disagree on how risky a change is. The class decides which modes must
 have run first and the review level. It also picks the recommended model and effort from `dispatch` in the
 settings, but the agent asks every time: model names go stale, and the cost is the user's call.
+
+`implement` reviews before it commits, so `review` accepts a working tree as its target: it diffs against the base
+and reports `working tree, not pinned` instead of a sha. The base is the one the `git` settings name, else the
+remote's default branch, so a repo that branches from `develop` is not reviewed against everything unreleased.
 
 ## Shared rules and where they come from
 

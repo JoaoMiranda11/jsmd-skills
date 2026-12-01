@@ -36,8 +36,11 @@ Each level includes everything above it.
 
 ## 2. Review
 
-1. Pin the target: record the sha under review and its base (`git merge-base <default-branch> <sha>`). Read at that
-   sha (`git diff <base> <sha>`, `git show <sha>:<path>`), even if the branch moves.
+1. Pin the target: record the sha under review and its base (`git merge-base <base-branch> <sha>`). The base
+   branch is the `base` that `scripts/config.py git` prints, else the remote's default branch. Read at that sha
+   (`git diff <base> <sha>`, `git show <sha>:<path>`), even if the branch moves.
+   - Uncommitted work has no sha: review `git diff <base>` of the working tree, and report it as
+     `working tree, not pinned`.
 2. Collect what the chosen level needs: standards (AGENTS.md, CLAUDE.md, lint config, contributing docs, review-criteria files such as `REVIEW.md`), the
    spec's criteria, and from level 3, callers and tests.
 3. Keep Standards findings (a documented rule broken, with its location) apart from Spec findings (a criterion
