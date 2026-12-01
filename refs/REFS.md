@@ -47,6 +47,11 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | git-standup | MIT | routine `end` (commits of the day across repos) | no note: one idea |
 | Backlog.md | MIT | backlog (drafts kept apart from tasks agents take) | no note: one idea |
 | tasks.md | MIT | backlog (done items deleted; a task blocked on the user's approval) | no note: one idea |
+| cli-agent-orchestrator | Apache-2.0 | lead (dispatch, then end the turn; a "done" needs the deliverable) | [survey](research/manager-orchestrators.md) |
+| gastown | MIT | lead (the lead reads no code; nudges, then escalate) | [survey](research/manager-orchestrators.md) |
+| multi-agent-shogun | MIT | lead (the user's asks kept in one place) | [survey](research/manager-orchestrators.md) |
+| autogen (Magentic-One) | MIT (code) | lead (a repeated blocker escalates) | [survey](research/manager-orchestrators.md) |
+| Tmux-Orchestrator | no licence file (idea only) | lead (one-line status shape) | [survey](research/manager-orchestrators.md) |
 
 The `guide`, `investigate` and `review` modes also draw on two long onboarding guides for production systems
 from the author's work. They are private, so only general lessons were kept, with no system-specific detail.

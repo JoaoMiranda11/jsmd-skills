@@ -38,3 +38,8 @@ super-productivity	https://github.com/super-productivity/super-productivity	718a
 git-standup	https://github.com/nilbuild/git-standup	a8031b89636791936fa00c3e64799748572a9e11	MIT
 Backlog.md	https://github.com/MrLesk/Backlog.md	92be610a15999140ce34ca5d584aa4e78f73a9f3	MIT
 tasks.md	https://github.com/tasksmd/tasks.md	37ba61a5116d76bc450f9f694a7cc8ddf6582952	MIT
+cli-agent-orchestrator	https://github.com/awslabs/cli-agent-orchestrator	c9f2d25b5671c4096bdf541f488ac8ef9ef5d7eb	Apache-2.0
+gastown	https://github.com/gastownhall/gastown	94cc82289d2ead275a62e1db4ef1d4ada4a1f98e	MIT
+multi-agent-shogun	https://github.com/yohey-w/multi-agent-shogun	aff8dc8495da26a2aad582257457655fa953b57e	MIT
+autogen	https://github.com/microsoft/autogen	8390985108cb1e3881f5f7297765758d8ad2540c	MIT (code)
+Tmux-Orchestrator	https://github.com/Jedward23/Tmux-Orchestrator	7193530291e55b594f13196fd2ed97114f0153b8	no licence file (idea only)

@@ -45,11 +45,12 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `drift` | `drift` | the doc folders (or a branch of a docs repo) to check and how many days back |
 | `memory` | `memory` | where notes live: `.memory/` files (default) or an ai-memory server, with its URL, workspace and project |
 | `help` | `help` | the source and query that list open help requests |
-| `dispatch` | `implement`, `routine start` | recommended model and effort per risk class; the agent still asks every time |
+| `dispatch` | `implement`, `routine start`, `lead start` | recommended model and effort per risk class; the agent still asks every time |
 | `git` | `implement` | base branch, worktrees (`always`, `parallel`, `never`), branch name pattern, commit style; per-folder overrides |
 | `estimate` | `estimate` | where the team's delivery history comes from: a file or a command |
 | `metrics` | `metrics`, `routine end` | idle gap, item id pattern, projects counted, prices per model |
-| `routine` | `routine`, `todo` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo table |
+| `routine` | `routine`, `todo`, `lead` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo table |
+| `lead` | `lead` | the name that calls the lead, session names, the commands that open, message, and list sessions, nudges before escalating |
 | `backlog` | `backlog`, `implement`, `tickets` | where a repo's task files live (default `.jsmd/`), their names, whether they are committed; per-folder overrides |
 | `extensions` | the router | folders with your own modes and rules, active everywhere or only under `only_in` |
 
@@ -106,6 +107,7 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd cite           answer with quotes I can check
 /jsmd guide          write an onboarding guide for this repo
 /jsmd routine start  plan today from trackers, PRs, calendar and yesterday's notes
+/jsmd lead start     plan the day (the week on Mondays), open one agent session per task, then relay between you and them
 /jsmd brief ABC-123  one screen on a task: ask, state, decisions, open questions, people, conflicts
 /jsmd minutes <doc>  decisions, actions, owners, and open questions from a transcript, each with a timestamp
 /jsmd watch start <slug>  watch a rollout in rounds, colours from agreed thresholds; never rolls back
@@ -125,7 +127,7 @@ Name a mode, or describe the task and let the agent pick one:
 | Plan | `grill`, `wayfind`, `spec`, `tickets`, `estimate` |
 | Build and ship | `implement`, `review`, `pr`, `validate`, `triage` |
 | Improve | `retro`, `write`, `metrics`, `drift` |
-| Move and remember | `handoff`, `memory`, `routine` (start and end the day), `todo` (personal priorities and item state), `backlog` (a repo's task files), `minutes` |
+| Move and remember | `handoff`, `memory`, `routine` (start and end the day), `lead` (run the day's agent sessions), `todo` (personal priorities and item state), `backlog` (a repo's task files), `minutes` |
 | Learn and read | `teach`, `guide`, `explain` |
 | Talk | `focus`, `comms`, `help` |
 | Set up | `config` |

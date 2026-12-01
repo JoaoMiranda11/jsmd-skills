@@ -388,6 +388,42 @@
         }
       }
     },
+    "lead": {
+      "description": "Settings for `/jsmd lead`: how it is called, how it names, opens, messages and reads agent sessions, and when it escalates.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "call": {
+          "description": "Name the user addresses the lead by, as in '<call>, start the day'. A message that opens with it names `lead`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "description": "Session name template. Fields: {epic}, {id}, {title}; a part whose field is empty is dropped. Default: '[{epic}] {id}: {title}'.",
+          "type": "string",
+          "minLength": 1
+        },
+        "open": {
+          "description": "Command that opens a session and returns at once. Fields: {name}, {dir}, {model}, {effort}, {brief}. Default: a Claude Code background session (claude --bg).",
+          "type": "string",
+          "minLength": 1
+        },
+        "send": {
+          "description": "Command that sends a message to a session. Fields: {name}, {file}. Default: the SendMessage tool.",
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "description": "Command that prints every session's state. Default: claude agents --json.",
+          "type": "string",
+          "minLength": 1
+        },
+        "nudges": {
+          "description": "Nudges to a silent session before escalating to the user. Default: 2.",
+          "type": "integer"
+        }
+      }
+    },
     "backlog": {
       "description": "Where `/jsmd backlog` keeps a repo's task files: what agents can pick up, tracker work, what only the user can do, and unrefined ideas. Set with `/jsmd config backlog`. A location the repo's AGENTS.md names wins over these. `config.py backlog` prints the paths in effect.",
       "type": "object",

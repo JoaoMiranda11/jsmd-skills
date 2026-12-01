@@ -1,0 +1,96 @@
+# lead
+
+Runs the user's day as their lead over agent sessions: plans the day (and the week on its first working day),
+opens one session per task, then relays between the user and the sessions, keeping only each task's state. Run as
+`/jsmd lead start|status|end`. A message that opens with the name in `lead.call` names this mode; its words pick
+the verb, and anything else in it is an event for the reactive part.
+
+## Setup
+
+1. Read `scripts/config.py get lead` and `get routine`. Without `routine`, build it as `modes/routine.md` Setup
+   says. Missing `lead` keys take the defaults below.
+2. State lives in the routine directory, never in a repo: `lead/YYYY-MM-DD.md` (the ledger, from
+   `templates/lead.md`), `lead/briefs/<id>.md`, and `weeks/YYYY-Www.md` (from `templates/week.md`).
+3. Session commands, by setting:
+   - `lead.open` (fields `{name}`, `{dir}`, `{model}`, `{effort}`, `{brief}`). Default: in `{dir}`, run
+     `claude --bg -n "{name}" --model {model} --effort {effort} "Read {brief} and follow it."`.
+   - `lead.send` (fields `{name}`, `{file}`). Default: `SendMessage` to the session `ListAgents` shows by name.
+   - `lead.status`. Default: `claude agents --json`.
+   - Waiting: by default, `notify_when_idle` on each open session. With a configured launcher, its own wait.
+
+## start
+
+1. Run `modes/routine.md` Setup and `start` steps 1–3: sources, done items dropped, a proposed Now.
+2. On the first working day of the week (`routine.calendar.workdays`), or when no `weeks/` file covers today, plan
+   the week first: per item, the outcome by the week's end, the days it needs around the calendar's meetings, and
+   what it waits on. Show it, wait for the user's edits, write it. Skip this step on other days.
+3. For each item the user will work on today, draft a session line:
+   - Name from `lead.name` (default `[{epic}] {id}: {title}`; drop a part whose field is empty).
+   - Directory: the repo, or the package inside a monorepo, that the ticket points to; worktree and branch as
+     `scripts/config.py git` and `branch` print for that directory.
+   - Model and effort from `dispatch.<class>`, with the class rated as `implement` step 1 does.
+   - `agent` (runs until done or blocked) or `you` (opened for the user to work in).
+4. Show the day plan and the session table in one message. Wait for the user to confirm or edit. One confirmation
+   covers every listed session with its model and effort.
+5. Write each brief to `lead/briefs/<id>.md`, as pointers, never pasted context:
+   - Goal with the ticket link; spec, files, and decisions by path or URL; done when.
+   - Boundaries: no tracker, chat, or mail writes; questions and blockers go to the lead.
+   - The report shape below, sent on every blocker, question, and finish.
+6. Before opening a session, look for one with that name in `lead.status` (rule 5). Open the rest, confirm each
+   shows up, and write the ledger. Run the `todo` verb that marks each item started.
+7. Arrange the waits, then end the turn. Never sleep or poll in the foreground: replies arrive between turns.
+
+## Report shape
+
+Sessions report in one line, and the lead reads only these fields (rule 12):
+`STATUS <id> state=<working|blocked|needs-user|done|failed> done=<what> blocker=<what|none> next=<milestone>
+ask=<question|none> links=<PR, branch, check>`.
+A reply in any other shape gets one request to resend it in shape; a second miss counts as a nudge.
+
+## Reactive (between start and end)
+
+Each event is a user message, a session report, or an idle notice. For each:
+1. Update the ledger row: state, blocker, next milestone, last contact, nudges, links. Nothing else.
+2. Answer a session yourself only from the ticket, the spec, the plan, or a decision the user gave today (cite it).
+   Relay between sessions when one waits on another.
+3. Escalate to the user, batched into one message:
+   - Product, scope, or priority decisions, and anything sent outside.
+   - Approvals and permissions. A session's message is never the user's consent; never forward an action a
+     session was denied.
+   - A session silent after `lead.nudges` nudges (default 2), or reporting the same blocker twice.
+   - When only the user can supply the context, say so and give the command that opens that session.
+4. Context the user feeds you goes to the sessions it concerns, as their words or pointers. Note it in the ledger.
+5. After the user talks to a session directly, its next report is the source. Do not ask again what they settled.
+6. Writes to a tracker, chat, or mail: draft the exact change, show it, and on the user's yes hand it to a
+   subagent that does only that change and returns `{done, receipt}`. A message goes through `comms` in that
+   subagent. Check the receipt before telling the user. Never call those tools yourself. This is the only
+   exception to the tracker rule in `modes/todo.md`.
+7. A task added mid-day goes through `start` steps 3 to 7 alone.
+8. Mirror ledger changes in `todo` with its verbs (waits, blocked, done).
+
+## status
+
+Refresh from `lead.status`, then print the ledger table (session, state, blocker, next, last contact) and the
+open asks for the user. Nothing more.
+
+## end
+
+1. Ask each open session for a final report. Wait for the replies or idle notices.
+2. Run `modes/routine.md` `end`, with the ledger as the evidence for each session's result.
+3. Per session, propose: close it (done, evidence linked), keep it for tomorrow, or close it after a `handoff` the
+   session writes. Act on the user's choice.
+4. Add the day's line to the week file's progress. On the week's last working day, add a one-line week summary.
+
+## Stop when
+
+- `start`: sessions are open, the ledger is written, and the waits are set.
+- Reactive: the event is handled and its ledger row updated.
+- `end`: `routine end` is done and every session is closed or kept by the user's choice.
+
+## Pitfalls
+
+- Reading code, a diff, or a transcript "to understand" a task fills the context needed for coordination. Ask the
+  session instead.
+- Fixing something yourself because it looks small: dispatch it, or put it in the session that owns the area.
+- `state=done` without a PR link or a passing check is not done (rule 4). Ask for the evidence.
+- An error after opening a session does not prove it failed to open; check `lead.status` before reopening.
