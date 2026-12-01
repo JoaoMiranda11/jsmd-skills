@@ -47,8 +47,8 @@ the day"); its words pick the verb, and anything else in it is an event for the 
    - Model and effort from `dispatch.<class>`, the class rated as `implement` step 1 does. Without `dispatch`, the
      table cell holds a recommendation in words, as `implement` step 2 gives one.
    - `agent` (runs until done or blocked) or `you` (opened for the user to work in).
-4. Show the day plan and the session table in one message. Wait for the user to confirm or edit. One confirmation
-   covers every listed session with its model and effort.
+4. Show the day plan and a table with one row per session (name, directory, model · effort, `agent` or `you`) in
+   one message. Wait for the user to confirm or edit. One confirmation covers every row.
 5. Write each brief to `lead/briefs/<id>.md`, as pointers, never pasted context:
    - Goal with the ticket link; spec, files, and decisions by path or URL; done when.
    - Boundaries: no tracker, chat, or mail writes; questions and blockers go to the lead.
