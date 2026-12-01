@@ -60,7 +60,7 @@ python3 ~/.claude/skills/jsmd/scripts/config.py session   # what every session s
 python3 ~/.claude/skills/jsmd/scripts/config.py branch --type feature --id ABC-1 --title "Add login"   # name it would use
 ```
 
-Skills load only when invoked, so `reply` needs a session-start hook to apply from the first turn. Claude Code
+Skills load only when invoked, so `reply` and `lead.call` need a session-start hook to apply from the first turn. Claude Code
 (`~/.claude/settings.json`):
 
 ```json

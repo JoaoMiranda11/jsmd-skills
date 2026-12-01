@@ -20,8 +20,8 @@ Commands:
                        are null when git.branch is not set
   branch --name NAME [--cwd DIR]
                        the same for a name chosen elsewhere: base and worktree path for NAME
-  session [--json]     print the always-on reply settings for a session-start hook; prints
-                       nothing when the file is missing, and never fails the session
+  session [--json]     print the always-on reply settings and the lead's call name for a session-start
+                       hook; prints nothing when the file is missing, and never fails the session
   backlog [--cwd DIR]  print, as JSON, where the repo's backlog files are: the backlog section with
                        every matching override merged in, defaults filled; each file's path and
                        state (missing, ours, other), and whether git ignores it; the exclude
@@ -328,7 +328,7 @@ def session_text(data: dict, path: Path) -> str:
     lines += [f"- {note}" for note in reply.get("notes", [])]
     call = data.get("lead", {}).get("call")
     if call:
-        lines.append(f"- A message that opens with '{call}' and a comma or colon runs the jsmd skill's lead mode "
+        lines.append(f"- A message that opens with '{call}', in any case, and a comma or colon runs the jsmd skill's lead mode "
                      "(/jsmd lead, skills/jsmd/modes/lead.md).")
     if reply.get("focus"):
         lines += [

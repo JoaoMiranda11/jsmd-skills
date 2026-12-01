@@ -28,7 +28,8 @@ user's conduct settings; empty output means none. Follow the conduct settings in
 - Relay each `jsmd extension skipped:` line to the user once, in one line.
 
 If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A
-message that opens with the name in `lead.call` (settings) and a comma or colon names `lead`.
+message that opens with the name in `lead.call` (settings), in any case, and a comma or colon
+names `lead`.
 Without a name, pick only `review`, `investigate`, `cite`, `pr`, or `brief`; for any other mode, suggest it in one
 line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes fit, ask in one line which one.
 

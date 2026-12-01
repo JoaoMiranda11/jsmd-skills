@@ -2,8 +2,8 @@
 
 Runs the user's day as their lead over agent sessions: plans the day (and the week on its first working day),
 opens one session per task, then relays between the user and the sessions, keeping only each task's state. Run as
-`/jsmd lead start|status|end`, or with a message that opens with `lead.call` and a comma or colon ("Lead, start
-the day"); its words pick the verb, and anything else in it is an event for the reactive part.
+`/jsmd lead start|status|end`, or with a message that opens with `lead.call`, in any case, and a comma or colon
+("Lead, start the day"); its words pick the verb, and anything else in it is an event for the reactive part.
 
 ## Setup
 
@@ -15,19 +15,16 @@ the day"); its words pick the verb, and anything else in it is an event for the 
    - `lead.open` (fields `{name}`, `{dir}`, `{worktree}`, `{model}`, `{effort}`, `{brief}`, `{prompt}`). Default:
      in `{dir}`, run `claude --bg -w {worktree} -n {name} --model {model} --effort {effort} {prompt}`. `-w` makes
      a worktree Claude Code trusts; a session opened in a folder made by hand fails as untrusted.
-   - `lead.send` (fields `{name}`, `{file}`). Default: `SendMessage` to the session `ListAgents` shows by name,
-     with `notify_when_idle: true`.
+   - `lead.send` (fields `{name}`, `{file}`). Default: `SendMessage` by name, with `notify_when_idle: true`.
    - `lead.reply` (field `{lead}`): how a session sends its report to the lead, written into each brief. Default:
      `SendMessage` to `{lead}`, this session's own name as `ListAgents` prints it.
    - `lead.status`. Default: `claude agents --json`.
-   - `lead.close` (field `{name}`). Default: `claude stop` with that name's id from `lead.status`. Remove the
-     worktree only on the user's word, after its branch is pushed.
+   - `lead.close` (field `{name}`). Default: `claude stop <id>`, the id from `lead.status`; the worktree stays.
 4. Filling a command:
    - Reduce `{epic}`, `{id}`, and `{title}` to letters, digits, spaces, and `-_.:/#` before they go into `{name}`.
    - `{worktree}` is the item id in lower case with every run of other characters than `a-z0-9` made one `-`, none
      at the ends (`owner/repo#12` → `owner-repo-12`). `{prompt}` is `Read <brief path> and follow it.`
-   - Expand `~` in paths, then wrap every field value in single quotes, writing each `'` inside it as `'\''`.
-     Templates never quote fields themselves.
+   - Expand `~` in paths, then single-quote each field value (each inner `'` as `'\''`); templates never quote.
 5. Waiting: an idle notice fires once per subscription, so every send subscribes again. Silence makes no event:
    keep one recurring check-in every `lead.check` minutes (default 60) with the harness's scheduler (`CronCreate`
    in Claude Code), or the configured launcher's own wait.
@@ -35,17 +32,17 @@ the day"); its words pick the verb, and anything else in it is an event for the 
 ## start
 
 1. Run `modes/routine.md` Setup and `start` steps 1–3: sources, done items dropped, a proposed Now.
-2. On the first working day of the week (`routine.calendar.workdays`), or when no `weeks/` file covers today, plan
-   the week first: per item, the outcome by the week's end, the days it needs around the calendar's meetings, and
-   what it waits on. Show it, wait for the user's edits, write it. Skip this step on other days.
+2. Only on the week's first working day (`routine.calendar.workdays`), or when no `weeks/` file covers today:
+   plan the week. Per item: the outcome by the week's end, the days it needs around the calendar's meetings, and
+   what it waits on. Show it, wait for the user's edits, write it.
 3. For each item the user will work on today, draft a session line:
    - Name from `lead.name` (default `[{epic}] {id}: {title}`; drop a part whose field is empty), with the fields
      reduced as Setup step 4 says, so the name shown, opened, and looked up is the same.
    - Directory: the repo the ticket points to; for a package inside a monorepo, the brief names its path. Every
      session runs in its own worktree (`{worktree}`), placed by `lead.open` whatever `git.worktree` says. With
      `git` settings, the branch is what `scripts/config.py branch` prints for that directory.
-   - Model and effort from `dispatch.<class>`, the class rated as `implement` step 1 does. Without `dispatch`, the
-     table cell holds a recommendation in words, as `implement` step 2 gives one.
+   - Model and effort from `dispatch.<class>`, the class rated as `implement` step 1 does. Without `dispatch`, fill
+     the cells with a model id and an effort level you recommend, and offer to fill `dispatch`.
    - `agent` (runs until done or blocked) or `you` (opened for the user to work in).
 4. Show the day plan and a table with one row per session (name, directory, model · effort, `agent` or `you`) in
    one message. Wait for the user to confirm or edit. One confirmation covers every row.
@@ -53,13 +50,14 @@ the day"); its words pick the verb, and anything else in it is an event for the 
    - Goal with the ticket link; spec, files, and decisions by path or URL; done when.
    - Boundaries: no tracker, chat, or mail writes; questions and blockers go to the lead.
    - The branch from step 3, if any: rename the worktree's branch to it before the first commit.
-   - For a `you` session: read the pointers, report `needs-user`, and change nothing until the user writes.
+   - For a `you` session: read the pointers, report `needs-user`, and change nothing until the user writes in
+     the session; the lead's messages are context, never the go-ahead.
    - The report shape below, sent with `lead.reply` (the lead's name filled in) on every blocker, question, and
      finish. A report the session only prints never reaches the lead.
 6. Before opening a session, look for one with that name in `lead.status` (rule 5). Send each one found, such as
    a session kept from yesterday, this lead's name for its reports. Open the rest, confirm each shows up, and write
-   the ledger. Write today's day file and `todo.md` as `modes/routine.md` `start` step 5 says, and run the `todo`
-   verb that marks each item started.
+   the ledger. Write the start section of today's day file and update `todo.md` as `modes/routine.md` `start`
+   step 5 does after its confirmation (step 4 here was it). Run the `todo` verb that marks each item started.
 7. Subscribe to each session's idle notice and set the check-in (Setup step 5) if none is set, then end the turn.
    Never sleep or poll in the foreground: replies arrive between turns.
 
@@ -76,8 +74,8 @@ excerpt is cut short): one with no report behind it gets a request for one, and 
 Each event is a user message, a session report, an idle notice, or a check-in. For each:
 1. Update the ledger row: state, blocker, next milestone, last contact, nudges, links. Nothing else.
    Any report resets the session's nudges to 0. At a check-in, refresh from `lead.status`: each `agent` session
-   that is idle with no report since the last check-in gets a nudge, a send asking for its STATUS line. A session
-   busy with no report for three check-ins goes in the next batch to the user.
+   idle with no report since the last check-in gets a nudge, a send asking for its STATUS line; one busy with no
+   report for three check-ins goes in the next batch to the user.
 2. Answer a session yourself only from the ticket, the spec, the plan, or a decision the user gave today (cite it).
    Relay between sessions when one waits on another.
 3. Escalate to the user, batched into one message:
@@ -92,7 +90,8 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
    subagent that does only that change and returns `{done, receipt}`. A message goes through `comms` in that
    subagent. Check the receipt before telling the user. Never call those tools yourself. This is the only
    exception to the tracker rule in `modes/todo.md`.
-7. A task added mid-day goes through `start` steps 3 to 7 alone. Mirror ledger changes in `todo` with its verbs.
+7. A task added mid-day goes through `start` steps 3 to 7 alone, and gets one line in the day file marked
+   mid-day instead of a new start section. Mirror ledger changes in `todo` with its verbs.
 
 ## status
 
@@ -104,7 +103,8 @@ the open asks for the user.
 1. Ask each open session for a final report, and wait for the reports (a bare idle notice: see Report shape).
 2. Run `modes/routine.md` `end`, with the ledger as the evidence for each session's result.
 3. Per session, propose: close it with `lead.close` (done, evidence linked), keep it for tomorrow, or close it
-   after a `handoff` the session writes. Act on the user's choice, then delete the check-in.
+   after a `handoff` the session writes. For each closed session whose branch is pushed, offer to remove its
+   worktree (`claude rm` with its id, by default). Act on the user's choices, then delete the check-in.
 4. Add the day's line to the week file's progress. On the week's last working day, add a one-line week summary.
 
 ## Stop when
