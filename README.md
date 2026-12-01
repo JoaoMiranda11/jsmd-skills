@@ -17,6 +17,16 @@ ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.claude/skills/jsmd   # Claude Code
 ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.codex/skills/jsmd    # Codex
 ```
 
+`main` moves with every merge. To stay on a release instead, check out its tag; the symlink keeps working:
+
+```bash
+git -C jsmd-skills checkout v0.1.0   # a release
+git -C jsmd-skills checkout main && git -C jsmd-skills pull   # back to the latest
+```
+
+What each version changed is in [`CHANGELOG.md`](CHANGELOG.md) and on the
+[releases page](https://github.com/JoaoMiranda11/jsmd-skills/releases).
+
 ## Settings
 
 Personal settings live in one JSON file, `~/.config/jsmd/config.json` (or under `$XDG_CONFIG_HOME`), outside every

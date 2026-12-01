@@ -92,6 +92,14 @@ asks the requester to accept or reject each criterion, through `comms`, with the
 never counts as acceptance. When a ticket names an environment for acceptance, such as staging, `validate` runs
 there before the merge.
 
+## Versions
+
+`CHANGELOG.md` is the one place a version's notes are written. Each user-visible change adds its line under
+`Unreleased` in the same commit, because a commit is the only moment the agent still knows why it made the change.
+A release renames that section and tags `vX.Y.Z` on `main`; the tag runs `release.yml`, which copies the section
+into the GitHub Release. The release is derived, never edited by hand, so the two cannot disagree. The docs site
+reads the same file: its build check fails when the version badge or the Changelog page lags behind it.
+
 ## Evals
 
 `evals/` holds cases for testing the skill against a baseline without it: routing (including near-misses that must
