@@ -125,6 +125,11 @@ def lock(run_script, tmp_path, command, tool="Bash"):
     f"{SCRIPT} ref api",
     f"python3 {SCRIPT} grep api --sha 123abcd -F -- --fetch",
     f"python3 {SCRIPT} grep api 'a{{1,2}}$X*' --sha=123abcd",
+    f"python3 {SCRIPT} grep api '${{API_URL}}' -F --sha 123abcd",
+    f"python3 {SCRIPT} grep api '$(make)' -F --sha 123abcd",
+    f"python3 {SCRIPT} grep api '|' -F --sha 123abcd",
+    f"python3 {SCRIPT} grep api '()' -F --sha 123abcd",
+    f"python3 {SCRIPT} grep api 'a && b' -F --sha 123abcd",
 ])
 def test_lock_allows_only_this_script_read_commands(run_script, tmp_path, command):
     assert lock(run_script, tmp_path, command) == "allow"
@@ -163,6 +168,7 @@ def test_lock_denies_everything_else(run_script, tmp_path, command):
     "ref api --{fetch,}", "ref api $X--fetch", "ref api --fetch$X", "ref api $'--fetch'", 'ref "api$X"',
     "grep api DELAY -{-,} --sha=123abcd .", "grep api DELAY --$X --sha 123abcd .", "show api app/*.py --sha 123abcd",
     "show api app/retry.py --sha 123abcd # note", "grep api DE\\LAY --sha 123abcd", "show api app/[r]etry.py --sha=123abcd",
+    'grep api "${API_URL}" -F --sha 123abcd',
 ])
 def test_lock_denies_what_the_shell_would_expand(args):
     event = {"tool_name": "Bash", "tool_input": {"command": f"python3 {SCRIPT} {args}"}}
@@ -170,6 +176,40 @@ def test_lock_denies_what_the_shell_would_expand(args):
                             encoding="utf-8", timeout=10)
     hook = json.loads(result.stdout)["hookSpecificOutput"]
     assert hook["permissionDecision"] == "deny" and "single quotes" in hook["permissionDecisionReason"]
+
+
+def test_lock_denies_a_carriage_return_the_shell_would_not_split_on():
+    event = {"tool_name": "Bash", "tool_input": {"command": f"python3 {SCRIPT} show api app/retry.py\r--sha\r123abcd"}}
+    result = subprocess.run(["python3", str(SCRIPT), "lock"], input=json.dumps(event), capture_output=True,
+                            encoding="utf-8", timeout=10)
+    assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("args", ["show api ~root --sha 123abcd", "grep api x=~root --sha 123abcd", "ref ~"])
+def test_lock_denies_a_tilde_in_an_argument(args):
+    event = {"tool_name": "Bash", "tool_input": {"command": f"python3 {SCRIPT} {args}"}}
+    result = subprocess.run(["python3", str(SCRIPT), "lock"], input=json.dumps(event), capture_output=True,
+                            encoding="utf-8", timeout=10)
+    hook = json.loads(result.stdout)["hookSpecificOutput"]
+    assert hook["permissionDecision"] == "deny" and "~" in hook["permissionDecisionReason"]
+
+
+def test_lock_allows_the_script_path_with_a_tilde():
+    home = Path.home()
+    if not SCRIPT.is_relative_to(home):
+        pytest.skip("the checkout is not under the home folder")
+    command = f"python3 ~/{SCRIPT.relative_to(home)} ref api"
+    event = {"tool_name": "Bash", "tool_input": {"command": command}}
+    result = subprocess.run(["python3", str(SCRIPT), "lock"], input=json.dumps(event), capture_output=True,
+                            encoding="utf-8", timeout=10)
+    assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "allow"
+
+
+def test_the_investigator_template_forms_parse(deployed):
+    sha = json.loads(deployed("ref", "api").stdout)["sha"][:9]
+    assert deployed("grep", "api", "--sha", sha, "DELAY", "app/").returncode == 0
+    assert deployed("log", "api", "app/retry.py", "--sha", sha).returncode == 0
+    assert deployed("show", "api", "app/retry.py", "--sha", sha, "--lines", "1-1").returncode == 0
 
 
 def test_lock_denies_other_tools_and_bad_input(run_script, tmp_path):

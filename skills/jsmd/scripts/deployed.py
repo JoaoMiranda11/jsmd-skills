@@ -149,9 +149,10 @@ def trusted_pythons() -> set[Path]:
     return found
 
 
-def shell_would_expand(command: str) -> bool:
-    """True when a character outside single quotes makes Bash build words this lock would not see:
-    variables, braces, globs, escapes, comments."""
+def shell_hazard(command: str) -> str | None:
+    """Why Bash would run something this lock does not see, judged from the characters outside single quotes
+    (Bash takes everything inside them literally): `operator` for pipes, chains, redirects, and subshells;
+    `expansion` for variables, substitution, braces, globs, escapes, comments, and history. None when clear."""
     single = double = False
     for char in command:
         if single:
@@ -160,9 +161,11 @@ def shell_would_expand(command: str) -> bool:
             single = True
         elif char == '"':
             double = not double
-        elif char in "$\\{}*?[]#!":
-            return True
-    return False
+        elif char in ";&|<>()":
+            return "operator"
+        elif char in "$`\\{}*?[]#!":
+            return "expansion"
+    return None
 
 
 def lock_decision(event: dict) -> tuple[str, str] | None:
@@ -170,10 +173,14 @@ def lock_decision(event: dict) -> tuple[str, str] | None:
     if event.get("tool_name") != "Bash":
         return "deny", "the investigator may only run deployed.py through Bash"
     command = (event.get("tool_input") or {}).get("command", "")
-    if any(mark in command for mark in ("`", "$(", "${", "\n")):
-        return "deny", "command substitution and multi-line commands are not allowed; run deployed.py alone"
-    if shell_would_expand(command):
-        return "deny", "the shell would expand $ \\ { } * ? [ ] # or ! here; put the pattern or path in single quotes"
+    if "\n" in command or "\r" in command:
+        return "deny", "multi-line commands are not allowed; run deployed.py alone"
+    hazard = shell_hazard(command)
+    if hazard == "operator":
+        return "deny", "pipes, chains, redirects, and subshells are not allowed; run deployed.py alone"
+    if hazard:
+        return "deny", ("the shell would expand $ ` \\ { } * ? [ ] # or ! here; put the pattern or path in single "
+                        "quotes")
     try:
         lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>()")
         lexer.whitespace_split = True
@@ -181,8 +188,6 @@ def lock_decision(event: dict) -> tuple[str, str] | None:
         argv = list(lexer)
     except ValueError as error:
         return "deny", f"could not parse the command ({error})"
-    if any(token and set(token) <= set(";&|<>()") for token in argv):
-        return "deny", "pipes, chains, and redirects are not allowed; run deployed.py alone"
     if argv and re.fullmatch(r"python3(\.\d+)?", Path(argv[0]).name):
         if "/" in argv[0] and Path(argv[0]).resolve() not in trusted_pythons():
             return "deny", f"{argv[0]} is not a trusted python3; call `python3` by name"
@@ -192,6 +197,8 @@ def lock_decision(event: dict) -> tuple[str, str] | None:
     me = Path(__file__).resolve()
     if len(argv) >= 2 and Path(argv[0]).expanduser().resolve() == me and argv[1] in READS:
         args = argv[2:]
+        if any("~" in arg for arg in args):
+            return "deny", "the shell may expand ~ in an argument; leave it out of the repo, path, and pattern"
         guidance = "take the sha from `ref <repo>` once, without --fetch, and pass it with --sha to each read"
         if argv[1] == "ref":  # one repo name and nothing else: no --fetch in any spelling
             return ("allow", "deployed.py read command") if len(args) == 1 and not args[0].startswith("-") \

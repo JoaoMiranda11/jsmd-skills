@@ -107,8 +107,9 @@ def is_type(value, name: str | list[str]) -> bool:
 
 
 def pattern_matches(pattern: str, value: str) -> bool:
-    """re.search, except that `$` does not match before a final newline: JSON Schema's `$` never does."""
-    return bool(re.search(pattern, value)) and (not value.endswith("\n") or bool(re.search(pattern, value + "\n")))
+    """re.search, refusing any value that ends in a line break: no setting with a pattern takes one, and Python's
+    `$` would let it through before a final newline."""
+    return not value.endswith(("\n", "\r")) and bool(re.search(pattern, value))
 
 
 def validate(value, schema: dict, root: dict, where: str = "") -> list[str]:

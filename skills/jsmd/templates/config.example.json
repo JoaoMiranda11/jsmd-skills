@@ -29,7 +29,8 @@
     "guard": {"tools": {
       "mcp__chat__send_message": {"kind": "send", "place": "channel_id"},
       "mcp__chat__send_message_draft": {"kind": "draft", "place": "channel_id", "thread": "thread_ts"},
-      "mcp__mail__create_draft": {"kind": "draft", "place": ["to", "cc", "bcc"]}
+      "mcp__mail__create_draft": {"kind": "draft", "place": ["to", "cc", "bcc"]},
+      "mcp__mail__reply": {"kind": "send", "place": ["to", "cc", "bcc"], "hidden": ["messageId", "replyAll"]}
     }}
   },
   "deployed": {

@@ -144,13 +144,15 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
   text. Its `guard` command is a PreToolUse hook: it denies unclassified places, asks before any direct send, and
   asks on sensitive-looking content, naming the kind of data without quoting it. Every recipient is a place of
   its own: a tool may list several destination fields (to, cc, bcc), a field with several addresses is split,
-  and one it cannot read is asked about, never dropped. On its own error, or with no guarded tool in the
-  settings, it asks; it never lets a call through silently.
+  and one it cannot read is asked about, never dropped. A tool can also send to people the call does not name
+  (reply-all, an existing draft); the settings list those fields as `hidden`, and when one is set the guard asks
+  and judges the content as external. On its own error, or with no guarded tool in the settings, it asks; it never
+  lets a call through silently.
 - `deployed.py` makes shared rule 3 mechanical: it reads only at the sha of each repo's deployed ref and prints
   every line as `path:line@sha`. Its `lock` command is a hook declared inside the investigator subagent's own
   definition, so it applies only while that subagent runs: with Bash as its only tool and every command but
-  `deployed.py`'s reads denied (no pipes, chains, redirects, substitution, or anything the shell would expand
-  outside single quotes), it cannot reach the working tree.
+  `deployed.py`'s reads denied (no pipes, chains, redirects, substitution, or anything the shell would expand;
+  only single quotes make those characters literal), it cannot reach the working tree.
   The ref can move while an investigation runs, so the caller fetches once, takes the sha from `ref`, and every
   read carries it as `--sha` (a commit in the ref's history, or it is refused). Under the lock a read without
   `--sha` and any `--fetch` are denied: one answer cites one commit.

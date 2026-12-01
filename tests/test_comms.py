@@ -187,6 +187,31 @@ def test_an_unknown_recipient_denies_even_when_another_field_is_malformed(mail):
     assert decision == "ask" and "'cc'" in reason
 
 
+@pytest.fixture
+def reply(comms):
+    settings = json.loads(comms.config.read_text(encoding="utf-8"))
+    settings["comms"]["guard"]["tools"]["mail_reply"] = {
+        "kind": "draft", "place": ["to", "cc", "bcc"], "hidden": ["messageId", "replyAll", "draftId"]}
+    comms.config.write_text(json.dumps(settings), encoding="utf-8")
+    return comms
+
+
+def test_hidden_recipients_ask_and_count_as_external(reply):
+    decision, reason = guard(reply, "mail_reply", to=["#team-core"], messageId="m-1", replyAll=True, body="orion-core")
+    assert decision == "ask" and "'messageId'" in reason and "'replyAll'" in reason and "internal term" in reason
+
+
+def test_hidden_recipients_ask_even_with_no_listed_place(reply):
+    decision, reason = guard(reply, "mail_reply", draftId="d-1")
+    assert decision == "ask" and "'draftId'" in reason and "no destination" not in reason
+
+
+def test_an_unset_hidden_field_changes_nothing(reply):
+    assert guard(reply, "mail_reply", to=["#team-core"], replyAll=False, body="hi") == (None, "")
+    decision, reason = guard(reply, "mail_reply", to=["#team-core"], cc=["stranger"], messageId="m-1")
+    assert decision == "deny" and "stranger" in reason
+
+
 def test_guard_denies_an_unknown_cc(mail):
     decision, reason = guard(mail, "mail_draft", to="#team-core", cc="stranger")
     assert decision == "deny" and "stranger" in reason and "#team-core" not in reason

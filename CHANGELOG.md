@@ -14,16 +14,20 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   files no section covers. An extension or mod can replace the checklist with its own from `overrides/`.
 - `deployed.py show`, `grep`, and `log` take `--sha`: read a commit in the deployed ref's history instead of its
   tip. Shared rule 3 now has modes fetch once and pass that sha to every read, so an answer never mixes two commits.
-- `comms.guard.tools.<tool>.place` may list several input fields, such as `["to", "cc", "bcc"]`.
+- `comms.guard.tools.<tool>.place` may list several input fields, such as `["to", "cc", "bcc"]`, and `hidden`
+  names the fields that send to recipients the call does not list (`replyAll`, a draft id): when one is set, the
+  guard asks and checks the text as if it went outside.
 
 ### Changed
 
-- The investigator's lock denies a read without `--sha`, any `--fetch`, and whatever the shell would expand
-  outside single quotes (`$`, braces, globs). Copy `templates/agents/investigator.md` to `~/.claude/agents/`
-  again: the old copy's reads are now denied.
+- The investigator's lock denies a read without `--sha`, any `--fetch`, a `~` in an argument, and whatever the
+  shell would treat as an operator or expand outside single quotes; inside them, `'|'` and `'${VAR}'` are now
+  allowed as patterns. Copy `templates/agents/investigator.md` to `~/.claude/agents/` again: the old copy's reads
+  are now denied.
 - `triage` reads an outside PR's whole diff and waits for the user's yes before running its branch.
 - `lead` drafts a message through `comms` in one subagent, runs the review and the user's approval itself, and
-  has a second subagent only deliver the approved text.
+  has a second subagent only deliver the approved text; the log is written after the delivery's receipt.
+- Shared rule 3 also pins one sha for a repo read with `git show`, outside `deployed`.
 
 ### Fixed
 
@@ -32,10 +36,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   A tool whose `place` is an empty list is refused by `config.py check`.
 - `review` of uncommitted work also reads untracked files, which `git diff` does not show.
 - `deployed.remotes` is checked against push URLs too, and a remote path with a space is one URL.
-- With a settings file that cannot be read, `aimem.py` reports the store unavailable instead of pointing to
-  `.memory/` files, so notes are not split across two stores.
-- A value ending in a newline no longer passes a settings pattern, a watch slug or round offset, or a taskdocs
-  item id.
+- With a settings file that cannot be read or is invalid, `aimem.py` reports the store unavailable, with the
+  reason, instead of pointing to `.memory/` files, so notes are not split across two stores.
+- A value ending in a line break no longer passes any settings field with a pattern, a watch slug or round
+  offset, or a taskdocs item id.
 
 ## 0.2.0 (2026-12-01)
 

@@ -147,7 +147,11 @@
                     "type": ["string", "array"], "minLength": 1, "minItems": 1,
                     "items": {"type": "string", "minLength": 1}
                   },
-                  "thread": {"description": "Input field holding the thread, when the tool has one.", "type": "string", "minLength": 1}
+                  "thread": {"description": "Input field holding the thread, when the tool has one.", "type": "string", "minLength": 1},
+                  "hidden": {
+                    "description": "Input fields that, when set, send to recipients the call does not list, such as a reply to a thread or an existing draft. The guard then asks and judges the content as external.",
+                    "type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}
+                  }
                 }
               }
             }
