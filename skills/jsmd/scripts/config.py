@@ -57,7 +57,8 @@ SCHEMA_PATH = SKILL_DIR / "config.schema.json"
 FOCUS_PATH = SKILL_DIR / "modes" / "focus.md"
 MODS_DIR = SKILL_DIR / "mods"
 MODE_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
-REPLACEABLE = ("spec.md", "ticket.md", "adr.md", "handoff.md", "pr.md", "guide.md", "week.md")  # document skeletons only
+REPLACEABLE = ("spec.md", "ticket.md", "adr.md", "handoff.md", "pr.md", "guide.md", "week.md",  # document skeletons
+               "security-review.md")  # and the review checklist
 SUPPORTED = {
     "$schema", "$id", "$defs", "$ref", "title", "description", "type", "properties", "required",
     "additionalProperties", "propertyNames", "items", "enum", "const", "pattern", "minLength",

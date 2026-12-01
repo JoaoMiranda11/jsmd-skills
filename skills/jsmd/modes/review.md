@@ -31,9 +31,10 @@ If the user already gave one (`/jsmd review 4`), use it. Otherwise:
    | 2 Light | Documented standards; run the tests the diff touches |
    | 3 Standard | Read at the pinned sha with callers and tests; boundary questions; a failure scenario per finding |
    | 4 Strict | Runs twice, out of order, concurrently; duplicated rules in other layers or repos; cost and performance of the changed paths; a rollback step that works |
-   | 5 Maximum | A second reviewer with fresh context (another agent or model) told to break it; full suite and benchmarks; security pass on sensitive paths; re-review after fixes |
+   | 5 Maximum | A second reviewer with fresh context (another agent or model) told to break it; full suite and benchmarks; re-review after fixes |
 
-Each level includes everything above it.
+Each level includes everything above it. The security-review step runs at any level when Criticality is medium or
+high, and at levels 4 and 5 always.
 
 ## 2. Review
 
@@ -49,8 +50,23 @@ Each level includes everything above it.
 4. Boundary questions (level 3+): casing, null versus absent, unknown fields dropped silently, wrapped errors
    changing the status code, types written by hand on the other side.
 5. Keep a candidate only if you can write its failure scenario: starting state or input → action → wrong result.
-6. Report: the level and the axis ratings, the pinned sha, then findings by severity as `file:line` · defect in one
-   sentence · scenario. If you wrote the diff, say so.
+6. Run security-review when the rule under the level table calls for it.
+7. Report: the level and the axis ratings, the pinned sha, then findings by severity as `file:line` · defect in one
+   sentence · scenario. If you wrote the diff, say so. Then the security-review result.
+
+## security-review
+
+Also runs alone as `/jsmd review security`.
+
+1. Read `templates/security-review.md`. Pick its sections from the "The diff touches" table, by changed file.
+   Never walk the whole list for every diff.
+2. For each item of those sections, find the diff lines it covers and check them at the pinned sha. Follow the
+   value: where it enters, where it is checked, where it is used.
+3. An item becomes a finding only when a changed line falls in it, with the failure scenario the steps above ask
+   for. Something wrong that the diff did not touch goes under "outside the diff".
+4. Before saying a weakness still exists, check it at the base branch's tip: it may already be fixed.
+5. Report one line per section checked: `<letter> <name>: <finding ids | clear>`, then the sections skipped and
+   why. "Clear" means the items were checked, not that the section looked fine.
 
 ## Re-review
 
