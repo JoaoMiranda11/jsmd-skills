@@ -41,8 +41,8 @@ and exits 1):
   seen RUN ATTEMPT                       record that the worker of a running attempt reported state=working
   check RUN ATTEMPT [--cwd DIR]          run the item's check in the attached work tree and keep a receipt (see
                                          Checks); a --cwd that is not that work tree is refused
-  check RUN --final --cwd DIR            run final_check once every item is done or skipped; it may run again,
-                                         the last result counts
+  check RUN --final --cwd DIR            run final_check once every item is done or skipped, every done item
+                                         merged, and no question open; it may run again, the last result counts
   verdict RUN ATTEMPT (--pass | --fail) --by NAME [--note TEXT]
                                          a reviewer decides a judged attempt; the attempt needs an attached worker
                                          and NAME must differ from it (ignoring case and outer spaces)
@@ -60,30 +60,30 @@ and exits 1):
   status RUN                             next, plus one entry per item and the answered questions
   list                                   every run: name, goal, stop (or error for a run that cannot be read)
 
-Checks: when the item's dir is in a git work tree, the attached work tree must still be one of the same
-repository, with no uncommitted changes to tracked files, and its HEAD must be a commit built on the attempt's
-base (a descendant, never the base itself); the receipt keeps that sha and the worker. Untracked files anywhere in
-the work tree are refused, by name, unless --untracked-ok says they are caches or build output; the receipt lists
-them. A dir below the top of its repository runs the check at the same place in the work tree. When the
-item's dir is outside git, the check runs in that dir and sha is null. The final check runs in any DIR; uncommitted tracked
-changes are refused there too, and sha is kept when DIR is in git. While a check runs, a second
-check of the same attempt (or of final) is refused. Nothing is written unless the attempt is still running when
-its check ends.
+Checks: when the item's dir is in a git work tree, the attached work tree must still be one of the same repository,
+with no uncommitted changes to tracked files, and its HEAD must be a commit built on the attempt's base (a
+descendant, never the base itself); the receipt keeps that sha and the worker. Untracked files anywhere in the work
+tree are refused, by name, unless --untracked-ok says they are caches or build output; the receipt lists them. A dir
+below the top of its repository runs the check at the same place in the work tree. When the item's dir is outside
+git, the check runs in that dir and sha is null. The final check runs in any DIR; uncommitted tracked changes are
+refused there too, and sha is kept when DIR is in git. While a check runs, a second check of the same attempt (or of
+final) is refused. Nothing is written unless the attempt is still running when its check ends.
 
 Attempts: a failed attempt counts toward limits.attempts and adds one to the breaker; a passed one resets the
-breaker unless it already tripped (only resume clears a tripped breaker); a released one does neither, and a retry after it needs no --change unless an earlier attempt failed.
+breaker unless it already tripped (only resume clears a tripped breaker); a released one does neither, and a retry
+after it needs no --change unless an earlier attempt failed.
 
-Time: a check's event is dated when the check ends. Busy minutes are the union of the attempts' intervals (claim to end, or now), each minus the windows in
-which an ask on its item was open (from ask to answer). An attempt's quiet minutes run from its latest claim,
-attach, seen, or answer to an ask on its item, minus open-ask time since then; it is overdue when they exceed
-limits.attempt_minutes, and never while an ask on its item is open. Writing verbs refuse a --now earlier than the
-last event; next, status, and list accept any --now.
+Time: a check's event is dated when the check ends. Busy minutes are the union of the attempts' intervals (claim to
+end, or now), each minus the windows in which an ask on its item was open (from ask to answer). An attempt's quiet
+minutes run from its latest claim, attach, seen, or answer to an ask on its item, minus open-ask time since then; it
+is overdue when they exceed limits.attempt_minutes, and never while an ask on its item is open. Writing verbs refuse
+a --now earlier than the last event; next, status, and list accept any --now.
 
 Stop: stopped (until resume), breaker (limits.breaker failed attempts in a row), budget (busy minutes reached
-max_minutes plus resumed minutes), final (every item done or skipped and the final check pending), finished
-(nothing left to do; final reports passed, failed, blocked, or none). An open ask on an item that is done,
-failed, skipped, or held no longer holds the run; a
-run-level open ask holds both final and finished.
+max_minutes plus resumed minutes), final (every item done or skipped, every done item merged, no question open, and
+the final check pending), finished (nothing left to do; final reports passed, failed, blocked, or none). An open ask
+on an item that is done, failed, skipped, or held no longer holds the run; a run-level open ask holds both final and
+finished.
 """
 
 import argparse
@@ -729,6 +729,12 @@ def final_ready(state: State) -> None:
     open_items = [iid for iid, (s, _) in state.states.items() if s not in ("done", "skipped")]
     if open_items:
         raise Refused(f"the final check needs every item done or skipped; not yet: {', '.join(open_items)}")
+    loose = [entry["item"] for entry in state.unmerged()]
+    if loose:
+        raise Refused(f"the final check needs every done item merged into the run branch; not yet: {', '.join(loose)}")
+    asks = [q["q"] for q in state.pending_asks()]
+    if asks:
+        raise Refused(f"the final check waits for the open questions: {', '.join(asks)}")
 
 
 def check(run: Run, plan: dict, attempt: str | None, final: bool, cwd: Path | None, now: datetime,

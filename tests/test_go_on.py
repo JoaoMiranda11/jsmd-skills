@@ -592,6 +592,7 @@ def test_the_final_check_runs_once_everything_is_done(go, repo):
     go("check", "r1", "T1@1", "--cwd", repo)
     out = go("next", "r1")[1]
     assert out["stop"] is None and out["merge"] == [{"item": "T1", "sha": head(repo), "dir": str(repo)}]
+    assert "every done item merged into the run branch; not yet: T1" in go("check", "r1", "--final", "--cwd", repo)[2]
     assert go("merged", "r1", "T1", "--into", "HEAD")[0] == 0
     out = go("next", "r1")[1]
     assert out["stop"] == "final" and out["final"] == "pending" and out["merge"] == []
@@ -762,6 +763,7 @@ def test_untracked_files_are_found_from_the_top_of_the_worktree(go, repo):
     go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
     commit(repo, "work")
     go("check", "r1", "T1@1", "--cwd", repo)
+    go("merged", "r1", "T1", "--into", "HEAD")
     (repo / "new_module.py").write_text("x = 1\n", encoding="utf-8")
     code, _, err = go("check", "r1", "--final", "--cwd", repo / "tests")
     assert code == 1 and "new_module.py" in err
@@ -877,6 +879,7 @@ def test_a_run_level_ask_holds_the_final_check(go, plain):
     go("ask", "r1", "--text", "Push at the end?")
     go("check", "r1", "T1@1")
     assert go("next", "r1")[1]["stop"] is None
+    assert "waits for the open questions: Q1" in go("check", "r1", "--final", "--cwd", plain)[2]
     go("answer", "r1", "Q1", "--text", "no")
     assert go("next", "r1")[1]["stop"] == "final"
 

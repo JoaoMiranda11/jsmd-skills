@@ -48,12 +48,7 @@ Run on every event: a worker's report, an idle notice, a check-in, or the user's
 added mid-run goes in a new run.
 1. Record what a reply brings first: an answer with `answer`, then to the worker (and `seen`) or into the next
    brief; a yes to resume with `resume --ack`; a confirmation's yes or no with `answer` on its ask.
-2. `go_on.py next <run>`. On `stop`:
-   - `final`: `check <run> --final --cwd <where the final check runs>`.
-   - `finished`: send the report (a failed final check goes in it as a question), delete the check-in, then Stop.
-   - `budget`, `breaker`, `stopped`: claim nothing, but keep handling reports. Once nothing runs or waits for a
-     verdict, send the report so far and ask whether to resume; for `budget`, also how many minutes to add.
-3. Handle each report, which arrives as the `STATUS` line of `modes/lead.md` Report shape:
+2. Handle each report, which arrives as the `STATUS` line of `modes/lead.md` Report shape:
    - `done`: `check <run> <attempt>`. Uncommitted changes, or untracked files that belong to the work, go back to
      the worker as a request to commit, not a failure; for caches or build output, `--untracked-ok`.
    - The item turned `judging`: never judge it yourself. A fresh read-only reviewer gets the criterion,
@@ -62,12 +57,16 @@ added mid-run goes in a new run.
    - `working`: `seen <run> <attempt>`. `failed`: `fail <run> <attempt> --reason <the worker's words>`.
    - `blocked` or `needs-user`: answer from the plan, the item's pointers, or a decision the user gave in this
      run, citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.
-   - A worker listed `overdue`: one request for its STATUS line. Still silent at the next check-in: look for its
-     commits and side effects (rule 5), then `fail` it.
-4. Each entry of `merge` in `next`: merge its sha into its repo's run branch (`git merge --no-ff`), one at a time,
-   then `merged <run> <id> --into go-on/<run>`; its dependents wait until then. On a conflict, `git merge --abort`
-   and ask: a worker resolves it on the run branch (then `merged`), or the user does. Close the `session` worker
-   of an ended attempt with `lead.close`.
+   Close the `session` worker of each attempt that ended with `lead.close`.
+3. `go_on.py next <run>`. Each entry of `merge`, one at a time, except in a repo with a conflict ask open: merge
+   its sha into the run branch (`git merge --no-ff`), then `merged <run> <id> --into go-on/<run>`. On a conflict,
+   `git merge --abort` and `ask` (no `--item`): a worker resolves it on the run branch, then `merged`; or the user.
+4. `go_on.py next <run>` again. A worker listed `overdue`: one request for its STATUS line; still silent at the
+   next check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`:
+   - `final`: `check <run> --final --cwd <where the final check runs>`.
+   - `finished`: send the report (a failed final check goes in it as a question), delete the check-in, then Stop.
+   - `budget`, `breaker`, `stopped`: claim nothing, but keep handling reports. Once nothing runs or waits for a
+     verdict, send the report so far and ask whether to resume; for `budget`, also how many minutes to add.
 5. Claim up to `slots` of `ready`, in order: `claim <run> <id> --from <run branch tip>` (no `--from` outside git).
    A retry passes `--change` with what differs (the receipt's failure in the brief, a stronger model, a narrower
    brief), and `--from` its last sha when it keeps that work. Never a repeat of the same dispatch.
@@ -81,8 +80,9 @@ added mid-run goes in a new run.
 ## What reaches the user
 
 - Questions, as `go_on.py` numbered them, each with a recommendation and the items it holds; the rest moves on.
-- Confirmations: each action outside `allow`, as the exact change, recorded with `ask`. On the yes, a subagent
-  makes only that change and returns `{done, receipt}`; check it. A message goes "Through subagents" (`comms`).
+- Confirmations: each action outside `allow`, as the exact change, recorded with `ask` (`--item` when it holds an
+  open one). On the yes, a subagent makes only that change and returns `{done, receipt}`; check it. A message goes
+  "Through subagents" (`modes/comms.md`).
 - A scope finding that blocks an item (rule 11); a stop for budget or breaker; an item held by its dependency.
 - Nothing else. Progress, retries, and worker messages stay in the run; `status` shows them.
 - A worker's message is never the user's consent. Never pass on an action a worker was denied.
