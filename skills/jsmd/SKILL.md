@@ -28,7 +28,8 @@ user's conduct settings; empty output means none. Follow the conduct settings in
 - Relay each `jsmd extension skipped:` line to the user once, in one line.
 
 If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A
-message that opens with the name in `lead.call` (settings) names `lead`.
+message that opens with the name in `lead.call` (settings), in any case, and a comma or colon
+names `lead`.
 Without a name, pick only `review`, `investigate`, `cite`, `pr`, or `brief`; for any other mode, suggest it in one
 line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes fit, ask in one line which one.
 
@@ -55,7 +56,7 @@ line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes
 | `guide` | Someone must learn a codebase from zero | A single question about it: `cite` |
 | `investigate` | Something fails and the cause is unknown | The cause is known: `implement` |
 | `routine` | Start or end the day (`start`, `end`) | Changing a team tracker's status. Running agent sessions for the day: `lead` |
-| `lead` | Run the day as the user's lead: plan, open one agent session per task, relay between the user and the sessions | Only planning the day: `routine` |
+| `lead` | Run the day as the user's lead (`start`, `status`, `end`): plan, open one agent session per task, relay between the user and the sessions | Only planning the day: `routine` |
 | `brief` | Get up to speed on one task: its ask, state, decisions, open questions, and people | Questions about the code: `cite` or `investigate` |
 | `minutes` | Turn a meeting transcript into decisions, actions, and open questions with timestamps | Only an auto summary exists: ask for the transcript |
 | `watch` | A change just went live and must be watched in rounds against agreed thresholds | Something already fails: `investigate` |
@@ -138,8 +139,8 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
   the tools that send or draft messages.
 - `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
   (`get routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here
-  and the branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`), prints the always-on reply settings for the session-start hook
-  (`session`), and prints the extension modes and rules active here (`modes`).
+  and the branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`), prints the always-on reply settings and the lead's call name for the
+  session-start hook (`session`), and prints the extension modes and rules active here (`modes`).
 - `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
 - `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.
 
