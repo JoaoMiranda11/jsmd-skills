@@ -88,14 +88,15 @@ def read_docs(deployed, entries: list) -> list[dict]:
 
 def commits(deployed, repo: dict, settings: dict, since: date) -> tuple[dict, list[dict]]:
     head = deployed.resolve(repo, settings)
-    out = deployed.git(repo["path"], "log", "--no-merges", f"--since={since.isoformat()}", "--name-only",
-                       "--date=short", "--format=%x1e%h%x1f%ad%x1f%s", head["sha"])
+    # Local midnight, not the current time of that day; -z keeps paths unquoted, so globs match them as written.
+    out = deployed.git(repo["path"], "log", "-z", "--no-merges", f"--since={since.isoformat()} 00:00:00",
+                       "--name-only", "--date=short", "--format=%x1e%h%x1f%ad%x1f%s", head["sha"])
     found = []
     for block in out.split("\x1e")[1:]:
-        header, _, files = block.partition("\n")
+        header, _, files = block.partition("\0")
         sha, day, subject = header.split("\x1f", 2)
         found.append({"repo": repo["name"], "sha": sha, "date": day, "subject": subject,
-                      "files": [f for f in files.splitlines() if f.strip()]})
+                      "files": [f.strip("\n") for f in files.split("\0") if f.strip("\n")]})
     return head, found
 
 

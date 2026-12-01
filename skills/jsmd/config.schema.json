@@ -170,7 +170,7 @@
           }
         },
         "remotes": {
-          "description": "Globs every remote URL of a listed repo must match; others are refused. Absent: no check.",
+          "description": "Globs every remote URL of a listed repo must match, push URLs included; others are refused. Absent: no check. An empty list refuses every remote.",
           "type": "array",
           "items": {"type": "string", "minLength": 1}
         }
@@ -182,7 +182,7 @@
       "additionalProperties": false,
       "properties": {
         "idle_minutes": {"description": "A gap longer than this between messages is idle. Default 10.", "type": "integer"},
-        "id_pattern": {"description": "Regex for item ids in branches and first messages, case-insensitive. Default [A-Z][A-Z0-9]+-\\d+.", "type": "string", "minLength": 1},
+        "id_pattern": {"description": "Regex for item ids in branches and first messages, case-insensitive. Default [A-Z][A-Z0-9]*-\\d+, which also matches local ids such as L-007.", "type": "string", "minLength": 1},
         "projects": {
           "description": "Path prefixes a session's cwd must start with to count. Absent: every project.",
           "type": "array",
@@ -519,7 +519,7 @@
           "enum": ["always", "parallel", "never"]
         },
         "dir": {
-          "description": "Where worktrees go, relative to the repo root unless absolute; {repo} is the repo folder name, {branch} the branch with '/' turned into '-'. Absent: ../{repo}-worktrees/{branch}.",
+          "description": "Where worktrees go, relative to the main checkout's root unless absolute (the same path from any linked worktree); {repo} is the repo folder name, {branch} the branch with '/' turned into '-'. Absent: ../{repo}-worktrees/{branch}.",
           "type": "string",
           "pattern": "\\{branch\\}"
         }

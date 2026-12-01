@@ -94,6 +94,8 @@ def iter_files(paths: list[Path]) -> Iterator[Path]:
         if skip_path(resolved_path):
             continue
         for candidate in candidate_files(path, resolved_path):
+            if candidate != path and not candidate.exists():  # a broken link found while walking: skip it
+                continue
             resolved = candidate.resolve()
             if resolved in seen or skip_path(resolved):
                 continue

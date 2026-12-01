@@ -132,3 +132,10 @@ def test_usage_and_io_errors_return_five(run_script, tmp_path):
     assert bad_usage.returncode == io_error.returncode == 5
     assert "usage:" in bad_usage.stderr
     assert str(missing) in io_error.stderr
+
+
+def test_a_broken_link_inside_a_folder_does_not_stop_the_search(run_script, tmp_path):
+    (tmp_path / "doc.txt").write_text("the quoted words\n", encoding="utf-8")
+    (tmp_path / "gone.txt").symlink_to(tmp_path / "missing.txt")
+    result = run_script("find_quote.py", "the quoted words", tmp_path)
+    assert result.returncode == 0 and "doc.txt:1" in result.stdout

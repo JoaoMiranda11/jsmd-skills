@@ -130,3 +130,24 @@ def test_range_splits_the_clock_per_day(world):
 def test_a_day_with_nothing_is_zero(world):
     out = world("day", "2026-11-29")
     assert (out["clock_minutes"], out["items"], out["groups"]) == (0, [], {})
+
+
+def test_a_period_across_midnight_counts_on_both_days(world, tmp_path):
+    def at(kind, stamp, msg_id=None):
+        entry = {"type": kind, "timestamp": stamp, "cwd": "/w/night", "gitBranch": "main", "sessionId": "n",
+                 "message": {"role": kind, "content": "go"}}
+        if msg_id:
+            entry["message"] = {"role": kind, "id": msg_id, "model": "model-a", "usage": {"output_tokens": 1}}
+        return json.dumps(entry)
+    write(tmp_path / "projects" / "w-night" / "nnn.jsonl", [
+        at("user", f"{DAY}T23:58:00.000Z"), at("assistant", "2026-12-01T00:02:00.000Z", "n1")])
+    assert world("day", "2026-12-01", metrics={"projects": ["/w/night"]})["clock_minutes"] == 2
+    assert world("day", DAY, metrics={"projects": ["/w/night"]})["clock_minutes"] == 2
+    assert world("range", DAY, "2026-12-01", metrics={"projects": ["/w/night"]})["clock_minutes"] == 4
+
+
+def test_local_ids_are_items(world, tmp_path):
+    write(tmp_path / "projects" / "w-loc" / "lll.jsonl", [
+        line("user", 0, cwd="/w/loc", branch="feat/L-007-work"), line("assistant", 4, cwd="/w/loc", branch="feat/L-007-work")])
+    out = world("item", "L-007")
+    assert out["item"] == "L-007" and [s["session"] for s in out["sessions"]] == ["lll"]

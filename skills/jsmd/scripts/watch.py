@@ -30,6 +30,7 @@ Commands (all print JSON):
 import argparse
 from datetime import datetime, timedelta
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -58,7 +59,7 @@ def offset(text: str) -> timedelta:
 
 
 def is_number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def check_plan(plan: dict) -> list[str]:
@@ -140,7 +141,7 @@ class Watch:
         path = self.dir / "rounds.jsonl"
         if not path.exists():
             return []
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
 
     def closed(self) -> dict | None:
         path = self.dir / "closed.json"
@@ -150,13 +151,22 @@ class Watch:
         plan, rounds = self.plan(), self.rounds()
         if self.closed():
             return None
-        started = datetime.fromisoformat(plan["started"])
-        last = datetime.fromisoformat(rounds[-1]["ts"]) if rounds else started
-        for text in plan["rounds"]:
-            due = started + offset(text)
-            if due > last:
-                return "now" if due <= now else due.isoformat(timespec="minutes")
-        return None
+        filled = filled_slots(plan, rounds)
+        if filled >= len(plan["rounds"]):
+            return None
+        due = datetime.fromisoformat(plan["started"]) + offset(plan["rounds"][filled])
+        return "now" if due <= now else due.isoformat(timespec="minutes")
+
+
+def filled_slots(plan: dict, rounds: list[dict]) -> int:
+    """How many planned rounds are done. Each recorded round fills the next planned round already due at its
+    time; a round taken before that is an extra re-read and fills none. A late round fills one, never several."""
+    started = datetime.fromisoformat(plan["started"])
+    filled = 0
+    for line in rounds:
+        if filled < len(plan["rounds"]) and datetime.fromisoformat(line["ts"]) >= started + offset(plan["rounds"][filled]):
+            filled += 1
+    return filled
 
 
 def start(watch: Watch, plan_file: Path, now: datetime) -> dict:
@@ -188,7 +198,9 @@ def record(watch: Watch, values: list[str], now: datetime) -> dict:
         try:
             given[name] = float(number)
         except ValueError:
-            raise Refused(f"value for {name} must be a number, got {number!r}") from None
+            given[name] = None
+        if given[name] is None or not math.isfinite(given[name]):
+            raise Refused(f"value for {name} must be a finite number, got {number!r}")
     sources = {}
     for name in names:
         value = given.get(name)
@@ -205,9 +217,9 @@ def record(watch: Watch, values: list[str], now: datetime) -> dict:
 
 
 def verdict(plan: dict, rounds: list[dict]) -> tuple[bool, str]:
-    planned = len(plan["rounds"])
-    if len(rounds) < planned:
-        return False, f"{len(rounds)} of {planned} planned rounds done"
+    planned, filled = len(plan["rounds"]), filled_slots(plan, rounds)
+    if filled < planned:
+        return False, f"{filled} of {planned} planned rounds done"
     colours = [r["overall"] for r in rounds]
     rule = plan["done_when"]
     if rule == "all-green" and any(c != "green" for c in colours):

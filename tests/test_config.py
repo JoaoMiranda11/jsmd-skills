@@ -537,3 +537,52 @@ def test_every_mod_is_a_valid_extension():
         schema = mod / "settings.schema.json"
         if schema.exists():
             assert set(keywords(json.loads(schema.read_text(encoding="utf-8")))) <= config.SUPPORTED
+
+
+@pytest.mark.parametrize(("data", "ok"), [
+    ({"version": True}, False),                                # true is not 1
+    ({"version": 1, "comms": {"review_every": 5.0}}, True),    # 5.0 is an integer in JSON Schema
+    ({"version": 1, "comms": {"review_every": 5.5}}, False),
+])
+def test_const_and_integer_follow_json_schema(tmp_path, data, ok):
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    loaded, errors = config.load(path)
+    assert (errors == []) is ok
+    if ok:
+        assert loaded["comms"]["review_every"] == 5 and isinstance(loaded["comms"]["review_every"], int)
+
+
+@pytest.mark.parametrize("name", ["HEAD", "feat/foo.lock/bar"])
+def test_branch_refuses_names_git_refuses(run_script, tmp_path, name):
+    path = write(tmp_path, {"version": 1, "git": {"worktree": {"use": "always"}}})
+    assert run_script("config.py", "--file", path, "branch", "--name", name).returncode == 1
+
+
+def test_worktree_path_is_the_same_from_a_linked_worktree(run_script, tmp_path):
+    import subprocess
+    repo = tmp_path / "api"
+    repo.mkdir()
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": "/usr/bin:/bin"}
+    linked = tmp_path / "api-worktrees" / "a-ticket"
+    for args in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "x"],
+                 ["worktree", "add", "-q", "-b", "a-ticket", str(linked)]):
+        subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
+    path = write(tmp_path, {"version": 1, "git": {"worktree": {"use": "always"}}})
+    paths = {json.loads(run_script("config.py", "--file", path, "branch", "--cwd", cwd, "--name", "feat/b").stdout)
+             ["worktree"] for cwd in (repo, linked)}
+    assert paths == {str((tmp_path / "api-worktrees" / "feat-b").resolve())}
+
+
+def test_concurrent_sets_keep_both_keys(script_command, tmp_path):
+    import subprocess
+    path = write(tmp_path, {"version": 1})
+    runs = [subprocess.Popen(script_command("config.py", "--file", path, "set", key, value))
+            for key, value in (("reply.focus", "true"), ("comms.review_every", "3"),
+                               ("reply.language", '"en"'), ("metrics.idle_minutes", "15"))]
+    assert all(run.wait(timeout=20) == 0 for run in runs)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["comms"]["review_every"] == 3 and data["metrics"]["idle_minutes"] == 15
+    assert data["reply"] == {"focus": True, "language": "en"}
+    assert not list(tmp_path.glob("*.tmp")) and not (tmp_path / "config.json.lock").exists()

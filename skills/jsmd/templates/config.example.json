@@ -63,9 +63,7 @@
     "asks": "thread", "drafts": "here", "relayed": "verify",
     "rules": [{"when": "a reviewer asks for changes on my PR", "do": "fix them on the same branch and reply on the PR with the commit", "only_in": ["~/code/work"]}]
   },
-  "extensions": [
-    {"dir": "~/code/work-jsmd", "only_in": ["~/code/work"]}
-  ],
+  "extensions": [],
   "mods": {
     "taskdocs": {"only_in": ["~/code/work"], "settings": {"dir": "~/.local/share/jsmd/taskdocs"}}
   },

@@ -38,6 +38,7 @@ mod or extension, and each mod's settings against its settings.schema.json.
 """
 
 import argparse
+import contextlib
 import functools
 import json
 import os
@@ -45,6 +46,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
+import time
 import unicodedata
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -79,6 +82,18 @@ def default_path() -> Path:
     return Path(base) / "jsmd" / "config.json"
 
 
+def parse_json(text: str):
+    """json.loads, with integral numbers such as 5.0 read as int: JSON Schema counts them as integers."""
+    return json.loads(text, parse_float=lambda raw: int(float(raw)) if float(raw).is_integer() else float(raw))
+
+
+def json_equal(a, b) -> bool:
+    """Equality as JSON sees it: true is not 1."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
+    return a == b
+
+
 def is_type(value, name: str | list[str]) -> bool:
     if isinstance(name, list):
         return any(is_type(value, one) for one in name)
@@ -97,9 +112,9 @@ def validate(value, schema: dict, root: dict, where: str = "") -> list[str]:
     at = where or "/"
     if "type" in schema and not is_type(value, schema["type"]):
         return [f"{at}: expected {schema['type']}"]
-    if "const" in schema and value != schema["const"]:
+    if "const" in schema and not json_equal(value, schema["const"]):
         return [f"{at}: must be {json.dumps(schema['const'])}"]
-    if "enum" in schema and value not in schema["enum"]:
+    if "enum" in schema and not any(json_equal(value, option) for option in schema["enum"]):
         return [f"{at}: must be one of {', '.join(map(str, schema['enum']))}"]
     errors = []
     if isinstance(value, str):
@@ -140,7 +155,7 @@ def load(path: Path) -> tuple[dict | None, list[str]]:
     if not path.exists():
         return None, []
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = parse_json(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         return None, [f"{path}: {error}"]
     return data, problems(data)
@@ -411,8 +426,44 @@ def lookup(data: dict, key: str):
     return parent, parts[-1]
 
 
+@contextlib.contextmanager
+def write_lock(path: Path, wait: float = 10.0):
+    """Hold <path>.lock so a second `set` reads the file only after the first one has replaced it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = path.with_name(path.name + ".lock")
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                stale = time.time() - lock.stat().st_mtime > 60  # left behind by a killed writer
+            except FileNotFoundError:  # released between the open and the stat: try again
+                continue
+            if stale:
+                lock.unlink(missing_ok=True)
+            elif time.monotonic() > deadline:
+                raise TimeoutError(f"{lock} is held by another write; retry, or delete it if no write is running")
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        os.close(handle)
+        lock.unlink(missing_ok=True)
+
+
 def command_write(path: Path, key: str, raw: str | None) -> int:
     """Set (raw is JSON) or unset (raw is None) one key; write only when the result validates."""
+    try:
+        with write_lock(path):
+            return write_locked(path, key, raw)
+    except TimeoutError as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+def write_locked(path: Path, key: str, raw: str | None) -> int:
     data, errors = load(path)
     if errors:
         print("\n".join(errors), file=sys.stderr)
@@ -421,7 +472,7 @@ def command_write(path: Path, key: str, raw: str | None) -> int:
     data = data if data is not None else {"$schema": SCHEMA_URL, "version": 1}
     if raw is not None:
         try:
-            value = json.loads(raw)
+            value = parse_json(raw)
         except json.JSONDecodeError:
             print(f"{raw!r} is not JSON; quote strings, as in '\"develop\"'", file=sys.stderr)
             return 1
@@ -447,8 +498,9 @@ def command_write(path: Path, key: str, raw: str | None) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         path.with_name(path.name + ".bak").write_bytes(path.read_bytes())
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    with os.fdopen(handle, "w", encoding="utf-8") as out:
+        out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     os.replace(temporary, path)
     print(f"{path}: {'set' if raw is not None else 'unset'} {key}")
     return 0
@@ -536,6 +588,17 @@ def slugify(title: str, words: int) -> str:
     return "-".join(re.findall(r"[a-z0-9]+", ascii_text.lower())[:max(words, 1)])
 
 
+def valid_branch(name: str) -> bool:
+    """BAD_REF, then git's own rule when git is there (it also refuses HEAD and a .lock component)."""
+    if not name or BAD_REF.search(name):
+        return False
+    try:
+        return subprocess.run(["git", "check-ref-format", "--branch", name], capture_output=True,
+                              timeout=10).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+
+
 def render_branch(branch: dict, kind: str, title: str, ticket: str | None) -> str:
     """Fill the pattern; a placeholder with no value disappears with the separators around it."""
     types = branch.get("types")
@@ -551,7 +614,7 @@ def render_branch(branch: dict, kind: str, title: str, ticket: str | None) -> st
     name = re.sub(r"\{(type|id|slug)\}", lambda m: values[m.group(1)], branch["pattern"])
     name = re.sub(r"([-_./])[-_.]+", r"\1", name)
     name = re.sub(r"/[-_.]+|[-_.]+/", "/", name).strip("-_./")
-    if not name or BAD_REF.search(name):
+    if not valid_branch(name):
         raise ValueError(f"{name!r} is not a valid branch name; check git.branch.pattern")
     return name
 
@@ -565,11 +628,22 @@ def repo_root(cwd: Path) -> Path:
     return Path(result.stdout.strip()) if result.returncode == 0 else cwd.resolve()
 
 
+def main_root(cwd: Path) -> Path:
+    """The main checkout's folder, also when cwd is inside a linked worktree."""
+    try:
+        result = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, encoding="utf-8", timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return repo_root(cwd)
+    common = Path(result.stdout.strip())
+    return common.parent if result.returncode == 0 and common.name == ".git" else repo_root(cwd)
+
+
 def command_branch(habits: dict, kind: str | None, title: str | None, ticket: str | None, cwd: Path,
                    chosen: str | None = None) -> int:
     name = chosen
     if chosen is not None:
-        if not chosen or BAD_REF.search(chosen):
+        if not valid_branch(chosen):
             print(f"{chosen!r} is not a valid branch name", file=sys.stderr)
             return 1
     elif "branch" in habits:
@@ -582,7 +656,7 @@ def command_branch(habits: dict, kind: str | None, title: str | None, ticket: st
     use = worktree.get("use", "never")
     path = None
     if use != "never" and name:
-        root = repo_root(cwd)
+        root = main_root(cwd)
         pattern = worktree.get("dir", DEFAULT_WORKTREE_DIR)
         relative = pattern.replace("{repo}", root.name).replace("{branch}", name.replace("/", "-"))
         path = str(((root / Path(relative).expanduser())).resolve())

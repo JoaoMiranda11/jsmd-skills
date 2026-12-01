@@ -158,3 +158,19 @@ def test_guard_asks_instead_of_failing_open(comms, tmp_path):
     assert code == 0 and out["hookSpecificOutput"]["permissionDecision"] == "ask"
     code, out, _ = comms("guard", stdin="not json")
     assert out["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+
+def test_guard_asks_when_no_tool_is_configured(comms, tmp_path):
+    for settings in (tmp_path / "missing.json", tmp_path / "empty.json"):
+        if settings.name == "empty.json":
+            settings.write_text(json.dumps({"version": 1}), encoding="utf-8")
+        code, out, _ = comms("guard", stdin=json.dumps({"tool_name": "chat_send", "tool_input": {}}),
+                             settings=settings)
+        hook = out["hookSpecificOutput"]
+        assert code == 0 and hook["permissionDecision"] == "ask" and "lists no tool" in hook["permissionDecisionReason"]
+
+
+def test_guard_reads_nested_fields_named_like_the_destination(comms):
+    decision, reason = guard(comms, "chat_draft", channel_id="#team-core",
+                             payload={"channel_id": "write to someone@example.com"})
+    assert decision == "ask" and "e-mail address" in reason

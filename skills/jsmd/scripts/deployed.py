@@ -20,7 +20,9 @@ from fnmatch import fnmatchcase
 import importlib.util
 import json
 from pathlib import Path
+import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -62,10 +64,10 @@ def find_repo(name: str, settings: dict) -> dict:
 
 def check_remotes(repo: dict, settings: dict) -> None:
     globs = settings.get("remotes")
-    if not globs:
+    if globs is None:  # absent: no check; an empty list allows no remote
         return
     names = git(repo["path"], "remote").split()
-    urls = [git(repo["path"], "remote", "get-url", name).strip() for name in names]
+    urls = [url for name in names for url in git(repo["path"], "remote", "get-url", "--all", name).split()]
     bad = [url for url in urls if not any(fnmatchcase(url, g) for g in globs)]
     if not urls or bad:
         raise Refused(f"{repo['name']}: remote {', '.join(bad) or 'missing'} is outside deployed.remotes")
@@ -112,12 +114,22 @@ def show(repo: dict, head: dict, path: str, span: str | None) -> str:
 
 
 def grep(repo: dict, head: dict, pattern: str, paths: list[str], flags: list[str]) -> str:
-    out = git(repo["path"], "grep", "-n", "-I", *flags, "-e", pattern, head["sha"], "--", *paths)
+    out = git(repo["path"], "grep", "-z", "-n", "-I", *flags, "-e", pattern, head["sha"], "--", *paths)
     lines = []
-    for line in out.splitlines():
-        _, path, number, text = line.split(":", 3)
+    for line in filter(None, out.split("\n")):  # -z: "<sha>:<path>\0<line>\0<text>", so a ':' in the path stays in the path
+        where, number, text = line.split("\0", 2)
+        path = where.split(":", 1)[1]
         lines.append(f"{path}:{number}@{head['short']}: {text}")
     return capped(lines) if lines else f"not found at {head['short']}"
+
+
+def trusted_pythons() -> set[Path]:
+    """The interpreters a path to python3 may resolve to: this one, and the python3 on PATH."""
+    found = {Path(sys.executable).resolve()}
+    on_path = shutil.which("python3")
+    if on_path:
+        found.add(Path(on_path).resolve())
+    return found
 
 
 def lock_decision(event: dict) -> tuple[str, str] | None:
@@ -135,7 +147,9 @@ def lock_decision(event: dict) -> tuple[str, str] | None:
         return "deny", f"could not parse the command ({error})"
     if any(token and set(token) <= set(";&|<>()") for token in argv):
         return "deny", "pipes, chains, and redirects are not allowed; run deployed.py alone"
-    if argv and Path(argv[0]).name.startswith("python3"):
+    if argv and re.fullmatch(r"python3(\.\d+)?", Path(argv[0]).name):
+        if "/" in argv[0] and Path(argv[0]).resolve() not in trusted_pythons():
+            return "deny", f"{argv[0]} is not a trusted python3; call `python3` by name"
         argv = argv[1:]
         while argv and argv[0].startswith("-") and argv[0] in ("-I", "-E", "-s", "-B"):
             argv = argv[1:]

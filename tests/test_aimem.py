@@ -287,3 +287,17 @@ def test_unavailable_when_backend_is_files_or_server_is_down(aimem):
     assert code == 3 and ".memory/" in err
     code, _, err = aimem("ping", settings={"backend": "ai-memory", "url": "http://127.0.0.1:9"})
     assert code == 3 and "unreachable" in err
+
+
+def test_check_from_a_subfolder_and_a_path_with_spaces(aimem, server, repo):
+    (repo.path / "docs").mkdir()
+    (repo.path / "docs" / "my guide.md").write_text("one\n")
+    repo.git("add", ".")
+    repo.git("commit", "-qm", "guide")
+    head = repo.git("rev-parse", "HEAD")
+    code, added, err = add(aimem, repo, "The guide has one line.", f"docs/my guide.md@{head[:7]}")
+    assert code == 0, err
+    (repo.path / "docs" / "my guide.md").write_text("two\n")
+    repo.git("commit", "-qam", "guide two")
+    code, out, _ = aimem("check", added["id"], cwd=repo.path / "docs")
+    assert code == 0 and out["stale"] is True

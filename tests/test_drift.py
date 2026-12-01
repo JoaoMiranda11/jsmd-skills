@@ -155,3 +155,17 @@ def test_empty_section_links_nothing_and_is_not_missing(world):
     docs = by_doc(out)
     assert "manual.md" not in docs
     assert all(not d.endswith("manual.md") for d in out["no_source_of_truth"])
+
+
+def test_since_starts_at_local_midnight_and_non_ascii_paths_match(world):
+    upstream = world.tmp / "upstream"
+    early = f"{date.today().isoformat()}T00:00:30"
+    (upstream / "app" / "retry" / "café.py").write_text("x\n")
+    git(upstream, "add", ".")
+    subprocess.run(["git", "commit", "-q", "-m", "Early accented change"], cwd=upstream, check=True,
+                   env={**GIT_ENV, "GIT_AUTHOR_DATE": early, "GIT_COMMITTER_DATE": early})
+    git(world.clone, "fetch", "-q")
+    out = world("--since", date.today().isoformat())[1]
+    retry = by_doc(out)["retry.back.md"]
+    early_commit = [c for c in retry["commits"] if c["subject"] == "Early accented change"]
+    assert early_commit and "app/retry/café.py" in early_commit[0]["files"]
