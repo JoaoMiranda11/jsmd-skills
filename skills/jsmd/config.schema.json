@@ -408,6 +408,35 @@
               "pattern": "^[A-Z]{1,5}$"
             }
           }
+        },
+        "overview": {
+          "description": "How `/jsmd overview` shows the board in one table.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "columns": {
+              "description": "Table columns, in order. Default: id, state, next, due, action. Also: name, prio, epic, desc, cx, pct, from, section. Without name, the id cell carries the item's short name.",
+              "type": "array",
+              "minItems": 1,
+              "items": {"enum": ["id", "state", "next", "due", "action", "name", "prio", "epic", "desc", "cx", "pct", "from", "section"]}
+            },
+            "sections": {
+              "description": "todo.md sections the table covers. Default: now, next, waiting.",
+              "type": "array",
+              "minItems": 1,
+              "items": {"enum": ["now", "next", "waiting", "later"]}
+            },
+            "action_mark": {
+              "description": "What the action column shows for an item that needs the user; the others show —. Default: ✓.",
+              "type": "string",
+              "minLength": 1
+            },
+            "due_soon": {
+              "description": "An item due within this many working days needs the user. Default: 2.",
+              "type": "integer",
+              "minimum": 0
+            }
+          }
         }
       }
     },

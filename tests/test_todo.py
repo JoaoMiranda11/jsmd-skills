@@ -130,3 +130,71 @@ def test_missing_routine_dir_is_refused(run_script, tmp_path):
     config.write_text(json.dumps({"version": 1}), encoding="utf-8")
     result = run_script("todo.py", "--config", config, "status")
     assert result.returncode == 1 and "no routine directory" in result.stderr
+
+
+BOARD = """# todo
+
+## Now
+- [ABC-1](https://tracker.example/ABC-1) · next: open the PR · from: team
+- L-001 · name: deploy doc · next: write rollback · due: 2026-11-27 · from: personal
+
+## Next
+- L-002 · name: cache tweak · next: wait for the QA result · due: 2026-12-10 · from: personal
+- L-003 · name: schema · next: chase the reviewer · from: team
+
+## Waiting
+- L-004 · name: export · next: ask infra for access · due: 2026-12-09 · from: team
+
+## Later
+- L-005 · name: someday · next: think · from: personal
+"""
+
+
+@pytest.fixture
+def board(todo):
+    todo.dir.mkdir(parents=True, exist_ok=True)
+    (todo.dir / "todo.md").write_text(BOARD, encoding="utf-8")
+    todo("start", "ABC-1", at="2026-11-30T09:00:00")
+    todo("wait", "L-002", "--by", "qa", at="2026-11-30T09:00:00")
+    todo("wait", "L-003", "--by", "reviewer", at="2026-11-25T09:00:00")
+    todo("block", "L-004", "--note", "no bucket access", at="2026-11-30T09:00:00")
+    return todo
+
+
+def test_overview_flags_what_needs_the_user_and_puts_it_first(board):
+    code, out, _ = board("overview", "--due", "ABC-1=2026-12-03", at="2026-12-01T10:00:00")
+    assert code == 0
+    rows = {row["item"]: row for row in out["rows"]}
+    assert rows["ABC-1"]["why"] == ["your-turn", "due-soon"] and rows["ABC-1"]["due_workdays"] == 2
+    assert rows["ABC-1"]["url"] == "https://tracker.example/ABC-1"
+    assert rows["L-001"]["why"] == ["your-turn", "late"] and rows["L-001"]["due_workdays"] == -2
+    assert rows["L-003"]["why"] == ["nudge"]
+    assert rows["L-004"]["why"] == ["blocked"]
+    assert rows["L-002"]["action"] is False and rows["L-002"]["why"] == []
+    assert "L-005" not in rows
+    assert [row["item"] for row in out["rows"]] == ["L-001", "ABC-1", "L-004", "L-003", "L-002"]
+    assert out["count"] == {"rows": 5, "action": 4, "late": 1}
+
+
+def test_overview_reads_sections_and_due_soon_from_settings(board, tmp_path):
+    config = tmp_path / "config.json"
+    settings = json.loads(config.read_text(encoding="utf-8"))
+    settings["routine"]["overview"] = {"sections": ["next", "later"], "due_soon": 7}
+    config.write_text(json.dumps(settings), encoding="utf-8")
+    code, out, _ = board("overview", at="2026-12-01T10:00:00")
+    assert code == 0
+    rows = {row["item"]: row for row in out["rows"]}
+    assert set(rows) == {"L-002", "L-003", "L-005"}
+    assert rows["L-002"]["why"] == ["due-soon"]
+
+
+def test_overview_lists_done_items_still_in_the_file(board):
+    board("done", "L-001", at="2026-12-01T09:00:00")
+    out = board("overview", at="2026-12-01T10:00:00")[1]
+    assert out["done_but_listed"] == ["L-001"]
+    assert "L-001" not in [row["item"] for row in out["rows"]]
+
+
+def test_overview_refuses_a_bad_due_date(board):
+    code, _, err = board("overview", "--due", "ABC-1=soon", at="2026-12-01T10:00:00")
+    assert code == 1 and "ABC-1" in err

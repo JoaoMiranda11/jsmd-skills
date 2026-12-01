@@ -80,7 +80,8 @@
     "calendar": {"workdays": ["mon", "tue", "wed", "thu", "fri"], "holidays": "~/.config/jsmd/holidays.txt"},
     "nudge": [2, 4, 6],
     "limits": {"now": 3, "p1": 1, "from": {"other-team": 3}},
-    "todo": {"columns": ["id", "prio", "name", "next", "from", "state", "due", "pct"], "local_prefix": "L"}
+    "todo": {"columns": ["id", "prio", "name", "next", "from", "state", "due", "pct"], "local_prefix": "L"},
+    "overview": {"columns": ["id", "state", "next", "due", "action"], "sections": ["now", "next", "waiting"], "action_mark": "✓", "due_soon": 2}
   },
   "lead": {
     "call": "Lead",
