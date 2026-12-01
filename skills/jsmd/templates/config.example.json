@@ -80,6 +80,14 @@
     "limits": {"now": 3, "p1": 1, "from": {"other-team": 3}},
     "todo": {"columns": ["id", "prio", "name", "next", "from", "state", "due", "pct"], "local_prefix": "L"}
   },
+  "lead": {
+    "call": "Lead",
+    "name": "[{epic}] {id}: {title}",
+    "open": "launcher open --name \"{name}\" --cwd {dir} -- agent --model {model} --effort {effort} \"Read {brief} and follow it.\"",
+    "send": "launcher send --name \"{name}\" --file {file}",
+    "status": "launcher list --json",
+    "nudges": 2
+  },
   "backlog": {
     "dir": ".jsmd",
     "track": "commit",

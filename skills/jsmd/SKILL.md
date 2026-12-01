@@ -7,8 +7,8 @@ description: >-
   think through, work to split, a message to write, a meeting transcript, the day's priorities, a task or idea to file
   in the repo's backlog, or a delivered item to close. Load it yourself with no argument; a mode argument comes only
   from the user typing /jsmd <mode>. Modes: grill, wayfind, spec, tickets, implement, review, pr, retro, handoff,
-  triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, todo, backlog, brief,
-  minutes, watch, metrics, estimate, help, drift, validate, config.
+  triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, lead, todo, backlog,
+  brief, minutes, watch, metrics, estimate, help, drift, validate, config.
 ---
 
 # jsmd
@@ -27,7 +27,8 @@ user's conduct settings; empty output means none. Follow the conduct settings in
   rule wins.
 - Relay each `jsmd extension skipped:` line to the user once, in one line.
 
-If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs.
+If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A
+message that opens with the name in `lead.call` (settings) names `lead`.
 Without a name, pick only `review`, `investigate`, `cite`, `pr`, or `brief`; for any other mode, suggest it in one
 line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes fit, ask in one line which one.
 
@@ -53,7 +54,8 @@ line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes
 | `quiet` | A command's output is long and mostly noise | You need the raw output to edit lines |
 | `guide` | Someone must learn a codebase from zero | A single question about it: `cite` |
 | `investigate` | Something fails and the cause is unknown | The cause is known: `implement` |
-| `routine` | Start or end the day (`start`, `end`) | Changing a team tracker's status |
+| `routine` | Start or end the day (`start`, `end`) | Changing a team tracker's status. Running agent sessions for the day: `lead` |
+| `lead` | Run the day as the user's lead: plan, open one agent session per task, relay between the user and the sessions | Only planning the day: `routine` |
 | `brief` | Get up to speed on one task: its ask, state, decisions, open questions, and people | Questions about the code: `cite` or `investigate` |
 | `minutes` | Turn a meeting transcript into decisions, actions, and open questions with timestamps | Only an auto summary exists: ask for the transcript |
 | `watch` | A change just went live and must be watched in rounds against agreed thresholds | Something already fails: `investigate` |
@@ -122,7 +124,7 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
-  todo, day, backlog, brief) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
+  todo, day, week, lead ledger, backlog, brief) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
 - `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
 - `scripts/todo.py`: records todo events and prints states, working days, nudge steps, and limits as JSON.
 - `scripts/deployed.py`: reads code at the deployed sha only (`ref`, `show`, `grep`, `log`), cited as
