@@ -6,8 +6,9 @@ Produce and maintain durable notes in `.memory/` or an ai-memory server, with pr
 2. Pick the store with `scripts/aimem.py ping`.
    - Exit 0: use ai-memory, only through `aimem.py` (see "With ai-memory").
    - Exit 3 saying "use .memory/ files": store one markdown file per fact under `.memory/`.
-   - Exit 3 otherwise: the server is down. Report "Store unavailable" (step 7) and write nothing, not even to
-     `.memory/`: a note in the wrong store is never found again.
+   - Exit 3 otherwise: the store cannot be used (the server is down, or the settings are invalid). Report "Store
+     unavailable" with the reason the script printed (step 7) and write nothing, not even to `.memory/`: a note in
+     the wrong store is never found again.
 3. For add or update, search for an existing note with the same meaning.
    - Match by exact id, or by same subject and claim.
    - If found, update that note or add evidence; do not duplicate.

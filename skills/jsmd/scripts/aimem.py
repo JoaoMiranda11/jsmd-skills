@@ -102,7 +102,10 @@ def git(*args: str) -> str:
 
 def settings(config_file: Path | None) -> dict:
     config = load_sibling("config")
-    data, _ = config.load((config_file or config.default_path()).expanduser())
+    path = (config_file or config.default_path()).expanduser()
+    data, errors = config.load(path)
+    if errors:
+        raise Unavailable(f"settings at {path} are invalid; run config.py check")
     memory = (data or {}).get("memory", {})
     if memory.get("backend") != "ai-memory":
         raise Unavailable("settings do not set memory.backend to ai-memory; use .memory/ files")

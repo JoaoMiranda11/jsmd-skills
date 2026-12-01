@@ -46,6 +46,7 @@ def test_start_opens_the_watch_and_refuses_a_second_start(watch):
     ({"thresholds": {"errors": {"green_below": "1", "red_above": 3}}}, "numbers as"),
     ({"rounds": ["+1h", "+15m"]}, "increasing order"),
     ({"rounds": ["15 minutes"]}, "must look like +15m"),
+    ({"rounds": ["+15m\n"]}, "must look like +15m"),
     ({"done_when": "looks fine"}, "done_when: one of"),
     ({"rollback": ""}, "rollback: required text"),
     ({"sources": [{"name": "x", "kind": "web", "how": "h", "metric": "m"}], "thresholds": {}, "baseline": {}},
@@ -129,6 +130,11 @@ def test_list_shows_only_open_watches(watch):
 def test_bad_slug_and_missing_watch(watch):
     assert "slug" in watch("status", "Bad Slug")[2]
     assert "no watch" in watch("status", "absent")[2]
+
+
+def test_start_refuses_a_slug_ending_in_a_newline(watch):
+    code, _, err = watch.start(slug="abc\n")
+    assert code == 1 and "slug" in err
 
 
 def test_a_late_round_fills_one_planned_round_and_the_next_is_due_now(watch):

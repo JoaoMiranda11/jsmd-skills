@@ -73,6 +73,16 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
 12. When the user rewrites part of the draft, compare their version with yours. If it shows a trait missing from
     the profile, offer to add it in one line.
 
+## Through subagents
+When another mode runs `<audience>` through subagents (`lead` does), the caller keeps every step that needs the user:
+1. A subagent runs steps 1 to 7 and returns `{card, draft, dropped, asks}`.
+2. Settle the asks with the user, then send the card back through steps 2 to 7 from the first one an answer
+   changes: step 2 for a new place, step 3 for a goal or a fact, step 4 for a release.
+3. Run steps 8 and 9 yourself.
+4. Only on approval and with a connector, another subagent runs step 10 and returns `{output, receipt}`. Check the
+   receipt before telling the user. On a refusal, or without a connector, skip this step.
+5. Run step 11 with the output that happened.
+
 ## retro
 1. Run `comms.py stats`, with `--since` when the user gave a date.
 2. Show approval without edits, the top edit and refusal reasons, and how often the reviewer passed a draft the

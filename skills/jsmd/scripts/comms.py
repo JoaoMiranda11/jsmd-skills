@@ -149,24 +149,35 @@ def guard(event: dict, settings: dict) -> tuple[str, str] | None:
     if not spec:
         return None
     tool_input = event.get("tool_input") or {}
-    value = tool_input.get(spec["place"])
-    places = [value] if isinstance(value, str) else value if isinstance(value, list) else []
-    places = [p for p in places if isinstance(p, str) and p]
-    if not places:
-        return "ask", f"no destination in field {spec['place']!r}; check where this goes"
+    fields = spec["place"] if isinstance(spec["place"], list) else [spec["place"]]
+    places, unreadable = [], []
+    for field in fields:
+        value = tool_input.get(field)
+        for entry in value if isinstance(value, list) else [] if value is None else [value]:
+            if isinstance(entry, str):
+                places.extend(place for part in re.split(r"[,;\r\n]", entry) if (place := part.strip()))
+            elif field not in unreadable:
+                unreadable.append(field)
+    hidden = [field for field in spec.get("hidden", []) if tool_input.get(field)]
     circles = {p: circle_of(p, settings)["circle"] for p in places}
     unknown = [p for p, c in circles.items() if c is None]
-    if unknown:
+    if unknown:  # a deny outranks every ask below
         return "deny", (f"place {', '.join(map(repr, unknown))} is not classified in comms.places; classify it "
                         f"first (/jsmd comms asks for the circle and saves it), then retry")
-    circle = max(circles.values(), key=CIRCLES.index)
-    place = ", ".join(places)
-    reasons = []
+    reasons = [f"expected a string or list of strings in field {field!r}; check where this goes"
+               for field in unreadable]
+    reasons += [f"field {field!r} sends to recipients this call does not list; check who receives it"
+                for field in hidden]
+    if not places and not hidden:
+        return "ask", "; ".join(reasons) or f"no destination in field {spec['place']!r}; check where this goes"
+    # Recipients the call does not list may be anyone: judge the content as if they were external.
+    circle = "external" if hidden else max(circles.values(), key=CIRCLES.index)
+    place = ", ".join(places) or "recipients the call does not list"
     if spec["kind"] == "send":
         reasons.append(f"this sends now, in the user's name, to {place} ({circle})")
     elif circle == "external" and spec.get("thread") and not tool_input.get(spec["thread"]):
         reasons.append(f"draft at the root of external place {place}, not in a thread")
-    routing = {spec["place"], spec.get("thread", "")}
+    routing = {*fields, *spec.get("hidden", []), spec.get("thread", "")}
     text = "\n".join(strings({k: v for k, v in tool_input.items() if k not in routing}))
     reasons += content_warnings(text, circle, settings.get("internal_terms", []))
     return ("ask", "; ".join(reasons)) if reasons else None
