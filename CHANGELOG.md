@@ -24,6 +24,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - Each version tag publishes a GitHub Release whose notes are that version's section of this file.
 - `memory prune`: checks every active note for staleness and revokes, on the user's yes, the ones no longer true.
 - An extension rule can name the modes it applies to; without a name it applies to every mode.
+- Extensions and mods can replace the skill's document templates (spec, ticket, ADR, handoff, PR body, guide,
+  week plan) with their own, from an `overrides/` folder. `config.py modes` lists the replacements in effect;
+  `check` refuses any other template and two replacements of the same one. A folder that only adds rules or
+  overrides no longer needs a `modes.md`.
 
 ### Changed
 

@@ -34,7 +34,9 @@ Commands:
 A mod is an optional mode shipped in this skill's mods/ folder, in the same shape as an extension, and
 turned on by naming it under `mods` in the settings. `check` also checks every mod and extension: its
 modes.md routing table, one modes/<mode>.md per row, no mode name taken by a built-in mode or another
-mod or extension, and each mod's settings against its settings.schema.json.
+mod or extension, each mod's settings against its settings.schema.json, and overrides/: a file there
+replaces the skill's template of the same name, only for spec, ticket, adr, handoff, pr, guide, and week,
+and only one mod or extension may replace each.
 """
 
 import argparse
@@ -55,6 +57,7 @@ SCHEMA_PATH = SKILL_DIR / "config.schema.json"
 FOCUS_PATH = SKILL_DIR / "modes" / "focus.md"
 MODS_DIR = SKILL_DIR / "mods"
 MODE_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
+REPLACEABLE = ("spec.md", "ticket.md", "adr.md", "handoff.md", "pr.md", "guide.md", "week.md")  # document skeletons only
 SUPPORTED = {
     "$schema", "$id", "$defs", "$ref", "title", "description", "type", "properties", "required",
     "additionalProperties", "propertyNames", "items", "enum", "const", "pattern", "minLength",
@@ -221,15 +224,41 @@ def table_rows(text: str) -> list[list[str]]:
     return rows[1:]
 
 
+def read_overrides(root: Path) -> tuple[dict, list[str]]:
+    """Return {template name: replacement path} from <root>/overrides/, or the errors for files it may not hold."""
+    folder = root / "overrides"
+    if not folder.is_dir():
+        return {}, []
+    found, errors = {}, []
+    for path in sorted(folder.iterdir()):
+        if path.name not in REPLACEABLE:
+            errors.append(f"{path}: templates/{path.name} cannot be replaced (replaceable: "
+                          f"{', '.join(REPLACEABLE)}); scripts read the others or they carry a guard")
+        elif not path.is_file():
+            errors.append(f"{path}: must be a file")
+        else:
+            found[path.name] = path
+    return found, errors
+
+
 def read_extension(entry: dict) -> tuple[dict | None, list[str]]:
-    """Return the extension's dir, routing rows, and rules text, or the errors that make it unusable."""
+    """Return the extension's dir, routing rows, rules text, and template overrides, or the errors that make it
+    unusable. modes.md is optional for a folder that only adds rules or overrides."""
     root = Path(entry["dir"]).expanduser()
     table = root / "modes.md"
     if not root.is_dir():
         return None, [f"{root}: extension directory not found"]
+    overrides, errors = read_overrides(root)
+    rules = root / "rules.md"
     if not table.is_file():
-        return None, [f"{table}: missing routing table"]
-    errors, rows = [], []
+        if not overrides and not rules.is_file():
+            return None, errors + [f"{table}: missing routing table (needed unless the folder has rules.md or "
+                                   f"overrides/)"]
+        if (root / "modes").is_dir() and any((root / "modes").glob("*.md")):
+            errors.append(f"{table}: missing routing table for the files in {root / 'modes'}")
+        text = rules.read_text(encoding="utf-8").strip() if rules.is_file() else ""
+        return (None, errors) if errors else ({"dir": root, "rows": [], "rules": text, "overrides": overrides}, [])
+    rows = []
     parsed = table_rows(table.read_text(encoding="utf-8"))
     if not parsed:
         errors.append(f"{table}: no rows in a | Mode | Use when | Not when | table")
@@ -249,9 +278,8 @@ def read_extension(entry: dict) -> tuple[dict | None, list[str]]:
     for path in sorted((root / "modes").glob("*.md")):
         if path.stem not in listed:
             errors.append(f"{path}: not listed in {table}")
-    rules = root / "rules.md"
     text = rules.read_text(encoding="utf-8").strip() if rules.is_file() else ""
-    return (None, errors) if errors else ({"dir": root, "rows": rows, "rules": text}, [])
+    return (None, errors) if errors else ({"dir": root, "rows": rows, "rules": text, "overrides": overrides}, [])
 
 
 @functools.lru_cache(maxsize=None)
@@ -285,8 +313,10 @@ def is_active(entry: dict, cwd: Path) -> bool:
 
 
 def load_extensions(entries: list[dict]) -> tuple[list[dict], list[str]]:
-    """Read extensions in order; one that fails, or reuses a taken mode name, is dropped with its errors."""
+    """Read extensions in order; one that fails, reuses a taken mode name, or replaces a template another one
+    already replaces, is dropped with its errors."""
     owners = {name: SKILL_DIR / "modes" / f"{name}.md" for name in builtin_modes()}
+    replaced: dict[str, Path] = {}
     loaded, errors = [], []
     for entry in entries:
         extension, problems = read_extension(entry)
@@ -295,10 +325,14 @@ def load_extensions(entries: list[dict]) -> tuple[list[dict], list[str]]:
                 if name in owners:
                     problems.append(f"{extension['dir'] / 'modes' / f'{name}.md'}: mode {name} "
                                     f"is already taken by {owners[name]}")
+            for name, path in extension["overrides"].items():
+                if name in replaced:
+                    problems.append(f"{path}: templates/{name} is already replaced by {replaced[name]}")
         if problems:
             errors += problems
             continue
         owners.update({name: extension["dir"] / "modes" / f"{name}.md" for name, *_ in extension["rows"]})
+        replaced.update(extension["overrides"])
         loaded.append(extension)
     return loaded, errors
 
@@ -337,16 +371,23 @@ def conduct_text(data: dict, cwd: Path) -> str:
 
 
 def modes_text(extensions: list[dict], cwd: Path) -> str:
-    lines = [f"jsmd mod and extension modes active in {cwd}:", "",
-             "| Mode | Use when | Not when | File |", "|---|---|---|---|"]
+    lines = []
+    if any(extension["rows"] for extension in extensions):
+        lines = [f"jsmd mod and extension modes active in {cwd}:", "",
+                 "| Mode | Use when | Not when | File |", "|---|---|---|---|"]
     for extension in extensions:
         for name, use, avoid in extension["rows"]:
             lines.append(f"| `{name}` | {use} | {avoid} | {extension['dir'] / 'modes' / f'{name}.md'} |")
+    overrides = [(name, path) for extension in extensions for name, path in sorted(extension["overrides"].items())]
+    if overrides:
+        lines += ["", f"jsmd templates replaced in {cwd}: fill the replacement instead of the skill's file; a field "
+                  "the mode's steps write or read keeps its name.", ""]
+        lines += [f"- templates/{name} → {path}" for name, path in overrides]
     for extension in extensions:
         if extension["rules"]:
             lines += ["", f"Rules from {extension['dir'] / 'rules.md'}, on top of the shared rules:",
                       "", extension["rules"]]
-    return "\n".join(lines)
+    return "\n".join(lines).strip("\n")
 
 
 def command_modes(path: Path, cwd: Path) -> int:

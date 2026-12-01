@@ -41,8 +41,13 @@ The hook prints nothing without settings and never fails a session.
 Workplace-specific modes and rules sit in folders outside this repo, listed under `extensions`. The router runs
 `config.py modes`, which prints the routing rows and `rules.md` of each extension active in the current directory.
 
-- **No overriding.** A mode name has one owner: `check` refuses a name already taken by a built-in or an earlier
-  extension. To adjust a built-in mode, an extension writes a rule in `rules.md`, and a shared rule wins over it.
+- **Modes are never overridden; document templates may be.** A mode name has one owner: `check` refuses a name
+  already taken by a built-in or an earlier extension. To adjust a built-in mode, an extension writes a rule in
+  `rules.md`, and a shared rule wins over it. A team's own format for a spec, ticket, ADR, handoff, PR body,
+  guide, or week plan goes in `overrides/`: those skeletons carry layout, not behaviour. The rest stay fixed,
+  because a script parses them (`todo.md`, `backlog.md`) or they hold a guard (the reviewer card's JSON, the brief
+  gatherer's limits, the investigator's lock). Each template has at most one replacement, so the result never
+  depends on load order.
 - **Scoped.** `only_in` keeps an extension's modes and rules out of unrelated projects. A linked worktree is
   matched as the same folder in its main checkout, since worktrees usually sit outside the repo's folder.
 - **Suggested, not started.** Extension modes often touch real systems, so the router never starts one unasked.

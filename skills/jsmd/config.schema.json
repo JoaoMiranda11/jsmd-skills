@@ -572,7 +572,7 @@
       "required": ["dir"],
       "properties": {
         "dir": {
-          "description": "Directory holding modes.md (the routing table), modes/<mode>.md, and optionally rules.md, templates/, scripts/. '~' is expanded.",
+          "description": "Directory holding modes.md (the routing table) and modes/<mode>.md, optionally rules.md, overrides/ (replacements for the skill's spec, ticket, adr, handoff, pr, guide, and week templates), templates/, scripts/. modes.md may be left out when the folder only adds rules or overrides. '~' is expanded.",
           "type": "string",
           "minLength": 1
         },
