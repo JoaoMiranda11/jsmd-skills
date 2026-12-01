@@ -404,12 +404,17 @@
           "minLength": 1
         },
         "open": {
-          "description": "Command that opens a session and returns at once. Fields: {name}, {dir}, {model}, {effort}, {brief}. Default: a Claude Code background session (claude --bg).",
+          "description": "Command that opens a session in its own worktree and returns at once. Fields: {name}, {dir}, {worktree}, {model}, {effort}, {brief} (path), {prompt}; each is filled already single-quoted, so the template must not quote them. Default: a Claude Code background session in its own worktree (claude --bg -w).",
           "type": "string",
           "minLength": 1
         },
         "send": {
-          "description": "Command that sends a message to a session. Fields: {name}, {file}. Default: the SendMessage tool.",
+          "description": "Command that sends a message to a session. Fields: {name}, {file}, filled single-quoted. Default: the SendMessage tool with notify_when_idle.",
+          "type": "string",
+          "minLength": 1
+        },
+        "reply": {
+          "description": "How a session sends its report to the lead, written into each brief. Field: {lead}, the lead's address. Default: the SendMessage tool to the lead session's name.",
           "type": "string",
           "minLength": 1
         },
@@ -420,6 +425,10 @@
         },
         "nudges": {
           "description": "Nudges to a silent session before escalating to the user. Default: 2.",
+          "type": "integer"
+        },
+        "check": {
+          "description": "Minutes between the lead's check-ins, when each session with no report since the last one gets a nudge. Default: 60.",
           "type": "integer"
         }
       }
