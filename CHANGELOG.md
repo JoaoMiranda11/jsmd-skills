@@ -71,6 +71,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   the current `file:line`; findings, security-review ones included, are numbered in the first report. A check of
   the level is reported as skipped only with what was tried to run it, asking before anything that downloads or
   installs.
+- `pr` checks the branch against its base before writing: unpushed or diverged commits, conflicts, files the
+  base changed too, and sequence-numbered files (such as migrations) that collide with or sit below the base's.
 
 ### Fixed
 
