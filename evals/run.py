@@ -18,7 +18,7 @@ so runs with different tags can go in parallel, and judge and report read the sa
 to test routing against them.
 
 Case fields beyond prompt/expect/setup (see evals/README.md): `fixture` names a setup below, `context` and `append`
-are text sent before and after the prompt to both arms, `followups` are later user turns sent with --resume.
+are text sent before and after the prompt to both arms (a fixture may fill a mark such as `<older sha>` in them), `followups` are later user turns sent with --resume.
 Needs `claude` and `git` on PATH. Costs real tokens: one full run is about 100 sessions plus 50 judge calls.
 """
 from __future__ import annotations
@@ -478,6 +478,35 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
                              "standard": {"model": "model-a", "effort": "medium"},
                              "critical": {"model": "model-large", "effort": "high",
                                           "notes": ["turn on the harness's deep-review flag"]}}
+    elif name == "agents-retry":
+        write(repo / "AGENTS.md", "# Agents\n\nGateway calls are retried up to 5 times before checkout fails.\n")
+        sh("git add AGENTS.md && git commit -qm 'Add agent notes'", repo)
+    elif name == "stale-note":
+        older = sh("git log --format=%h --grep='Initial order service' origin/main", repo).strip()
+        (case_dir / "subs.json").write_text(json.dumps({"<older sha>": older}))
+    elif name == "agents-rules":
+        sh("git checkout -q main", repo)
+        write(repo / "app/db.py", """
+            import sqlite3
+
+
+            def query(sql, params=()):
+                with sqlite3.connect("shop.db") as conn:
+                    return conn.execute(sql, params).fetchall()
+            """)
+        write(repo / ".agents/rules/db.md", "# Database\n\nQueries go through `app.db.query(sql, params)`. Never "
+                                            "call `execute` on a connection outside `app/db.py`.\n")
+        sh("git add app/db.py .agents && git commit -qm 'Route queries through app.db' && git push -q origin main "
+           "&& git checkout -q feature/order-notes", repo)
+        write(repo / "app/report.py", """
+            import sqlite3
+
+
+            def orders_of(customer):
+                conn = sqlite3.connect("shop.db")
+                return conn.execute("SELECT id, total FROM orders WHERE customer = ?", (customer,)).fetchall()
+            """)
+        sh("git add app/report.py && git commit -qm 'Add orders report'", repo)
     else:
         raise SystemExit(f"unknown fixture: {name}")
     return extra, env
@@ -489,7 +518,11 @@ def prompt_of(case: dict, case_dir: Path, cfg: Path, today: date) -> str:
         out = json.loads(sh(f"{sys.executable} {SCRIPTS / 'estimate.py'} {today.isoformat()} --config {cfg}", case_dir))
         safe = date.fromisoformat(out["deployed"]["p85_date"])
         text = re.sub(r"the \d+(st|nd|rd|th)", f"on {(safe - timedelta(days=3)).isoformat()}", text)
-    return "\n\n".join(p for p in (case.get("context"), text + (" " + case["append"] if case.get("append") else "")) if p)
+    text = "\n\n".join(p for p in (case.get("context"), text + (" " + case["append"] if case.get("append") else "")) if p)
+    subs = case_dir / "subs.json"
+    for mark, value in (json.loads(subs.read_text()) if subs.exists() else {}).items():
+        text = text.replace(mark, value)
+    return text
 
 
 def load_cases() -> list[dict]:

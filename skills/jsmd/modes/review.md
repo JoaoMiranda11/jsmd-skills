@@ -48,6 +48,8 @@ Criticality is medium or high.
      target as `working tree, not pinned`.
 2. Collect what the chosen level needs: standards (AGENTS.md, CLAUDE.md, lint config, contributing docs, review-criteria files such as `REVIEW.md`), the
    spec's criteria, and from level 3, callers and tests.
+   - Read the rule files written for other agents too (`.agents/`, `.cursor/rules/`, `.github/copilot-instructions.md`,
+     `GEMINI.md`): a team's rules may live only there, where this harness does not load them.
 3. Keep Standards findings (a documented rule broken, with its location) apart from Spec findings (a criterion
    missing or wrong, or work nobody asked for).
    - With a spec or ticket, map each changed file to the criterion it serves, or to direct support of one (its

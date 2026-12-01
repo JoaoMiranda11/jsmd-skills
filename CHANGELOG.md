@@ -75,13 +75,18 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   changed too, and sequence-numbered files (such as migrations) that collide with or sit below the base's. It also
   looks for other open PRs for the same item (by id and by files, bots' PRs included) and compares them against the
   item's criteria; `brief` lists an open PR the item does not link under Conflicts.
-- `review` maps each changed file to the criterion it serves or supports; a file with neither is reported as
-  work nobody asked for.
+- `review` maps each changed file to the criterion it serves or supports; a file with neither is reported as work
+  nobody asked for. It also reads the rule files written for other agents (`.agents/`, `.cursor/rules/`,
+  `.github/copilot-instructions.md`, `GEMINI.md`) as standards.
 - `brief` takes a screenshot of the item: it transcribes the ask, decisions, and people verbatim, cites the
   image, and marks unreadable text `[illegible]`. Its Ask line quotes the source.
 - `handoff` to a receiver that builds adds Scope: the ask quoted, each task tied to the part of the ask it
   serves, out of scope, checks as commands, and the report shape. A task that adds data or behaviour the ask does
   not name becomes a question instead.
+- Shared rule 1: a search across files cites each match with its own file.
+- Shared rule 3: fetch before reading a remote ref, and re-read a claim's files that changed since the sha it was
+  read at before repeating it.
+- Shared rule 12: a subagent's brief points to the project's rule files it must follow.
 
 ### Fixed
 
