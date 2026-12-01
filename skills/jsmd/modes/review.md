@@ -5,7 +5,8 @@ picks.
 
 ## 1. Pick the level
 
-If the user already gave one (`/jsmd review 4`), use it. Otherwise:
+If the user already gave one (`/jsmd review 4`), use it, and still rate Criticality from the changed file list
+(step 2), for the security-review rule. Otherwise:
 
 1. Read only the changed file list, the diff size, and the ticket or spec.
 2. Rate each axis low, medium, or high risk, with one line of evidence:
@@ -31,9 +32,10 @@ If the user already gave one (`/jsmd review 4`), use it. Otherwise:
    | 2 Light | Documented standards; run the tests the diff touches |
    | 3 Standard | Read at the pinned sha with callers and tests; boundary questions; a failure scenario per finding |
    | 4 Strict | Runs twice, out of order, concurrently; duplicated rules in other layers or repos; cost and performance of the changed paths; a rollback step that works |
-   | 5 Maximum | A second reviewer with fresh context (another agent or model) told to break it; full suite and benchmarks; security pass on sensitive paths; re-review after fixes |
+   | 5 Maximum | A second reviewer with fresh context (another agent or model) told to break it; full suite and benchmarks; re-review after fixes |
 
-Each level includes everything above it.
+Each level includes everything above it. The security-review step runs at levels 4 and 5, and at any level when
+Criticality is medium or high.
 
 ## 2. Review
 
@@ -49,8 +51,26 @@ Each level includes everything above it.
 4. Boundary questions (level 3+): casing, null versus absent, unknown fields dropped silently, wrapped errors
    changing the status code, types written by hand on the other side.
 5. Keep a candidate only if you can write its failure scenario: starting state or input → action → wrong result.
-6. Report: the level and the axis ratings, the pinned sha, then findings by severity as `file:line` · defect in one
-   sentence · scenario. If you wrote the diff, say so.
+6. Run security-review when the rule under the level table calls for it.
+7. Report: the level and the axis ratings, the pinned sha, then findings by severity as `file:line` · defect in one
+   sentence · scenario. If you wrote the diff, say so. Then the security-review result.
+
+## security-review
+
+Also runs alone as `/jsmd review security`: skip `## 1`, pin the target as `## 2` step 1 says, run the steps
+below, and report the pinned sha and their result.
+
+1. Read `templates/security-review.md`. Pick its sections from the "The diff touches" table, by changed file.
+   Never walk the whole list for every diff.
+2. For each item of those sections, find the diff lines it covers and check them at the pinned target (the
+   working tree when it is not pinned). Follow the value: where it enters, where it is checked, where it is used.
+3. An item becomes a finding only when a changed line falls in it, with the failure scenario `## 2` step 5 asks
+   for. Something wrong that the diff did not touch goes under "outside the diff".
+4. Before reporting a weakness outside the diff, check it at the base branch's tip and drop it if it is fixed
+   there. A finding in the diff is judged at the pinned target only.
+5. Report one line per section checked: `<letter> <name>: <file:line of each finding | clear>`, then the sections
+   skipped and why, then each changed file that no row of the table covers. "Clear" means the items were
+   checked, not that the section looked fine.
 
 ## Re-review
 

@@ -158,7 +158,8 @@ my-extension/
   modes.md         | Mode | Use when | Not when | — one row per mode, same as the router's table
   modes/<mode>.md  one file per mode, in the same shape as the built-in ones
   rules.md         optional: extra rules; they add to the shared rules, never loosen them
-  overrides/       optional: your own spec.md, ticket.md, adr.md, handoff.md, pr.md, guide.md, or week.md
+  overrides/       optional: your own spec.md, ticket.md, adr.md, handoff.md, pr.md, guide.md, week.md, or
+                   security-review.md
   templates/       optional: templates for this folder's own modes
   scripts/         optional
 ```
@@ -167,7 +168,7 @@ my-extension/
 
 A file in `overrides/` replaces the skill's template of the same name wherever the extension is active, so
 `tickets` writes your team's layout. Keep the names of the fields a mode writes or reads, such as a ticket's
-`Status` and blockers. Only those seven document skeletons can be replaced: scripts read the others (`todo.md`,
+`Status` and blockers. Only those eight document skeletons can be replaced: scripts read the others (`todo.md`,
 `backlog.md`) or they carry a guard (the reviewer card, the brief gatherer, the investigator agent). One
 extension or mod at a time may replace each.
 

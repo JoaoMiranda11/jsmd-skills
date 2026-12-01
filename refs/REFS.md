@@ -52,6 +52,9 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | multi-agent-shogun | MIT | lead (the user's asks kept in one place) | [survey](research/manager-orchestrators.md) |
 | autogen (Magentic-One) | MIT (code) | lead (a repeated blocker escalates) | [survey](research/manager-orchestrators.md) |
 | Tmux-Orchestrator | no licence file (idea only) | lead (one-line status shape) | [survey](research/manager-orchestrators.md) |
+| OWASP API Security Top 10 (2023), PCI DSS v4.0 | standards, cited by id only | review (tags in the security-review checklist) | none |
 
 The `guide`, `investigate` and `review` modes also draw on two long onboarding guides for production systems
 from the author's work. They are private, so only general lessons were kept, with no system-specific detail.
+The security-review checklist generalises lessons from security reviews and incidents in the same work, in the
+same way.
