@@ -1,11 +1,11 @@
 # Rebuilds jsmd.docs.joaosm.dev when a file its build check reads changes on main.
-# The build fails, and blocks the deploy, when the site's chain, mode table or examples differ from this repo.
+# The build fails, and blocks the deploy, when the site's chain, mode table, examples or versions differ from this repo.
 # Widen `paths` if that check starts reading other files.
 name: rebuild-docs
 on:
   push:
     branches: [main]
-    paths: ['skills/jsmd/SKILL.md', 'README.md']
+    paths: ['skills/jsmd/SKILL.md', 'README.md', 'CHANGELOG.md']
 permissions: {}
 jobs:
   rebuild:

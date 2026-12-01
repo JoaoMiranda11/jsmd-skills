@@ -46,4 +46,4 @@ missing sections were offered.
 - Code beats docs (shared rule 2): when the doc and the deployed code disagree, the edit follows the code, and the
   report says both.
 
-Next: usually none. On Fridays, `routine end` offers this mode.
+Next: none.

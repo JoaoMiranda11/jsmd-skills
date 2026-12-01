@@ -22,6 +22,11 @@ Commands:
                        the same for a name chosen elsewhere: base and worktree path for NAME
   session [--json]     print the always-on reply settings for a session-start hook; prints
                        nothing when the file is missing, and never fails the session
+  backlog [--cwd DIR]  print, as JSON, where the repo's backlog files are: the backlog section with
+                       every matching override merged in, defaults filled; each file's path and
+                       state (missing, ours, other), and whether git ignores it; the exclude
+                       file that keeps paths out of git for this clone only. In a linked
+                       worktree the paths are the main checkout's, so every agent shares one set
   modes [--cwd DIR]    print the extension modes and rules, and the conduct settings, active in DIR
                        (default: the current directory); skips a broken extension with a one-line
                        warning, never fails
@@ -52,6 +57,9 @@ SUPPORTED = {
 SCHEMA_URL = ("https://raw.githubusercontent.com/JoaoMiranda11/jsmd-skills/main/skills/jsmd/"
               "config.schema.json")
 GIT_PARTS = ("base", "worktree", "branch", "commit")
+BACKLOG_PARTS = ("dir", "files", "track")
+BACKLOG_FILES = {"todo": "TODO.md", "support": "SUPPORT.md", "actions": "REQUIRE-ACTIONS.md", "ideas": "IDEAS.md"}
+BACKLOG_MARKER = "<!-- jsmd backlog:"
 DEFAULT_WORKTREE_DIR = "../{repo}-worktrees/{branch}"
 DEFAULT_SLUG_WORDS = 5
 BAD_REF = re.compile(r"\.\.|@\{|//|[\x00-\x20\x7f~^:?*\[\\]|^[-/.]|[/.]$|\.lock$|/\.")
@@ -415,13 +423,71 @@ def merge(base: dict, over: dict) -> dict:
     return merged
 
 
-def git_habits(git: dict, cwd: Path) -> dict:
-    """Return the git section's habits with every override active in cwd merged in, in order."""
-    habits = {key: git[key] for key in GIT_PARTS if key in git}
-    for override in git.get("overrides", []):
+def in_effect(section: dict, parts: tuple[str, ...], cwd: Path) -> dict:
+    """Return the section's parts with every override active in cwd merged in, in order."""
+    habits = {key: section[key] for key in parts if key in section}
+    for override in section.get("overrides", []):
         if is_active(override, cwd):
-            habits = merge(habits, {key: override[key] for key in GIT_PARTS if key in override})
+            habits = merge(habits, {key: override[key] for key in parts if key in override})
     return habits
+
+
+def git_habits(git: dict, cwd: Path) -> dict:
+    return in_effect(git, GIT_PARTS, cwd)
+
+
+def main_checkout(cwd: Path) -> tuple[Path, Path] | None:
+    """The main checkout's root and the shared git dir, also from inside a linked worktree; None outside a repo."""
+    try:
+        result = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--path-format=absolute", "--show-toplevel",
+                                 "--git-common-dir"], capture_output=True, encoding="utf-8", timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    lines = result.stdout.splitlines()
+    if result.returncode != 0 or len(lines) != 2:
+        return None
+    top, common = Path(lines[0]).resolve(), Path(lines[1]).resolve()
+    return (common.parent if common.name == ".git" else top), common
+
+
+def file_state(path: Path) -> str:
+    if not path.exists():
+        return "missing"
+    if not path.is_file():
+        return "other"
+    with path.open(encoding="utf-8", errors="replace") as handle:
+        return "ours" if handle.readline().startswith(BACKLOG_MARKER) else "other"
+
+
+def is_ignored(root: Path, path: Path) -> bool | None:
+    try:
+        result = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--no-index", str(path)],
+                                capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return {0: True, 1: False}.get(result.returncode)
+
+
+def command_backlog(section: dict | None, cwd: Path) -> int:
+    found = main_checkout(cwd)
+    if found is None:
+        print(f"{cwd}: not inside a git repo", file=sys.stderr)
+        return 1
+    root, common = found
+    habits = in_effect(section or {}, BACKLOG_PARTS, cwd)
+    folder = (root / habits.get("dir", ".jsmd")).resolve()
+    names = {**BACKLOG_FILES, **habits.get("files", {})}
+    print(json.dumps({
+        "configured": section is not None,
+        "root": str(root),
+        "dir": str(folder),
+        "track": habits.get("track"),
+        "exclude": str(common / "info" / "exclude"),
+        "files": {kind: {"path": str(folder / name), "state": file_state(folder / name),
+                         "ignored": is_ignored(root, folder / name)}
+                  for kind, name in names.items()},
+    }, indent=2, ensure_ascii=False))
+    return 0
 
 
 def slugify(title: str, words: int) -> str:
@@ -515,6 +581,9 @@ def main(argv: list[str] | None = None) -> int:
     session = commands.add_parser("session", help="print always-on settings for a session start")
     session.add_argument("--json", action="store_true",
                          help="wrap the text as hookSpecificOutput.additionalContext")
+    backlog = commands.add_parser("backlog", help="print where the repo's backlog files are, and their state")
+    backlog.add_argument("--cwd", type=Path, default=Path.cwd(),
+                         help="directory inside the repo (default: current)")
     modes = commands.add_parser("modes", help="print the extension modes and rules active here")
     modes.add_argument("--cwd", type=Path, default=Path.cwd(),
                        help="directory to match against each extension's only_in (default: current)")
@@ -531,6 +600,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command in ("set", "unset"):
         return command_write(path, args.key, args.value if args.command == "set" else None)
     data, errors = load(path)
+    if args.command == "backlog" and data is None and not errors:
+        return command_backlog(None, args.cwd.expanduser())
     if data is None and not errors:
         print(f"{path}: no settings file", file=sys.stderr)
         return 1
@@ -544,6 +615,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"{path}: valid")
         return 0
+    if args.command == "backlog":
+        return command_backlog(data.get("backlog"), args.cwd.expanduser())
     if args.command in ("git", "branch"):
         if "git" not in data:
             print("git: not set; run /jsmd config git", file=sys.stderr)

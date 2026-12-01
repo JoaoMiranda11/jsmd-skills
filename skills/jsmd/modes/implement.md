@@ -44,16 +44,20 @@ plan.
    - A convention written in the repo wins over the settings; say which one you followed.
 7. For a single ticket:
    - Claim the ticket: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
+     When the repo has a backlog, also write `taken: <branch>` on the ticket's backlog line.
    - Test-first at the agreed seams: write one failing test, make it pass, then move to the next.
    - Run typecheck and lint.
    - Run the full relevant suite once at the end.
    - Run `review` at the class's level on the diff.
    - Commit after review.
+   - When a step needs something only the user can do and the repo has a backlog (`scripts/config.py backlog`
+     shows a file as `ours`), record it with the `need` steps of `modes/backlog.md`.
 8. For `implement graph`:
    - Compute the frontier from the blocking edges: tickets whose blockers are all merged.
    - Classify each frontier ticket (step 1). Ask once for the whole frontier, one line per ticket with its class
      and the recommended model and effort (step 2). Start each worker with the answer when the harness allows it.
    - Run one worker per frontier ticket in its own git worktree, at the path `config.py branch` prints.
+     Claim each ticket as in step 7 before its worker starts.
      With `worktree_use: never`, ask before creating any worktree, or run the tickets one at a time.
    - Pass pointers to the worker: spec path, ticket path, notes. Do not paste summaries.
    - Each worker merges the integration branch tip before reporting so the merge fast-forwards.
@@ -67,7 +71,6 @@ plan.
     - Never report done with a marker string.
 11. If a test is skipped inside a worktree, treat it as not run.
     - Examples: missing gitignored file, missing env var.
-12. For `critical`, offer `watch` once the change is deployed.
 
 ## Stop when
 
@@ -82,4 +85,4 @@ plan.
 - Env vars that make a test hit a real external service: override or disconnect them.
 - A class picked from the ticket's wording alone: read the files the change touches before rating Criticality.
 
-Next: `review`, then `pr`.
+Next: `review`, then `pr`; for `critical`, `watch` once the change is deployed.

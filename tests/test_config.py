@@ -227,7 +227,7 @@ GIT = {
     "branch": {"pattern": "{type}/{id}-{slug}", "types": {"feature": "feat", "bugfix": "fix"}, "slug_words": 3},
     "commit": {"style": "conventional", "id": "trailer"},
     "overrides": [
-        {"only_in": ["WORK"], "base": "develop", "branch": {"pattern": "{id}/{slug}"}, "commit": {"id": "summary"}},
+        {"only_in": ["WORK"], "base": "develop", "branch": {"pattern": "{id}/{slug}"}, "commit": {"id": "scope"}},
     ],
 }
 
@@ -245,7 +245,7 @@ def test_git_merges_the_overrides_active_in_the_directory(run_script, tmp_path):
     assert here["base"] == "develop"
     assert here["branch"] == {"pattern": "{id}/{slug}", "types": {"feature": "feat", "bugfix": "fix"},
                               "slug_words": 3}
-    assert here["commit"] == {"style": "conventional", "id": "summary"}
+    assert here["commit"] == {"style": "conventional", "id": "scope"}
     elsewhere = json.loads(run_script("config.py", "--file", path, "git", "--cwd", tmp_path).stdout)
     assert "base" not in elsewhere and elsewhere["branch"]["pattern"] == "{type}/{id}-{slug}"
     assert "overrides" not in elsewhere
@@ -391,3 +391,73 @@ def test_invalid_settings_say_conduct_was_not_loaded(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "reply": {"focus": "yes"}, "conduct": {"relayed": "mark"}})
     out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
     assert "no extension or conduct setting was loaded" in out and "to confirm" not in out
+
+
+def git_repo(tmp_path):
+    import subprocess
+    repo = tmp_path / "work" / "app"
+    repo.mkdir(parents=True)
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": "/usr/bin:/bin"}
+    for args in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "x"],
+                 ["worktree", "add", "-q", "-b", "feature", str(tmp_path / "wt")]):
+        subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
+    return repo
+
+
+def test_backlog_gives_the_defaults_without_settings(run_script, tmp_path):
+    repo = git_repo(tmp_path)
+    result = run_script("config.py", "--file", tmp_path / "none.json", "backlog", "--cwd", repo)
+    output = json.loads(result.stdout)
+    assert (result.returncode, output["configured"], output["track"]) == (0, False, None)
+    assert output["dir"] == str((repo / ".jsmd").resolve())
+    assert {kind: Path(f["path"]).name for kind, f in output["files"].items()} == config.BACKLOG_FILES
+    assert {f["state"] for f in output["files"].values()} == {"missing"}
+
+
+def test_backlog_merges_overrides_and_reads_each_file(run_script, tmp_path):
+    import subprocess
+    repo = git_repo(tmp_path)
+    (repo / "TODO.md").write_text("# Things someone else tracks\n", encoding="utf-8")
+    (repo / "IDEAS.md").write_text("<!-- jsmd backlog: ideas -->\n# Ideas\n", encoding="utf-8")
+    (repo / ".git" / "info" / "exclude").write_text("/IDEAS.md\n", encoding="utf-8")
+    path = write(tmp_path, {"version": 1, "backlog": {"track": "commit", "overrides": [
+        {"only_in": [str(repo)], "dir": ".", "track": "local", "files": {"actions": "HUMAN.md"}}]}})
+    output = json.loads(run_script("config.py", "--file", path, "backlog", "--cwd", tmp_path / "wt").stdout)
+    assert (output["configured"], output["track"], output["dir"]) == (True, "local", str(repo.resolve()))
+    files = output["files"]
+    assert files["todo"]["state"] == "other" and files["ideas"]["state"] == "ours"
+    assert files["actions"]["path"].endswith("/HUMAN.md") and files["actions"]["state"] == "missing"
+    assert (files["ideas"]["ignored"], files["todo"]["ignored"]) == (True, False)
+    assert output["exclude"] == str((repo / ".git" / "info" / "exclude").resolve())
+    other = tmp_path / "other"
+    other.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=other, check=True, capture_output=True)
+    elsewhere = json.loads(run_script("config.py", "--file", path, "backlog", "--cwd", other).stdout)
+    assert elsewhere["track"] == "commit" and elsewhere["dir"] == str((other / ".jsmd").resolve())
+
+
+def test_backlog_refuses_outside_a_repo(run_script, tmp_path):
+    result = run_script("config.py", "--file", tmp_path / "none.json", "backlog", "--cwd", tmp_path)
+    assert result.returncode == 1 and "not inside a git repo" in result.stderr
+
+
+@pytest.mark.parametrize(("backlog", "error"), [
+    ({"dir": "../shared"}, "/backlog/dir: does not match"),
+    ({"dir": "/abs"}, "/backlog/dir: does not match"),
+    ({"dir": "~/x"}, "/backlog/dir: does not match"),
+    ({"files": {"todo": "docs/TODO.md"}}, "/backlog/files/todo: does not match"),
+    ({"track": "push"}, "/backlog/track: must be one of"),
+    ({"overrides": [{"dir": "x"}]}, "/backlog/overrides/0: missing only_in"),
+])
+def test_backlog_settings_refuse_paths_outside_the_repo(run_script, tmp_path, backlog, error):
+    result = run_script("config.py", "--file", write(tmp_path, {"version": 1, "backlog": backlog}), "check")
+    assert result.returncode == 1
+    assert error in result.stderr
+
+
+def test_backlog_calls_a_folder_with_a_file_name_other(run_script, tmp_path):
+    repo = git_repo(tmp_path)
+    (repo / ".jsmd" / "TODO.md").mkdir(parents=True)
+    output = json.loads(run_script("config.py", "--file", tmp_path / "none.json", "backlog", "--cwd", repo).stdout)
+    assert output["files"]["todo"]["state"] == "other"

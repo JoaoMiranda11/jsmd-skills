@@ -45,6 +45,8 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | knowledge-work-plugins (`productivity` only) | Apache-2.0 | routine (waiting since, stale triage) | [note](notes/knowledge-work-plugins.md) |
 | super-productivity | MIT | routine (tracker keeps status; the personal list only orders) | no note: one idea |
 | git-standup | MIT | routine `end` (commits of the day across repos) | no note: one idea |
+| Backlog.md | MIT | backlog (drafts kept apart from tasks agents take) | no note: one idea |
+| tasks.md | MIT | backlog (done items deleted; a task blocked on the user's approval) | no note: one idea |
 
 The `guide`, `investigate` and `review` modes also draw on two long onboarding guides for production systems
 from the author's work. They are private, so only general lessons were kept, with no system-specific detail.

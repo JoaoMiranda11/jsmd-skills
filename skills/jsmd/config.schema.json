@@ -387,9 +387,58 @@
           }
         }
       }
+    },
+    "backlog": {
+      "description": "Where `/jsmd backlog` keeps a repo's task files: what agents can pick up, tracker work, what only the user can do, and unrefined ideas. Set with `/jsmd config backlog`. A location the repo's AGENTS.md names wins over these. `config.py backlog` prints the paths in effect.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dir": {"$ref": "#/$defs/backlog_dir"},
+        "files": {"$ref": "#/$defs/backlog_files"},
+        "track": {"$ref": "#/$defs/backlog_track"},
+        "overrides": {
+          "description": "Settings that apply only under some directories, merged over the ones above in order; a later match wins.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["only_in"],
+            "properties": {
+              "only_in": {
+                "description": "Path prefixes where this override applies. '~' is expanded.",
+                "type": "array",
+                "items": {"type": "string", "minLength": 1}
+              },
+              "dir": {"$ref": "#/$defs/backlog_dir"},
+              "files": {"$ref": "#/$defs/backlog_files"},
+              "track": {"$ref": "#/$defs/backlog_track"}
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {
+    "backlog_dir": {
+      "description": "Folder for the files, relative to the repo root; '.' is the root itself. Absent: .jsmd.",
+      "type": "string",
+      "pattern": "^(?![/~])(?!(.*/)?\\.\\.(/|$)).+$"
+    },
+    "backlog_files": {
+      "description": "File names inside the folder. Absent: TODO.md, SUPPORT.md, REQUIRE-ACTIONS.md, IDEAS.md.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "todo": {"description": "Refined project work an agent can pick up: features from the repo's specs.", "type": "string", "pattern": "^[^/]+\\.md$"},
+        "support": {"description": "Refined work that comes from a tracker (support, bugs, requests); the tracker owns its status.", "type": "string", "pattern": "^[^/]+\\.md$"},
+        "actions": {"description": "Actions only the user can do, each naming what it unblocks.", "type": "string", "pattern": "^[^/]+\\.md$"},
+        "ideas": {"description": "Unrefined ideas no agent picks up.", "type": "string", "pattern": "^[^/]+\\.md$"}
+      }
+    },
+    "backlog_track": {
+      "description": "commit: the files are versioned with the repo. local: the folder is listed in .git/info/exclude, so it stays out of commits without touching .gitignore. Absent: `/jsmd backlog` asks the first time it creates the files.",
+      "enum": ["commit", "local"]
+    },
     "run": {
       "type": "object",
       "additionalProperties": false,
@@ -450,8 +499,8 @@
           "enum": ["conventional", "plain"]
         },
         "id": {
-          "description": "Where the ticket id goes: summary (at its start, or after the conventional prefix), trailer (a 'Refs: <id>' line), or none.",
-          "enum": ["summary", "trailer", "none"]
+          "description": "Where the ticket id goes: scope ('fix(ABC-12): summary'; with plain style it acts as summary), summary ('fix: ABC-12 summary', or 'ABC-12 Summary' in plain style), trailer (a 'Refs: <id>' line), or none.",
+          "enum": ["scope", "summary", "trailer", "none"]
         },
         "language": {
           "description": "Language of commit messages, as a BCP 47 tag. Absent: the language of the repo's recent commits.",

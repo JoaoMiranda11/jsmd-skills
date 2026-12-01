@@ -57,7 +57,6 @@ one colour per source.
 1. Run `watch.py status <slug>`. When rounds are still planned, ask before closing early.
 2. Run `watch.py close <slug>` and show `met`, the reason, and the colours in order.
 3. Cancel any round still scheduled for this slug.
-4. Offer a closing message through `comms`: change, rounds, result, anything still open.
 
 ## Stop when
 
@@ -73,4 +72,4 @@ one colour per source.
   both the same way, and keep the window in `how`.
 - Rollback, flag changes, and deploys stay with the person the plan names, even when a tool could do them.
 
-Next: `validate` when the item has a requester; `retro` if the rollout went badly.
+Next: `validate` when the item has a requester; `retro` if the rollout went badly; `comms` for a closing message.

@@ -55,7 +55,6 @@ here.
 6. Write the end section: the clock, done with minutes, carry-over, blockers, and tomorrow's first action in one
    line.
 7. Offer a standup text to paste (yesterday, today, blockers) using only tracker ids and the user's own words.
-8. On the last working day of the week, offer `drift` in one line.
 
 ## Stop when
 
