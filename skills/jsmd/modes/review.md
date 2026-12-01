@@ -50,6 +50,8 @@ Criticality is medium or high.
    spec's criteria, and from level 3, callers and tests.
 3. Keep Standards findings (a documented rule broken, with its location) apart from Spec findings (a criterion
    missing or wrong, or work nobody asked for).
+   - With a spec or ticket, map each changed file to the criterion it serves, or to direct support of one (its
+     test, its doc). A file with neither is a Spec finding: work nobody asked for.
 4. Boundary questions (level 3+): casing, null versus absent, unknown fields dropped silently, wrapped errors
    changing the status code, types written by hand on the other side.
 5. Keep a candidate only if you can write its failure scenario: starting state or input → action → wrong result.
