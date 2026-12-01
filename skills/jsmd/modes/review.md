@@ -19,7 +19,8 @@ If the user already gave one (`/jsmd review 4`), use it. Otherwise:
    | Cost | Does it add running cost or slow anything down? | Hot path, new paid calls, N+1 queries, larger payloads |
 
 3. Recommend exactly the level this rule gives: all low → 1; any medium → 3; any high → 4; two or more high → 5.
-   A reason to go higher or lower is one line under the table, for the user to weigh. Doubtful relevance also goes
+   Never adjust the recommendation yourself: a reason to go higher or lower is a separate line under the table,
+   for the user to weigh. Doubtful relevance also goes
    at the top of the report as a question: should this ship at all?
 4. Show this table with the recommended level marked and the axis ratings above it, and end the reply there. The
    review starts once the user picks.

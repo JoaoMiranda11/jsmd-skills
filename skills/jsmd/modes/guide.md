@@ -7,7 +7,8 @@ Produce an onboarding guide for a codebase, from zero to first PR, anchored to a
    - Use the production ref, not the working tree, for code claims.
 2. Build the module/package map from the repository tree, not from docs. Order it by how much each module is
    referenced, starting from the entry points, not alphabetically.
-3. Open `templates/guide.md` and fill the header.
+3. Copy `templates/guide.md` to the guide's location (see "Where artifacts live" in the router; the template
+   itself is never edited) and fill the header.
    - Write source ref and short sha per repo.
    - Write the date the guide was written.
    - State "paths relative to repo root".
@@ -50,3 +51,5 @@ Produce an onboarding guide for a codebase, from zero to first PR, anchored to a
 - Do not build the module map from documentation; use the tree.
 - Do not copy real data into examples.
 - Do not leave a callout type empty if the template asks for it.
+
+Next: none.

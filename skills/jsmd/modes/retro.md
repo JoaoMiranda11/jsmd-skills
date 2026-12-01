@@ -26,3 +26,5 @@ Produces a ranked list of fixes to the environment, not the code. Applies only t
 ## Stop when
 
 The user has chosen, and only the chosen fixes are applied.
+
+Next: `write`, when a chosen fix is text for a skill, AGENTS.md, or CLAUDE.md.

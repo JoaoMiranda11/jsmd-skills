@@ -185,7 +185,8 @@ def focus_rules() -> str:
     text = FOCUS_PATH.read_text(encoding="utf-8")
     sections = re.split(r"(?m)^(?=## )", text)
     kept = [s.strip() for s in sections if s.startswith(("## Steps", "## Pitfalls"))]
-    return "\n\n".join(kept)
+    text = "\n\n".join(kept)
+    return re.sub(r"\n+Next:.*$", "", text)  # the mode's Next line is for the router, not for every session
 
 
 def builtin_modes() -> set[str]:

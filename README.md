@@ -7,6 +7,10 @@ onboarding guides, incident investigation, and messages in your own voice for ea
 It works with any agent that reads [Agent Skills](https://agentskills.io) (`SKILL.md` folders), such as Claude Code
 and Codex.
 
+Nothing in it is tied to one company, tracker, chat tool, or language. You adapt it with your own
+[settings](#settings) and with [extensions](#extensions): folders of your own modes and rules, active everywhere or
+only in some projects.
+
 ## Install
 
 Copy or symlink `skills/jsmd` into your agent's skills directory:
@@ -151,10 +155,13 @@ outside this repo, listed under `extensions` in the settings:
 my-extension/
   modes.md         | Mode | Use when | Not when | — one row per mode, same as the router's table
   modes/<mode>.md  one file per mode, in the same shape as the built-in ones
-  rules.md         optional: extra rules for every mode; they add to the shared rules, never loosen them
+  rules.md         optional: extra rules; they add to the shared rules, never loosen them
   templates/       optional
   scripts/         optional
 ```
+
+A rule in `rules.md` applies to every mode unless it names the ones it is for, such as "In `tickets` and `spec`:
+link every item to the team's board".
 
 `config.py check` refuses a mode name already taken by a built-in mode or another extension, and a row without
 its file. `config.py modes` prints what is active in the current directory; the router runs it first and only

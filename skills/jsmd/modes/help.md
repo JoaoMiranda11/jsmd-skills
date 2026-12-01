@@ -38,7 +38,8 @@ the requester confirms. Run as `/jsmd help <id or link>` or `/jsmd help queue`.
    Wait for the user to confirm the cause and pick the outcome. Write nothing for the requester before that.
 8. Reply through `comms`, to the requester's thread, with the outcome's content. `comms` checks circles, reviews,
    and delivers a draft.
-9. Run `scripts/todo.py wait <id> --by <requester>` and set the item's `next` to the outcome.
+9. Once the user says the reply went out, run `scripts/todo.py wait <id> --by <requester>` and set the item's
+   `next` to the outcome. A draft still unsent starts no wait.
 10. Close only when the requester confirms in the thread. Read the thread for it, then run `todo done <id>` and
     link the confirmation. Without it, leave the follow-up to `todo review`.
 

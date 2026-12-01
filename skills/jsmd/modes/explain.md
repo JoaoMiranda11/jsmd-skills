@@ -16,7 +16,7 @@ Produce a rewritten explanation of a message the user did not follow; shorter an
    - Present the conclusion after the premise.
    - Replace or define each jargon term and acronym.
    - Put one idea in each sentence.
-   - Add a concrete example when the idea is abstract.
+   - Add a concrete example when the idea is abstract, built only from facts already in the original (step 8).
 6. Preserve the original order of ideas unless the premise came after the conclusion.
 7. Remove only what is redundant or distracting.
    - Do not compress the explanation into fragments.
@@ -35,3 +35,5 @@ Produce a rewritten explanation of a message the user did not follow; shorter an
 - Do not turn "shorter" into telegram-style fragments.
 - Do not replace a known glossary term with a new coinage.
 - Do not answer a question the user did not ask.
+
+Next: none.
