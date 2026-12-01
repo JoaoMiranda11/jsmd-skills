@@ -6,6 +6,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+## 0.2.0 (2026-12-01)
+
+The `lead` mode and mods. `lead` runs the day's agent sessions for you: one session per task, relayed through
+one conversation. Mods are optional modes that ship with the skill and stay off until you name them; `taskdocs`
+is the first. Extensions and mods can also replace the skill's document templates. Now 33 modes.
+
 ### Added
 
 - `lead` mode: plans the day (and the week on its first working day), opens one agent session per task, then
