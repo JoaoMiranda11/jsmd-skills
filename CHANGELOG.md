@@ -14,6 +14,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `lead` settings: the name that calls the lead, the session name template, the commands that open, message,
   and list sessions (a Claude Code background session in its own worktree by default), how a session sends its
   report back, the nudges before escalating, and the minutes between check-ins.
+- Mods: optional modes shipped in `skills/jsmd/mods/`, in the shape of an extension, turned on by name under
+  `mods` in the settings, each with its own settings checked against its `settings.schema.json`.
+  `/jsmd config mods` lists and turns them on.
+- `taskdocs` mod: one folder per tracker item inside one per epic, with `scope.md`, an append-only `timeline.md`,
+  one `plan-vX.Y.Z.md` per plan version, `resume.md`, `evidence/`, and `drafts/`. Local by default. While it is
+  on, `grill`, `spec`, `implement`, `handoff`, `todo`, and `comms` also write to the item's folder.
 - Each version tag publishes a GitHub Release whose notes are that version's section of this file.
 
 ## 0.1.0 (2026-11-30)

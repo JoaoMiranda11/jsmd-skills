@@ -27,12 +27,14 @@ Commands:
                        state (missing, ours, other), and whether git ignores it; the exclude
                        file that keeps paths out of git for this clone only. In a linked
                        worktree the paths are the main checkout's, so every agent shares one set
-  modes [--cwd DIR]    print the extension modes and rules, and the conduct settings, active in DIR
-                       (default: the current directory); skips a broken extension with a one-line
-                       warning, never fails
+  modes [--cwd DIR]    print the mod and extension modes and rules, and the conduct settings, active
+                       in DIR (default: the current directory); skips a broken mod or extension with a
+                       one-line warning, never fails
 
-`check` also checks every extension: its modes.md routing table, one modes/<mode>.md per row, and
-no mode name taken by a built-in mode or another extension.
+A mod is an optional mode shipped in this skill's mods/ folder, in the same shape as an extension, and
+turned on by naming it under `mods` in the settings. `check` also checks every mod and extension: its
+modes.md routing table, one modes/<mode>.md per row, no mode name taken by a built-in mode or another
+mod or extension, and each mod's settings against its settings.schema.json.
 """
 
 import argparse
@@ -48,6 +50,7 @@ import unicodedata
 SKILL_DIR = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = SKILL_DIR / "config.schema.json"
 FOCUS_PATH = SKILL_DIR / "modes" / "focus.md"
+MODS_DIR = SKILL_DIR / "mods"
 MODE_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 SUPPORTED = {
     "$schema", "$id", "$defs", "$ref", "title", "description", "type", "properties", "required",
@@ -140,7 +143,26 @@ def load(path: Path) -> tuple[dict | None, list[str]]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         return None, [f"{path}: {error}"]
-    return data, validate(data, load_schema(), load_schema())
+    return data, problems(data)
+
+
+def problems(data) -> list[str]:
+    """Schema errors, then, when the shape is right, each mod's settings checked against its own schema."""
+    return validate(data, load_schema(), load_schema()) or mod_settings_errors(data)
+
+
+def mod_settings_errors(data: dict) -> list[str]:
+    """Check each named mod's settings against the settings.schema.json in its folder."""
+    errors = []
+    for name, entry in data.get("mods", {}).items():
+        schema_path = MODS_DIR / name / "settings.schema.json"
+        settings = entry.get("settings", {})
+        if schema_path.is_file():
+            schema = json.loads(schema_path.read_text(encoding="utf-8"))
+            errors += validate(settings, schema, schema, f"/mods/{name}/settings")
+        elif settings and (MODS_DIR / name).is_dir():
+            errors.append(f"/mods/{name}/settings: mod {name} takes no settings")
+    return errors
 
 
 def focus_rules() -> str:
@@ -153,6 +175,19 @@ def focus_rules() -> str:
 
 def builtin_modes() -> set[str]:
     return {mode.stem for mode in (SKILL_DIR / "modes").glob("*.md")}
+
+
+def mod_entries(data: dict) -> tuple[list[dict], list[str]]:
+    """Turn the `mods` section into extension entries; a name with no folder in mods/ is an error."""
+    entries, errors = [], []
+    for name, entry in data.get("mods", {}).items():
+        root = MODS_DIR / name
+        if not (root / "modes.md").is_file():
+            known = ", ".join(sorted(p.name for p in MODS_DIR.iterdir() if (p / "modes.md").is_file()))
+            errors.append(f"mods/{name}: no such mod (available: {known or 'none'})")
+            continue
+        entries.append({"dir": str(root), **({"only_in": entry["only_in"]} if "only_in" in entry else {})})
+    return entries, errors
 
 
 def table_rows(text: str) -> list[list[str]]:
@@ -286,14 +321,14 @@ def conduct_text(data: dict, cwd: Path) -> str:
 
 
 def modes_text(extensions: list[dict], cwd: Path) -> str:
-    lines = [f"jsmd extension modes active in {cwd}:", "",
+    lines = [f"jsmd mod and extension modes active in {cwd}:", "",
              "| Mode | Use when | Not when | File |", "|---|---|---|---|"]
     for extension in extensions:
         for name, use, avoid in extension["rows"]:
             lines.append(f"| `{name}` | {use} | {avoid} | {extension['dir'] / 'modes' / f'{name}.md'} |")
     for extension in extensions:
         if extension["rules"]:
-            lines += ["", f"Extension rules from {extension['dir'] / 'rules.md'}, on top of the shared rules:",
+            lines += ["", f"Rules from {extension['dir'] / 'rules.md'}, on top of the shared rules:",
                       "", extension["rules"]]
     return "\n".join(lines)
 
@@ -302,11 +337,13 @@ def command_modes(path: Path, cwd: Path) -> int:
     try:
         data, errors = load(path)
         if errors:
-            print(f"jsmd settings at {path} are invalid, so no extension or conduct setting was loaded. "
+            print(f"jsmd settings at {path} are invalid, so no mod, extension, or conduct setting was loaded. "
                   f"Run: python3 {Path(__file__)} check")
             return 0
-        entries = [e for e in (data or {}).get("extensions", []) if is_active(e, cwd)]
+        mods, mod_problems = mod_entries(data or {})
+        entries = [e for e in mods + (data or {}).get("extensions", []) if is_active(e, cwd)]
         loaded, problems = load_extensions(entries)
+        problems = mod_problems + problems
         for problem in problems:
             print(f"jsmd extension skipped: {problem}")
         parts = [modes_text(loaded, cwd)] if loaded else []
@@ -398,9 +435,9 @@ def command_write(path: Path, key: str, raw: str | None) -> int:
             print(f"{key}: not set", file=sys.stderr)
             return 1
         del parent[last]
-    problems = validate(data, load_schema(), load_schema())
-    if problems:
-        print("\n".join(problems), file=sys.stderr)
+    errors = problems(data)
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
         print(f"Nothing written to {path}.", file=sys.stderr)
         return 1
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -584,7 +621,7 @@ def main(argv: list[str] | None = None) -> int:
     backlog = commands.add_parser("backlog", help="print where the repo's backlog files are, and their state")
     backlog.add_argument("--cwd", type=Path, default=Path.cwd(),
                          help="directory inside the repo (default: current)")
-    modes = commands.add_parser("modes", help="print the extension modes and rules active here")
+    modes = commands.add_parser("modes", help="print the mod and extension modes and rules active here")
     modes.add_argument("--cwd", type=Path, default=Path.cwd(),
                        help="directory to match against each extension's only_in (default: current)")
     args = parser.parse_args(argv)
@@ -609,7 +646,8 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(errors), file=sys.stderr)
         return 1
     if args.command == "check":
-        _, problems = load_extensions(data.get("extensions", []))
+        mods, problems = mod_entries(data)
+        problems += load_extensions(mods + data.get("extensions", []))[1]
         if problems:
             print("\n".join(problems), file=sys.stderr)
             return 1

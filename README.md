@@ -53,6 +53,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `lead` | `lead` | the name that calls the lead, session names, the commands that open, message, and list sessions, how sessions report back, nudges before escalating, minutes between check-ins |
 | `backlog` | `backlog`, `implement`, `tickets` | where a repo's task files live (default `.jsmd/`), their names, whether they are committed; per-folder overrides |
 | `extensions` | the router | folders with your own modes and rules, active everywhere or only under `only_in` |
+| `mods` | the router | optional modes shipped in `skills/jsmd/mods/`, turned on by name, with their own settings |
 
 ```bash
 python3 ~/.claude/skills/jsmd/scripts/config.py check     # validate
@@ -158,6 +159,20 @@ my-extension/
 `config.py check` refuses a mode name already taken by a built-in mode or another extension, and a row without
 its file. `config.py modes` prints what is active in the current directory; the router runs it first and only
 suggests extension modes, never starts one unasked.
+
+## Mods
+
+Optional modes that ship with the skill but stay off until named under `mods` in the settings. Each sits in
+`skills/jsmd/mods/<name>/` in the same shape as an extension, plus `settings.schema.json` when it takes settings;
+`config.py check` validates them against it. `/jsmd config mods` lists them.
+
+| Mod | Mode | What it keeps |
+|---|---|---|
+| `taskdocs` | `/jsmd taskdocs` | One folder per tracker item inside one per epic: `scope.md`, `timeline.md` (append only), `plan-vX.Y.Z.md` (one file per version), `resume.md`, `evidence/`, `drafts/`. Local by default (`~/.local/share/jsmd/taskdocs`); while on, `grill`, `spec`, `implement`, `handoff`, `todo`, and `comms` also write to the item's folder |
+
+```json
+"mods": {"taskdocs": {"settings": {"dir": "~/notes/tasks"}}}
+```
 
 Extension modes are not in the skill's description, so a task phrased without `/jsmd` may never load the skill. A
 line in the work repo's AGENTS.md, such as "for releases, suggest `/jsmd deploy`", closes that gap.

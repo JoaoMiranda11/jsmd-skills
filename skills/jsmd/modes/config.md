@@ -48,20 +48,25 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - File names, only for a name that is taken or that the user dislikes.
    - `track`: `commit`, or `local` (recommended for repos shared with a team or holding tracker ids).
    - Scope: everywhere, or per folder through `overrides` with `only_in`, as for `git`.
-9. Show the change before writing.
+9. For `mods`, list each folder in `mods/` with the rows of its `modes.md`, and mark which are on.
+   - Turning one on writes `{}` for it; ask for its settings only when the user wants other values than the
+     defaults its `settings.schema.json` describes, one question at a time as in step 5.
+   - Scope: everywhere, or only under some folders with `only_in`, as for `git`.
+10. Show the change before writing.
    - Show only the changed section, before and after, as JSON.
    - Wait for the user's yes.
-10. Write the whole section in one call: `scripts/config.py set <section> '<json>'`; remove with `unset <key>`.
+11. Write the whole section in one call: `scripts/config.py set <section> '<json>'`; remove with `unset <key>`.
    - Never edit the file by hand: `set` validates the whole file and keeps the file as it was before that write
      as `config.json.bak`. One write per section keeps the user's previous section there.
    - A refused write prints the schema error: fix the value with the user, then retry.
-11. Verify.
+12. Verify.
     - Run `scripts/config.py check`.
     - For `git`, run `scripts/config.py git` and
       `scripts/config.py branch --type feature --id ABC-1 --title "Sample title"`, and show the branch and worktree
       path. Ask whether that is the name they expected.
     - For `conduct`, run `scripts/config.py modes` and show the lines it prints.
     - For `backlog`, run `scripts/config.py backlog` and show the four paths and their states.
+    - For `mods`, run `scripts/config.py modes` and show the rows it prints.
     - For `reply`, check `scripts/config.py session`; when it prints nothing for a section that is set, point to the
       session-start hook in the README.
 

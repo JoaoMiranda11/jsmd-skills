@@ -66,6 +66,9 @@
   "extensions": [
     {"dir": "~/code/work-jsmd", "only_in": ["~/code/work"]}
   ],
+  "mods": {
+    "taskdocs": {"only_in": ["~/code/work"], "settings": {"dir": "~/.local/share/jsmd/taskdocs"}}
+  },
   "routine": {
     "dir": "~/.local/share/jsmd/routine",
     "repos": ["~/code"],
