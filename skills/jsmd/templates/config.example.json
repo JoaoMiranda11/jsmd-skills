@@ -105,5 +105,11 @@
       {"only_in": ["~/code/work"], "track": "local"},
       {"only_in": ["~/code/side-project"], "dir": ".", "files": {"todo": "BACKLOG.md"}}
     ]
+  },
+  "artifacts": {
+    "overrides": [
+      {"only_in": ["~/code/work"], "track": "local", "specs": ".jsmd/specs", "adr": ".jsmd/adr",
+       "glossary": ".jsmd/GLOSSARY.md", "out_of_scope": ".jsmd/out-of-scope"}
+    ]
   }
 }

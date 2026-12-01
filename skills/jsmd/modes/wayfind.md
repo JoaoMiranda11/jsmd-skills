@@ -6,7 +6,7 @@ Produces a map of decisions for an effort too big for one session; never product
 
 1. Run an opening grill against the proposed effort to find fog.
    - If no fog emerges, stop and skip the map: route to `spec`.
-2. Choose a slug and map location. Default to `docs/specs/<slug>/map.md` or a tracker issue.
+2. Choose a slug and map location. Default to `<specs>/<slug>/map.md` (the router's Where artifacts live) or a tracker issue.
 3. Create the map with four sections:
    - `Destination`: one epic-sized outcome.
    - `Decided`: one line plus link per decision.

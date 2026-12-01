@@ -16,7 +16,7 @@ Produces one spec document using templates/spec.md that records decisions for a 
 4. If the work crosses services or front/back, plan a Contract section.
    - Fields, types, who produces and consumes, compatibility for old consumers.
    - Add a sequence diagram for each integration.
-5. Write the spec using templates/spec.md as the skeleton. Put it in the project's named spec location, default `docs/specs/<slug>/spec.md`.
+5. Write the spec using templates/spec.md as the skeleton. Put it at `<specs>/<slug>/spec.md`, with `<specs>` from the router's Where artifacts live.
 6. Use these sections:
    - Problem
    - Decisions, each with a link to its source

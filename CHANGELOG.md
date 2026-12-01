@@ -45,6 +45,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   task notifications, and leaves text written for others (drafts, commits, PR bodies, files) to its mode or repo.
   The README's hook command ends in `|| true`, so an older install that does not know `--event` never blocks
   a message.
+- `artifacts` settings: where the glossary, decision records, specs and tickets, and rejected ideas go, and
+  whether they are committed or kept local (listed in `.git/info/exclude`, in the main checkout), with
+  per-folder overrides. A location the repo's AGENTS.md or CLAUDE.md names still wins. `config.py artifacts`
+  prints the paths in effect, with no exclude pattern for a path the repo already commits; `/jsmd config artifacts`
+  sets them.
 
 ### Changed
 
