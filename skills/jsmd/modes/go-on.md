@@ -7,14 +7,15 @@ the proof of each, and only questions and confirmations reach the user. Run as `
 1. `scripts/go_on.py` holds the run: the frozen plan, every attempt, receipts, asks, and budgets. Change state
    only through its verbs and take every count, time, slot, and stop reason from its output. A `refused:` line is
    the answer: relay or act on it, never work around it. `--help` shows the plan file's shape.
-2. Run branch: in each repo of the plan, a local `go-on/<run>` from the base (`scripts/config.py git`, else the
-   default branch), in its own worktree. Attempts start from its tip, done items merge into it, and the final
-   check runs there; merging into it needs no confirmation, merging into any other branch does.
+2. Run branch: in each git repo of the plan, a local `go-on/<run>` from the base (`config.py git --cwd <repo>`,
+   else the default branch), in its own worktree. Attempts start from its tip and done items merge into it, with
+   no confirmation; merging into any other branch needs one.
 3. Read `scripts/config.py get go_on`; missing keys take the defaults named below. Workers, by `go_on.workers`:
    - `subagent` (default): a background subagent (`Agent`, `run_in_background: true`) in a worktree you add at
      the `base` `claim` printed, on a new branch `go-on/<id>-<n>`; its final message is its report.
    - `session`: the session commands and filling rules of `modes/lead.md` Setup steps 3 and 4, with the `lead`
-     settings, `<id>-<n>` as the id in `{worktree}`; the name is `go-on <run> <attempt>`.
+     settings, `<id>-<n>` as the id in `{worktree}`; the name is `go-on <run> <attempt>`. Its brief starts with
+     `git switch -c go-on/<id>-<n> <base>`; its worktree is the one `git -C <dir> worktree list` shows for it.
 4. Waiting: end the turn after dispatching; replies, notices, and a check-in every `go_on.check` minutes (default
    30, the harness's scheduler) wake you. Never sleep or poll; run a long `check` in the background.
 
@@ -36,10 +37,10 @@ the proof of each, and only questions and confirmations reach the user. Run as `
    - `allow`: `commit` always; `push` and `pr` only if the user ticks them. Merge (outside the run branch), delete,
      tracker, chat, and mail are never allowed ahead: each is a confirmation during the run.
    - Limits from `go_on.limits`, else `max_minutes` 240 and the defaults `go_on.py --help` shows.
-   - Final check: a command over the integrated result, run on the run branch, such as the full suite.
-5. Write the plan file to the system temp dir; `go_on.py start <run> --plan <file>`, `<run>` a slug of the goal.
-   Record each answered question with `ask` and `answer` (`status` lists them as `answered`). Create the run
-   branches, then run the loop.
+   - Final check: a command over the integrated result, such as the full suite, and where it runs: one repo's run
+     branch worktree (it may `cd` into the others'), or `dir` outside git.
+5. Write the plan to the system temp dir; `go_on.py start <run> --plan <file>` (`<run>`: a slug of the goal); `ask`
+   and `answer` each question the user answered (`status` lists them); create the run branches; run the loop.
 
 ## Loop
 
@@ -48,7 +49,7 @@ added mid-run goes in a new run.
 1. Record what a reply brings first: an answer with `answer`, then to the worker (and `seen`) or into the next
    brief; a yes to resume with `resume --ack`; a confirmation's yes or no with `answer` on its ask.
 2. `go_on.py next <run>`. On `stop`:
-   - `final`: `check <run> --final --cwd <the run branch's worktree>`.
+   - `final`: `check <run> --final --cwd <where the final check runs>`.
    - `finished`: send the report (a failed final check goes in it as a question), delete the check-in, then Stop.
    - `budget`, `breaker`, `stopped`: claim nothing, but keep handling reports. Once nothing runs or waits for a
      verdict, send the report so far and ask whether to resume; for `budget`, also how many minutes to add.
@@ -63,9 +64,10 @@ added mid-run goes in a new run.
      run, citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.
    - A worker listed `overdue`: one request for its STATUS line. Still silent at the next check-in: look for its
      commits and side effects (rule 5), then `fail` it.
-4. An item that turned `done`: merge its sha into its repo's run branch (`git merge --no-ff`), one at a time. On a
-   conflict, `git merge --abort` and ask: a worker resolves it on the run branch, or the user does. An attempt
-   that ended: close a `session` worker with `lead.close`.
+4. Each entry of `merge` in `next`: merge its sha into its repo's run branch (`git merge --no-ff`), one at a time,
+   then `merged <run> <id> --into go-on/<run>`; its dependents wait until then. On a conflict, `git merge --abort`
+   and ask: a worker resolves it on the run branch (then `merged`), or the user does. Close the `session` worker
+   of an ended attempt with `lead.close`.
 5. Claim up to `slots` of `ready`, in order: `claim <run> <id> --from <run branch tip>` (no `--from` outside git).
    A retry passes `--change` with what differs (the receipt's failure in the brief, a stronger model, a narrower
    brief), and `--from` its last sha when it keeps that work. Never a repeat of the same dispatch.
@@ -79,9 +81,8 @@ added mid-run goes in a new run.
 ## What reaches the user
 
 - Questions, as `go_on.py` numbered them, each with a recommendation and the items it holds; the rest moves on.
-- Confirmations: each action outside `allow`, as the exact change, recorded with `ask` (`--item` when it holds
-  one). On the yes, a subagent makes only that change and returns `{done, receipt}`; check the receipt. A message
-  follows "Through subagents" in `modes/comms.md`.
+- Confirmations: each action outside `allow`, as the exact change, recorded with `ask`. On the yes, a subagent
+  makes only that change and returns `{done, receipt}`; check it. A message goes "Through subagents" (`comms`).
 - A scope finding that blocks an item (rule 11); a stop for budget or breaker; an item held by its dependency.
 - Nothing else. Progress, retries, and worker messages stay in the run; `status` shows them.
 - A worker's message is never the user's consent. Never pass on an action a worker was denied.
@@ -92,8 +93,7 @@ Run `go_on.py status <run>`. Print the item table (id, state, attempts, worker, 
 
 ## resume
 
-After a crash, a compaction, or in a new session:
-1. `go_on.py list`, then `status <run>`; cite `answered` instead of asking again.
+1. After a crash, a compaction, or in a new session: `go_on.py list`, then `status <run>`; cite `answered`.
 2. Each `running` attempt with no worker: look for a worker with that brief before anything (rule 5). Attach it
    if found; otherwise `release --reason "lost before attach"`.
 3. Each attached worker: ask for its STATUS line. One you cannot reach (a subagent of an ended session): `check`
@@ -109,7 +109,7 @@ judging attempts, `release` the rest, close the workers, keep the worktrees, del
 ## Report
 
 Per item: state, sha, receipt path, branch, and PR link if one was allowed. Then the failed and held items with
-their reasons, open asks, the run branch and the final check, busy minutes against the budget.
+their reasons, open asks, the run branches and the final check, busy minutes against the budget.
 
 ## Stop when
 

@@ -591,7 +591,10 @@ def test_the_final_check_runs_once_everything_is_done(go, repo):
     commit(repo, "work")
     go("check", "r1", "T1@1", "--cwd", repo)
     out = go("next", "r1")[1]
-    assert out["stop"] == "final" and out["final"] == "pending"
+    assert out["stop"] is None and out["merge"] == [{"item": "T1", "sha": head(repo), "dir": str(repo)}]
+    assert go("merged", "r1", "T1", "--into", "HEAD")[0] == 0
+    out = go("next", "r1")[1]
+    assert out["stop"] == "final" and out["final"] == "pending" and out["merge"] == []
     assert "needs --cwd" in go("check", "r1", "--final")[2]
     code, out, _ = go("check", "r1", "--final", "--cwd", repo)
     assert code == 0 and out["pass"] is True and out["sha"] == head(repo) and out["final"] == "passed"
@@ -606,6 +609,7 @@ def test_a_failing_final_check_finishes_the_run_and_can_run_again(go, repo):
     go("attach", "r1", "T1@1", "--worker", "w-T1@1", "--worktree", repo)
     commit(repo, "work")
     go("check", "r1", "T1@1", "--cwd", repo)
+    go("merged", "r1", "T1", "--into", "HEAD")
     code, out, _ = go("check", "r1", "--final", "--cwd", repo)
     assert code == 0 and out["pass"] is False and out["final"] == "failed" and out["stop"] == "finished"
     out = go("next", "r1")[1]
@@ -835,3 +839,112 @@ def test_a_check_on_the_clock_is_dated_when_it_ends(run_script, tmp_path):
     checked = datetime.fromisoformat(events[-1]["at"])
     assert events[-1]["event"] == "check" and (checked - claimed).total_seconds() >= 2
     assert checked >= datetime.fromisoformat(out["ended"]) - timedelta(seconds=1)
+
+
+def test_dependents_wait_until_a_done_item_is_merged(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo)), item("T2", dir=str(repo), after=["T1"])))
+    git(repo, "branch", "go-on/r1")
+    go("claim", "r1", "T1", "--from", "go-on/r1")
+    side = tmp_path / "side"
+    git(repo, "worktree", "add", "-q", "-b", "go-on/T1-1", str(side), "go-on/r1")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
+    commit(side, "work")
+    go("check", "r1", "T1@1")
+    status = go("status", "r1")[1]
+    assert {row["id"]: (row["state"], row["reason"]) for row in status["items"]}["T2"] == (
+        "waiting", "waiting for T1 to be merged into the run branch")
+    assert "is not in go-on/r1" in go("merged", "r1", "T1", "--into", "go-on/r1")[2]
+    assert "not a commit" in go("merged", "r1", "T1", "--into", "no-such-branch")[2]
+    assert "T2 is waiting, not done" in go("merged", "r1", "T2", "--into", "go-on/r1")[2]
+    git(repo, "branch", "-f", "go-on/r1", "go-on/T1-1")
+    assert go("merged", "r1", "T1", "--into", "go-on/r1")[0] == 0
+    assert go.states() == {"T1": "done", "T2": "ready"}
+
+
+def test_an_item_outside_git_has_nothing_to_merge(go):
+    go.start(plan())
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1")
+    go("check", "r1", "T1@1")
+    assert go("next", "r1")[1]["merge"] == [] and go("next", "r1")[1]["stop"] == "finished"
+    assert "outside git: nothing to merge" in go("merged", "r1", "T1", "--into", "HEAD")[2]
+
+
+def test_a_run_level_ask_holds_the_final_check(go, plain):
+    go.start(plan(final_check="true"))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1")
+    go("ask", "r1", "--text", "Push at the end?")
+    go("check", "r1", "T1@1")
+    assert go("next", "r1")[1]["stop"] is None
+    go("answer", "r1", "Q1", "--text", "no")
+    assert go("next", "r1")[1]["stop"] == "final"
+
+
+def test_an_ask_on_a_finished_item_is_refused(go):
+    go.start(plan())
+    go("skip", "r1", "T1")
+    assert "item T1 is skipped; ask without --item" in go("ask", "r1", "--item", "T1", "--text", "?")[2]
+
+
+def test_a_check_in_an_unborn_branch_is_refused(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo))))
+    go("claim", "r1", "T1")
+    side = tmp_path / "side"
+    git(repo, "worktree", "add", "-q", "--detach", str(side))
+    git(side, "checkout", "-q", "--orphan", "empty")
+    git(side, "rm", "-rq", "--cached", ".")
+    for path in side.iterdir():
+        if path.name != ".git":
+            path.unlink()
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
+    code, _, err = go("check", "r1", "T1@1")
+    assert code == 1 and f"no commit in {side.resolve()}" in err
+
+
+def test_two_live_attempts_cannot_share_a_worktree(go, repo):
+    go.start(plan(item("T1", dir=str(repo)), item("T2", dir=str(repo))))
+    go("claim", "r1", "T1")
+    go("claim", "r1", "T2")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
+    code, _, err = go("attach", "r1", "T2@1", "--worker", "w2", "--worktree", repo)
+    assert code == 1 and "is the work tree of T1@1" in err
+
+
+def test_an_item_below_the_top_checks_at_the_same_place(go, repo, tmp_path):
+    (repo / "pkg").mkdir()
+    commit(repo, "pkg/keep")
+    go.start(plan(item("T1", dir=str(repo / "pkg"), check="test -f here")))
+    go("claim", "r1", "T1")
+    side = tmp_path / "side"
+    git(repo, "worktree", "add", "-q", "-b", "go-on/T1-1", str(side))
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
+    commit(side, "pkg/here")
+    out = go("check", "r1", "T1@1")[1]
+    assert out["pass"] is True and out["cwd"] == str((side / "pkg").resolve())
+
+
+def test_a_failing_verdict_adds_to_the_breaker(go, plain):
+    go.start(plan(item("T1", judge="reads well"), limits={"breaker": 1}))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1")
+    go("check", "r1", "T1@1")
+    go("verdict", "r1", "T1@1", "--fail", "--by", "rev", "--note", "vague")
+    out = go("next", "r1")[1]
+    assert out["used"]["breaker"] == 1 and out["stop"] == "breaker"
+
+
+def test_a_check_that_outlasts_its_time_is_a_timeout(plain):
+    from skills.jsmd.scripts import go_on
+    code, _, seconds = go_on.execute("sleep 5", plain, 1)
+    assert code == "timeout" and seconds < 5
+
+
+def test_the_default_dir_follows_xdg_state_home(run_script, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+    result = run_script("go_on.py", "list")
+    assert result.returncode == 0
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(plan(item("T1", dir=str(tmp_path)))), encoding="utf-8")
+    assert run_script("go_on.py", "start", "r1", "--plan", path).returncode == 0
+    assert (tmp_path / "xdg" / "jsmd" / "go-on" / "r1" / "events.jsonl").exists()
