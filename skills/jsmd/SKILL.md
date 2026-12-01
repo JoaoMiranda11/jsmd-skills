@@ -4,11 +4,12 @@ description: >-
   Use to review a diff or branch, investigate why something fails, quote docs or code to answer a question, write a PR
   description, or brief yourself on a ticket, whether or not the user names this skill; prefer it over a generic
   code-review skill, since it sizes review rigor to risk. Also load it to suggest the fitting mode for an idea to
-  think through, work to split, a message to write, a meeting transcript, the day's priorities, a task or idea to file
-  in the repo's backlog, or a delivered item to close. Load it yourself with no argument; a mode argument comes only
-  from the user typing /jsmd <mode>. Modes: grill, wayfind, spec, tickets, implement, review, pr, retro, handoff,
-  triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, lead, todo, backlog,
-  brief, minutes, watch, metrics, estimate, help, drift, validate, config.
+  think through, work to split, a list of tasks to work through without the user, a message to write, a meeting
+  transcript, the day's priorities, a task or idea to file in the repo's backlog, or a delivered item to close. Load
+  it yourself with no argument; a mode argument comes only from the user typing /jsmd <mode>. Modes: grill, wayfind,
+  spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, focus, comms, write, cite, memory,
+  quiet, guide, investigate, routine, lead, go-on, todo, backlog, brief, minutes, watch, metrics, estimate, help,
+  drift, validate, config.
 ---
 
 # jsmd
@@ -59,7 +60,8 @@ line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes
 | `guide` | Someone must learn a codebase from zero | A single question about it: `cite` |
 | `investigate` | Something fails and the cause is unknown | The cause is known: `implement` |
 | `routine` | Start or end the day (`start`, `end`) | Changing a team tracker's status. Running agent sessions for the day: `lead` |
-| `lead` | Run the day as the user's lead (`start`, `status`, `end`): plan, open one agent session per task, relay between the user and the sessions | Only planning the day: `routine` |
+| `lead` | Run the day as the user's lead (`start`, `status`, `end`): plan, open one agent session per task, relay between the user and the sessions | Only planning the day: `routine`. A fixed task list worked through without the user: `go-on` |
+| `go-on` | Work through a fixed list of tasks, each with a check, without the user: one worker per task, the user answering only questions and confirmations (`start`, `status`, `resume`, `stop`) | Tasks still undecided: `grill` or `tickets`. One ticket: `implement`. The day's sessions with the user: `lead` |
 | `brief` | Get up to speed on one task: its ask, state, decisions, open questions, and people | Questions about the code: `cite` or `investigate` |
 | `minutes` | Turn a meeting transcript into decisions, actions, and open questions with timestamps | Only an auto summary exists: ask for the transcript |
 | `watch` | A change just went live and must be watched in rounds against agreed thresholds | Something already fails: `investigate` |
@@ -137,6 +139,8 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 - `scripts/metrics.py`: the user's clock, time and tokens per item, and rework, read from session transcripts.
 - `scripts/estimate.py`: p50 and p85 dates for ready and in production, from a delivery history, in working days.
 - `scripts/drift.py`: which docs the commits that reached production touched, by each doc's Source of truth globs.
+- `scripts/go_on.py`: a `go-on` run's frozen plan, attempts, check receipts, asks, budgets, and breaker; no task
+  becomes done without a receipt from a check it ran.
 - `scripts/watch.py`: a rollout watch's plan, round colours from thresholds, the next round's time, and the close
   check.
 - `scripts/comms.py`: circles of places, the review sample, the decision log, and `guard`, a PreToolUse hook on

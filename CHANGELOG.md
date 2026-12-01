@@ -12,6 +12,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   (rated even when the user names the level), or alone as `/jsmd review security`. It checks only the sections of
   `templates/security-review.md` the changed files touch, reports one line per section, and names the changed
   files no section covers. An extension or mod can replace the checklist with its own from `overrides/`.
+- `go-on` mode: works through a fixed list of tasks without the user. Each task has a check command; one worker
+  per task runs in its own worktree, and a task is done only when `go_on.py` ran its check on the committed result
+  (a separate reviewer confirms what no command can show). The user confirms the plan, limits, and allowed
+  actions once, then gets only questions, batched while the other tasks keep moving, and confirmations for
+  actions outside what was allowed. Two attempts per task, a breaker after failures in a row, a time budget, and
+  `resume` after a crash or a new session.
+- `go_on` settings: what runs each task (a background subagent, or the `lead` session commands), minutes between
+  check-ins, and the limits proposed for a new run.
+- `implement` inside a `go-on` worker takes the class, model, and effort from the brief instead of asking.
 
 ## 0.2.0 (2026-12-01)
 

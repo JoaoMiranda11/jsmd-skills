@@ -1,0 +1,684 @@
+from datetime import datetime, timedelta, timezone
+import json
+import shlex
+import subprocess
+
+import pytest
+
+T0 = datetime(2026, 11, 30, 10, 0, tzinfo=timezone(timedelta(hours=-3)))
+PLACEHOLDER = "/work/repo"
+
+
+def item(iid, check="true", **extra):
+    return {"id": iid, "title": f"task {iid}", "dir": PLACEHOLDER, "check": check, **extra}
+
+
+def plan(*items, limits=None, **top):
+    return {"goal": "ship the thing", "items": list(items) or [item("T1")],
+            "limits": {"max_minutes": 240, **(limits or {})}, **top}
+
+
+@pytest.fixture
+def go(run_script, tmp_path):
+    def run(*args, m=0):
+        at = (T0 + timedelta(minutes=m)).isoformat()
+        result = run_script("go_on.py", "--dir", tmp_path / "state", "--now", at, *args)
+        return result.returncode, json.loads(result.stdout) if result.stdout.strip() else None, result.stderr
+
+    def start(the_plan, name="r1"):
+        plain = tmp_path / "plain"
+        plain.mkdir(exist_ok=True)
+        path = tmp_path / "plan.json"
+        path.write_text(json.dumps(the_plan).replace(json.dumps(PLACEHOLDER), json.dumps(str(plain))),
+                        encoding="utf-8")
+        return run("start", name, "--plan", path)
+
+    def states(name="r1", m=0):
+        return {row["id"]: row["state"] for row in run("status", name, m=m)[1]["items"]}
+
+    run.start, run.states = start, states
+    return run
+
+
+@pytest.fixture
+def plain(tmp_path):
+    path = tmp_path / "plain"
+    path.mkdir(exist_ok=True)
+    return path
+
+
+def git(path, *args):
+    return subprocess.run(["git", *args], cwd=path, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def make_repo(path):
+    path.mkdir()
+    git(path, "init", "-q")
+    git(path, "config", "user.email", "test@example.com")
+    git(path, "config", "user.name", "Test")
+    git(path, "config", "commit.gpgsign", "false")
+    commit(path, "ok")
+    return path
+
+
+def commit(repo, name):
+    (repo / name).write_text(f"{name}\n", encoding="utf-8")
+    git(repo, "add", name)
+    git(repo, "commit", "-q", "-m", name)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    return make_repo(tmp_path / "repo")
+
+
+def head(repo):
+    return git(repo, "rev-parse", "HEAD")
+
+
+def events_file(tmp_path, name="r1"):
+    return tmp_path / "state" / name / "events.jsonl"
+
+
+def test_help_explains_usage(run_script):
+    result = run_script("go_on.py", "--help")
+    assert result.returncode == 0 and "events.jsonl" in result.stdout and "verdict" in result.stdout
+    assert "release" in result.stdout and "seen" in result.stdout
+
+
+def test_start_writes_a_normalized_plan_and_prints_next(go, tmp_path):
+    code, out, _ = go.start(plan(item("T1"), item("T2", after=["T1"])))
+    assert code == 0 and out["ready"] == ["T1"] and out["slots"] == 2 and out["stop"] is None
+    assert out["dir"] == str(tmp_path / "state" / "r1")
+    saved = json.loads((tmp_path / "state" / "r1" / "plan.json").read_text(encoding="utf-8"))
+    assert saved["limits"] == {"max_minutes": 240, "parallel": 2, "attempts": 2, "attempt_minutes": 60, "breaker": 3}
+    assert saved["allow"] == ["commit"] and saved["items"][0]["after"] == [] and saved["final_check"] is None
+
+
+def test_start_refuses_a_bad_name_and_an_existing_run(go):
+    assert "run name" in go.start(plan(), name="Bad_Name")[2]
+    assert go.start(plan())[0] == 0
+    code, _, err = go.start(plan())
+    assert code == 1 and "already exists" in err
+
+
+@pytest.mark.parametrize(("the_plan", "error"), [
+    ({**plan(), "extra": 1}, "unknown top-level key(s): extra"),
+    ({**plan(), "goal": ""}, "goal: required"),
+    ({k: v for k, v in plan().items() if k != "goal"}, "goal: required"),
+    ({**plan(), "items": []}, "items: at least one"),
+    ({k: v for k, v in plan().items() if k != "items"}, "items: at least one"),
+    (plan(item("T1", owner="x")), "item T1: unknown key(s): owner"),
+    (plan(item("a b")), "id must match"),
+    (plan(item("final")), "'final' is reserved"),
+    (plan(item("T1"), item("T1")), "item T1: duplicate id"),
+    (plan({k: v for k, v in item("T1").items() if k != "title"}), "item T1: title is required"),
+    (plan(item("T1", dir="")), "item T1: dir is required"),
+    (plan({k: v for k, v in item("T1").items() if k != "check"}), "item T1: check is required: a task without a check"),
+    (plan(item("T1", check="  ")), "check is required"),
+    (plan(item("T1", after=["T9"])), "item T1: after names unknown id 'T9'"),
+    (plan(item("T1", after=["T2"]), item("T2", after=["T1"])), "dependency cycle: T1 -> T2 -> T1"),
+    (plan(item("T1", after=["T1"])), "dependency cycle: T1 -> T1"),
+    (plan(allow=["deploy"]), "allow: only commit, push, pr"),
+    ({k: v for k, v in plan().items() if k != "limits"}, "limits: required"),
+    ({**plan(), "limits": {"parallel": 2}}, "limits.max_minutes"),
+    (plan(limits={"max_minutes": 0}), "limits.max_minutes"),
+    (plan(limits={"max_minutes": "240"}), "limits.max_minutes"),
+    (plan(limits={"parallel": 9}), "limits.parallel"),
+    (plan(limits={"parallel": 0}), "limits.parallel"),
+    (plan(limits={"attempts": 4}), "limits.attempts"),
+    (plan(limits={"attempt_minutes": 0}), "limits.attempt_minutes"),
+    (plan(limits={"breaker": 11}), "limits.breaker"),
+    (plan(limits={"retries": 1}), "limits: unknown key(s): retries"),
+])
+def test_invalid_plans_are_refused_with_the_reason(go, tmp_path, the_plan, error):
+    code, _, err = go.start(the_plan)
+    assert code == 1 and error in err
+    assert not (tmp_path / "state" / "r1").exists()
+
+
+def test_an_item_waits_for_its_dependency_then_becomes_ready(go, plain):
+    go.start(plan(item("T1"), item("T2", after=["T1"])))
+    assert go.states() == {"T1": "ready", "T2": "waiting"}
+    assert "T2 is waiting" in go("claim", "r1", "T2")[2]
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    assert go.states() == {"T1": "running", "T2": "waiting"}
+    code, out, _ = go("check", "r1", "T1@1", "--cwd", plain)
+    assert code == 0 and out["item_state"] == "done" and out["sha"] is None
+    assert go.states() == {"T1": "done", "T2": "ready"}
+
+
+def test_claim_refusals(go):
+    go.start(plan(item("T1"), item("T2", after=["T1"]), item("T3"), limits={"parallel": 1}))
+    assert "no item 'T9'" in go("claim", "r1", "T9")[2]
+    assert "not ready" in go("claim", "r1", "T2")[2]
+    code, out, _ = go("claim", "r1", "T1")
+    assert code == 0 and out["attempt"] == "T1@1" and out["item"]["check"] == "true" and out["base"] is None
+    assert "no free slot" in go("claim", "r1", "T3")[2]
+    go("fail", "r1", "T1@1", "--reason", "tests broke")
+    assert "must say what differs" in go("claim", "r1", "T1")[2]
+    assert go("claim", "r1", "T1", "--change", "smaller step")[1]["attempt"] == "T1@2"
+    go("fail", "r1", "T1@2", "--reason", "still broke")
+    code, _, err = go("claim", "r1", "T1", "--change", "third try")
+    assert code == 1 and "T1 is failed" in err
+
+
+def test_claim_records_the_head_of_the_item_repository(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo))))
+    code, out, _ = go("claim", "r1", "T1")
+    assert code == 0 and out["base"] == head(repo)
+    claim = [json.loads(line) for line in events_file(tmp_path).read_text(encoding="utf-8").splitlines()][-1]
+    assert claim["event"] == "claim" and claim["base"] == head(repo)
+
+
+def test_check_refuses_uncommitted_tracked_changes_and_lists_untracked_files(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo), check="test -f ok")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    commit(repo, "work")
+    (repo / "ok").write_text("edited, not committed\n", encoding="utf-8")
+    code, _, err = go("check", "r1", "T1@1", "--cwd", repo)
+    assert code == 1 and f"uncommitted changes in {repo.resolve()}: commit first" in err
+    row = go("status", "r1")[1]["items"][0]
+    assert row["state"] == "running" and row["receipt"] is None
+    assert not (tmp_path / "state" / "r1" / "receipts").exists()
+    subprocess.run(["git", "checkout", "--", "ok"], cwd=repo, check=True)
+    (repo / "scratch.txt").write_text("untracked\n", encoding="utf-8")
+    code, _, err = go("check", "r1", "T1@1", "--cwd", repo)
+    assert code == 1 and "untracked files in" in err and "scratch.txt" in err and "--untracked-ok" in err
+    code, out, _ = go("check", "r1", "T1@1", "--cwd", repo, "--untracked-ok")
+    assert code == 0 and out["pass"] is True and out["exit"] == 0 and out["item_state"] == "done"
+    receipt = json.loads(open(out["receipt"], encoding="utf-8").read())
+    assert receipt["sha"] == head(repo) and receipt["cmd"] == "test -f ok" and receipt["attempt"] == "T1@1"
+    assert receipt["untracked"] == ["scratch.txt"]
+    row = go("status", "r1")[1]["items"][0]
+    assert row["state"] == "done" and row["sha"] == head(repo) and row["receipt"] == out["receipt"]
+
+
+def test_check_refuses_a_cwd_in_another_repository(go, repo, tmp_path):
+    other = make_repo(tmp_path / "other")
+    go.start(plan(item("T1", dir=str(repo))))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    commit(other, "work")
+    code, _, err = go("check", "r1", "T1@1", "--cwd", other)
+    assert code == 1 and f"--cwd {other.resolve()} is not a work tree of {repo.resolve()}" in err
+    code, _, err = go("check", "r1", "T1@1", "--cwd", tmp_path / "plain")
+    assert code == 1 and "is not a work tree of" in err
+
+
+def test_check_accepts_a_worktree_of_the_same_repository(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo), check="test -f work")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    side = tmp_path / "side"
+    git(repo, "worktree", "add", "-q", "-b", "side", str(side))
+    commit(side, "work")
+    code, out, err = go("check", "r1", "T1@1", "--cwd", side)
+    assert code == 0, err
+    assert out["pass"] is True and out["sha"] == head(side) and out["item_state"] == "done"
+
+
+def test_check_refuses_when_nothing_was_committed_since_the_claim(go, repo):
+    go.start(plan(item("T1", dir=str(repo))))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    code, _, err = go("check", "r1", "T1@1", "--cwd", repo)
+    assert code == 1 and f"no commit since the claim in {repo.resolve()}" in err
+    commit(repo, "work")
+    assert go("check", "r1", "T1@1", "--cwd", repo)[0] == 0
+
+
+def test_an_item_outside_git_is_checked_only_in_its_dir(go, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    go.start(plan())
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    code, _, err = go("check", "r1", "T1@1", "--cwd", elsewhere)
+    assert code == 1 and f"--cwd must be {(tmp_path / 'plain').resolve()} for an item outside git" in err
+
+
+def test_check_refuses_a_missing_cwd(go, tmp_path):
+    go.start(plan())
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    assert "not a directory" in go("check", "r1", "T1@1", "--cwd", tmp_path / "absent")[2]
+
+
+def test_a_failing_check_fails_the_attempt_and_the_item_is_ready_again(go, repo):
+    go.start(plan(item("T1", dir=str(repo), check="echo nope; test -f missing")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    commit(repo, "work")
+    code, out, _ = go("check", "r1", "T1@1", "--cwd", repo)
+    assert code == 0 and out["pass"] is False and out["exit"] == 1 and out["item_state"] == "ready"
+    assert "nope" in open(out["log"], encoding="utf-8").read()
+    row = go("status", "r1")[1]["items"][0]
+    assert row["state"] == "ready" and row["reason"] == "check exit 1" and row["attempts"] == 1
+
+
+def test_a_second_check_of_the_same_attempt_is_refused_while_one_runs(go, plain, tmp_path):
+    fcntl = pytest.importorskip("fcntl")
+    go.start(plan())
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    receipts = tmp_path / "state" / "r1" / "receipts"
+    receipts.mkdir()
+    with (receipts / "T1@1.running").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        code, _, err = go("check", "r1", "T1@1", "--cwd", plain)
+    assert code == 1 and "a check of T1@1 is already running" in err
+    assert not (receipts / "T1@1.json").exists() and not (receipts / "T1@1.log").exists()
+    assert go.states() == {"T1": "running"}
+    assert go("check", "r1", "T1@1", "--cwd", plain)[0] == 0
+
+
+def test_a_check_whose_attempt_ends_while_it_runs_leaves_no_receipt(go, plain, script_command, tmp_path):
+    inner = shlex.join(script_command("go_on.py", "--dir", tmp_path / "state", "--now", T0.isoformat(),
+                                      "fail", "r1", "T1@1", "--reason", "lost"))
+    go.start(plan(item("T1", check=inner)))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    code, _, err = go("check", "r1", "T1@1", "--cwd", plain)
+    assert code == 1 and "stopped running while its check ran" in err
+    receipts = tmp_path / "state" / "r1" / "receipts"
+    assert not (receipts / "T1@1.json").exists() and not (receipts / "T1@1.log").exists()
+    row = go("status", "r1")[1]["items"][0]
+    assert row["state"] == "ready" and row["reason"] == "lost" and row["receipt"] is None
+
+
+def test_a_judged_item_needs_a_verdict_from_someone_else(go, plain):
+    go.start(plan(item("T1", judge="the message reads well")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1")
+    out = go("check", "r1", "T1@1", "--cwd", plain)[1]
+    assert out["item_state"] == "judging"
+    assert go("next", "r1")[1]["judging"] == ["T1@1"]
+    code, _, err = go("verdict", "r1", "T1@1", "--pass", "--by", "w1")
+    assert code == 1 and "a worker cannot judge its own attempt" in err
+    code, _, err = go("verdict", "r1", "T1@1", "--pass", "--by", " W1 ")
+    assert code == 1 and "a worker cannot judge its own attempt" in err
+    code, out, _ = go("verdict", "r1", "T1@1", "--pass", "--by", "reviewer")
+    assert code == 0 and out["item_state"] == "done"
+    assert "not judging" in go("verdict", "r1", "T1@1", "--fail", "--by", "reviewer")[2]
+
+
+def test_a_check_needs_an_attached_worker(go, plain, tmp_path):
+    go.start(plan(item("T1", judge="reads well")))
+    go("claim", "r1", "T1")
+    code, _, err = go("check", "r1", "T1@1", "--cwd", plain)
+    assert code == 1 and "attach the worker of T1@1 first" in err
+    assert go.states() == {"T1": "running"}
+    assert not (tmp_path / "state" / "r1" / "receipts").exists()
+    go("attach", "r1", "T1@1", "--worker", "w1")
+    assert go("check", "r1", "T1@1", "--cwd", plain)[1]["item_state"] == "judging"
+
+
+def test_a_failing_verdict_records_the_judge_note(go, plain):
+    go.start(plan(item("T1", judge="reads well")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1")
+    go("check", "r1", "T1@1", "--cwd", plain)
+    go("verdict", "r1", "T1@1", "--fail", "--by", "reviewer", "--note", "too vague")
+    row = go("status", "r1")[1]["items"][0]
+    assert row["state"] == "ready" and row["reason"] == "judge: too vague"
+
+
+def test_there_is_no_done_verb(go):
+    go.start(plan())
+    code, _, err = go("done", "r1", "T1")
+    assert code == 2 and "invalid choice" in err
+
+
+def test_a_crash_between_claim_and_attach_leaves_the_attempt_running(go):
+    go.start(plan())
+    go("claim", "r1", "T1", m=0)
+    status = go("status", "r1", m=5)[1]
+    assert status["running"] == [{"attempt": "T1@1", "item": "T1", "worker": None, "minutes": 5, "quiet": 5,
+                                  "overdue": False}]
+    assert status["items"][0]["state"] == "running" and status["items"][0]["worker"] is None
+    assert "T1 is running" in go("claim", "r1", "T1", m=5)[2]
+
+
+def test_overdue_after_attempt_minutes(go):
+    go.start(plan(limits={"attempt_minutes": 10}))
+    go("claim", "r1", "T1")
+    assert go("next", "r1", m=11)[1]["running"][0]["overdue"] is True
+
+
+def test_seen_resets_the_quiet_time(go):
+    go.start(plan(limits={"attempt_minutes": 60}))
+    go("claim", "r1", "T1", m=0)
+    assert go("seen", "r1", "T1@1", m=50)[0] == 0
+    row = go("next", "r1", m=100)[1]["running"][0]
+    assert row["minutes"] == 100 and row["quiet"] == 50 and row["overdue"] is False
+    row = go("next", "r1", m=111)[1]["running"][0]
+    assert row["quiet"] == 61 and row["overdue"] is True
+
+
+def test_seen_needs_a_running_attempt(go):
+    go.start(plan())
+    assert "no attempt 'T1@1'" in go("seen", "r1", "T1@1")[2]
+    go("claim", "r1", "T1")
+    go("fail", "r1", "T1@1", "--reason", "x")
+    assert "T1@1 is failed, not running" in go("seen", "r1", "T1@1")[2]
+
+
+def test_an_open_ask_keeps_an_attempt_from_being_overdue(go):
+    go.start(plan(limits={"attempt_minutes": 10}))
+    go("claim", "r1", "T1", m=0)
+    go("ask", "r1", "--item", "T1", "--text", "Which format?", m=5)
+    row = go("next", "r1", m=30)[1]["running"][0]
+    assert row["overdue"] is False and row["quiet"] == 5
+    go("answer", "r1", "Q1", "--text", "JSON", m=40)
+    row = go("next", "r1", m=45)[1]["running"][0]
+    assert row["overdue"] is False and row["quiet"] == 5
+    assert go("next", "r1", m=51)[1]["running"][0]["overdue"] is True
+
+
+def test_late_events_on_an_old_attempt_are_refused(go, plain):
+    go.start(plan())
+    go("claim", "r1", "T1")
+    go("fail", "r1", "T1@1", "--reason", "worker lost")
+    go("claim", "r1", "T1", "--change", "fresh worker")
+    assert "T1@1 is failed, not running" in go("check", "r1", "T1@1", "--cwd", plain)[2]
+    assert "T1@1 is failed" in go("fail", "r1", "T1@1", "--reason", "late")[2]
+    assert "T1@1 is failed" in go("release", "r1", "T1@1", "--reason", "late")[2]
+    assert "T1@1 is failed" in go("attach", "r1", "T1@1", "--worker", "w9")[2]
+    assert "no attempt 'T1@7'" in go("fail", "r1", "T1@7", "--reason", "x")[2]
+
+
+def test_the_breaker_opens_after_consecutive_failures_and_resume_closes_it(go, plain):
+    go.start(plan(item("T1"), item("T2"), item("T3", check="false"), limits={"parallel": 3}))
+    go("claim", "r1", "T1")
+    go("fail", "r1", "T1@1", "--reason", "a")
+    go("claim", "r1", "T2")
+    go("fail", "r1", "T2@1", "--reason", "b")
+    assert go("next", "r1")[1]["used"]["breaker"] == 2
+    go("claim", "r1", "T3")
+    go("attach", "r1", "T3@1", "--worker", "w-T3@1")
+    go("check", "r1", "T3@1", "--cwd", plain)
+    out = go("next", "r1")[1]
+    assert out["stop"] == "breaker" and out["used"]["breaker"] == 3
+    code, _, err = go("claim", "r1", "T1", "--change", "again")
+    assert code == 1 and "breaker" in err
+    assert "--ack" in go("resume", "r1")[2]
+    out = go("resume", "r1", "--ack")[1]
+    assert out["stop"] is None and out["used"]["breaker"] == 0
+    assert go("claim", "r1", "T1", "--change", "again")[0] == 0
+
+
+def test_a_pass_resets_the_breaker(go, plain):
+    go.start(plan(item("T1"), item("T2"), limits={"breaker": 2}))
+    go("claim", "r1", "T1")
+    go("fail", "r1", "T1@1", "--reason", "a")
+    go("claim", "r1", "T2")
+    go("attach", "r1", "T2@1", "--worker", "w-T2@1")
+    go("check", "r1", "T2@1", "--cwd", plain)
+    assert go("next", "r1")[1]["used"]["breaker"] == 0
+
+
+def test_a_released_attempt_does_not_count_toward_attempts(go):
+    go.start(plan(limits={"attempts": 1}))
+    go("claim", "r1", "T1")
+    code, out, _ = go("release", "r1", "T1@1", "--reason", "worker lost before attach")
+    assert code == 0 and out["state"] == "released" and out["item_state"] == "ready"
+    code, out, err = go("claim", "r1", "T1")
+    assert code == 0, err
+    assert out["attempt"] == "T1@2"
+    go("fail", "r1", "T1@2", "--reason", "broke")
+    row = go("status", "r1")[1]["items"][0]
+    assert row["state"] == "failed" and row["attempts"] == 2
+
+
+def test_a_release_neither_adds_to_nor_resets_the_breaker(go):
+    go.start(plan(item("T1"), item("T2"), item("T3"), limits={"breaker": 2}))
+    go("claim", "r1", "T1")
+    go("fail", "r1", "T1@1", "--reason", "a")
+    go("claim", "r1", "T2")
+    go("release", "r1", "T2@1", "--reason", "user stopped the run")
+    assert go("next", "r1")[1]["used"]["breaker"] == 1
+    go("claim", "r1", "T3")
+    go("fail", "r1", "T3@1", "--reason", "b")
+    out = go("next", "r1")[1]
+    assert out["used"]["breaker"] == 2 and out["stop"] == "breaker"
+
+
+def test_a_retry_after_a_release_needs_change_only_after_a_failure(go):
+    go.start(plan(limits={"attempts": 3}))
+    go("claim", "r1", "T1")
+    go("fail", "r1", "T1@1", "--reason", "broke")
+    go("claim", "r1", "T1", "--change", "smaller")
+    go("release", "r1", "T1@2", "--reason", "manager closed the worker")
+    assert "must say what differs" in go("claim", "r1", "T1")[2]
+    assert go("claim", "r1", "T1", "--change", "smaller again")[1]["attempt"] == "T1@3"
+
+
+def test_a_judging_attempt_can_be_released(go, plain):
+    go.start(plan(item("T1", judge="reads well")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    go("check", "r1", "T1@1", "--cwd", plain)
+    code, out, _ = go("release", "r1", "T1@1", "--reason", "manager closed the worker")
+    assert code == 0 and out["state"] == "released" and out["item_state"] == "ready"
+
+
+def test_busy_time_counts_a_released_attempt_until_its_release(go):
+    go.start(plan())
+    go("claim", "r1", "T1", m=0)
+    go("release", "r1", "T1@1", "--reason", "lost", m=15)
+    assert go("next", "r1", m=100)[1]["used"]["busy_minutes"] == 15
+
+
+def test_the_budget_counts_busy_time_only_and_resume_adds_minutes(go):
+    go.start(plan(item("T1"), item("T2"), limits={"max_minutes": 30}))
+    go("claim", "r1", "T1", m=0)
+    go("fail", "r1", "T1@1", "--reason", "slow", m=20)
+    out = go("next", "r1", m=100)[1]
+    assert out["stop"] is None and out["used"]["busy_minutes"] == 20
+    go("claim", "r1", "T1", "--change", "smaller", m=100)
+    out = go("next", "r1", m=111)[1]
+    assert out["stop"] == "budget" and out["used"]["busy_minutes"] == 31
+    code, _, err = go("claim", "r1", "T2", m=111)
+    assert code == 1 and "budget" in err
+    out = go("resume", "r1", "--ack", "--minutes", "60", m=111)[1]
+    assert out["stop"] is None and out["used"]["budget_minutes"] == 90
+    assert go("claim", "r1", "T2", m=111)[0] == 0
+
+
+def test_overlapping_attempts_count_once(go):
+    go.start(plan(item("T1"), item("T2")))
+    go("claim", "r1", "T1", m=0)
+    go("claim", "r1", "T2", m=10)
+    go("fail", "r1", "T1@1", "--reason", "x", m=30)
+    assert go("next", "r1", m=40)[1]["used"]["busy_minutes"] == 40
+
+
+def test_waiting_on_the_user_is_not_busy_time(go):
+    go.start(plan())
+    go("claim", "r1", "T1", m=0)
+    go("ask", "r1", "--item", "T1", "--text", "Which format?", m=10)
+    go("answer", "r1", "Q1", "--text", "JSON", m=600)
+    out = go("next", "r1", m=620)[1]
+    assert out["used"]["busy_minutes"] == 30 and out["stop"] != "budget"
+
+
+def test_an_open_ask_holds_its_item_and_pauses_only_when_nothing_else_moves(go, plain):
+    go.start(plan(item("T1"), item("T2")))
+    assert go("ask", "r1", "--item", "T9", "--text", "?")[0] == 1
+    assert go("ask", "r1", "--item", "T1", "--text", "Which format?")[1] == {"q": "Q1"}
+    out = go("status", "r1")[1]
+    assert {r["id"]: r["state"] for r in out["items"]} == {"T1": "needs-user", "T2": "ready"}
+    assert out["ready"] == ["T2"] and out["pause"] is None and out["asks"][0]["text"] == "Which format?"
+    assert "needs-user" in go("claim", "r1", "T1")[2]
+    go("claim", "r1", "T2")
+    go("attach", "r1", "T2@1", "--worker", "w-T2@1")
+    assert go("next", "r1")[1]["pause"] is None
+    go("check", "r1", "T2@1", "--cwd", plain)
+    out = go("next", "r1")[1]
+    assert out["pause"] == "waiting_user" and out["stop"] is None
+    assert go("answer", "r1", "Q1", "--text", "JSON")[0] == 0
+    assert "already answered" in go("answer", "r1", "Q1", "--text", "again")[2]
+    assert "no question" in go("answer", "r1", "Q7", "--text", "x")[2]
+    out = go("next", "r1")[1]
+    assert out["ready"] == ["T1"] and out["pause"] is None and out["asks"] == []
+
+
+def test_a_failed_item_holds_its_dependents_and_the_run_finishes(go, plain):
+    go.start(plan(item("T1"), item("T2", after=["T1"]), item("T3", after=["T2"]), item("T4"),
+                  limits={"attempts": 1}))
+    go("claim", "r1", "T1")
+    go("fail", "r1", "T1@1", "--reason", "cannot be done")
+    out = go("status", "r1")[1]
+    rows = {r["id"]: r for r in out["items"]}
+    assert rows["T1"]["state"] == "failed" and rows["T1"]["reason"] == "cannot be done"
+    assert rows["T2"]["state"] == "held" and "T1" in rows["T2"]["reason"]
+    assert rows["T3"]["state"] == "held"
+    assert out["stop"] is None and out["ready"] == ["T4"]
+    go("claim", "r1", "T4")
+    go("attach", "r1", "T4@1", "--worker", "w-T4@1")
+    go("check", "r1", "T4@1", "--cwd", plain)
+    out = go("next", "r1")[1]
+    assert out["stop"] == "finished" and out["ready"] == []
+    assert out["final"] == "none"
+    assert out["counts"]["held"] == 2 and out["counts"]["failed"] == 1 and out["counts"]["done"] == 1
+    assert "finished" in go("claim", "r1", "T2")[2]
+
+
+def test_skip_holds_dependents_and_refuses_a_running_item(go):
+    go.start(plan(item("T1"), item("T2", after=["T1"]), item("T3")))
+    go("claim", "r1", "T3")
+    assert "fail or finish the attempt first" in go("skip", "r1", "T3")[2]
+    assert go("skip", "r1", "T1", "--reason", "out of scope")[0] == 0
+    assert go.states() == {"T1": "skipped", "T2": "held", "T3": "running"}
+
+
+def test_the_final_check_runs_once_everything_is_done(go, repo):
+    go.start(plan(item("T1", dir=str(repo), check="test -f ok"), final_check="test -f ok"))
+    assert "every item done or skipped" in go("check", "r1", "--final", "--cwd", repo)[2]
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    commit(repo, "work")
+    go("check", "r1", "T1@1", "--cwd", repo)
+    out = go("next", "r1")[1]
+    assert out["stop"] == "final" and out["final"] == "pending"
+    code, out, _ = go("check", "r1", "--final", "--cwd", repo)
+    assert code == 0 and out["pass"] is True and out["sha"] == head(repo) and out["final"] == "passed"
+    assert out["receipt"].endswith("final.json")
+    out = go("next", "r1")[1]
+    assert out["stop"] == "finished" and out["final"] == "passed"
+
+
+def test_a_failing_final_check_finishes_the_run_and_can_run_again(go, repo):
+    go.start(plan(item("T1", dir=str(repo), check="test -f ok"), final_check="test -f missing"))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    commit(repo, "work")
+    go("check", "r1", "T1@1", "--cwd", repo)
+    code, out, _ = go("check", "r1", "--final", "--cwd", repo)
+    assert code == 0 and out["pass"] is False and out["final"] == "failed" and out["stop"] == "finished"
+    out = go("next", "r1")[1]
+    assert out["stop"] == "finished" and out["final"] == "failed"
+    commit(repo, "missing")
+    code, out, _ = go("check", "r1", "--final", "--cwd", repo)
+    assert code == 0 and out["pass"] is True and out["final"] == "passed" and out["stop"] == "finished"
+
+
+def test_a_second_final_check_is_refused_while_one_runs(go, plain, tmp_path):
+    fcntl = pytest.importorskip("fcntl")
+    go.start(plan(final_check="true"))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    go("check", "r1", "T1@1", "--cwd", plain)
+    receipts = tmp_path / "state" / "r1" / "receipts"
+    with (receipts / "final.running").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        code, _, err = go("check", "r1", "--final", "--cwd", plain)
+    assert code == 1 and "a check of final is already running" in err
+    assert not (receipts / "final.json").exists()
+
+
+def test_a_failed_item_blocks_the_final_check(go, plain):
+    go.start(plan(item("T1"), item("T2"), limits={"attempts": 1}, final_check="true"))
+    go("claim", "r1", "T1")
+    go("fail", "r1", "T1@1", "--reason", "x")
+    go("claim", "r1", "T2")
+    go("attach", "r1", "T2@1", "--worker", "w-T2@1")
+    go("check", "r1", "T2@1", "--cwd", plain)
+    out = go("next", "r1")[1]
+    assert out["stop"] == "finished" and out["final"] == "blocked"
+    assert "not yet: T1" in go("check", "r1", "--final", "--cwd", plain)[2]
+
+
+def test_final_check_is_refused_without_one(go, plain):
+    go.start(plan())
+    assert "no final_check" in go("check", "r1", "--final", "--cwd", plain)[2]
+    assert go("next", "r1")[1]["final"] == "none"
+
+
+def test_stop_blocks_claims_until_resume(go):
+    go.start(plan())
+    assert go("stop", "r1", "--reason", "user asked")[1]["stop"] == "stopped"
+    assert "already stopped" in go("stop", "r1")[2]
+    assert "stopped" in go("claim", "r1", "T1")[2]
+    go("resume", "r1", "--ack")
+    assert go("claim", "r1", "T1")[0] == 0
+
+
+def test_writing_verbs_refuse_time_running_backwards(go, plain):
+    go.start(plan())
+    go("claim", "r1", "T1", m=10)
+    code, _, err = go("attach", "r1", "T1@1", "--worker", "w1", m=5)
+    assert code == 1 and "time cannot run backwards" in err
+    code, _, err = go("check", "r1", "T1@1", "--cwd", plain, m=5)
+    assert code == 1 and "time cannot run backwards" in err
+    assert go("next", "r1", m=5)[0] == 0 and go("status", "r1", m=5)[0] == 0 and go("list", m=5)[0] == 0
+    assert go("attach", "r1", "T1@1", "--worker", "w1", m=10)[0] == 0
+
+
+def test_a_torn_last_line_is_ignored_and_cut_off_before_the_next_append(go, tmp_path):
+    go.start(plan())
+    go("claim", "r1", "T1")
+    events = events_file(tmp_path)
+    with events.open("ab") as handle:
+        handle.write(b'{"at": "2026-11-30T10:0')
+    assert go.states() == {"T1": "running"}
+    assert go("attach", "r1", "T1@1", "--worker", "w1")[0] == 0
+    text = events.read_text(encoding="utf-8")
+    assert text.endswith("\n")
+    assert [json.loads(line)["event"] for line in text.splitlines()] == ["start", "claim", "attach"]
+
+
+def test_a_bad_line_elsewhere_in_the_events_is_refused(go, tmp_path):
+    go.start(plan())
+    go("claim", "r1", "T1")
+    events = events_file(tmp_path)
+    lines = events.read_text(encoding="utf-8").splitlines(keepends=True)
+    events.write_text(lines[0] + "not json\n" + "".join(lines[1:]), encoding="utf-8")
+    code, _, err = go("next", "r1")
+    assert code == 1 and "line 2 is not JSON" in err
+    events.write_text("".join(lines) + "not json\n", encoding="utf-8")
+    code, _, err = go("next", "r1")
+    assert code == 1 and "line 3 is not JSON" in err
+
+
+def test_a_broken_plan_is_refused_and_list_reports_it(go, tmp_path):
+    go.start(plan(), name="one")
+    go.start(plan(), name="two")
+    (tmp_path / "state" / "one" / "plan.json").write_text("{", encoding="utf-8")
+    code, _, err = go("next", "one")
+    assert code == 1 and "plan.json is not valid JSON" in err and "Traceback" not in err
+    code, out, _ = go("list")
+    assert code == 0 and out[0]["run"] == "one" and "not valid JSON" in out[0]["error"]
+    assert out[1] == {"run": "two", "goal": "ship the thing", "stop": None}
+
+
+def test_list_and_unknown_runs(go):
+    go.start(plan(), name="one")
+    go.start(plan(), name="two")
+    assert go("list")[1] == [{"run": "one", "goal": "ship the thing", "stop": None},
+                             {"run": "two", "goal": "ship the thing", "stop": None}]
+    assert "no run 'absent'" in go("next", "absent")[2]
+    assert "no run 'absent'" in go("status", "absent")[2]

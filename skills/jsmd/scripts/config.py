@@ -62,7 +62,7 @@ REPLACEABLE = ("spec.md", "ticket.md", "adr.md", "handoff.md", "pr.md", "guide.m
 SUPPORTED = {
     "$schema", "$id", "$defs", "$ref", "title", "description", "type", "properties", "required",
     "additionalProperties", "propertyNames", "items", "enum", "const", "pattern", "minLength",
-    "allOf", "if", "then",
+    "allOf", "if", "then", "minimum",
 }
 SCHEMA_URL = ("https://raw.githubusercontent.com/JoaoMiranda11/jsmd-skills/main/skills/jsmd/"
               "config.schema.json")
@@ -121,6 +121,8 @@ def validate(value, schema: dict, root: dict, where: str = "") -> list[str]:
     if "enum" in schema and not any(json_equal(value, option) for option in schema["enum"]):
         return [f"{at}: must be one of {', '.join(map(str, schema['enum']))}"]
     errors = []
+    if "minimum" in schema and is_type(value, "number") and value < schema["minimum"]:
+        errors.append(f"{at}: must be at least {schema['minimum']}")
     if isinstance(value, str):
         if len(value) < schema.get("minLength", 0):
             errors.append(f"{at}: must not be empty")

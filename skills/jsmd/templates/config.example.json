@@ -92,6 +92,11 @@
     "nudges": 2,
     "check": 60
   },
+  "go_on": {
+    "workers": "subagent",
+    "check": 30,
+    "limits": {"max_minutes": 240, "parallel": 2, "attempts": 2, "attempt_minutes": 60, "breaker": 3}
+  },
   "backlog": {
     "dir": ".jsmd",
     "track": "commit",
