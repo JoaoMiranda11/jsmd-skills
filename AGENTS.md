@@ -20,6 +20,13 @@ One skill, `skills/jsmd/`, with a router (`SKILL.md`) and one file per mode (`mo
 - Never copy code from refs licensed AGPL, BUSL, Sustainable Use, or source-available (see `refs/REFS.md`).
 - When a mode takes an idea from a reference, add the reference to that mode's row in `refs/REFS.md`.
 
+## Versions
+
+- Every change a user of the skill would notice adds a line under `## Unreleased` in `CHANGELOG.md`, in the same
+  commit. Tests, evals, refs, and wording-only edits do not.
+- A release is the user's call: it renames `Unreleased` to `X.Y.Z (date)`, opens a new empty `Unreleased`, and
+  tags `vX.Y.Z` on `main` after the merge.
+
 ## Scripts
 
 - Python 3.10+, standard library only, one file each, `--help` that explains usage.
