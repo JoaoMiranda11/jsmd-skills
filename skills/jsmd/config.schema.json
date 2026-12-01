@@ -450,8 +450,8 @@
           "enum": ["conventional", "plain"]
         },
         "id": {
-          "description": "Where the ticket id goes: summary (at its start, or after the conventional prefix), trailer (a 'Refs: <id>' line), or none.",
-          "enum": ["summary", "trailer", "none"]
+          "description": "Where the ticket id goes: scope ('fix(ABC-12): summary'; with plain style it acts as summary), summary ('fix: ABC-12 summary', or 'ABC-12 Summary' in plain style), trailer (a 'Refs: <id>' line), or none.",
+          "enum": ["scope", "summary", "trailer", "none"]
         },
         "language": {
           "description": "Language of commit messages, as a BCP 47 tag. Absent: the language of the repo's recent commits.",

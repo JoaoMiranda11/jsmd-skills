@@ -53,7 +53,7 @@
     "branch": {"pattern": "{type}/{id}-{slug}", "types": {"feature": "feat", "bugfix": "fix", "spike": "spike"}, "slug_words": 5},
     "commit": {"style": "conventional", "id": "trailer", "language": "en"},
     "overrides": [
-      {"only_in": ["~/code/work"], "base": "develop", "branch": {"pattern": "{id}/{slug}"}, "commit": {"id": "summary"}}
+      {"only_in": ["~/code/work"], "base": "develop", "branch": {"pattern": "{id}/{slug}"}, "commit": {"id": "scope"}}
     ]
   },
   "help": {"source": "tracker", "query": "label = help AND status != Done"},

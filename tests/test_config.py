@@ -227,7 +227,7 @@ GIT = {
     "branch": {"pattern": "{type}/{id}-{slug}", "types": {"feature": "feat", "bugfix": "fix"}, "slug_words": 3},
     "commit": {"style": "conventional", "id": "trailer"},
     "overrides": [
-        {"only_in": ["WORK"], "base": "develop", "branch": {"pattern": "{id}/{slug}"}, "commit": {"id": "summary"}},
+        {"only_in": ["WORK"], "base": "develop", "branch": {"pattern": "{id}/{slug}"}, "commit": {"id": "scope"}},
     ],
 }
 
@@ -245,7 +245,7 @@ def test_git_merges_the_overrides_active_in_the_directory(run_script, tmp_path):
     assert here["base"] == "develop"
     assert here["branch"] == {"pattern": "{id}/{slug}", "types": {"feature": "feat", "bugfix": "fix"},
                               "slug_words": 3}
-    assert here["commit"] == {"style": "conventional", "id": "summary"}
+    assert here["commit"] == {"style": "conventional", "id": "scope"}
     elsewhere = json.loads(run_script("config.py", "--file", path, "git", "--cwd", tmp_path).stdout)
     assert "base" not in elsewhere and elsewhere["branch"]["pattern"] == "{type}/{id}-{slug}"
     assert "overrides" not in elsewhere

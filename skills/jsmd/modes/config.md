@@ -18,8 +18,8 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
 4. Gather evidence before asking, for `git`, from the current repo.
    - Base: `git symbolic-ref --short refs/remotes/origin/HEAD`, and whether a `develop` or similar branch exists.
    - Branch names: `git branch -a --format='%(refname:short)'`; find the shape most of them share.
-   - Commits: `git log -30 --format=%s`; count summaries that start with `type:` or `type(scope):`, and note
-     the language.
+   - Commits: `git log -30 --format=%s`; count summaries that start with `type:` or `type(scope):`, note where
+     ticket ids sit (in the scope as `fix(ABC-12):`, after the prefix, or in a trailer), and the language.
    - Worktrees: `git worktree list`.
    - Repo rules: branch or commit conventions in AGENTS.md, CLAUDE.md, CONTRIBUTING, or the PR template.
    - Not in a repo: skip this step and say the recommendations are generic.
@@ -33,7 +33,8 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
      where they go, only when the default `../{repo}-worktrees/{branch}` does not suit them.
    - Branch pattern, built from the evidence; then the prefix for each work type `implement` uses (`feature`,
      `bugfix`, `spike`) and any other the user names.
-   - Commits: `conventional` or `plain`, where the ticket id goes, and the language.
+   - Commits: `conventional` or `plain`, where the ticket id goes (show the summary each choice gives), and the
+     language.
    - Base branch, only when it is not the remote's default.
    - Scope: everywhere, or only under some folders through `overrides` with `only_in`. Recommend an override when
      this repo's evidence differs from the user's other repos or from habits already set.
