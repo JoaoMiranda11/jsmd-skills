@@ -22,6 +22,39 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   one `plan-vX.Y.Z.md` per plan version, `resume.md`, `evidence/`, and `drafts/`. Local by default. While it is
   on, `grill`, `spec`, `implement`, `handoff`, `todo`, and `comms` also write to the item's folder.
 - Each version tag publishes a GitHub Release whose notes are that version's section of this file.
+- `memory prune`: checks every active note for staleness and revokes, on the user's yes, the ones no longer true.
+- An extension rule can name the modes it applies to; without a name it applies to every mode.
+
+### Changed
+
+- The `comms` send guard asks about every call when the settings list no guarded tool (file missing or section
+  empty), and checks nested fields that share the destination field's name.
+- `deployed.py lock` lets through only a `python3` called by name or a trusted interpreter path. `deployed.remotes`
+  checks every URL of each remote, push URLs included, and an empty list now refuses every remote.
+- `watch.py`: a late round fills one planned round, not every one already due, so the next is due at once; values
+  and thresholds must be finite numbers.
+- `metrics.py` splits a period that crosses midnight between both days, and its default id pattern matches local
+  ids such as `L-007`.
+- `config.py`: `version: true` fails and an integer written as `5.0` passes, as JSON Schema says; concurrent `set`
+  calls no longer lose a write; branch names git refuses (`HEAD`, a `.lock` part) are refused; a worktree path is the
+  same from any linked worktree of the repo.
+- `routine start` proposes dropping items whose tracker says done and drops them only after the user confirms.
+- `help` starts the requester's wait only after the user says the reply went out. `wayfind` shows decision tickets
+  before creating them. `validate` asks what to do with a criterion the requester cannot check.
+- `teach` keeps its workspace under `${XDG_DATA_HOME:-~/.local/share}/jsmd/teach/<topic>/` unless the user names
+  one; `guide` writes to `docs/GUIDE.md`. `triage` writes its AI disclosure in the thread's language.
+
+### Fixed
+
+- `todo.py done ""` no longer marks every open item done.
+- Event and log files with a U+2028 character inside a note are read correctly (`todo.py`, `comms.py`,
+  `metrics.py`, `watch.py`).
+- `drift.py` counts commits from local midnight of `--since` and matches paths with non-ASCII characters.
+- `deployed.py grep` keeps a `:` in a file name; `aimem.py check` works from a subfolder and with paths that have
+  spaces.
+- `estimate.py` refuses a history that is not UTF-8 instead of crashing; `find_quote.py` skips a broken link inside
+  a folder.
+- `config.example.json` passes `config.py check` on a clean install.
 
 ## 0.1.0 (2026-11-30)
 

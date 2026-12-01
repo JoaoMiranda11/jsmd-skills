@@ -137,8 +137,8 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
 - `comms.py` holds what `comms` must not judge by eye: the circle of a place (first matching glob in the settings,
   never a guess), whether a fact may go there, the 1-in-N review sample, and a log of decisions without message
   text. Its `guard` command is a PreToolUse hook: it denies unclassified places, asks before any direct send, and
-  asks on sensitive-looking content, naming the kind of data without quoting it. On its own error it asks; it
-  never lets a call through silently.
+  asks on sensitive-looking content, naming the kind of data without quoting it. On its own error, or with no
+  guarded tool in the settings, it asks; it never lets a call through silently.
 - `deployed.py` makes shared rule 3 mechanical: it reads only at the sha of each repo's deployed ref and prints
   every line as `path:line@sha`. Its `lock` command is a hook declared inside the investigator subagent's own
   definition, so it applies only while that subagent runs: with Bash as its only tool and every command but
