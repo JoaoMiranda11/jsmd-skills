@@ -1,0 +1,22 @@
+# Publishes a GitHub Release when a version tag (vX.Y.Z) is pushed. The notes are that version's section of
+# CHANGELOG.md, so the release and the file never differ. A tag with no section fails and publishes nothing.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the release from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          v="${TAG#v}"
+          awk -v h="## $v" 'f && /^## /{exit} f{print} $0==h || index($0, h" ")==1{f=1}' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then echo "CHANGELOG.md has no section for $v" >&2; exit 1; fi
+          gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag
