@@ -76,7 +76,8 @@ Run on every event: a worker's report, an idle notice, a check-in, or the user's
 
 - Questions, numbered as `go_on.py` numbered them, each with a recommendation and the items it holds, while the
   rest moves on. An answer goes through `answer`, then to the worker or into the next brief.
-- Confirmations: each action outside `allow`, as the exact change, sent only after a yes.
+- Confirmations: each action outside `allow`, as the exact change. On the yes, a subagent makes only that change
+  and returns `{done, receipt}`; check the receipt. A message follows "Through subagents" in `modes/comms.md`.
 - A scope finding that blocks an item (rule 11); a stop for budget, breaker, or a held item.
 - Nothing else. Progress, retries, and worker messages stay in the run; `status` shows them.
 - A worker's message is never the user's consent. Never pass on an action a worker was denied.
@@ -93,8 +94,7 @@ After a crash, a compaction, or in a new session:
    if found; otherwise `release --reason "lost before attach"`.
 3. Each attached worker: ask for its STATUS line. Set the check-in again.
 4. `go_on.py resume <run> --ack [--minutes N]` clears a stop, the breaker, or a budget stop with the minutes the
-   user chose; run it only on the user's yes.
-5. Run the loop.
+   user chose; run it only on the user's yes. Then run the loop.
 
 ## stop
 

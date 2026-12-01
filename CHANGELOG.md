@@ -12,6 +12,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   (rated even when the user names the level), or alone as `/jsmd review security`. It checks only the sections of
   `templates/security-review.md` the changed files touch, reports one line per section, and names the changed
   files no section covers. An extension or mod can replace the checklist with its own from `overrides/`.
+- `deployed.py show`, `grep`, and `log` take `--sha`: read a commit in the deployed ref's history instead of its
+  tip. Shared rule 3 now has modes fetch once and pass that sha to every read, so an answer never mixes two commits.
+- `comms.guard.tools.<tool>.place` may list several input fields, such as `["to", "cc", "bcc"]`, and `hidden`
+  names the fields that send to recipients the call does not list (`replyAll`, a draft id): when one is set, the
+  guard asks and checks the text as if it went outside.
 - `go-on` mode: works through a fixed list of tasks without the user. Each task has a check command; one worker
   per task runs in its own worktree, and a task is done only when `go_on.py` ran its check on the committed result
   (a separate reviewer confirms what no command can show). The user confirms the plan, limits, and allowed
@@ -21,6 +26,30 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go_on` settings: what runs each task (a background subagent, or the `lead` session commands), minutes between
   check-ins, and the limits proposed for a new run.
 - `implement` inside a `go-on` worker takes the class, model, and effort from the brief instead of asking.
+
+### Changed
+
+- The investigator's lock denies a read without `--sha`, any `--fetch`, a `~` in an argument, and whatever the
+  shell would treat as an operator or expand outside single quotes; inside them, `'|'` and `'${VAR}'` are now
+  allowed as patterns. Copy `templates/agents/investigator.md` to `~/.claude/agents/` again: the old copy's reads
+  are now denied.
+- `triage` reads an outside PR's whole diff and waits for the user's yes before running its branch.
+- `lead` sends a message through `comms` "Through subagents": one subagent drafts, the lead settles the
+  questions and runs the review and the user's approval, a second subagent delivers only an approved text, and
+  the log records what the delivery returned.
+- Shared rule 3 also pins one sha for a repo read with `git show`, outside `deployed`.
+
+### Fixed
+
+- The send guard classifies every recipient: a field holding several addresses was matched as one place, and
+  entries it could not read were dropped. One unknown recipient now denies the call; an unreadable one asks.
+  A tool whose `place` is an empty list is refused by `config.py check`.
+- `review` of uncommitted work also reads untracked files, which `git diff` does not show.
+- `deployed.remotes` is checked against push URLs too, and a remote path with a space is one URL.
+- With a settings file that cannot be read or is invalid, `aimem.py` reports the store unavailable, with the
+  reason, instead of pointing to `.memory/` files, so notes are not split across two stores.
+- A value with a line break no longer passes any settings field with a pattern; one ending in a newline no longer
+  passes a watch slug or round offset, or a taskdocs item id.
 
 ## 0.2.0 (2026-12-01)
 

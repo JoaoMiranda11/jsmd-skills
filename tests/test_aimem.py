@@ -289,6 +289,20 @@ def test_unavailable_when_backend_is_files_or_server_is_down(aimem):
     assert code == 3 and "unreachable" in err
 
 
+@pytest.mark.parametrize("contents", ["{broken", '{"version": 2, "memory": {"backend": "files"}}'])
+def test_invalid_settings_point_to_config_check(run_script, tmp_path, contents):
+    path = tmp_path / "settings.json"
+    path.write_text(contents, encoding="utf-8")
+    result = run_script("aimem.py", "--config", path, "ping")
+    assert result.returncode == 3 and str(path) in result.stderr and "config.py check" in result.stderr
+    assert "use .memory/ files" not in result.stderr
+
+
+def test_missing_settings_keep_the_files_backend_message(run_script, tmp_path):
+    result = run_script("aimem.py", "--config", tmp_path / "missing.json", "ping")
+    assert result.returncode == 3 and "use .memory/ files" in result.stderr
+
+
 def test_check_from_a_subfolder_and_a_path_with_spaces(aimem, server, repo):
     (repo.path / "docs").mkdir()
     (repo.path / "docs" / "my guide.md").write_text("one\n")

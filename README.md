@@ -79,8 +79,10 @@ Codex (`~/.codex/hooks.json`) takes the same entry with the `~/.codex/skills/jsm
 
 In Claude Code, to stop messages going out unchecked, add the send guard for the tools listed under
 `comms.guard.tools`. It denies a draft or send to a place with no circle, asks before any direct send, and asks
-when the text holds an e-mail address, a long number, or an internal term bound for an external place. While no
-tool is listed there (settings missing or empty), it asks on every call the matcher sends it:
+when the text holds an e-mail address, a long number, or an internal term bound for an external place. List under
+`hidden` the fields that send to recipients the call does not name (a reply to a thread, an existing draft): when
+one is set, it asks and judges the text as external. While no tool is listed there (settings missing or empty), it
+asks on every call the matcher sends it:
 
 ```json
 "PreToolUse": [{"matcher": "<tool name>|<tool name>", "hooks": [{"type": "command",

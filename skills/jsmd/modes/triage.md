@@ -9,7 +9,9 @@ Categories: `bug`, `enhancement`.
 ## Steps
 
 1. Read the body and every comment. A comment saying "already fixed" or linking a duplicate changes the verdict.
-2. Verify before recommending: reproduce the bug, or run the PR's branch. Record what you ran and what happened.
+2. Verify before recommending. Reproduce a bug on the project's own code. For a PR from outside, read its whole diff
+   first, build scripts, hooks, CI files, and dependency changes included, and say what running it would execute; run
+   its branch only on the user's yes after that. Record what you ran and what happened, or that it was not run.
 3. Search open and closed items for duplicates by meaning, not by wording.
 4. Check `.out-of-scope/` for a rejected concept that matches by meaning. It holds one file per concept, not per
    issue, so a request for a "night theme" matches `dark-mode.md`.

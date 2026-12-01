@@ -90,7 +90,7 @@ except ImportError:
     fcntl = None
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
-ITEM_ID = re.compile(r"[A-Za-z0-9._-]+")
+ITEM_ID = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?!\.))*")  # names a branch: no leading dot, no ".."
 TOP_KEYS = ("goal", "items", "allow", "limits", "final_check")
 ITEM_KEYS = ("id", "title", "dir", "check", "after", "judge", "class", "model", "effort")
 ALLOW = ("commit", "push", "pr")
@@ -172,7 +172,8 @@ def check_plan(plan) -> list[str]:
             errors.append(f"item {label}: unknown key(s): {', '.join(extra)}")
         iid = item.get("id")
         if not isinstance(iid, str) or not ITEM_ID.fullmatch(iid):
-            errors.append(f"item {label}: id must match ^[A-Za-z0-9._-]+$")
+            errors.append(f"item {label}: id must be letters, digits, '.', '_', or '-', start with a letter or digit, "
+                          f"and hold no '..': it names a branch (owner/repo#12 becomes owner-repo-12)")
         elif iid == "final":
             errors.append(f"item {label}: the id 'final' is reserved for the final check")
         elif iid in ids:

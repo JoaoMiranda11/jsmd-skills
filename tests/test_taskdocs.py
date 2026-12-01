@@ -51,6 +51,11 @@ def test_an_item_without_epic_goes_to_the_no_epic_folder(td):
     assert "items without an epic" in (td.root / "_no-epic" / "epic.md").read_text(encoding="utf-8")
 
 
+def test_init_refuses_an_id_ending_in_a_newline(td):
+    result = td("init", "ABC-1\n", "--title", "One")
+    assert result.returncode == 1 and "not an item id" in result.stderr
+
+
 def test_log_appends_one_stamped_line(td):
     td("init", "ABC-12", "--title", "One")
     result = td("log", "ABC-12", "PR opened", "--source", "https://git.example/pr/3")
