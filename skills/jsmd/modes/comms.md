@@ -76,7 +76,8 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
 ## Through subagents
 When another mode runs `<audience>` through subagents (`lead` does), the caller keeps every step that needs the user:
 1. A subagent runs steps 1 to 7 and returns `{card, draft, dropped, asks}`.
-2. Settle the asks with the user. A changed place, fact, or release sends the card through steps 4 to 7 again.
+2. Settle the asks with the user, then send the card back through steps 2 to 7 from the first one an answer
+   changes: step 2 for a new place, step 3 for a goal or a fact, step 4 for a release.
 3. Run steps 8 and 9 yourself.
 4. Only on approval and with a connector, another subagent runs step 10 and returns `{output, receipt}`. Check the
    receipt before telling the user. On a refusal, or without a connector, skip this step.

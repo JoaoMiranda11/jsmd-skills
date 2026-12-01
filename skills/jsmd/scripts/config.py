@@ -106,10 +106,13 @@ def is_type(value, name: str | list[str]) -> bool:
     return isinstance(value, TYPES[name])
 
 
+LINE_BREAKS = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"  # every break str.splitlines() knows
+
+
 def pattern_matches(pattern: str, value: str) -> bool:
     """re.search, refusing any value with a line break in it: no setting with a pattern takes one, and Python's `$`
     would let one through before a final newline."""
-    return "\n" not in value and "\r" not in value and bool(re.search(pattern, value))
+    return not any(char in LINE_BREAKS for char in value) and bool(re.search(pattern, value))
 
 
 def validate(value, schema: dict, root: dict, where: str = "") -> list[str]:
