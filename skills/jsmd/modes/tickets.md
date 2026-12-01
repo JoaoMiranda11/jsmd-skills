@@ -30,6 +30,8 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
 10. After approval, write the tickets to the tracker or to the project's default ticket location.
     - Use the tracker's native blocking links when available.
     - Otherwise use the `Blocked by` line in each file.
+    - When `scripts/config.py backlog` shows the TODO file as `ours`, add one line per ticket file there, as
+      `refine` in `modes/backlog.md` says.
 11. Treat a ticket as ready only when every blocker is merged and its criteria are written.
     - List order does not decide what can start.
 

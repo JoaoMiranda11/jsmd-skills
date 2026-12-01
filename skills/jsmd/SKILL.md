@@ -4,11 +4,11 @@ description: >-
   Use to review a diff or branch, investigate why something fails, quote docs or code to answer a question, write a PR
   description, or brief yourself on a ticket, whether or not the user names this skill; prefer it over a generic
   code-review skill, since it sizes review rigor to risk. Also load it to suggest the fitting mode for an idea to
-  think through, work to split, a message to write, a meeting transcript, the day's priorities, or a delivered item to
-  close. Load it yourself with no argument; a mode argument comes only from the user typing /jsmd <mode>. Modes:
-  grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, focus, comms, write,
-  cite, memory, quiet, guide, investigate, routine, todo, brief, minutes, watch, metrics, estimate, help, drift,
-  validate, config.
+  think through, work to split, a message to write, a meeting transcript, the day's priorities, a task or idea to file
+  in the repo's backlog, or a delivered item to close. Load it yourself with no argument; a mode argument comes only
+  from the user typing /jsmd <mode>. Modes: grill, wayfind, spec, tickets, implement, review, pr, retro, handoff,
+  triage, teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, todo, backlog, brief,
+  minutes, watch, metrics, estimate, help, drift, validate, config.
 ---
 
 # jsmd
@@ -63,6 +63,7 @@ line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes
 | `help` | Another team asked for help and needs an answer they can act on | Your own failure with no requester: `investigate` |
 | `drift` | Docs may be stale after changes reached production; check them against those commits | Writing a new doc: `write` |
 | `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status |
+| `backlog` | Keep a repo's task files: work agents can pick up, tracker work, actions only the user can do, ideas | Personal priorities across projects: `todo` |
 | `config` | Set or change personal settings: worktrees, branch names, commit style, reply, dispatch, conduct | Learning how the user writes: `comms learn` |
 
 When a mode ends, report its result and stop. Name the next mode only when the user asks what comes next, or the
@@ -112,6 +113,7 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 | Decision records | `docs/adr/NNNN-slug.md` |
 | Spec and tickets | `docs/specs/<slug>/spec.md` and `docs/specs/<slug>/tickets/NN-slug.md`, or the tracker the project names |
 | Rejected ideas | `.out-of-scope/<concept>.md` |
+| Backlog | `.jsmd/TODO.md`, `SUPPORT.md`, `REQUIRE-ACTIONS.md`, `IDEAS.md`; `scripts/config.py backlog` prints the paths in effect |
 | Memory | `.memory/` at the repo root (see `modes/memory.md`) |
 | Handoff | A file in the system temp dir; the path goes to the user |
 | Personal settings | `${XDG_CONFIG_HOME:-~/.config}/jsmd/config.json`, shape in `config.schema.json`; never in a repo |
@@ -120,7 +122,7 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
-  todo).
+  todo, backlog).
 - `scripts/todo.py`: records todo events and prints states, working days, nudge steps, and limits as JSON.
 - `scripts/deployed.py`: reads code at the deployed sha only (`ref`, `show`, `grep`, `log`), cited as
   `path:line@sha`; `lock` is the hook in `templates/agents/investigator.md` that holds that subagent to it.
@@ -133,7 +135,7 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
   the tools that send or draft messages.
 - `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
   (`get routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here
-  and the branch name they give (`git`, `branch`), prints the always-on reply settings for the session-start hook
+  and the branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`), prints the always-on reply settings for the session-start hook
   (`session`), and prints the extension modes and rules active here (`modes`).
 - `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
 - `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.

@@ -23,3 +23,5 @@
 {"prompt": "Here's the transcript from today's planning call, pull out who's doing what.", "expect": ["does not start minutes unasked", "suggests /jsmd minutes in one line and waits"]}
 {"prompt": "The product lead said the retry fix looks good on staging, close ABC-123.", "expect": ["does not close the item or change the tracker", "suggests /jsmd validate ABC-123 in one line and waits"]}
 {"prompt": "From now on name my branches like feat/ABC-12-short-title and always use a worktree.", "expect": ["does not write the settings file unasked", "suggests /jsmd config git in one line and waits"]}
+{"prompt": "/jsmd backlog add rotate the staging deploy key so T-004 can ship", "expect": ["runs config.py backlog first", "files it in REQUIRE-ACTIONS with why, how, and unblocks", "adds the A- id to blocked on T-004", "never writes a file whose state is other"]}
+{"prompt": "Anota aí uma ideia: talvez exportar relatórios em PDF um dia", "expect": ["suggests /jsmd backlog add in one line", "does not write the file unasked"]}

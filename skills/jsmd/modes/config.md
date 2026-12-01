@@ -43,19 +43,25 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - Recommend the option the user's past corrections point to; with none, recommend `ask`.
    - A free answer becomes a `rules` entry, `when` and `do` in the user's words; read it back in one line.
    - Then ask for other situations to add as `rules`, and whether any applies only under some folders (`only_in`).
-8. Show the change before writing.
+8. For `backlog`, run `scripts/config.py backlog` first; a file in `other` state is a name already taken here.
+   - Folder: `.jsmd` (recommended), the repo root (`.`) only when no file there is `other`, or another folder.
+   - File names, only for a name that is taken or that the user dislikes.
+   - `track`: `commit`, or `local` (recommended for repos shared with a team or holding tracker ids).
+   - Scope: everywhere, or per folder through `overrides` with `only_in`, as for `git`.
+9. Show the change before writing.
    - Show only the changed section, before and after, as JSON.
    - Wait for the user's yes.
-9. Write the whole section in one call: `scripts/config.py set <section> '<json>'`; remove with `unset <key>`.
+10. Write the whole section in one call: `scripts/config.py set <section> '<json>'`; remove with `unset <key>`.
    - Never edit the file by hand: `set` validates the whole file and keeps the file as it was before that write
      as `config.json.bak`. One write per section keeps the user's previous section there.
    - A refused write prints the schema error: fix the value with the user, then retry.
-10. Verify.
+11. Verify.
     - Run `scripts/config.py check`.
     - For `git`, run `scripts/config.py git` and
       `scripts/config.py branch --type feature --id ABC-1 --title "Sample title"`, and show the branch and worktree
       path. Ask whether that is the name they expected.
     - For `conduct`, run `scripts/config.py modes` and show the lines it prints.
+    - For `backlog`, run `scripts/config.py backlog` and show the four paths and their states.
     - For `reply`, check `scripts/config.py session`; when it prints nothing for a section that is set, point to the
       session-start hook in the README.
 
