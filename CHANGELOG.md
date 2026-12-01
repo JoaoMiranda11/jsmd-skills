@@ -17,6 +17,16 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `comms.guard.tools.<tool>.place` may list several input fields, such as `["to", "cc", "bcc"]`, and `hidden`
   names the fields that send to recipients the call does not list (`replyAll`, a draft id): when one is set, the
   guard asks and checks the text as if it went outside.
+- `go-on` mode: works through a fixed list of tasks without the user. Each task has a check command; one worker
+  per task runs in its own worktree, and a task is done only when `go_on.py` ran its check on the committed result
+  (a separate reviewer confirms what no command can show). Done tasks merge into a local run branch, where later
+  tasks start and the final check runs. The user confirms the plan, limits, and allowed
+  actions once, then gets only questions, batched while the other tasks keep moving, and confirmations for
+  actions outside what was allowed. Two attempts per task, a breaker after failures in a row, a time budget, and
+  `resume` after a crash or a new session.
+- `go_on` settings: what runs each task (a background subagent, or the `lead` session commands), minutes between
+  check-ins, and the limits proposed for a new run.
+- `implement` inside a `go-on` worker takes the class, model, and effort from the brief instead of asking.
 
 ### Changed
 

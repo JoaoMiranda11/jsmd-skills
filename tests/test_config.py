@@ -62,6 +62,8 @@ def test_example_matches_the_schema():
      "/routine/todo/columns/0: must be one of"),
     ({"version": 1, "routine": {"dir": "d", "sources": [], "todo": {"local_prefix": "l-"}}},
      "/routine/todo/local_prefix: does not match"),
+    ({"version": 1, "go_on": {"limits": {"max_minutes": 0}}}, "/go_on/limits/max_minutes: must be at least 1"),
+    ({"version": 1, "go_on": {"limits": {"parallel": 9}}}, "/go_on/limits/parallel: must be one of"),
 ])
 def test_invalid_settings_name_the_failing_path(run_script, tmp_path, data, error):
     result = run_script("config.py", "--file", write(tmp_path, data), "check")

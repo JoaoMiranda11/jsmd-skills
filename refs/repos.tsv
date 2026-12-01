@@ -43,3 +43,5 @@ gastown	https://github.com/gastownhall/gastown	94cc82289d2ead275a62e1db4ef1d4ada
 multi-agent-shogun	https://github.com/yohey-w/multi-agent-shogun	aff8dc8495da26a2aad582257457655fa953b57e	MIT
 autogen	https://github.com/microsoft/autogen	8390985108cb1e3881f5f7297765758d8ad2540c	MIT (code)
 Tmux-Orchestrator	https://github.com/Jedward23/Tmux-Orchestrator	7193530291e55b594f13196fd2ed97114f0153b8	no licence file (idea only)
+symphony	https://github.com/openai/symphony	be10a1b79df723d6d7612b5651c8522704dafb2e	Apache-2.0
+ralph-claude-code	https://github.com/frankbria/ralph-claude-code	17739ae2baa5d12f37c740e752783a7367e20e0f	MIT

@@ -52,6 +52,8 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | multi-agent-shogun | MIT | lead (the user's asks kept in one place) | [survey](research/manager-orchestrators.md) |
 | autogen (Magentic-One) | MIT (code) | lead (a repeated blocker escalates) | [survey](research/manager-orchestrators.md) |
 | Tmux-Orchestrator | no licence file (idea only) | lead (one-line status shape) | [survey](research/manager-orchestrators.md) |
+| symphony | Apache-2.0 | go-on (state rebuilt from disk; claim before launch; stall time) | [survey](research/go-on-loops.md) |
+| ralph-claude-code | MIT | go-on (breaker; a dirty tree is not progress; no self-declared done) | [survey](research/go-on-loops.md) |
 | OWASP API Security Top 10 (2023), PCI DSS v4.0 | standards, cited by id only | review (tags in the security-review checklist) | none |
 
 The `guide`, `investigate` and `review` modes also draw on two long onboarding guides for production systems

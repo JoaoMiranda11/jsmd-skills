@@ -453,6 +453,34 @@
         }
       }
     },
+    "go_on": {
+      "description": "Settings for `/jsmd go-on`: what runs each task, the fallback check-in, and the default limits proposed for a new run. The user confirms the limits of each run.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workers": {
+          "description": "subagent: a background subagent in its own worktree (default). session: the session commands of the `lead` settings.",
+          "enum": ["subagent", "session"]
+        },
+        "check": {
+          "description": "Minutes between fallback check-ins while workers run. Default: 30.",
+          "type": "integer",
+          "enum": [10, 15, 20, 30, 60]
+        },
+        "limits": {
+          "description": "Default limits proposed for a run. go_on.py refuses a run outside its own ranges.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max_minutes": {"description": "Minutes with a worker running, not counting waits on the user, before the run stops. Default: 240.", "type": "integer", "minimum": 1},
+            "parallel": {"description": "Workers at the same time, 1 to 8. Default: 2.", "type": "integer", "enum": [1, 2, 3, 4, 5, 6, 7, 8]},
+            "attempts": {"description": "Attempts per task, 1 to 3. Default: 2.", "type": "integer", "enum": [1, 2, 3]},
+            "attempt_minutes": {"description": "Minutes before a worker counts as overdue. Default: 60.", "type": "integer", "minimum": 1},
+            "breaker": {"description": "Failed attempts in a row, across tasks, that stop the run. Default: 3.", "type": "integer", "enum": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}
+          }
+        }
+      }
+    },
     "backlog": {
       "description": "Where `/jsmd backlog` keeps a repo's task files: what agents can pick up, tracker work, what only the user can do, and unrefined ideas. Set with `/jsmd config backlog`. A location the repo's AGENTS.md names wins over these. `config.py backlog` prints the paths in effect.",
       "type": "object",

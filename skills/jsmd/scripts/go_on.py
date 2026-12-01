@@ -1,0 +1,1068 @@
+#!/usr/bin/env python3
+"""Hold the state of a go-on run: a frozen list of tasks that a manager agent works through with worker agents.
+The manager never writes these files. It calls this script, and no task becomes done without a check this
+script ran itself.
+
+A run lives in <dir>/<run>/ (default dir: ${XDG_STATE_HOME:-~/.local/state}/jsmd/go-on):
+  plan.json      the normalized plan, written once by `start`
+  events.jsonl   append-only, one JSON object per line; every state is a replay of it. A torn last line (no
+                 newline, not JSON: a crash during an append) is ignored and cut off before the next append; a
+                 bad line anywhere else is refused
+  receipts/      <attempt>.json and <attempt>.log written by `check` (final.json and final.log for the final
+                 check), and <attempt>.running, the lock that lets one check of an attempt run at a time
+
+Plan file given to `start` (JSON):
+  {"goal": "one line",
+   "items": [{"id": "T1", "title": "...", "dir": "/abs/repo", "check": "<shell command>", "after": ["T0"],
+              "judge": "<optional criterion a separate reviewer confirms>",
+              "class": "...", "model": "...", "effort": "..."}],
+   "allow": ["commit", "push", "pr"],
+   "limits": {"max_minutes": 240, "parallel": 2, "attempts": 2, "attempt_minutes": 60, "breaker": 3},
+   "final_check": "<optional shell command run once on the integrated result>"}
+Only goal, items (each with id, title, dir, check) and limits.max_minutes are required.
+
+An attempt is one worker dispatch, named <item>@<n>; it is running, judging, passed, failed, or released. Item
+states: ready, running, judging (check passed, a reviewer must confirm), done, failed (no attempts left), skipped,
+held (a dependency failed, was skipped, or is held), needs-user (an open ask), waiting (dependencies not done yet).
+
+Commands (all print JSON; a refusal prints "refused: <reason>" on stderr, records no event, leaves no receipt,
+and exits 1):
+  start RUN --plan FILE                  validate the plan and open the run
+  next RUN                               what to do now: the run's dir, ready items, free slots, stop and pause
+  claim RUN ITEM [--from SHA] [--change TEXT]
+                                         open the next attempt of a ready item and record its base: SHA (a commit
+                                         of the item's repo: the run branch's tip, or the last attempt's sha when
+                                         a retry keeps its work), else HEAD of the item's dir, null outside git;
+                                         after a failed attempt it needs --change
+  attach RUN ATTEMPT --worker NAME [--worktree DIR]
+                                         record the worker running an attempt and the work tree it commits in
+                                         (required in git: the top of a work tree of the item's repo; outside
+                                         git it is the item's dir); an attempt is attached once
+  seen RUN ATTEMPT                       record that the worker of a running attempt reported state=working
+  check RUN ATTEMPT [--cwd DIR]          run the item's check in the attached work tree and keep a receipt (see
+                                         Checks); a --cwd that is not that work tree is refused
+  check RUN --final --cwd DIR            run final_check once every item is done or skipped, every done item
+                                         merged, and no question open; it may run again, the last result counts
+  verdict RUN ATTEMPT (--pass | --fail) --by NAME [--note TEXT]
+                                         a reviewer decides a judged attempt; the attempt needs an attached worker
+                                         and NAME must differ from it (ignoring case and outer spaces)
+  fail RUN ATTEMPT --reason TEXT         give up on a running or judging attempt
+  release RUN ATTEMPT --reason TEXT      end a running or judging attempt without failing it: the worker was lost
+                                         before attach, the user stopped the run, or the manager closed the worker
+  merged RUN ITEM --into REF             record that a done item's sha is in REF (the run branch) of its repo;
+                                         until then its dependents wait and the run neither reaches final nor
+                                         finishes (`next` lists such items under `merge`)
+  ask RUN [--item ID] --text TEXT        record a question for the user (an item's only while it is open)
+  answer RUN Q --text TEXT               record the user's answer
+  skip RUN ITEM [--reason TEXT]          drop an item; its dependents become held
+  stop RUN [--reason TEXT]               refuse claims until resume
+  resume RUN --ack [--minutes N]         clear a stop, reset the breaker, add N minutes to the budget
+  status RUN                             next, plus one entry per item and the answered questions
+  list                                   every run: name, goal, stop (or error for a run that cannot be read)
+
+Checks: when the item's dir is in a git work tree, the attached work tree must still be one of the same repository,
+with no uncommitted changes to tracked files, and its HEAD must be a commit built on the attempt's base (a
+descendant, never the base itself); the receipt keeps that sha and the worker. Untracked files anywhere in the work
+tree are refused, by name, unless --untracked-ok says they are caches or build output; the receipt lists them. A dir
+below the top of its repository runs the check at the same place in the work tree. When the item's dir is outside
+git, the check runs in that dir and sha is null. The final check runs in any DIR; uncommitted tracked changes are
+refused there too, and sha is kept when DIR is in git. While a check runs, a second check of the same attempt (or of
+final) is refused. Nothing is written unless the attempt is still running when its check ends.
+
+Attempts: a failed attempt counts toward limits.attempts and adds one to the breaker; a passed one resets the
+breaker unless it already tripped (only resume clears a tripped breaker); a released one does neither, and a retry
+after it needs no --change unless an earlier attempt failed.
+
+Time: a check's event is dated when the check ends. Busy minutes are the union of the attempts' intervals (claim to
+end, or now), each minus the windows in which an ask on its item was open (from ask to answer). An attempt's quiet
+minutes run from its latest claim, attach, seen, or answer to an ask on its item, minus open-ask time since then; it
+is overdue when they exceed limits.attempt_minutes, and never while an ask on its item is open. Writing verbs refuse
+a --now earlier than the last event; next, status, and list accept any --now.
+
+Stop: stopped (until resume), breaker (limits.breaker failed attempts in a row), budget (busy minutes reached
+max_minutes plus resumed minutes), final (every item done or skipped, every done item merged, no question open, and
+the final check pending), finished (nothing left to do; final reports passed, failed, blocked, or none). An open ask
+on an item that is done, failed, skipped, or held no longer holds the run; a run-level open ask holds both final and
+finished.
+"""
+
+import argparse
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
+NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+ITEM_ID = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?!\.))*")  # names a branch: no leading dot, no ".."
+TOP_KEYS = ("goal", "items", "allow", "limits", "final_check")
+ITEM_KEYS = ("id", "title", "dir", "check", "after", "judge", "class", "model", "effort")
+ALLOW = ("commit", "push", "pr")
+LIMITS = {  # key: (low, high or None, default or None when required)
+    "max_minutes": (1, None, None), "parallel": (1, 8, 2), "attempts": (1, 3, 2),
+    "attempt_minutes": (1, None, 60), "breaker": (1, 10, 3),
+}
+STATES = ("done", "failed", "skipped", "held", "ready", "running", "judging", "waiting", "needs-user")
+TERMINAL = ("done", "skipped", "failed", "held")
+
+
+class Refused(Exception):
+    """A request that would make the record wrong; nothing was written."""
+
+
+def default_dir() -> Path:
+    base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
+    return Path(base) / "jsmd" / "go-on"
+
+
+def stamp(moment: datetime) -> str:
+    return moment.isoformat(timespec="seconds")
+
+
+def is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def is_text(value) -> bool:
+    return isinstance(value, str) and value.strip() != ""
+
+
+def find_cycle(graph: dict) -> list | None:
+    marks, path = {}, []
+
+    def visit(node):
+        marks[node] = "open"
+        path.append(node)
+        for dep in graph[node]:
+            if marks.get(dep) == "open":
+                return path[path.index(dep):] + [dep]
+            if dep not in marks:
+                found = visit(dep)
+                if found:
+                    return found
+        marks[node] = "closed"
+        path.pop()
+        return None
+
+    for node in graph:
+        if node not in marks:
+            found = visit(node)
+            if found:
+                return found
+    return None
+
+
+def check_plan(plan) -> list[str]:
+    if not isinstance(plan, dict):
+        return ["the plan must be a JSON object"]
+    errors = []
+    extra = sorted(set(plan) - set(TOP_KEYS))
+    if extra:
+        errors.append(f"unknown top-level key(s): {', '.join(extra)}")
+    if not is_text(plan.get("goal")):
+        errors.append("goal: required one-line text")
+    items = plan.get("items")
+    if not isinstance(items, list) or not items:
+        errors.append("items: at least one item")
+        items = []
+    ids, afters = [], {}
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            errors.append(f"item #{index + 1}: must be an object")
+            continue
+        label = item["id"] if is_text(item.get("id")) else f"#{index + 1}"
+        extra = sorted(set(item) - set(ITEM_KEYS))
+        if extra:
+            errors.append(f"item {label}: unknown key(s): {', '.join(extra)}")
+        iid = item.get("id")
+        if not isinstance(iid, str) or not ITEM_ID.fullmatch(iid):
+            errors.append(f"item {label}: id must be letters, digits, '.', '_', or '-', start with a letter or digit, "
+                          f"and hold no '..': it names a branch (owner/repo#12 becomes owner-repo-12)")
+        elif iid == "final":
+            errors.append(f"item {label}: the id 'final' is reserved for the final check")
+        elif iid in ids:
+            errors.append(f"item {label}: duplicate id")
+        else:
+            ids.append(iid)
+        for key in ("title", "dir", "check"):
+            if not is_text(item.get(key)):
+                why = ": a task without a check cannot be verified" if key == "check" else ""
+                errors.append(f"item {label}: {key} is required{why}")
+        for key in ("judge", "class", "model", "effort"):
+            if item.get(key) is not None and not isinstance(item[key], str):
+                errors.append(f"item {label}: {key} must be text")
+        after = item.get("after")
+        after = [] if after is None else after
+        if not isinstance(after, list) or not all(isinstance(dep, str) for dep in after):
+            errors.append(f"item {label}: after must be a list of ids")
+        else:
+            afters[label] = after
+    for label, after in afters.items():
+        for dep in after:
+            if dep not in ids:
+                errors.append(f"item {label}: after names unknown id {dep!r}")
+    if not errors:
+        cycle = find_cycle({item["id"]: item.get("after") or [] for item in items})
+        if cycle:
+            errors.append("dependency cycle: " + " -> ".join(cycle))
+    allow = plan.get("allow", ["commit"])
+    if not isinstance(allow, list) or any(entry not in ALLOW for entry in allow):
+        errors.append("allow: only commit, push, pr")
+    limits = plan.get("limits")
+    if not isinstance(limits, dict):
+        errors.append("limits: required, with at least max_minutes")
+    else:
+        extra = sorted(set(limits) - set(LIMITS))
+        if extra:
+            errors.append(f"limits: unknown key(s): {', '.join(extra)}")
+        for key, (low, high, default) in LIMITS.items():
+            if key not in limits and default is not None:
+                continue
+            value = limits.get(key)
+            if not is_int(value) or value < low or (high is not None and value > high):
+                wanted = f"an integer from {low} to {high}" if high else "a positive integer"
+                errors.append(f"limits.{key}: {wanted}")
+    if plan.get("final_check") is not None and not is_text(plan["final_check"]):
+        errors.append("final_check: a shell command, or leave it out")
+    return errors
+
+
+def normalize(plan: dict) -> dict:
+    items = [{key: item.get(key) for key in ITEM_KEYS} for item in plan["items"]]
+    for item in items:
+        item["after"] = item["after"] or []
+    limits = {key: plan["limits"].get(key, default) for key, (_, _, default) in LIMITS.items()}
+    return {"goal": plan["goal"], "items": items, "allow": plan.get("allow", ["commit"]), "limits": limits,
+            "final_check": plan.get("final_check")}
+
+
+def merge(spans: list[tuple]) -> list[tuple]:
+    """Sorted, non-overlapping union of (begin, end) spans."""
+    merged = []
+    for begin, end in sorted(spans):
+        if merged and begin <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((begin, end))
+    return merged
+
+
+def cut_out(begin, end, holes: list[tuple]) -> list[tuple]:
+    """The parts of [begin, end] outside holes (sorted, non-overlapping, inside [begin, end])."""
+    pieces, cursor = [], begin
+    for low, high in holes:
+        if low > cursor:
+            pieces.append((cursor, low))
+        cursor = max(cursor, high)
+    if cursor < end:
+        pieces.append((cursor, end))
+    return pieces
+
+
+class Run:
+    def __init__(self, root: Path, name: str):
+        if not NAME.fullmatch(name):
+            raise Refused(f"run name {name!r} must be lowercase letters, digits, and hyphens")
+        self.name, self.dir = name, root / name
+
+    def plan(self) -> dict:
+        path = self.dir / "plan.json"
+        if not path.is_file():
+            raise Refused(f"no run {self.name!r} (start it first)")
+        try:
+            plan = json.loads(path.read_text(encoding="utf-8"))
+        except OSError as error:
+            raise Refused(f"cannot read {path}: {error}") from None
+        except ValueError as error:
+            raise Refused(f"{path} is not valid JSON ({error}); repair it by hand") from None
+        if not isinstance(plan, dict) or any(key not in plan for key in ("goal", "items", "limits")):
+            raise Refused(f"{path} is not a go-on plan (needs goal, items, limits); repair it by hand")
+        return plan
+
+    def events(self) -> list[dict]:
+        path = self.dir / "events.jsonl"
+        if not path.exists():
+            return []
+        lines = path.read_bytes().split(b"\n")
+        torn = lines.pop()  # what follows the last newline: empty unless an append was cut short
+        events = []
+        for number, line in enumerate(lines, 1):
+            if line.strip():
+                try:
+                    events.append(json.loads(line.decode("utf-8")))
+                except ValueError:
+                    raise Refused(f"{path} line {number} is not JSON; repair it by hand") from None
+        if torn.strip():
+            try:
+                events.append(json.loads(torn.decode("utf-8")))
+            except ValueError:
+                pass  # a crash during an append; the next append cuts it off
+        return events
+
+    def append(self, now: datetime, event: str, fields: dict) -> None:
+        """Add one event; call it under the lock."""
+        line = json.dumps({"at": stamp(now), "event": event, **fields}, ensure_ascii=False) + "\n"
+        with (self.dir / "events.jsonl").open("a+b") as handle:
+            handle.seek(0)
+            data = handle.read()
+            if data and not data.endswith(b"\n"):
+                cut = data.rfind(b"\n") + 1
+                try:
+                    json.loads(data[cut:].decode("utf-8"))
+                    handle.write(b"\n")
+                except ValueError:
+                    handle.truncate(cut)
+            handle.write(line.encode("utf-8"))
+
+    @contextmanager
+    def lock(self):
+        if fcntl is None:
+            yield
+            return
+        with (self.dir / ".lock").open("a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            yield
+
+    def state(self, plan: dict, now: datetime) -> "State":
+        return State(plan, self.events(), now, self.dir)
+
+
+class State:
+    """The run as its events left it, at time `now`."""
+
+    def __init__(self, plan: dict, events: list[dict], now: datetime, where: Path | None = None):
+        self.plan, self.now, self.limits, self.where = plan, now, plan["limits"], where
+        self.items = {item["id"]: item for item in plan["items"]}
+        self.attempts, self.tries = {}, {iid: [] for iid in self.items}
+        self.skips, self.asks, self.finals, self.merged = {}, {}, [], {}
+        self.stopped, self.breaker, self.extra, self.claims, self.last = None, 0, 0, 0, None
+        self.tripped = False
+        for event in events:
+            self.apply(event)
+        self.states = {}
+        for iid in self.items:
+            self.item_state(iid)
+
+    def end(self, attempt: dict, state: str, at: datetime, reason: str | None = None) -> None:
+        attempt.update(state=state, ended=at, reason=reason)
+        if state == "failed":
+            self.breaker += 1
+            self.tripped = self.tripped or self.breaker >= self.limits["breaker"]
+        elif state == "passed" and not self.tripped:
+            self.breaker = 0
+
+    def apply(self, event: dict) -> None:
+        at, kind = datetime.fromisoformat(event["at"]), event["event"]
+        self.last = at
+        attempt = self.attempts.get(event.get("attempt"))
+        if kind == "claim":
+            attempt = {"attempt": event["attempt"], "item": event["item"], "n": event["n"], "state": "running",
+                       "worker": None, "claimed": at, "contact": at, "ended": None, "reason": None,
+                       "receipt": None, "sha": None, "base": event.get("base"), "worktree": None}
+            self.attempts[attempt["attempt"]] = attempt
+            self.tries[event["item"]].append(attempt)
+            self.claims += 1
+        elif kind == "attach":
+            attempt.update(worker=event["worker"], worktree=event.get("worktree"), contact=at)
+        elif kind == "seen":
+            attempt["contact"] = at
+        elif kind == "check" and event["attempt"] == "final":
+            self.finals.append(event["pass"])
+        elif kind == "check":
+            attempt.update(sha=event["sha"], receipt=event["receipt"])
+            if not event["pass"]:
+                self.end(attempt, "failed", at, f"check exit {event['exit']}")
+            elif self.items[attempt["item"]].get("judge"):
+                attempt["state"] = "judging"
+            else:
+                self.end(attempt, "passed", at)
+        elif kind == "verdict":
+            if event["pass"]:
+                self.end(attempt, "passed", at)
+            else:
+                self.end(attempt, "failed", at, f"judge: {event.get('note') or 'failed'}")
+        elif kind == "fail":
+            self.end(attempt, "failed", at, event["reason"])
+        elif kind == "release":
+            self.end(attempt, "released", at, event["reason"])
+        elif kind == "ask":
+            self.asks[event["q"]] = {"q": event["q"], "item": event.get("item"), "text": event["text"],
+                                     "since": event["at"], "opened": at, "answer": None, "answered": None}
+        elif kind == "answer":
+            self.asks[event["q"]].update(answer=event["text"], answered=at)
+        elif kind == "merged":
+            self.merged[event["item"]] = event["into"]
+        elif kind == "skip":
+            self.skips[event["item"]] = event.get("reason")
+        elif kind == "stop":
+            self.stopped = event.get("reason") or "stopped"
+        elif kind == "resume":
+            self.stopped, self.breaker, self.tripped = None, 0, False
+            self.extra += event.get("minutes") or 0
+
+    def open_asks(self, iid=False) -> list[dict]:
+        return [q for q in self.asks.values() if q["answer"] is None and (iid is False or q["item"] == iid)]
+
+    def pending_asks(self) -> list[dict]:
+        """Open asks that still hold something: run-level ones, and those on items not yet terminal."""
+        return [q for q in self.open_asks() if q["item"] is None or self.states[q["item"]][0] not in TERMINAL]
+
+    def passed(self, iid: str) -> dict | None:
+        return next((a for a in self.tries[iid] if a["state"] == "passed"), None)
+
+    def unmerged(self) -> list[dict]:
+        """Done items whose sha is not yet recorded in the run branch (items outside git have none to merge)."""
+        found = []
+        for iid in self.items:
+            attempt = self.passed(iid)
+            if attempt and attempt["sha"] and iid not in self.merged and iid not in self.skips:
+                found.append({"item": iid, "sha": attempt["sha"], "dir": self.items[iid]["dir"]})
+        return found
+
+    def item_state(self, iid: str) -> tuple:
+        if iid in self.states:
+            return self.states[iid]
+        tries = self.tries[iid]
+        counted = [a for a in tries if a["state"] != "released"]
+        failures = [a["reason"] for a in counted if a["state"] == "failed"]
+        last_failure = failures[-1] if failures else None
+        live = [a["state"] for a in tries if a["state"] in ("running", "judging")]
+        asks = self.open_asks(iid)
+        if iid in self.skips:
+            result = ("skipped", self.skips[iid] or "skipped")
+        elif any(a["state"] == "passed" for a in tries):
+            result = ("done", None)
+        elif counted and counted[-1]["state"] == "failed" and len(counted) >= self.limits["attempts"]:
+            result = ("failed", last_failure)
+        elif live:
+            result = (live[0], None)
+        else:
+            blocker = next((dep for dep in self.items[iid]["after"]
+                            if self.item_state(dep)[0] in ("failed", "skipped", "held")), None)
+            if blocker:
+                result = ("held", f"held by {blocker} ({self.item_state(blocker)[0]})")
+            elif all(self.item_state(dep)[0] == "done" for dep in self.items[iid]["after"]) and not asks:
+                loose = [dep for dep in self.items[iid]["after"]
+                         if (self.passed(dep) or {}).get("sha") and dep not in self.merged]
+                result = (("waiting", f"waiting for {loose[0]} to be merged into the run branch") if loose
+                          else ("ready", last_failure))
+            elif asks:
+                result = ("needs-user", f"{asks[0]['q']}: {asks[0]['text']}")
+            else:
+                result = ("waiting", last_failure)
+        self.states[iid] = result
+        return result
+
+    def live(self, state: str) -> list[dict]:
+        return [a for a in self.attempts.values() if a["state"] == state]
+
+    def ask_windows(self, iid: str, begin: datetime, end: datetime) -> list[tuple]:
+        """The parts of [begin, end] during which an ask on item iid was open."""
+        spans = []
+        for q in self.asks.values():
+            if q["item"] == iid:
+                low, high = max(begin, q["opened"]), min(end, q["answered"] or self.now)
+                if low < high:
+                    spans.append((low, high))
+        return merge(spans)
+
+    def busy_minutes(self) -> float:
+        pieces = []
+        for attempt in self.attempts.values():
+            begin = attempt["claimed"]
+            end = max(begin, attempt["ended"] or self.now)
+            pieces += cut_out(begin, end, self.ask_windows(attempt["item"], begin, end))
+        return sum((high - low).total_seconds() for low, high in merge(pieces)) / 60
+
+    def quiet_seconds(self, attempt: dict) -> float:
+        answers = [q["answered"] for q in self.asks.values()
+                   if q["item"] == attempt["item"] and q["answered"] and q["answered"] <= self.now]
+        last = max([attempt["contact"], *answers])
+        end = max(last, self.now)
+        held = sum((high - low).total_seconds() for low, high in self.ask_windows(attempt["item"], last, end))
+        return max(0.0, (end - last).total_seconds() - held)
+
+    def budget(self) -> int:
+        return self.limits["max_minutes"] + self.extra
+
+    def final(self) -> str:
+        if not self.plan.get("final_check"):
+            return "none"
+        if not self.finals:
+            blocked = any(state in ("failed", "held") for state, _ in self.states.values())
+            return "blocked" if blocked else "pending"
+        return "passed" if self.finals[-1] else "failed"
+
+    def stop(self) -> str | None:
+        states = [state for state, _ in self.states.values()]
+        if self.stopped:
+            return "stopped"
+        if self.tripped:
+            return "breaker"
+        if self.busy_minutes() >= self.budget():
+            return "budget"
+        settled = not self.pending_asks() and not self.unmerged()
+        if self.final() == "pending" and all(s in ("done", "skipped") for s in states) and settled:
+            return "final"
+        if all(s in TERMINAL for s in states) and settled:
+            return "finished"
+        return None
+
+    def next(self, name: str) -> dict:
+        stop = self.stop()
+        ready = [] if stop == "finished" else [iid for iid, (s, _) in self.states.items() if s == "ready"]
+        running, judging, asks = self.live("running"), self.live("judging"), self.pending_asks()
+        counts = {state: 0 for state in STATES}
+        for state, _ in self.states.values():
+            counts[state] += 1
+        rows = []
+        for attempt in running:
+            seconds = max(0.0, (self.now - attempt["claimed"]).total_seconds())
+            quiet = self.quiet_seconds(attempt)
+            overdue = not self.open_asks(attempt["item"]) and quiet > self.limits["attempt_minutes"] * 60
+            rows.append({"attempt": attempt["attempt"], "item": attempt["item"], "worker": attempt["worker"],
+                         "minutes": int(seconds // 60), "quiet": int(quiet // 60), "overdue": overdue})
+        return {
+            "run": name, "dir": str(self.where) if self.where else None, "goal": self.plan["goal"], "stop": stop,
+            "pause": "waiting_user" if asks and not (ready or running or judging) else None,
+            "ready": ready, "slots": max(0, self.limits["parallel"] - len(running) - len(judging)),
+            "running": rows, "judging": [a["attempt"] for a in judging], "merge": self.unmerged(),
+            "asks": [{"q": q["q"], "item": q["item"], "text": q["text"], "since": q["since"]} for q in asks],
+            "counts": counts, "final": self.final(),
+            "used": {"busy_minutes": int(self.busy_minutes()), "budget_minutes": self.budget(), "claims": self.claims,
+                     "breaker": self.breaker, "breaker_max": self.limits["breaker"]},
+        }
+
+    def status(self, name: str) -> dict:
+        rows = []
+        for iid, (state, reason) in self.states.items():
+            last = self.tries[iid][-1] if self.tries[iid] else {}
+            rows.append({"id": iid, "title": self.items[iid]["title"], "state": state, "attempts": len(self.tries[iid]),
+                         "attempt": last.get("attempt"), "worker": last.get("worker"), "receipt": last.get("receipt"),
+                         "sha": last.get("sha"), "reason": reason})
+        answered = [{"q": q["q"], "item": q["item"], "text": q["text"], "answer": q["answer"]}
+                    for q in self.asks.values() if q["answer"] is not None]
+        return {**self.next(name), "items": rows, "answered": answered}
+
+    def attempt(self, attempt: str, *allowed: str) -> dict:
+        found = self.attempts.get(attempt)
+        if not found:
+            raise Refused(f"no attempt {attempt!r} in this run")
+        if found["state"] not in allowed:
+            raise Refused(f"attempt {attempt} is {found['state']}, not {' or '.join(allowed)}")
+        return found
+
+    def item(self, iid: str) -> dict:
+        if iid not in self.items:
+            raise Refused(f"no item {iid!r} in the plan (items: {', '.join(self.items)})")
+        return self.items[iid]
+
+    def forward(self) -> None:
+        """Refuse to write an event dated before the last one."""
+        if self.last is not None and self.now < self.last:
+            raise Refused(f"time cannot run backwards: --now {stamp(self.now)} is before the last event "
+                          f"({stamp(self.last)})")
+
+
+def git(cwd: Path, *args: str):
+    try:
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def in_work_tree(path: Path) -> bool:
+    inside = git(path, "rev-parse", "--is-inside-work-tree")
+    return inside is not None and inside.returncode == 0 and inside.stdout.strip() == "true"
+
+
+def common_dir(path: Path) -> Path | None:
+    """The repository shared by every work tree of it (the main .git directory)."""
+    found = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if found is None or found.returncode != 0:
+        found = git(path, "rev-parse", "--git-common-dir")
+    if found is None or found.returncode != 0 or not found.stdout.strip():
+        return None
+    return (path / found.stdout.strip().splitlines()[-1]).resolve()
+
+
+def head_of(path: Path) -> str | None:
+    head = git(path, "rev-parse", "HEAD")
+    return head.stdout.strip() if head is not None and head.returncode == 0 else None
+
+
+def top_of(path: Path) -> Path | None:
+    top = git(path, "rev-parse", "--show-toplevel")
+    return Path(top.stdout.strip()).resolve() if top is not None and top.returncode == 0 else None
+
+
+def commit_of(path: Path, ref: str) -> str | None:
+    found = git(path, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}")
+    return found.stdout.strip() if found is not None and found.returncode == 0 else None
+
+
+def builds_on(path: Path, base: str, sha: str) -> bool:
+    found = git(path, "merge-base", "--is-ancestor", base, sha)
+    return found is not None and found.returncode == 0
+
+
+def item_dir(item: dict) -> tuple[Path, bool]:
+    """The item's dir, resolved, and whether it is inside a git work tree."""
+    path = Path(item["dir"]).expanduser().resolve()
+    return path, path.is_dir() and in_work_tree(path)
+
+
+def head_sha(cwd: Path) -> str | None:
+    """The commit under test, or None outside git. Refuses uncommitted changes to tracked files."""
+    if not in_work_tree(cwd):
+        return None
+    status = git(cwd, "status", "--porcelain", "--untracked-files=no")
+    if status is None or status.returncode != 0:
+        raise Refused(f"cannot read git status in {cwd}")
+    if status.stdout.strip():
+        raise Refused(f"uncommitted changes in {cwd}: commit first")
+    return head_of(cwd)
+
+
+def untracked(cwd: Path) -> list[str]:
+    """Untracked, not ignored files in the whole work tree of cwd, at most 20, for the receipt."""
+    found = (git(cwd, "ls-files", "--others", "--exclude-standard", "--full-name", "--", ":/")
+             if in_work_tree(cwd) else None)
+    if found is None or found.returncode != 0:
+        return []
+    return found.stdout.splitlines()[:20]
+
+
+def attempt_sha(item: dict, attempt: dict, cwd: Path) -> str | None:
+    """Refuse a --cwd that does not hold new committed work for the item; return the sha under test."""
+    home, in_git = item_dir(item)
+    if not in_git:
+        if cwd != home:
+            raise Refused(f"--cwd must be {home} for an item outside git")
+        return None
+    theirs = common_dir(home)
+    if theirs is None or not in_work_tree(cwd) or common_dir(cwd) != theirs:
+        raise Refused(f"--cwd {cwd} is not a work tree of {home}")
+    sha = head_sha(cwd)
+    if sha is None:
+        raise Refused(f"no commit in {cwd}")
+    base = attempt["base"]
+    if base is not None and sha == base:
+        raise Refused(f"no commit since the claim in {cwd}")
+    if base is not None and not builds_on(cwd, base, sha):
+        raise Refused(f"HEAD {sha[:12]} in {cwd} does not build on the attempt's base {base[:12]}")
+    return sha
+
+
+def place_in(item: dict, top: Path) -> Path:
+    """Where the item's check runs inside a work tree: the item's dir, at the same place below the top."""
+    home, in_git = item_dir(item)
+    if not in_git:
+        return home
+    root = top_of(home)
+    return top / home.relative_to(root) if root is not None else top
+
+
+def worktree_for(item: dict, given: Path | None) -> str:
+    """The work tree an attempt of the item commits in, checked at attach."""
+    home, in_git = item_dir(item)
+    if not in_git:
+        if given is not None and given.expanduser().resolve() != home:
+            raise Refused(f"--worktree must be {home} for an item outside git")
+        return str(home)
+    if given is None:
+        raise Refused(f"--worktree is required: {home} is in git, and the check runs where the worker commits")
+    path = given.expanduser().resolve()
+    if not path.is_dir() or not in_work_tree(path) or common_dir(path) != common_dir(home):
+        raise Refused(f"--worktree {path} is not a work tree of {home}")
+    if top_of(path) != path:
+        raise Refused(f"--worktree {path} is not the top of its work tree ({top_of(path)})")
+    return str(path)
+
+
+def as_text(output) -> str:
+    if isinstance(output, bytes):
+        return output.decode("utf-8", "replace")
+    return output or ""
+
+
+def execute(cmd: str, cwd: Path, timeout: int) -> tuple:
+    """Run a check command; return its exit code (or "timeout"), its output, and the seconds it took."""
+    begun = time.monotonic()
+    try:
+        done = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, errors="replace",
+                              timeout=timeout)
+        code, output = done.returncode, as_text(done.stdout) + as_text(done.stderr)
+    except subprocess.TimeoutExpired as error:
+        code, output = "timeout", as_text(error.stdout) + as_text(error.stderr)
+    return code, output, time.monotonic() - begun
+
+
+@contextmanager
+def check_lock(run: Run, name: str):
+    """Let one check of an attempt (or of final) run at a time; the OS drops the lock if the process dies."""
+    if fcntl is None:
+        yield
+        return
+    receipts = run.dir / "receipts"
+    receipts.mkdir(exist_ok=True)
+    with (receipts / f"{name}.running").open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Refused(f"a check of {name} is already running") from None
+        yield
+
+
+def final_ready(state: State) -> None:
+    if not state.plan.get("final_check"):
+        raise Refused("the plan has no final_check")
+    open_items = [iid for iid, (s, _) in state.states.items() if s not in ("done", "skipped")]
+    if open_items:
+        raise Refused(f"the final check needs every item done or skipped; not yet: {', '.join(open_items)}")
+    loose = [entry["item"] for entry in state.unmerged()]
+    if loose:
+        raise Refused(f"the final check needs every done item merged into the run branch; not yet: {', '.join(loose)}")
+    asks = [q["q"] for q in state.pending_asks()]
+    if asks:
+        raise Refused(f"the final check waits for the open questions: {', '.join(asks)}")
+
+
+def check(run: Run, plan: dict, attempt: str | None, final: bool, cwd: Path | None, now: datetime,
+          untracked_ok: bool = False, clock: bool = False) -> dict:
+    if final == bool(attempt):
+        raise Refused("check takes an ATTEMPT, or --final, not both or neither")
+    timeout = plan["limits"]["attempt_minutes"] * 60
+    name = "final" if final else attempt
+
+    def still_allowed(state: State) -> None:
+        if final:
+            final_ready(state)
+        elif state.attempt(attempt, "running")["worker"] is None:
+            raise Refused(f"attach the worker of {attempt} first: a receipt names who did the work")
+
+    with run.lock():
+        state = run.state(plan, now)
+        state.forward()
+        still_allowed(state)
+        found = None if final else state.attempts[attempt]
+        item = None if final else state.items[found["item"]]
+    if final and cwd is None:
+        raise Refused("check --final needs --cwd: the work tree of the run branch")
+    if not final:
+        attached = Path(found["worktree"] or item_dir(item)[0])
+        if cwd is not None and cwd.expanduser().resolve() != attached:
+            raise Refused(f"--cwd {cwd.expanduser().resolve()} is not the work tree attached to {attempt} "
+                          f"({attached})")
+        cwd = attached
+    cwd = cwd.expanduser().resolve()
+    if not cwd.is_dir():
+        raise Refused(f"--cwd {cwd} is not a directory")
+    sha = head_sha(cwd) if final else attempt_sha(item, found, cwd)
+    loose = untracked(cwd)
+    if not final:
+        cwd = place_in(item, cwd)
+        if not cwd.is_dir():
+            raise Refused(f"{cwd} does not exist in the work tree attached to {attempt}")
+    if loose and not untracked_ok:
+        raise Refused(f"untracked files in {cwd}: {', '.join(loose)}. Commit the ones that belong to the work; "
+                      "if they are caches or build output, run the check again with --untracked-ok")
+    cmd = plan["final_check"] if final else item["check"]
+    with check_lock(run, name):
+        with run.lock():
+            still_allowed(run.state(plan, now))
+        code, output, seconds = execute(cmd, cwd, timeout)
+        with run.lock():
+            state = run.state(plan, now)
+            if not final and state.attempts[attempt]["state"] != "running":
+                raise Refused(f"attempt {attempt} stopped running while its check ran; the result was not recorded")
+            ended = now + timedelta(seconds=seconds)
+            at = ended if clock else now  # a fixed --now (tests) stays as given
+            at = max(at, state.last) if state.last else at
+            receipts = run.dir / "receipts"
+            receipts.mkdir(exist_ok=True)
+            log, path = receipts / f"{name}.log", receipts / f"{name}.json"
+            receipt = {"attempt": name, "item": None if final else item["id"],
+                       "worker": None if final else found["worker"], "cmd": cmd, "cwd": str(cwd),
+                       "sha": sha, "exit": code, "pass": code == 0, "started": stamp(now),
+                       "ended": stamp(ended), "log": str(log),
+                       "untracked": loose}
+            log.write_text(output, encoding="utf-8")
+            path.write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            run.append(at, "check", {"attempt": name, "exit": code, "pass": code == 0, "sha": sha,
+                                     "receipt": str(path)})
+            state = run.state(plan, at)
+    receipt["receipt"] = str(path)
+    if final:
+        return {**receipt, "final": state.final(), "stop": state.stop()}
+    return {**receipt, "item_state": state.states[item["id"]][0]}
+
+
+def start(run: Run, plan_file: Path, now: datetime) -> dict:
+    if run.dir.exists():
+        raise Refused(f"run {run.name!r} already exists; use status, or pick another name")
+    try:
+        plan = json.loads(plan_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise Refused(f"cannot read plan {plan_file}: {error}") from None
+    errors = check_plan(plan)
+    if errors:
+        raise Refused("invalid plan: " + "; ".join(errors))
+    plan = normalize(plan)
+    try:
+        run.dir.mkdir(parents=True)
+    except FileExistsError:
+        raise Refused(f"run {run.name!r} already exists; use status, or pick another name") from None
+    with run.lock():
+        (run.dir / "plan.json").write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        run.append(now, "start", {"run": run.name})
+        return run.state(plan, now).next(run.name)
+
+
+def change(run: Run, plan: dict, args, now: datetime) -> dict:
+    """Every verb that appends one event, decided under the lock."""
+    with run.lock():
+        state = run.state(plan, now)
+        state.forward()
+        verb = args.command
+        if verb == "claim":
+            stop = state.stop()
+            if stop in ("stopped", "breaker", "budget"):
+                raise Refused(f"claims are refused while stop is {stop!r}; the user must confirm `resume --ack`")
+            if stop == "finished":
+                raise Refused("the run is finished")
+            item = state.item(args.item)
+            current, reason = state.states[args.item]
+            if current != "ready":
+                raise Refused(f"item {args.item} is {current}, not ready" + (f" ({reason})" if reason else ""))
+            busy = len(state.live("running")) + len(state.live("judging"))
+            if busy >= plan["limits"]["parallel"]:
+                raise Refused(f"no free slot: {busy} attempt(s) running or judging, parallel is "
+                              f"{plan['limits']['parallel']}")
+            n = len(state.tries[args.item]) + 1
+            if any(a["state"] == "failed" for a in state.tries[args.item]) and not is_text(args.change):
+                raise Refused("a retry after a failed attempt must say what differs: pass --change")
+            attempt = f"{args.item}@{n}"
+            home, in_git = item_dir(item)
+            if args.start is not None and not in_git:
+                raise Refused(f"--from needs an item in git; {home} is not")
+            base = commit_of(home, args.start) if args.start is not None else head_of(home) if in_git else None
+            if args.start is not None and base is None:
+                raise Refused(f"--from {args.start!r} is not a commit of the repository at {home}")
+            run.append(now, "claim", {"attempt": attempt, "item": args.item, "n": n, "change": args.change,
+                                      "base": base})
+            return {"attempt": attempt, "item": item, "base": base}
+        if verb == "attach":
+            found = state.attempt(args.attempt, "running")
+            if found["worker"] is not None:
+                raise Refused(f"{args.attempt} is already attached to {found['worker']!r}")
+            if not is_text(args.worker):
+                raise Refused("--worker must name the worker")
+            worktree = worktree_for(state.items[found["item"]], args.worktree)
+            holder = next((a["attempt"] for a in state.attempts.values() if a["state"] in ("running", "judging")
+                           and a["worktree"] == worktree and in_work_tree(Path(worktree))), None)
+            if holder:
+                raise Refused(f"{worktree} is the work tree of {holder}; give each attempt its own")
+            run.append(now, "attach", {"attempt": args.attempt, "worker": args.worker, "worktree": worktree})
+            return {"attempt": args.attempt, "worker": args.worker, "worktree": worktree}
+        if verb == "seen":
+            found = state.attempt(args.attempt, "running")
+            run.append(now, "seen", {"attempt": args.attempt})
+        elif verb == "verdict":
+            found = state.attempt(args.attempt, "judging")
+            if found["worker"] is None:
+                raise Refused(f"attach the worker of {args.attempt} first, so a reviewer can be told apart from it")
+            if not is_text(args.by):
+                raise Refused("--by must name the reviewer")
+            if args.by.strip().casefold() == found["worker"].strip().casefold():
+                raise Refused(f"a worker cannot judge its own attempt ({args.by} ran {args.attempt})")
+            run.append(now, "verdict", {"attempt": args.attempt, "pass": args.verdict, "by": args.by,
+                                        "note": args.note})
+        elif verb == "fail":
+            found = state.attempt(args.attempt, "running", "judging")
+            run.append(now, "fail", {"attempt": args.attempt, "reason": args.reason})
+        elif verb == "release":
+            found = state.attempt(args.attempt, "running", "judging")
+            run.append(now, "release", {"attempt": args.attempt, "reason": args.reason})
+        elif verb == "ask":
+            if args.item is not None:
+                state.item(args.item)
+                if state.states[args.item][0] in TERMINAL:
+                    raise Refused(f"item {args.item} is {state.states[args.item][0]}; ask without --item if the "
+                                  "question still matters")
+            q = f"Q{len(state.asks) + 1}"
+            run.append(now, "ask", {"q": q, "item": args.item, "text": args.text})
+            return {"q": q}
+        elif verb == "answer":
+            if args.q not in state.asks:
+                raise Refused(f"no question {args.q!r} in this run")
+            if state.asks[args.q]["answer"] is not None:
+                raise Refused(f"{args.q} is already answered")
+            run.append(now, "answer", {"q": args.q, "text": args.text})
+            return {"q": args.q, "answered": True}
+        elif verb == "merged":
+            item = state.item(args.item)
+            attempt = state.passed(args.item)
+            if state.states[args.item][0] != "done" or attempt is None:
+                raise Refused(f"item {args.item} is {state.states[args.item][0]}, not done")
+            if not attempt["sha"]:
+                raise Refused(f"item {args.item} is outside git: nothing to merge")
+            home = item_dir(item)[0]
+            into = commit_of(home, args.into)
+            if into is None:
+                raise Refused(f"{args.into!r} is not a commit of the repository at {home}")
+            if not builds_on(home, attempt["sha"], into):
+                raise Refused(f"{attempt['sha'][:12]} of {args.item} is not in {args.into} ({into[:12]})")
+            run.append(now, "merged", {"item": args.item, "into": into})
+            return {"item": args.item, "into": into}
+        elif verb == "skip":
+            state.item(args.item)
+            current = state.states[args.item][0]
+            if current in ("running", "judging"):
+                raise Refused(f"item {args.item} is {current}: fail or finish the attempt first")
+            if current in ("done", "skipped"):
+                raise Refused(f"item {args.item} is already {current}")
+            run.append(now, "skip", {"item": args.item, "reason": args.reason})
+            return {"item": args.item, "state": "skipped"}
+        elif verb == "stop":
+            if state.stopped:
+                raise Refused("the run is already stopped")
+            run.append(now, "stop", {"reason": args.reason})
+            return run.state(plan, now).next(run.name)
+        elif verb == "resume":
+            if args.minutes < 0:
+                raise Refused("--minutes must not be negative")
+            run.append(now, "resume", {"minutes": args.minutes})
+            return run.state(plan, now).next(run.name)
+        after = run.state(plan, now)
+        return {"attempt": args.attempt, "state": after.attempts[args.attempt]["state"],
+                "item_state": after.states[found["item"]][0]}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--dir", type=Path, help="runs directory (default: %(default)s)", default=default_dir())
+    parser.add_argument("--now", help="ISO 8601 time to act at, instead of the clock (for tests)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    sub = commands.add_parser("start", help="open a run from a plan file")
+    sub.add_argument("run")
+    sub.add_argument("--plan", type=Path, required=True)
+    for name in ("next", "status"):
+        commands.add_parser(name, help=f"{name} of a run").add_argument("run")
+    sub = commands.add_parser("claim", help="open the next attempt of a ready item")
+    sub.add_argument("run")
+    sub.add_argument("item")
+    sub.add_argument("--change", help="what this retry does differently (required from the second attempt)")
+    sub.add_argument("--from", dest="start", metavar="SHA",
+                     help="the commit the attempt starts from (default: HEAD of the item's dir)")
+    sub = commands.add_parser("attach", help="record the worker of an attempt")
+    sub.add_argument("run")
+    sub.add_argument("attempt")
+    sub.add_argument("--worker", required=True)
+    sub.add_argument("--worktree", type=Path, help="the work tree the worker commits in (required in git)")
+    sub = commands.add_parser("seen", help="record that the worker of a running attempt reported working")
+    sub.add_argument("run")
+    sub.add_argument("attempt")
+    sub = commands.add_parser("check", help="run the item's check, or the final check, and keep a receipt")
+    sub.add_argument("run")
+    sub.add_argument("attempt", nargs="?")
+    sub.add_argument("--final", action="store_true", help="run final_check instead of an attempt's check")
+    sub.add_argument("--cwd", type=Path,
+                     help="the run branch's work tree for --final; for an attempt, only the attached work tree")
+    sub.add_argument("--untracked-ok", action="store_true",
+                     help="the untracked files in DIR are caches or build output; list them in the receipt")
+    sub = commands.add_parser("verdict", help="a reviewer decides a judged attempt")
+    sub.add_argument("run")
+    sub.add_argument("attempt")
+    choice = sub.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--pass", dest="verdict", action="store_const", const=True)
+    choice.add_argument("--fail", dest="verdict", action="store_const", const=False)
+    sub.add_argument("--by", required=True, help="the reviewer; not the attempt's worker")
+    sub.add_argument("--note")
+    sub = commands.add_parser("fail", help="give up on an attempt")
+    sub.add_argument("run")
+    sub.add_argument("attempt")
+    sub.add_argument("--reason", required=True)
+    sub = commands.add_parser("release", help="end an attempt without failing it")
+    sub.add_argument("run")
+    sub.add_argument("attempt")
+    sub.add_argument("--reason", required=True)
+    sub = commands.add_parser("merged", help="record that a done item is in the run branch")
+    sub.add_argument("run")
+    sub.add_argument("item")
+    sub.add_argument("--into", required=True, help="the run branch (or its sha) in the item's repository")
+    sub = commands.add_parser("ask", help="record a question for the user")
+    sub.add_argument("run")
+    sub.add_argument("--item")
+    sub.add_argument("--text", required=True)
+    sub = commands.add_parser("answer", help="record the user's answer")
+    sub.add_argument("run")
+    sub.add_argument("q")
+    sub.add_argument("--text", required=True)
+    sub = commands.add_parser("skip", help="drop an item")
+    sub.add_argument("run")
+    sub.add_argument("item")
+    sub.add_argument("--reason")
+    sub = commands.add_parser("stop", help="refuse claims until resume")
+    sub.add_argument("run")
+    sub.add_argument("--reason")
+    sub = commands.add_parser("resume", help="clear a stop, reset the breaker, add budget")
+    sub.add_argument("run")
+    sub.add_argument("--ack", action="store_true", required=True, help="the user confirmed going on")
+    sub.add_argument("--minutes", type=int, default=0, help="minutes to add to the budget")
+    commands.add_parser("list", help="every run")
+    args = parser.parse_args(argv)
+
+    try:
+        try:
+            now = datetime.fromisoformat(args.now) if args.now else datetime.now().astimezone()
+        except ValueError:
+            raise Refused(f"--now {args.now!r} is not an ISO 8601 time") from None
+        now = now if now.tzinfo else now.astimezone()
+        root = args.dir.expanduser()
+        if args.command == "list":
+            result = []
+            for path in sorted(root.glob("*/plan.json")):
+                if NAME.fullmatch(path.parent.name):
+                    run = Run(root, path.parent.name)
+                    try:
+                        plan = run.plan()
+                        result.append({"run": run.name, "goal": plan["goal"], "stop": run.state(plan, now).stop()})
+                    except Refused as error:
+                        result.append({"run": run.name, "error": str(error)})
+        else:
+            run = Run(root, args.run)
+            if args.command == "start":
+                result = start(run, args.plan, now)
+            else:
+                plan = run.plan()
+                if args.command == "next":
+                    result = run.state(plan, now).next(run.name)
+                elif args.command == "status":
+                    result = run.state(plan, now).status(run.name)
+                elif args.command == "check":
+                    result = check(run, plan, args.attempt, args.final, args.cwd, now, args.untracked_ok,
+                                   clock=args.now is None)
+                else:
+                    result = change(run, plan, args, now)
+    except Refused as error:
+        print(f"refused: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
