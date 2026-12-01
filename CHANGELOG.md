@@ -77,6 +77,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   item's criteria; `brief` lists an open PR the item does not link under Conflicts.
 - `review` maps each changed file to the criterion it serves or supports; a file with neither is reported as
   work nobody asked for.
+- `brief` takes a screenshot of the item: it transcribes the ask, decisions, and people verbatim, cites the
+  image, and marks unreadable text `[illegible]`. Its Ask line quotes the source.
 
 ### Fixed
 

@@ -6,7 +6,7 @@ read>`; a section with nothing in it says `none`.
 ```text
 Brief <id> · <title> · read <YYYY-MM-DD HH:MM>
 
-Ask:        <what is asked> · asked by <who> · due <date or none> · <source @ time>
+Ask:        <the ask, quoted from its source> · asked by <who> · due <date or none> · <source @ time>
 State:      tracker <status> · PRs <link: state, checks, reviews> · todo <state from todo.py> · <source @ time>
 Decisions:  <decision> · <where it was made @ time>
 Open:       <question> · raised in <source @ time> · (to confirm: <who can answer>)
