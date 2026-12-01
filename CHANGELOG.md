@@ -1,9 +1,14 @@
 # Changelog
 
 Versions follow [SemVer](https://semver.org). While the version is 0.x, a minor release may change how a mode
-behaves. Each release is tagged `vX.Y.Z` on `main`.
+behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
+[GitHub Release](https://github.com/JoaoMiranda11/jsmd-skills/releases) with the same notes.
 
 ## Unreleased
+
+### Added
+
+- Each version tag publishes a GitHub Release whose notes are that version's section of this file.
 
 ## 0.1.0 (2026-11-30)
 
