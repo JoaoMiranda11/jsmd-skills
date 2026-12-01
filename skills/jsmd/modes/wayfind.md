@@ -14,8 +14,9 @@ Produces a map of decisions for an effort too big for one session; never product
    - `Out of scope`.
 4. Treat the map as an index. Each decision lives in its own decision ticket; the map links to it.
 5. For each item in Fog, apply the test: "Can I phrase the question precisely now?"
-   - Yes: create a decision ticket.
+   - Yes: draft a decision ticket.
    - No: leave it in Fog.
+   Show the map and the drafted tickets, one line each, and create them only on the user's yes.
 6. Use these ticket types:
    - `grill`: default; human in the loop.
    - `prototype`: human picks between variants; the agent never picks and closes it.

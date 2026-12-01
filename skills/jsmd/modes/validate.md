@@ -21,7 +21,9 @@ recorded in `todo`, so the item closes on their word rather than on the merge. R
    - How the requester checks it: a screen, steps, or data, with synthetic data only (shared rule 8).
    - Where: environment, build or version, and flag state.
    - The evidence already in hand, with its link: the PR's Evidence, a watch round, a test.
-   - A criterion the requester cannot check in that environment goes to the user before anything is drafted.
+   - A criterion the requester cannot check in that environment goes to the user before anything is drafted:
+     the user picks another environment for it, or leaves it out of the request with the reason written in the
+     table. Never drop it silently.
 4. Draft the request through `comms`, with the requester's audience.
    - The item, where to check, the table, and one ask: accept or reject each criterion, and say what they saw
      when they reject.

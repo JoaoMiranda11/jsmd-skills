@@ -53,7 +53,7 @@ INDEX = PREFIX + "INDEX.md"
 INDEX_TITLE = "jsmd memory index"
 RETRIES = 3
 TRUST = ["user", "code", "doc", "inferred"]
-DEPENDS = re.compile(r"^(?P<path>[^@\s]+)@(?P<sha>[0-9a-fA-F]{4,40})$")
+DEPENDS = re.compile(r"^(?P<path>\S(?:.*\S)?)@(?P<sha>[0-9a-fA-F]{4,40})$")  # the last @ splits
 META = re.compile(r"^observed: (?P<observed>\S+) · source: (?P<source>.*) · trust: (?P<trust>\S+)$")
 NO_SCOPE = re.compile(r"^(workspace '[^']*' not found$|project '[^']*' not found in workspace )")
 NO_PAGE = re.compile(r"^page \S+ not found in resolved scope")
@@ -277,7 +277,8 @@ def check(client: Client, ident: str) -> dict:
         except subprocess.CalledProcessError:
             unknown.append(label)
             continue
-        log = git("log", "--oneline", f"{dep['commit']}..HEAD", "--", dep["path"])
+        # Paths are relative to the repo root and literal, whichever subfolder check runs from.
+        log = git("log", "--oneline", f"{dep['commit']}..HEAD", "--", f":(top,literal){dep['path']}")
         if log:
             changed.append({"depends_on": label, "commits": log.splitlines()})
     if changed:

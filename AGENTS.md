@@ -7,10 +7,11 @@ One skill, `skills/jsmd/`, with a router (`SKILL.md`) and one file per mode (`mo
 
 - English. Imperative, addressed to the agent running the mode ("Ask...", "Stop when...").
 - Shape: `# <mode>`, one line on what it produces, then `## Steps` (numbered), `## Stop when`, and only if needed
-  `## Pitfalls`. Move long formats to `templates/` and point to them.
-- 40 to 120 lines. Every line must change what the agent does: delete a line, and if behaviour would not change,
-  leave it deleted. No motivation paragraphs, no restating the router's shared rules.
-- Name the next mode at the end; never start it.
+  `## Pitfalls`. A mode with verbs (`/jsmd todo add`) has one section per verb instead of `## Steps`. Move long
+  formats to `templates/` and point to them.
+- At most 120 lines; a short mode is fine. Every line must change what the agent does: delete a line, and if
+  behaviour would not change, leave it deleted. No motivation paragraphs, no restating the router's shared rules.
+- End with a `Next:` line naming the next mode, or `Next: none.`; never start it.
 - Examples only where the rule is ambiguous without one. Keep them generic: no real companies, products, people,
   hosts, or repositories.
 

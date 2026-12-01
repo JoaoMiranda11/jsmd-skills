@@ -71,7 +71,7 @@ def read_log(path: Path) -> list[dict]:
     if not path.exists():
         return []
     records = []
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
         if line.strip():
             try:
                 records.append(json.loads(line))
@@ -107,16 +107,16 @@ def luhn(digits: str) -> bool:
     return total % 10 == 0
 
 
-def strings(value, skip: set[str]):
+def strings(value):
+    """Every string inside value, at any depth."""
     if isinstance(value, str):
         yield value
     elif isinstance(value, dict):
-        for key, item in value.items():
-            if key not in skip:
-                yield from strings(item, skip)
+        for item in value.values():
+            yield from strings(item)
     elif isinstance(value, list):
         for item in value:
-            yield from strings(item, skip)
+            yield from strings(item)
 
 
 def content_warnings(text: str, circle: str, terms: list[str]) -> list[str]:
@@ -141,7 +141,11 @@ def content_warnings(text: str, circle: str, terms: list[str]) -> list[str]:
 
 def guard(event: dict, settings: dict) -> tuple[str, str] | None:
     """Return (decision, reason) for a guarded tool, or None to leave the call to the normal permission flow."""
-    spec = settings.get("guard", {}).get("tools", {}).get(event.get("tool_name", ""))
+    tools = settings.get("guard", {}).get("tools", {})
+    if not tools:
+        return "ask", ("the hook is installed but comms.guard.tools lists no tool (settings missing or empty); "
+                       "check this call by hand")
+    spec = tools.get(event.get("tool_name", ""))
     if not spec:
         return None
     tool_input = event.get("tool_input") or {}
@@ -162,7 +166,8 @@ def guard(event: dict, settings: dict) -> tuple[str, str] | None:
         reasons.append(f"this sends now, in the user's name, to {place} ({circle})")
     elif circle == "external" and spec.get("thread") and not tool_input.get(spec["thread"]):
         reasons.append(f"draft at the root of external place {place}, not in a thread")
-    text = "\n".join(strings(tool_input, {spec["place"], spec.get("thread", "")}))
+    routing = {spec["place"], spec.get("thread", "")}
+    text = "\n".join(strings({k: v for k, v in tool_input.items() if k not in routing}))
     reasons += content_warnings(text, circle, settings.get("internal_terms", []))
     return ("ask", "; ".join(reasons)) if reasons else None
 

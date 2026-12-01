@@ -10,6 +10,8 @@ Produce an answer where every claim has an openable source, or state not found.
    - the sub-question it serves
 4. Locate every quote verbatim with scripts/find_quote.py in the source it is attributed to.
    - For deployed code, locate it with `scripts/deployed.py grep <repo> -F '<quote>'` instead (shared rule 3).
+     A quote of several lines: grep its first line, then read the span with `deployed.py show <repo> <path>
+     --lines <a>-<b>` and confirm every line in order; separate hits on each line are not the quote.
    - Do not use a fuzzy best match.
    - If not found, search again or drop the claim.
 5. Score each evidence item 0–10 for relevance to its sub-question.
@@ -17,7 +19,8 @@ Produce an answer where every claim has an openable source, or state not found.
 6. Check coverage before writing.
    - Each sub-question has at least one evidence item.
    - For each source the user requested, state whether it contributed.
-7. If a rewritten query finds nothing, retry with the user's original wording before concluding no source.
+7. If a search with your own words (a sub-question rephrased, synonyms, a guessed identifier) finds nothing,
+   retry with the user's original wording before concluding no source.
 8. Write the answer only after the evidence list is built.
    - Put [1], [2] markers next to the claims that use each item.
 9. Preserve structure when quoting tables or figures.
@@ -37,3 +40,5 @@ Produce an answer where every claim has an openable source, or state not found.
 ## Pitfalls
 - Do not quote from memory and then locate it later; locate first.
 - Do not keep an item that is only loosely related.
+
+Next: none.

@@ -11,8 +11,8 @@ trackers. Run as `/jsmd todo [verb] [args]`; `/jsmd routine todo ...` is the sam
    by `scripts/todo.py`.
 3. Take every age, working-day count, nudge step, and limit from `todo.py` output, and time worked from
    `scripts/metrics.py`. Never compute one yourself. `start` and `stop` only mark which item is active.
-4. Map the user's words in any language to a verb: "iniciar" → `start`, "aguardando" → `wait`, "minha vez" →
-   `back`, "concluir" → `done`.
+4. Map the user's words in any language to a verb by meaning, never by a fixed word list: "kicking off" →
+   `start`, "en attente" → `wait`, "minha vez" → `back`, "erledigt" → `done`.
 
 ## The tracker rule
 

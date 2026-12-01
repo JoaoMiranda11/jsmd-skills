@@ -12,7 +12,10 @@ Produces one markdown file that lets another agent or person continue the work, 
    - Verified: each item with the command that checked it. Assumed: everything else, labelled as unverified.
      A bare "X does not exist" will be read as fact.
    - Decisions as pointers (spec, ADR, ticket, commit, URL), never copied.
-   - For each lookup that came back with nothing: empty, cut off, or unavailable. Each calls for a different action.
+   - For each lookup that came back with nothing, its kind and what the receiver does:
+     - empty (the source answered, nothing matched): the query, so it is not run again;
+     - cut off (a limit stopped it): where it stopped and the narrower query to run next;
+     - unavailable (the source did not answer): the source, to retry; never read it as "none exists".
    - Next step as one action, open risks, the mode the receiver should start with, and where the full conversation
      can be read.
 3. Keep the latest exchange close to verbatim as the anchor and summarize older turns. When space is short, cut
@@ -25,3 +28,5 @@ Produces one markdown file that lets another agent or person continue the work, 
 ## Stop when
 
 The file exists, every lookup has a status, and the user has the path.
+
+Next: the mode the handoff names, started by the receiver.

@@ -7,6 +7,10 @@ onboarding guides, incident investigation, and messages in your own voice for ea
 It works with any agent that reads [Agent Skills](https://agentskills.io) (`SKILL.md` folders), such as Claude Code
 and Codex.
 
+Nothing in it is tied to one company, tracker, chat tool, or language. You adapt it with your own
+[settings](#settings), by turning on [mods](#mods) (optional modes that ship with it), and with
+[extensions](#extensions): folders of your own modes and rules, active everywhere or only in some projects.
+
 ## Install
 
 Copy or symlink `skills/jsmd` into your agent's skills directory:
@@ -74,7 +78,8 @@ Codex (`~/.codex/hooks.json`) takes the same entry with the `~/.codex/skills/jsm
 
 In Claude Code, to stop messages going out unchecked, add the send guard for the tools listed under
 `comms.guard.tools`. It denies a draft or send to a place with no circle, asks before any direct send, and asks
-when the text holds an e-mail address, a long number, or an internal term bound for an external place:
+when the text holds an e-mail address, a long number, or an internal term bound for an external place. While no
+tool is listed there (settings missing or empty), it asks on every call the matcher sends it:
 
 ```json
 "PreToolUse": [{"matcher": "<tool name>|<tool name>", "hooks": [{"type": "command",
@@ -144,20 +149,33 @@ The eleven scripts in `skills/jsmd/scripts/` need only Python 3.10+, plus `git` 
 
 ## Extensions
 
-Modes that only make sense at one workplace (deploys, internal tools, channel rules) live in a folder of your own,
-outside this repo, listed under `extensions` in the settings:
+Modes, rules, and document formats that only make sense at one workplace (deploys, internal tools, channel rules,
+the team's ticket layout) live in a folder of your own, outside this repo, listed under `extensions` in the
+settings:
 
 ```text
 my-extension/
   modes.md         | Mode | Use when | Not when | — one row per mode, same as the router's table
   modes/<mode>.md  one file per mode, in the same shape as the built-in ones
-  rules.md         optional: extra rules for every mode; they add to the shared rules, never loosen them
-  templates/       optional
+  rules.md         optional: extra rules; they add to the shared rules, never loosen them
+  overrides/       optional: your own spec.md, ticket.md, adr.md, handoff.md, pr.md, guide.md, or week.md
+  templates/       optional: templates for this folder's own modes
   scripts/         optional
 ```
 
-`config.py check` refuses a mode name already taken by a built-in mode or another extension, and a row without
-its file. `config.py modes` prints what is active in the current directory; the router runs it first and only
+`modes.md` and `modes/` may be left out when the folder only adds rules or overrides.
+
+A file in `overrides/` replaces the skill's template of the same name wherever the extension is active, so
+`tickets` writes your team's layout. Keep the names of the fields a mode writes or reads, such as a ticket's
+`Status` and blockers. Only those seven document skeletons can be replaced: scripts read the others (`todo.md`,
+`backlog.md`) or they carry a guard (the reviewer card, the brief gatherer, the investigator agent). One
+extension or mod at a time may replace each.
+
+A rule in `rules.md` applies to every mode unless it names the ones it is for, such as "In `tickets` and `spec`:
+link every item to the team's board".
+
+`config.py check` refuses a mode name already taken by a built-in mode or another extension, a row without
+its file, and an override the list above does not allow or another folder already provides. `config.py modes` prints what is active in the current directory; the router runs it first and only
 suggests extension modes, never starts one unasked.
 
 ## Mods

@@ -134,3 +134,34 @@ def test_lock_denies_other_tools_and_bad_input(run_script, tmp_path):
     result = subprocess.run(["python3", str(SCRIPT), "lock"], input="not json", capture_output=True,
                             encoding="utf-8", timeout=10)
     assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    f"/tmp/python3 {SCRIPT} show api app/retry.py",
+    f"python3-evil {SCRIPT} show api app/retry.py",
+])
+def test_lock_denies_an_untrusted_interpreter(run_script, tmp_path, command):
+    assert lock(run_script, tmp_path, command) == "deny"
+
+
+def test_remotes_check_every_url_and_an_empty_list_refuses(deployed, repo):
+    assert deployed("ref", "api", remotes=[]).returncode == 1
+    git(repo, "remote", "set-url", "--add", "origin", "git@git.example.com:other/api.git")
+    result = deployed("ref", "api", remotes=["*/upstream"])
+    assert result.returncode == 1 and "git.example.com" in result.stderr
+
+
+def test_grep_keeps_a_colon_in_the_path(run_script, tmp_path):
+    upstream = tmp_path / "up"
+    upstream.mkdir()
+    git(upstream, "init", "-q", "-b", "main")
+    (upstream / "a:b.md").write_text("one\nneedle here\n")
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "first")
+    clone = tmp_path / "docs"
+    git(tmp_path, "clone", "-q", str(upstream), str(clone))
+    config = tmp_path / "c.json"
+    config.write_text(json.dumps({"version": 1, "deployed": {"repos": [{"path": str(clone), "ref": "origin/main"}]}}))
+    short = git(clone, "rev-parse", "origin/main")[:9]
+    out = run_script("deployed.py", "--config", config, "grep", "docs", "needle").stdout.strip()
+    assert out == f"a:b.md:2@{short}: needle here"

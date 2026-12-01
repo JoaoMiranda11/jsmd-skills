@@ -6,7 +6,9 @@ Produce a reply style that holds across the session: action first, context after
    - The action may be a command, a path to open, or a decision to make.
    - Context comes only after the action.
 2. Start with the answer itself. End when the content ends.
-   - A finished task ends on its result. Add nothing after it: no offer, no next step, no other mode.
+   - A finished task ends on its result. Add nothing after it: no offer, no next step, no other mode. The one
+     exception is the router's: when the user's goal cannot be met without another mode, name it in one line, as
+     a fact, not an offer.
    - An unfinished task ends on the one thing that moves it forward (step 10).
 3. For multi-step work, use a numbered list.
    - Each step contains one bounded action.
@@ -43,3 +45,5 @@ Produce a reply style that holds across the session: action first, context after
 - A vague step like "look at the code" is not an action; name the file, line, or command.
 - "Soon" and "a bit" are not estimates; give minutes.
 - A finished result followed by a question ("want it?", "shall I…?") reads as unfinished work. Cut the question.
+
+Next: none.

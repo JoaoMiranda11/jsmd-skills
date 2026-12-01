@@ -4,7 +4,9 @@ Produces a learning workspace that grows across sessions. For learning a codebas
 
 ## Workspace
 
-A dedicated directory, never inside a work repo. Reuse it every session.
+A dedicated directory per topic, never inside a work repo: the path the user names, else
+`${XDG_DATA_HOME:-~/.local/share}/jsmd/teach/<topic-slug>/`. Say the path on the first session; reuse it every
+session.
 
 | File | Holds |
 |---|---|
@@ -30,3 +32,5 @@ A dedicated directory, never inside a work repo. Reuse it every session.
 ## Stop when
 
 The check is recorded and the next concept is chosen from the records.
+
+Next: none.

@@ -8,7 +8,7 @@ metrics.idle_minutes apart (default 10) form an active period; longer gaps are i
   agent      every session's periods summed: above the clock when sessions ran in parallel
   per item   each session's periods summed into its item: agent time, parallel sessions each counted
 
-A session's item is the first metrics.id_pattern match (default [A-Z][A-Z0-9]+-\\d+, case-insensitive) in its git
+A session's item is the first metrics.id_pattern match (default [A-Z][A-Z0-9]*-\\d+, case-insensitive) in its git
 branch, else in the user's first message; otherwise it is unassigned and grouped by project. Clock groups are the
 item's `from` in the routine's todo.md, else `unknown` for an item, else `project:<dir name>`.
 
@@ -32,7 +32,7 @@ from pathlib import Path
 import re
 import sys
 
-DEFAULT_PATTERN = r"[A-Z][A-Z0-9]+-\d+"
+DEFAULT_PATTERN = r"[A-Z][A-Z0-9]*-\d+"
 TOKEN_KEYS = {"input_tokens": "input", "output_tokens": "output",
               "cache_read_input_tokens": "cache_read", "cache_creation_input_tokens": "cache_write"}
 
@@ -71,10 +71,13 @@ def first_text(message: dict) -> str:
 class Session:
     def __init__(self, sid: str):
         self.id, self.cwd, self.branches, self.prompt = sid, None, [], None
-        self.stamps: list[datetime] = []
+        self.stamps: list[datetime] = []  # inside the window asked for
+        self.all_stamps: list[datetime] = []  # every stamp, so a period that crosses the window edge is not lost
+        self.window: tuple[datetime | None, datetime | None] = (None, None)
         self.usage: dict[str, dict] = {}  # message id -> {"model", tokens}
 
     def read(self, path: Path, main: bool, start: datetime | None, end: datetime | None):
+        self.window = (start, end)
         with path.open(encoding="utf-8", errors="replace") as handle:
             for line in handle:
                 try:
@@ -94,6 +97,7 @@ class Session:
                         text = first_text(entry.get("message") or {})
                         if text and not text.startswith("<"):
                             self.prompt = text[:500]
+                self.all_stamps.append(stamp)
                 if (start and stamp < start) or (end and stamp >= end):
                     continue
                 self.stamps.append(stamp)
@@ -111,14 +115,16 @@ class Session:
         return None
 
     def periods(self, idle: timedelta) -> list[tuple[datetime, datetime]]:
-        stamps, spans = sorted(self.stamps), []
+        stamps, spans = sorted(self.all_stamps), []
         for a, b in zip(stamps, stamps[1:]):
             if b - a <= idle:
                 if spans and spans[-1][1] >= a:
                     spans[-1] = (spans[-1][0], b)
                 else:
                     spans.append((a, b))
-        return spans
+        start, end = self.window
+        clipped = [(max(a, start) if start else a, min(b, end) if end else b) for a, b in spans]
+        return [(a, b) for a, b in clipped if b > a]
 
 
 def union(spans: list[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
@@ -188,7 +194,7 @@ def read_events(routine_dir: Path | None) -> list[dict]:
     if not path or not path.exists():
         return []
     events = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").split("\n"):
         try:
             event = json.loads(line)
             event["_ts"] = datetime.fromisoformat(event["ts"]).astimezone()

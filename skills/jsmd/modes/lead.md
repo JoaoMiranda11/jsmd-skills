@@ -1,5 +1,4 @@
 # lead
-
 Runs the user's day as their lead over agent sessions: plans the day (and the week on its first working day),
 opens one session per task, then relays between the user and the sessions, keeping only each task's state. Run as
 `/jsmd lead start|status|end`, or with a message that opens with `lead.call`, in any case, and a comma or colon
@@ -31,7 +30,7 @@ opens one session per task, then relays between the user and the sessions, keepi
 
 ## start
 
-1. Run `modes/routine.md` Setup and `start` steps 1–3: sources, done items dropped, a proposed Now.
+1. Run `modes/routine.md` Setup and `start` steps 1–3: sources, proposed drops of done items, a proposed Now.
 2. Only on the week's first working day (`routine.calendar.workdays`), or when no `weeks/` file covers today:
    plan the week. Per item: the outcome by the week's end, the days it needs around the calendar's meetings, and
    what it waits on. Show it, wait for the user's edits, write it.
@@ -40,12 +39,12 @@ opens one session per task, then relays between the user and the sessions, keepi
      reduced as Setup step 4 says, so the name shown, opened, and looked up is the same.
    - Directory: the repo the ticket points to; for a package inside a monorepo, the brief names its path. Every
      session runs in its own worktree (`{worktree}`), placed by `lead.open` whatever `git.worktree` says. With
-     `git` settings, the branch is what `scripts/config.py branch` prints for that directory.
+     `git` settings, the branch is `scripts/config.py branch --cwd <dir> --type <type> --id <id> --title <title>`.
    - Model and effort from `dispatch.<class>`, the class rated as `implement` step 1 does. Without `dispatch`, fill
      the cells with a model id and an effort level you recommend, and offer to fill `dispatch`.
    - `agent` (runs until done or blocked) or `you` (opened for the user to work in).
-4. Show the day plan and a table with one row per session (name, directory, model · effort, `agent` or `you`) in
-   one message. Wait for the user to confirm or edit. One confirmation covers every row.
+4. Show the day plan, the proposed drops, and a table with one row per session (name, directory, model · effort,
+   `agent` or `you`) in one message. Wait for the user to confirm or edit. One confirmation covers every row.
 5. Write each brief to `lead/briefs/<id>.md`, as pointers, never pasted context:
    - Goal with the ticket link; spec, files, and decisions by path or URL; done when.
    - Boundaries: no tracker, chat, or mail writes; questions and blockers go to the lead.
@@ -95,8 +94,7 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
 
 ## status
 
-Refresh from `lead.status`, then print only the ledger table (session, state, blocker, next, last contact) and
-the open asks for the user.
+Refresh from `lead.status`; print only the ledger table (session, state, blocker, next, last contact) and open asks.
 
 ## end
 
@@ -118,3 +116,5 @@ the open asks for the user.
 - Reading code, a diff, or a transcript "to understand" a task fills the context coordination needs. Ask instead.
 - Fixing something yourself because it looks small: dispatch it, or put it in the session that owns the area.
 - `state=done` without a PR link or a passing check is not done (rule 4). Ask for the evidence.
+
+Next: none.

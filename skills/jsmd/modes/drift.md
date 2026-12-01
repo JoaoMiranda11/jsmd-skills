@@ -13,8 +13,9 @@ commits touched what a doc depends on, the stale passage, and the new text. Run 
 2. Show the summary: the period, each repo's deployed sha and commit count, then three counts: docs touched,
    undocumented commits, docs without a Source of truth section.
 3. For each touched doc, strong links first:
-   - Read the doc, and read each listed commit's change at the deployed ref (`scripts/deployed.py show`, shared
-     rule 3), limited to the matched files.
+   - Read the doc, and read the matched files as they are at the deployed ref (`scripts/deployed.py show`, shared
+     rule 3). A file the commits deleted makes `show` refuse it: that refusal is the evidence that the doc's
+     passage about it describes code that no longer runs.
    - Find the passage the change contradicts or leaves incomplete. Cite it as `path:line`, located with
      `scripts/find_quote.py`.
    - Propose the edit as a diff: the passage, the new text, and the commit that justifies it.

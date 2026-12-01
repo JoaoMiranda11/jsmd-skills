@@ -24,8 +24,10 @@ optional mode in this skill's `mods/` folder that the user turned on; an extensi
   unasked: suggest it in one line, even when it is the only fit.
 - A mod or extension mode resolves `scripts/` and `templates/` against its own folder, unless it names this
   skill's.
-- Mod and extension rules apply to every mode, on top of the shared rules. Where one would loosen a shared rule,
-  the shared rule wins.
+- Mod and extension rules apply to every mode, or only to the modes a rule names, on top of the shared rules.
+  Where one would loosen a shared rule, the shared rule wins.
+- A template `config.py modes` lists as replaced: fill the replacement instead of the file in `templates/`. A
+  field the mode's steps write or read keeps its name; when the replacement lacks one, say so and use the field.
 - Relay each `jsmd extension skipped:` line to the user once, in one line.
 
 If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A
@@ -119,6 +121,7 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 | Rejected ideas | `.out-of-scope/<concept>.md` |
 | Backlog | `.jsmd/TODO.md`, `SUPPORT.md`, `REQUIRE-ACTIONS.md`, `IDEAS.md`; `scripts/config.py backlog` prints the paths in effect |
 | Memory | `.memory/` at the repo root (see `modes/memory.md`) |
+| Onboarding guide | `docs/GUIDE.md`, or `docs/GUIDE-<repo>.md` when it covers several repos |
 | Handoff | A file in the system temp dir; the path goes to the user |
 | Personal settings | `${XDG_CONFIG_HOME:-~/.config}/jsmd/config.json`, shape in `config.schema.json`; never in a repo |
 
@@ -141,7 +144,8 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
 - `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
   (`get routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here
   and the branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`), prints the always-on reply settings and the lead's call name for the
-  session-start hook (`session`), and prints the mod and extension modes and rules active here (`modes`).
+  session-start hook (`session`), and prints the mod and extension modes, rules, and template replacements active
+  here (`modes`).
 - `mods/<name>/`: optional modes, each in the shape of an extension, turned on under `mods` in the settings.
 - `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
 - `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.

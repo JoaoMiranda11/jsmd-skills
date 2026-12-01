@@ -81,7 +81,8 @@ def test_overall_is_the_worst_and_unknown_counts_as_yellow(watch):
 def test_round_refuses_unknown_sources_and_non_numbers(watch):
     watch.start()
     assert "unknown source" in watch("round", "checkout-v2", "--value", "latency=3")[2]
-    assert "must be a number" in watch("round", "checkout-v2", "--value", "errors=high")[2]
+    assert "must be a finite number" in watch("round", "checkout-v2", "--value", "errors=high")[2]
+    assert "must be a finite number" in watch("round", "checkout-v2", "--value", "errors=nan")[2]
 
 
 def test_next_follows_the_plan_and_reports_overdue_and_done(watch):
@@ -128,3 +129,18 @@ def test_list_shows_only_open_watches(watch):
 def test_bad_slug_and_missing_watch(watch):
     assert "slug" in watch("status", "Bad Slug")[2]
     assert "no watch" in watch("status", "absent")[2]
+
+
+def test_a_late_round_fills_one_planned_round_and_the_next_is_due_now(watch):
+    watch.start()
+    watch("round", "checkout-v2", "--value", "errors=0.1", at="2026-11-30T11:10:00-03:00")  # after +15m and +1h
+    assert watch("next", "checkout-v2", at="2026-11-30T11:11:00-03:00")[1]["next"] == "now"
+    _, out, _ = watch("close", "checkout-v2", at="2026-11-30T11:12:00-03:00")
+    assert out["met"] is False and "1 of 2" in out["reason"]
+
+
+def test_a_plan_with_a_non_finite_threshold_is_refused(watch, tmp_path):
+    path = tmp_path / "nan.json"
+    path.write_text(json.dumps(PLAN).replace('"green_below": 1', '"green_below": NaN'), encoding="utf-8")
+    code, _, err = watch("start", "nan-plan", "--plan", path)
+    assert code == 1 and "thresholds/errors" in err

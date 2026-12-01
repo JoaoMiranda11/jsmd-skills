@@ -36,14 +36,15 @@ plan.
    - Never commit on the default branch without asking.
    - Create a branch if the user's rules require it.
    - Name it with `scripts/config.py branch --type <type> --id <ticket id> --title "<ticket title>"`: it prints
-     the branch, the base to start from, and the worktree path. With `worktree_use: always`, work in that
-     worktree.
+     the branch, the base to start from, and the worktree path. When it prints `worktree_use: always`, work in
+     that worktree.
    - `branch: null` (no pattern set): name it like the repo's recent branches, then run
      `scripts/config.py branch --name <name>` for its worktree path; start from the printed `base`.
    - Without `git` settings, follow the repo's recent branches.
    - A convention written in the repo wins over the settings; say which one you followed.
 7. For a single ticket:
    - Claim the ticket: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
+     The tracker write waits for the user's yes (shared rule 7); the ticket file does not.
      When the repo has a backlog, also write `taken: <branch>` on the ticket's backlog line.
    - Test-first at the agreed seams: write one failing test, make it pass, then move to the next.
    - Run typecheck and lint.
@@ -58,7 +59,7 @@ plan.
      and the recommended model and effort (step 2). Start each worker with the answer when the harness allows it.
    - Run one worker per frontier ticket in its own git worktree, at the path `config.py branch` prints.
      Claim each ticket as in step 7 before its worker starts.
-     With `worktree_use: never`, ask before creating any worktree, or run the tickets one at a time.
+     When it prints `worktree_use: never`, ask before creating any worktree, or run the tickets one at a time.
    - Pass pointers to the worker: spec path, ticket path, notes. Do not paste summaries.
    - Each worker merges the integration branch tip before reporting so the merge fast-forwards.
    - Recompute the frontier after each merge.

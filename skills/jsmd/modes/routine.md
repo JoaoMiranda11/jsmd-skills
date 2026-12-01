@@ -25,9 +25,11 @@ here.
 
 ## start
 
-1. Read the last file in `days/`: its carry-over and its first action for today. Read `todo.md` and run
+1. Read the last file in `days/`: its carry-over and its first action for today. With no file there yet (the
+   first run), start from `todo.md` alone and say there is no carry-over. Read `todo.md` and run
    `scripts/todo.py status`.
-2. Read every source (Setup step 3). Drop from `todo.md` any item whose tracker says done; tell the user.
+2. Read every source (Setup step 3). List the `todo.md` items whose tracker says done as proposed drops, for
+   step 5; remove none yet.
 3. Propose **Now** within `todo.py limits` (default three items, one P1), ordered by: a deadline or a promise to
    someone today → work that blocks someone else (reviews requested, people waiting) → work already in progress
    (finish before starting) → tracker priority → fit with the free time between today's meetings. One line per
@@ -37,7 +39,8 @@ here.
    pointers (ticket, spec, repo path). For each, recommend a model and effort from `dispatch.<class>` in the
    settings, the class rated as `implement` step 1 does, and always ask. Dispatch only what the user approves, with
    the model and effort the user picked.
-5. Wait for the user to confirm or reorder. Then write the start section of today's day file and update `todo.md`.
+5. Wait for the user to confirm or reorder, and to accept the proposed drops. Then write the start section of
+   today's day file and update `todo.md`, dropping only the items the user accepted.
 6. End with the first action, doable in under two minutes.
 
 ## end
@@ -59,3 +62,5 @@ here.
 ## Stop when
 
 The user has confirmed the plan or the record, and the files are written. The day file stays under 30 lines.
+
+Next: none.

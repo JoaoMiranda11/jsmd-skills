@@ -157,8 +157,10 @@ def main(argv: list[str] | None = None) -> int:
             result[target] = estimate_target(items, target, args.size, kind, calendar, args.start)
     except Exception as error:  # todo.py's calendar raises its own Refused class
         if type(error).__name__ != "Refused" and not isinstance(
-                error, (OSError, json.JSONDecodeError, subprocess.TimeoutExpired)):
+                error, (OSError, json.JSONDecodeError, subprocess.TimeoutExpired, UnicodeDecodeError)):
             raise
+        if isinstance(error, UnicodeDecodeError):
+            error = f"the history is not UTF-8 ({error.reason} at byte {error.start}); save it as UTF-8"
         print(f"refused: {error}", file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2, ensure_ascii=False))

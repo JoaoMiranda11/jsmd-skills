@@ -41,7 +41,7 @@ status: active | revoked
    - Cut by budget: how many notes left out.
    - Store unavailable.
 8. Check staleness before relying on a note.
-   - For each `depends_on` path@sha, run `git log <sha>..HEAD -- <path>`.
+   - For each `depends_on` path@sha, run `git log <sha>..HEAD -- <path>` from the repo root.
    - If changes exist, report the note as "possibly outdated".
    - Re-verify any stale note before using it. Still true: set each changed `depends_on` to the sha you verified
      at. No longer true: revoke it (step 9).
@@ -50,6 +50,8 @@ status: active | revoked
    - Keep the note as a lesson.
 10. On write, do not judge contradiction globally.
     - Check only notes with the same subject.
+11. Prune: run step 8 on every active note, then show one line per stale note with the proposal (re-verify and
+    keep, or revoke with a reason). Apply only what the user approves. Pruning revokes; it never deletes a file.
 
 ## With ai-memory
 Steps 3 to 10 still apply; `aimem.py` does their mechanical parts. Never write `.memory/` or `INDEX.md` here.
@@ -66,6 +68,7 @@ means no note exists yet; the first `add` creates the scope.
   unverified, not as stale. After re-verifying, a note that still holds gets
   `aimem.py update <id> --depends <path>@<sha verified>`, which clears the flag.
 - Revoke: `aimem.py revoke <id> --reason <why>`.
+- Prune: `aimem.py index` for the active notes, `check` on each, then step 11.
 
 ## Stop when
 - The requested memory operation is complete and any stale notes used are flagged.

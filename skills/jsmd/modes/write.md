@@ -37,3 +37,5 @@ Produce or review an agent-facing document: skill, AGENTS.md, CLAUDE.md, spec, t
 ## Pitfalls
 - Do not recast a mechanical rule as prose an agent must remember.
 - Do not replace a broad rule with examples from one run.
+
+Next: none.

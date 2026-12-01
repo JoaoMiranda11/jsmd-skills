@@ -17,10 +17,12 @@ Categories: `bug`, `enhancement`.
    - duplicate: name the canonical item;
    - not reproducible: what you tried;
    - out of scope: the matching concept. Only an out-of-scope enhancement writes or updates `.out-of-scope/`.
-6. For `ready-for-agent`, write a brief that stays true as the code changes: problem, acceptance criteria,
-   constraints. No file paths or line numbers.
+6. For `ready-for-agent`, draft a brief that stays true as the code changes: problem, acceptance criteria,
+   constraints. No file paths or line numbers. It is shown with the recommendation and, once confirmed, posted
+   as a comment on the item.
 7. If the tracker lacks a label you need, ask the user to create it once. Do not invent labels.
-8. Show all recommendations and wait. Every comment you post starts with `Written by an AI agent.`
+8. Show all recommendations and wait. Every comment you post starts with one line saying an AI agent wrote it,
+   in the language of the item's thread (`Written by an AI agent.` in English).
 
 ## Stop when
 

@@ -21,3 +21,5 @@ Produce a compact result for a noisy command without hiding failures, errors, wa
 ## Pitfalls
 - Do not derive file positions from compacted output.
 - Do not report a green summary as exit code 0 when the real command exited non-zero.
+
+Next: none.

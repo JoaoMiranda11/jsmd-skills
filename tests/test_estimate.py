@@ -100,3 +100,12 @@ def test_missing_holidays_file_is_refused_not_a_crash(run_script, tmp_path):
     history.write_text(json.dumps(history_rows()))
     result = run_script("estimate.py", "--config", config, "--history", history, "2026-12-01")
     assert result.returncode == 1 and "holidays file not found" in result.stderr
+
+
+def test_a_history_not_in_utf8_is_refused_without_a_traceback(run_script, tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"version": 1}), encoding="utf-8")
+    history = tmp_path / "history.csv"
+    history.write_bytes("id,started,size\nA,2026-11-02,Médio\n".encode("cp1252"))
+    result = run_script("estimate.py", "--config", config, "--history", history, "2026-12-01")
+    assert result.returncode == 1 and "not UTF-8" in result.stderr and "Traceback" not in result.stderr
