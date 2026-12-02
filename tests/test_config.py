@@ -537,6 +537,31 @@ def test_backlog_merges_overrides_and_reads_each_file(run_script, tmp_path):
     assert elsewhere["track"] == "commit" and elsewhere["dir"] == str((other / ".jsmd").resolve())
 
 
+def test_main_checkout_of_a_separate_git_dir_is_not_guessed(run_script, tmp_path):
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": "/usr/bin:/bin"}
+    repo, linked = tmp_path / "app", tmp_path / "wt"
+    for args in (["init", "-q", "-b", "main", f"--separate-git-dir={tmp_path / 'app.git'}", str(repo)],
+                 ["-C", str(repo), "commit", "-q", "--allow-empty", "-m", "x"],
+                 ["-C", str(repo), "worktree", "add", "-q", "-b", "feature", str(linked)]):
+        subprocess.run(["git", *args], env=env, check=True, capture_output=True)
+    path = write(tmp_path, {"version": 1, "artifacts": {"track": "local"}})
+    main = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)
+    assert main["root"] == str(repo.resolve())
+    for command in ("artifacts", "backlog"):
+        result = run_script("config.py", "--file", path, command, "--cwd", linked)
+        assert result.returncode == 1 and "is unknown; run this there" in result.stderr
+
+
+@pytest.mark.parametrize("data", [
+    {"version": 1, "artifacts": {"adr": "a\0b"}},
+    {"version": 1, "git": {"overrides": [{"only_in": ["a\0b"], "commit": {"style": "plain"}}]}},
+])
+def test_a_nul_character_fails_check(run_script, tmp_path, data):
+    result = run_script("config.py", "--file", write(tmp_path, data), "check")
+    assert result.returncode == 1 and "contains a NUL character" in result.stderr
+
+
 def test_backlog_refuses_outside_a_repo(run_script, tmp_path):
     result = run_script("config.py", "--file", tmp_path / "none.json", "backlog", "--cwd", tmp_path)
     assert result.returncode == 1 and "not inside a git repo" in result.stderr

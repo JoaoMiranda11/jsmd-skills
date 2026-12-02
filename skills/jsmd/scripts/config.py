@@ -143,6 +143,8 @@ def validate(value, schema: dict, root: dict, where: str = "") -> list[str]:
     if "minimum" in schema and is_type(value, "number") and value < schema["minimum"]:
         errors.append(f"{at}: must be at least {schema['minimum']}")
     if isinstance(value, str):
+        if "\0" in value:
+            errors.append(f"{at}: contains a NUL character")
         if len(value) < schema.get("minLength", 0):
             errors.append(f"{at}: must not be empty")
         if "pattern" in schema and not pattern_matches(schema["pattern"], value):
@@ -619,17 +621,25 @@ def git_habits(git: dict, cwd: Path) -> dict:
 
 
 def main_checkout(cwd: Path) -> tuple[Path, Path] | None:
-    """The main checkout's root and the shared git dir, also from inside a linked worktree; None outside a repo."""
+    """The main checkout's root and the shared git dir, also from inside a linked worktree; None outside a repo.
+
+    A git dir not named `.git` (`--separate-git-dir`, a bare repo) does not record where the main checkout is, so a
+    linked worktree of one exits with an error instead of standing in for it.
+    """
     try:
         result = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--path-format=absolute", "--show-toplevel",
-                                 "--git-common-dir"], capture_output=True, encoding="utf-8", timeout=10)
+                                 "--git-dir", "--git-common-dir"], capture_output=True, encoding="utf-8", timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
     lines = result.stdout.splitlines()
-    if result.returncode != 0 or len(lines) != 2:
+    if result.returncode != 0 or len(lines) != 3:
         return None
-    top, common = Path(lines[0]).resolve(), Path(lines[1]).resolve()
-    return (common.parent if common.name == ".git" else top), common
+    top, git_dir, common = (Path(line).resolve() for line in lines)
+    if common.name == ".git":
+        return common.parent, common
+    if git_dir == common:
+        return top, common
+    raise SystemExit(f"{cwd}: the main checkout of a repo whose git dir is {common} is unknown; run this there")
 
 
 def file_state(path: Path) -> str:

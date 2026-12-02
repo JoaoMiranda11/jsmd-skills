@@ -114,6 +114,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `config.py check` refuses a NUL character in any setting; one used to pass and then crash the command that read
+  it. `backlog` and `artifacts` stop with an error in a linked worktree of a repo whose git dir is not `.git`
+  (`--separate-git-dir`, a bare repo), where they used to take that worktree for the main checkout.
 - `taskdocs.py init` runs one at a time under the root, and `log` appends in one write. Sessions started together
   in one epic lost rows of `epic.md`, and two that created the same item at once ended in a traceback.
 - The send guard classifies every recipient: a field holding several addresses was matched as one place, and
