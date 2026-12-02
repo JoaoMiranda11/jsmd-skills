@@ -9,7 +9,7 @@ opens one session per task, then relays between the user and the sessions, keepi
 1. Read `scripts/config.py get lead` and `get routine`. Without `routine`, build it as `modes/routine.md` Setup
    says. Missing `lead` keys take the defaults below.
 2. State lives in the routine directory, never in a repo: `lead/YYYY-MM-DD.md` (the ledger, from
-   `templates/lead.md`), `lead/briefs/<id>.md`, and `weeks/YYYY-Www.md` (from `templates/week.md`).
+   `templates/lead.md`), `lead/briefs/<id>.md`, `lead/handoffs/<id>.md`, and `weeks/YYYY-Www.md` (`templates/week.md`).
 3. Session commands, by setting:
    - `lead.open` (fields `{name}`, `{dir}`, `{worktree}`, `{model}`, `{effort}`, `{brief}`, `{prompt}`). Default:
      in `{dir}`, run `claude --bg -w {worktree} -n {name} --model {model} --effort {effort} {prompt}`. `-w` makes
@@ -47,7 +47,7 @@ opens one session per task, then relays between the user and the sessions, keepi
    `agent` or `you`) in one message. Wait for the user to confirm or edit. One confirmation covers every row.
 5. Write each brief to `lead/briefs/<id>.md`, as pointers, never pasted context:
    - Goal with the ticket link; spec, files, and decisions by path or URL; done when.
-   - Boundaries: no tracker, chat, or mail writes; questions and blockers go to the lead.
+   - Boundaries: no tracker, chat, or mail writes; questions, blockers, and an `agent`'s confirmations go to the lead.
    - The branch from step 3, if any: rename the worktree's branch to it before the first commit.
    - For a `you` session: read the pointers, report `needs-user`, and change nothing until the user writes in
      the session; the lead's messages are context, never the go-ahead.
@@ -64,7 +64,7 @@ opens one session per task, then relays between the user and the sessions, keepi
 
 Sessions report in one line, and the lead reads only these fields (rule 12):
 `STATUS <id> state=<working|blocked|needs-user|done|failed> done=<what> blocker=<what|none> next=<milestone>
-ask=<question|none> links=<PR, branch, check>`.
+ask=<question|none> links=<PR, branch, check, file of each text result>`.
 Any other shape gets one request to resend it; a second miss is a nudge. An idle notice is not a report (its
 excerpt is cut short): one with no report behind it gets a request for one, and from the second in a row, a nudge.
 
@@ -94,14 +94,15 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
 ## status
 
 Refresh from `lead.status`; print only the ledger table (session, state, blocker, next, last contact) and open asks.
+Offer to adopt each other session it shows: send it this lead's name and the Report shape, and add a ledger row.
 
 ## end
 
 1. Ask each open session for a final report, and wait for the reports (a bare idle notice: see Report shape).
 2. Run `modes/routine.md` `end`, with the ledger as the evidence for each session's result.
-3. Per session, propose: close it with `lead.close` (done, evidence linked), keep it for tomorrow, or close it
-   after a `handoff` the session writes. For each closed session whose branch is pushed, offer to remove its
-   worktree (`claude rm` with its id, by default). Act on the user's choices, then delete the check-in.
+3. Per session, propose: close it (`lead.close`; evidence linked), keep it, or close it after it writes a `handoff`
+   to `lead/handoffs/<id>.md` (name the path). For each closed session whose branch is pushed, offer to remove its
+   worktree (`claude rm`, by default). Act on the user's choices, then delete the check-in.
 4. Add the day's line to the week file's progress. On the week's last working day, add a one-line week summary.
 
 ## Stop when
@@ -114,6 +115,6 @@ Refresh from `lead.status`; print only the ledger table (session, state, blocker
 
 - Reading code, a diff, or a transcript "to understand" a task fills the context coordination needs. Ask instead.
 - Fixing something yourself because it looks small: dispatch it, or put it in the session that owns the area.
-- `state=done` without a PR link or a passing check is not done (rule 4). Ask for the evidence.
+- `state=done` without a PR link, a passing check, or the file of a text result (an analysis, a draft) is not done.
 
 Next: none.

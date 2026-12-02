@@ -26,8 +26,8 @@ Produces one markdown file that lets another agent or person continue the work, 
 3. Keep the latest exchange close to verbatim as the anchor and summarize older turns. When space is short, cut
    inherited history first.
 4. Redact secrets and personal data.
-5. Write the file to the system temp dir (`${TMPDIR:-/tmp}/handoff-<slug>.md`). Never pass the content on a shell
-   command line; it truncates silently.
+5. Write the file to the path the request names, else the system temp dir (`${TMPDIR:-/tmp}/handoff-<slug>.md`).
+   Never pass the content on a shell command line; it truncates silently.
 6. Give the user the full path, and tell them to copy it somewhere durable if it must survive a reboot.
 
 ## Stop when

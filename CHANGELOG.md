@@ -81,6 +81,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `routine start` also proposes dropping items whose change already reached the base, and runs the `pr` pre-flight
   on each of the user's open PRs, at the PR's own head and base. `routine standup` writes the standup text at any
   time, reading the clock and calendar first.
+- `lead`: confirmations (push, PR, delete) go from a session to the lead, never to the user directly; a session
+  reports each text result as a file in `links=`; `status` offers to adopt sessions the ledger lacks; a closing
+  handoff goes to `lead/handoffs/<id>.md` instead of the temp dir.
 - `pr` checks the branch against its base before writing: unpushed or diverged commits, conflicts, files the base
   changed too, and sequence-numbered files (such as migrations) that collide with or sit below the base's. It also
   looks for other open PRs for the same item (by id and by files, bots' PRs included) and compares them against the
