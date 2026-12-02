@@ -13,34 +13,51 @@ Layout under the root (mods.taskdocs.settings.dir, default ~/.local/share/jsmd/t
 An item without an epic goes under the `no_epic` folder (default _no-epic).
 
 Commands:
-  where ID             print, as JSON, the item's folder, its files, and its plan versions;
-                       exit 1 when the item has no folder
+  where ID             print, as JSON, the item's folder, its files, and its plan versions. Without a
+                       folder `dir` is null and `create` says whether the `auto` setting asks a mode to
+                       create it. Either way `older` lists the notes kept before this layout that exist,
+                       each with a `state`: `new` (scope.md does not cite the path, or there is no scope),
+                       `changed` (cited, but modified after scope.md was written), or `in scope`
   list [--epic EPIC]   print, as JSON, every item with its epic and last timeline line
   init ID --title T [--epic EPIC --epic-title T] [--link URL]
                        create the item's folder and its scope, timeline, and resume from the mod's
-                       templates, and the epic's folder and epic.md when new; never overwrites
+                       templates, and the epic's folder and epic.md when new; never overwrites. One
+                       init runs at a time under the root, so sessions started together lose no row
+                       (where Python has no `fcntl`, as on Windows, it does not lock)
   log ID TEXT [--source S]
                        append "- YYYY-MM-DD HH:MM · TEXT · S" to the item's timeline, local time now
   plan ID --bump major|minor|patch
                        create the next plan file from the template (v1.0.0 for the first, whatever
                        the bump) and print, as JSON, its path, version, and the previous plan's path
 
-The settings come from `config.py get mods.taskdocs.settings`; --dir overrides the root.
+The settings come from `config.py get mods.taskdocs.settings`; --dir overrides the root. `older` is a list of
+absolute or ~/ paths or globs holding `{id}`, such as "~/notes/{id}.md" or "~/old/{id}-*"; the id is matched
+without case, like the folders. The schema refuses a wildcard next to `{id}`, which would also match another
+item's id, and `**`: `where` is every mode's first call and must not walk a tree, so write one `*` per level.
 """
 
 import argparse
+import contextlib
 import datetime
+import glob
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import unicodedata
 
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
 TEMPLATES = MOD_DIR / "templates"
-DEFAULTS = {"dir": "~/.local/share/jsmd/taskdocs", "no_epic": "_no-epic", "slug_words": 5}
+DEFAULTS = {"dir": "~/.local/share/jsmd/taskdocs", "no_epic": "_no-epic", "slug_words": 5, "auto": False,
+            "older": []}
 ITEM_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._#/-]*$")
 PLAN = re.compile(r"^plan-v(\d+)\.(\d+)\.(\d+)\.md$")
 FILES = ("scope.md", "timeline.md", "resume.md")
@@ -64,15 +81,59 @@ def slugify(title: str, words: int) -> str:
     return "-".join(re.findall(r"[a-z0-9]+", ascii_text.lower())[:max(words, 1)])
 
 
+def safe_id(item: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", item).strip("-")
+
+
+def modified(path: Path) -> float:
+    """When the note last changed; for a folder, the newest of it and everything under it. An entry that cannot
+    be read, such as a broken link or a file deleted meanwhile, is skipped."""
+    newest = 0.0
+    for entry in (path, *(Path(folder, name) for folder, dirs, files in os.walk(path) for name in dirs + files)):
+        with contextlib.suppress(OSError):
+            newest = max(newest, entry.stat().st_mtime)
+    return newest
+
+
+def cites(text: str, path: str) -> bool:
+    """Whether the scope names this very path: not one that only starts with it (`…/ABC-12-plan-v2` does not cite
+    `…/ABC-12-plan`) or ends with it. A file under a cited folder cites the folder."""
+    return bool(re.search(r"(?<![\w/\\.~-])" + re.escape(path) + r"(?![\w-]|\.\w)", text))
+
+
+def older(patterns: list[str], item: str, scope: Path | None) -> list[dict]:
+    """The existing paths the `older` patterns name for this item, in the settings' order, each once. The id
+    matches without case: each of its letters becomes a glob class of both cases. A path is `in scope` when
+    scope.md cites it, as printed here or with `~` for the home folder, and was written after the note changed."""
+    written = scope.stat().st_mtime if scope and scope.is_file() else None
+    any_case = "".join(f"[{c.lower()}{c.upper()}]" if c.isalpha() else c for c in safe_id(item))
+    paths = []
+    for pattern in patterns:
+        for path in sorted(glob.glob(str(Path(pattern.replace("{id}", any_case)).expanduser()))):
+            if path not in paths:
+                paths.append(path)
+    text = scope.read_text(encoding="utf-8") if written is not None else ""
+    home = str(Path.home())
+    found = []
+    for path in paths:
+        short = "~" + path[len(home):] if path.startswith(home + os.sep) else path
+        if not cites(text, path) and not cites(text, short):
+            state = "new"
+        else:
+            state = "changed" if modified(Path(path)) > written else "in scope"
+        found.append({"path": path, "state": state})
+    return found
+
+
 def folder_name(item: str, title: str | None, words: int) -> str:
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", item).strip("-")
+    safe = safe_id(item)
     slug = slugify(title or "", words)
     return f"{safe}-{slug}" if slug else safe
 
 
 def find(parent: Path, item: str) -> Path | None:
     """The folder named <item> or <item>-<slug> under parent, matched without case."""
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", item).strip("-").lower()
+    safe = safe_id(item).lower()
     if not parent.is_dir():
         return None
     for path in sorted(parent.iterdir()):
@@ -120,12 +181,38 @@ def now() -> str:
 
 
 def append_line(path: Path, line: str) -> None:
-    text = path.read_text(encoding="utf-8")
-    path.write_text(text + ("" if text.endswith("\n") or not text else "\n") + line + "\n", encoding="utf-8")
+    """Append in one write, so two sessions adding a line at once both keep theirs."""
+    with path.open("a+b") as handle:
+        handle.seek(0, os.SEEK_END)
+        if handle.tell():
+            handle.seek(-1, os.SEEK_END)
+            line = ("" if handle.read(1) == b"\n" else "\n") + line
+        handle.write((line + "\n").encode("utf-8"))
+
+
+@contextlib.contextmanager
+def init_lock(root: Path):
+    """Hold <root>/.init.lock: `init` looks for the item and for epic.md and then creates them, and sessions a
+    lead starts together run it at the same time. The system frees the lock when an init dies, so none is ever
+    left behind to break."""
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / ".init.lock").open("a") as handle:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
 
 
 def command_init(conf: dict, item: str, title: str, epic: str | None, epic_title: str | None,
                  link: str | None) -> int:
+    try:
+        with init_lock(conf["dir"]):
+            return create(conf, item, title, epic, epic_title, link)
+    except FileExistsError as error:
+        print(f"{item} was not created: {error.filename} exists", file=sys.stderr)
+        return 1
+
+
+def create(conf: dict, item: str, title: str, epic: str | None, epic_title: str | None, link: str | None) -> int:
     root, words = conf["dir"], conf["slug_words"]
     existing = find_item(root, item)
     if existing:
@@ -218,12 +305,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "init":
         return command_init(conf, args.id, args.title, args.epic, args.epic_title, args.link)
     folder = find_item(conf["dir"], args.id)
+    if args.command == "where":
+        found = describe(folder) if folder else {"dir": None, "create": bool(conf["auto"])}
+        notes = older(conf["older"], args.id, folder / "scope.md" if folder else None)
+        print(json.dumps({**found, "older": notes}, indent=2, ensure_ascii=False))
+        return 0
     if folder is None:
         print(f"{args.id} has no folder under {conf['dir']}; create it with init", file=sys.stderr)
         return 1
-    if args.command == "where":
-        print(json.dumps(describe(folder), indent=2, ensure_ascii=False))
-        return 0
     if args.command == "log":
         if "\n" in args.text or (args.source and "\n" in args.source):
             print("an event is one line", file=sys.stderr)

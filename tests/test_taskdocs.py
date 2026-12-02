@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -40,7 +41,7 @@ def test_init_builds_the_epic_and_item_folders(td):
 def test_a_second_item_joins_the_existing_epic_and_init_never_overwrites(td):
     td("init", "ABC-12", "--title", "One", "--epic", "ABC-1", "--epic-title", "Rework")
     assert td("init", "ABC-13", "--title", "Two", "--epic", "ABC-1").returncode == 0
-    assert sorted(p.name for p in td.root.iterdir()) == ["ABC-1-rework"]
+    assert sorted(p.name for p in td.root.iterdir() if p.is_dir()) == ["ABC-1-rework"]
     again = td("init", "abc-12", "--title", "Other")
     assert again.returncode == 1 and "already has a folder" in again.stderr
 
@@ -78,7 +79,9 @@ def test_plan_versions_start_at_one_and_bump(td):
 
 
 def test_where_and_list(td):
-    assert td("where", "ABC-12").returncode == 1
+    missing = td("where", "ABC-12")
+    assert missing.returncode == 0 and json.loads(missing.stdout) == {"dir": None, "create": False, "older": []}
+    assert td("log", "ABC-12", "started").returncode == 1
     td("init", "ABC-12", "--title", "One", "--epic", "ABC-1")
     td("log", "ABC-12", "started")
     rows = json.loads(td("list").stdout)
@@ -101,3 +104,140 @@ def test_invalid_settings_stop_instead_of_falling_back(tmp_path):
     result = subprocess.run([sys.executable, str(SCRIPT), "list"], capture_output=True, encoding="utf-8",
                             timeout=10, env={**os.environ, "JSMD_CONFIG": str(settings)})
     assert result.returncode == 1 and "could not be read" in result.stderr
+
+
+def older_run(tmp_path, older, auto=False):
+    settings = tmp_path / "config.json"
+    settings.write_text(json.dumps({"version": 1, "mods": {"taskdocs": {"settings": {
+        "dir": str(tmp_path / "docs"), "auto": auto, "older": older}}}}), encoding="utf-8")
+
+    def run(*args):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, encoding="utf-8",
+                              env={**os.environ, "JSMD_CONFIG": str(settings)}, timeout=10)
+    return run
+
+
+def test_where_lists_older_notes_and_says_when_to_create(tmp_path):
+    notes = tmp_path / "notes"
+    (notes / "history" / "ABC-12-old plan").mkdir(parents=True)
+    (notes / "abc-12.md").write_text("hold: only after the call", encoding="utf-8")
+    (notes / "abc-12.summary.md").write_text("x", encoding="utf-8")
+    (notes / "abc-123.md").write_text("another item", encoding="utf-8")
+    run = older_run(tmp_path, [str(notes / "{id}.md"), str(notes / "{id}.*.md"), str(notes / "history" / "{id}-*"),
+                               str(notes / "{id}.md"), str(notes / "missing" / "{id}.md")], auto=True)
+    found = json.loads(run("where", "ABC-12").stdout)
+    assert found["dir"] is None and found["create"] is True
+    assert found["older"] == [{"path": str(path), "state": "new"} for path in (
+        notes / "abc-12.md", notes / "abc-12.summary.md", notes / "history" / "ABC-12-old plan")]
+    assert json.loads(run("where", "abc-12").stdout)["older"] == found["older"]
+    assert run("init", "ABC-12", "--title", "One").returncode == 0
+    after = json.loads(run("where", "ABC-12").stdout)
+    assert after["dir"].endswith("ABC-12-one") and "create" not in after and after["older"] == found["older"]
+    assert json.loads(run("where", "owner/repo#12").stdout)["older"] == []
+
+
+def test_each_older_note_is_read_until_the_scope_cites_it_and_again_when_it_changes(tmp_path):
+    notes = tmp_path / "notes"
+    (notes / "history" / "ABC-12-plan").mkdir(parents=True)
+    state, inside = notes / "abc-12.md", notes / "history" / "ABC-12-plan" / "v1.md"
+    for path in (state, inside):
+        path.write_text("hold: only after the call", encoding="utf-8")
+    run = older_run(tmp_path, [str(notes / "{id}.md"), str(notes / "history" / "{id}-*")])
+    scope = Path(json.loads(run("init", "ABC-12", "--title", "One").stdout)["files"]["scope.md"])
+
+    def states():
+        return [note["state"] for note in json.loads(run("where", "ABC-12").stdout)["older"]]
+
+    def stamp(path, seconds):
+        os.utime(path, (time.time() + seconds,) * 2)
+
+    assert states() == ["new", "new"]
+    scope.write_text(scope.read_text(encoding="utf-8") + f"\n| hold | {state}:1 |\n", encoding="utf-8")
+    stamp(state, -60)
+    assert states() == ["in scope", "new"], "one citation settles that note only"
+    scope.write_text(scope.read_text(encoding="utf-8") + f"| plan | {inside.parent} |\n", encoding="utf-8")
+    stamp(inside, -60)
+    stamp(inside.parent, -60)
+    assert states() == ["in scope", "in scope"]
+    stamp(inside, 60)
+    assert states() == ["in scope", "changed"], "a file changed inside a cited folder"
+    stamp(state, 60)
+    assert states() == ["changed", "changed"]
+    stamp(scope, 120)
+    assert states() == ["in scope", "in scope"], "the scope written again is newer"
+
+
+def test_a_citation_of_a_longer_or_nested_path_does_not_settle_a_note(tmp_path):
+    notes = tmp_path / "notes"
+    for name in ("ABC-12-plan", "ABC-12-plan-v2"):
+        (notes / name).mkdir(parents=True)
+    for name in ("abc-12.md", "abc-12.md.bak", "abc-12.txt"):
+        (notes / name).write_text("x", encoding="utf-8")
+    run = older_run(tmp_path, [str(notes / "{id}-*"), str(notes / "{id}.*")])
+    scope = Path(json.loads(run("init", "ABC-12", "--title", "One").stdout)["files"]["scope.md"])
+
+    def settled(cited):
+        scope.write_text(cited, encoding="utf-8")
+        os.utime(scope, (time.time() + 60,) * 2)
+        found = json.loads(run("where", "ABC-12").stdout)["older"]
+        return [Path(note["path"]).name for note in found if note["state"] == "in scope"]
+
+    assert settled(f"| hold | {notes}/ABC-12-plan-v2/a.md:3 |") == ["ABC-12-plan-v2"]
+    assert settled(f"see `{notes}/abc-12.md.bak`") == ["abc-12.md.bak"]
+    assert settled(f"copy at /backup{notes}/abc-12.md") == []
+    assert settled(f"read `{notes}/abc-12.md`, ({notes}/abc-12.txt) and {notes}/ABC-12-plan.") == [
+        "ABC-12-plan", "abc-12.md", "abc-12.txt"]
+
+
+def test_where_survives_a_broken_link_inside_a_cited_folder(tmp_path):
+    folder = tmp_path / "notes" / "ABC-12-plan"
+    folder.mkdir(parents=True)
+    (folder / "gone.md").symlink_to(folder / "missing.md")
+    run = older_run(tmp_path, [str(tmp_path / "notes" / "{id}-*")])
+    scope = Path(json.loads(run("init", "ABC-12", "--title", "One").stdout)["files"]["scope.md"])
+    scope.write_text(f"| plan | {folder} |", encoding="utf-8")
+    os.utime(scope, (time.time() + 60,) * 2)
+    result = run("where", "ABC-12")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["older"] == [{"path": str(folder), "state": "in scope"}]
+
+
+def test_inits_started_together_keep_every_row_and_never_crash(tmp_path):
+    run = older_run(tmp_path, [])
+    items = [f"ABC-{n}" for n in range(10, 16)] + ["ABC-10", "ABC-10"]
+    settings = {**os.environ, "JSMD_CONFIG": str(tmp_path / "config.json")}
+    started = [subprocess.Popen([sys.executable, str(SCRIPT), "init", item, "--title", "One", "--epic", "ABC-1"],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", env=settings)
+               for item in items]
+    results = [(process.wait(timeout=60), process.communicate()[1]) for process in started]
+    assert sorted(code for code, _ in results) == [0] * 6 + [1] * 2, results
+    assert all("already has a folder" in error for code, error in results if code), results
+    rows = (tmp_path / "docs" / "ABC-1" / "epic.md").read_text(encoding="utf-8")
+    assert all(rows.count(f"| [ABC-{n}](") == 1 for n in range(10, 16)), rows
+    assert run("init", "ABC-16", "--title", "One").returncode == 0, "the lock is released"
+
+
+def test_log_keeps_a_last_line_that_has_no_line_break(td):
+    timeline = Path(json.loads(td("init", "ABC-12", "--title", "One").stdout)["files"]["timeline.md"])
+    timeline.write_text(timeline.read_text(encoding="utf-8").rstrip("\n") + "\n- by hand", encoding="utf-8")
+    td("log", "ABC-12", "started")
+    assert re.search(r"\n- by hand\n- \S+ \S+ · started\n$", timeline.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("older", ["~/notes", ["~/notes/shared.md"], ["notes/{id}.md"], [3], [""],
+                                   ["~notes/{id}.md"], ["~/notes/{id}*"], ["~/notes/{id}?.md"],
+                                   ["~/notes/{id}[0-9].md"], ["~/notes/{id}*/{id}.md"], ["~/notes/*{id}.md"],
+                                   ["~/notes/?{id}.md"], ["~/notes/[a-z]{id}.md"], ["~/**/{id}.md"],
+                                   ["/**/{id}.md"], ["~/notes/**/{id}.md"]])
+def test_older_must_be_a_list_of_rooted_patterns_that_hold_the_id(tmp_path, older):
+    result = older_run(tmp_path, older)("where", "X-1")
+    assert result.returncode != 0 and "older" in result.stderr
+
+
+def test_auto_is_checked_by_the_schema(tmp_path):
+    settings = tmp_path / "config.json"
+    settings.write_text(json.dumps({"version": 1, "mods": {"taskdocs": {"settings": {"auto": "yes"}}}}),
+                        encoding="utf-8")
+    result = subprocess.run([sys.executable, str(SCRIPT), "where", "X-1"], capture_output=True, encoding="utf-8",
+                            env={**os.environ, "JSMD_CONFIG": str(settings)}, timeout=10)
+    assert result.returncode != 0 and "auto" in result.stderr
