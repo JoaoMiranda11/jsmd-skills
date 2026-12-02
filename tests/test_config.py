@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import re
+import subprocess
 
 import pytest
 
@@ -101,6 +102,52 @@ def test_session_hook_output_carries_focus_rules_only(run_script, tmp_path):
     assert "Reply in pt-BR." in text
     assert "## Steps" in text and "## Pitfalls" in text
     assert "## Stop when" not in text and "## Turning it on" not in text
+
+
+def test_session_language_covers_progress_lines(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "reply": {"language": "pt-BR"}})
+    text = run_script("config.py", "--file", path, "session").stdout
+    assert "Reply in pt-BR." in text and "progress lines" in text and "task notifications" in text
+
+
+def test_prompt_event_repeats_only_the_language_line(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "reply": {"language": "pt-BR", "focus": True}, "lead": {"call": "Chief"}})
+    result = run_script("config.py", "--file", path, "session", "--json", "--event", "prompt")
+    output = json.loads(result.stdout)["hookSpecificOutput"]
+    assert output["hookEventName"] == "UserPromptSubmit"
+    text = output["additionalContext"]
+    assert "Reply in pt-BR." in text and "progress lines" in text
+    assert "Focus" not in text and "Chief" not in text and len(text.splitlines()) == 1
+
+
+def test_prompt_event_is_silent_without_a_language(run_script, tmp_path):
+    for data in ({"version": 1, "reply": {"focus": True}}, None):
+        path = write(tmp_path, data) if data else tmp_path / "absent.json"
+        result = run_script("config.py", "--file", path, "session", "--json", "--event", "prompt")
+        assert (result.returncode, result.stdout) == (0, "")
+
+
+def test_prompt_event_stays_silent_on_invalid_settings(run_script, tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text("{not json", encoding="utf-8")
+    result = run_script("config.py", "--file", path, "session", "--json", "--event", "prompt")
+    assert (result.returncode, result.stdout) == (0, "")
+
+
+def test_language_line_leaves_text_for_others_to_its_mode(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "reply": {"language": "pt-BR"}})
+    text = run_script("config.py", "--file", path, "session", "--event", "prompt").stdout
+    assert "drafted message" in text and "commit" in text and "PR body" in text
+
+
+def test_prompt_event_stays_silent_when_reading_fails(monkeypatch, capsys, tmp_path):
+    def broken(path):
+        raise OSError("disk gone")
+    monkeypatch.setattr(config, "load", broken)
+    assert config.command_session(tmp_path / "config.json", True, "prompt") == 0
+    assert capsys.readouterr().out == ""
+    assert config.command_session(tmp_path / "config.json", True, "start") == 0
+    assert "could not be read" in capsys.readouterr().out
 
 
 def test_session_announces_the_lead_call_name(run_script, tmp_path):
@@ -685,3 +732,15 @@ def test_help_and_schema_name_every_replaceable_template():
     for name in config.REPLACEABLE:
         stem = name.removesuffix(".md")
         assert stem in help_text and stem in schema, stem
+
+
+def test_readme_message_hook_lets_the_prompt_through_when_the_script_fails(tmp_path):
+    """An install without `--event` exits 2, and a UserPromptSubmit hook that exits 2 blocks the prompt."""
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    command = next(line.split('"command": "', 1)[1].split('"', 1)[0]
+                   for line in readme.splitlines() if "--event prompt" in line and '"command"' in line)
+    old = tmp_path / "config.py"
+    old.write_text("import sys\nsys.stderr.write('unrecognized arguments: --event prompt')\nsys.exit(2)\n")
+    result = subprocess.run(command.replace("~/.claude/skills/jsmd/scripts/config.py", str(old)), shell=True,
+                            capture_output=True, text=True)
+    assert result.returncode == 0 and result.stdout == ""

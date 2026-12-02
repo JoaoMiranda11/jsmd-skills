@@ -79,3 +79,28 @@ def test_settings_are_valid_and_the_tracker_answers(out):
     assert mine.startswith("ABC-123  In Progress")
     item = json.loads(run.sh(f"{sys.executable} {case_dir / 'tracker.py'} show abc-123", case_dir))
     assert item["assignee"] == "Dev One" and len(item["comments"]) == 3
+
+
+def test_hooks_case_gives_the_readme_hooks_to_the_skill_arm_only(out):
+    case = next(c for c in run.load_cases() if c.get("hooks"))
+    _, _, env, _ = run.prepare(case, "skill", SimpleNamespace(out=str(out), tag=""), TODAY)
+    hooks = run.hook_settings(case, "skill")["hooks"]
+    assert set(hooks) == {"UserPromptSubmit"}, "the language case isolates the message hook"
+    assert set(run.hook_settings({"hooks": True}, "skill")["hooks"]) == {"SessionStart", "UserPromptSubmit"}
+    command = hooks["UserPromptSubmit"][0]["hooks"][0]["command"]
+    result = subprocess.run(command, shell=True, capture_output=True, text=True,
+                            env={"JSMD_CONFIG": env["JSMD_CONFIG"]})
+    output = json.loads(result.stdout)["hookSpecificOutput"]
+    assert output["hookEventName"] == "UserPromptSubmit" and "Reply in pt-BR." in output["additionalContext"]
+    assert run.hook_settings(case, "base") == {}
+    assert run.hook_settings({"prompt": "x"}, "skill") == {}
+
+
+def test_hooks_case_refuses_an_unknown_event_by_name():
+    with pytest.raises(ValueError, match="UserPromptsubmit"):
+        run.hook_settings({"id": "x", "hooks": ["UserPromptsubmit"]}, "skill")
+
+
+def test_eval_message_hook_never_fails_the_prompt():
+    command = run.hook_settings({"hooks": True}, "skill")["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
+    assert command.endswith("|| true")

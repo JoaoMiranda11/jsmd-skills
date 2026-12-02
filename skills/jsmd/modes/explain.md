@@ -12,18 +12,20 @@ Produce a rewritten explanation of a message the user did not follow; shorter an
    - Use those terms when they fit.
    - Do not coin a new term for a concept the glossary already names.
 5. Rewrite for that specific listener.
-   - State the premise first.
-   - Present the conclusion after the premise.
+   - Open with the answer or conclusion the user missed, in one sentence.
+   - Give the premise that answer rests on right after it.
    - Replace or define each jargon term and acronym.
    - Put one idea in each sentence.
    - Add a concrete example when the idea is abstract, built only from facts already in the original (step 8).
-6. Preserve the original order of ideas unless the premise came after the conclusion.
+6. After the opening answer and its premise, keep the original order of ideas.
 7. Remove only what is redundant or distracting.
    - Do not compress the explanation into fragments.
    - If the user asked twice, make the second attempt fuller, not drier.
 8. Carry over exactly the information from the original message.
    - Do not add facts, options, or arguments.
    - Do not reopen a decision already made.
+   - Do not read code or docs to check the original; step 4's glossary is read for terms only. The rewrite draws
+     no new conclusion, so it ends with no list of what was not checked.
 9. End with no question.
 
 ## Stop when

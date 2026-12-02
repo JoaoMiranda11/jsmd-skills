@@ -2,7 +2,8 @@
 """Run the jsmd eval cases in headless Claude Code sessions and grade them blind.
 
 Each case runs twice from the same synthetic repo: arm `skill` (this checkout's skills/jsmd as a project skill)
-and arm `base` (no skill). Both arms skip user settings, hooks, CLAUDE.md, MCP servers, and bundled skills.
+and arm `base` (no skill). Both arms skip user settings, hooks, CLAUDE.md, MCP servers, and bundled skills; a case
+with `"hooks"` gives the skill arm the README's jsmd session hooks (true for both, or a list of event names).
 A judge model then grades every `expect` line of both arms, under random labels, quoting the transcript.
 
 Usage:
@@ -27,6 +28,7 @@ import json
 import os
 import random
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -448,6 +450,29 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
                 for i, (r, d) in enumerate(spans[:5 if name == "estimate-few" else 12])]
         (case_dir / "history.json").write_text(json.dumps(rows, indent=1))
         extra["estimate"] = {"history": {"file": str(case_dir / "history.json")}}
+    elif name == "reply-pt":
+        extra["reply"] = {"language": "pt-BR"}
+    elif name == "rereview":
+        policy = repo / "app/retry/policy.py"
+        checkout = repo / "app/checkout.py"
+        sh("git checkout -q -b fix/retry-cap origin/main", repo)
+        policy.write_text("RETRY_DELAY_S = 2\nMAX_RETRIES = 3\nMAX_DELAY_S = 30\n\n\n"
+                          "def should_retry(status, attempt):\n    return status >= 500 and attempt <= MAX_RETRIES\n\n\n"
+                          "def delay(attempt):\n    return RETRY_DELAY_S * (2 ** attempt)\n")
+        checkout.write_text("from app import flags\nfrom app.retry import policy\n\n\n"
+                            "def checkout(cart, gateway):\n    if not cart[\"items\"]:\n"
+                            "        return {\"status\": 400, \"error\": \"EMPTY_CART\"}\n"
+                            "    total = sum(i[\"price\"] * i[\"qty\"] for i in cart[\"items\"])\n"
+                            "    if flags.on(\"new_tax_engine\"):\n        total = round(total * 1.2, 2)\n"
+                            "    attempt = 0\n    while True:\n        status = gateway.charge(cart[\"card\"], total)\n"
+                            "        if not policy.should_retry(status, attempt):\n"
+                            "            return {\"status\": status, \"total\": total}\n"
+                            "        attempt += 1\n        time.sleep(policy.delay(attempt))\n")
+        sh("git commit -qam 'Wait between gateway retries' && git tag reviewed", repo)
+        checkout.write_text("import time\n\n" + checkout.read_text())
+        policy.write_text(policy.read_text().replace("return RETRY_DELAY_S * (2 ** attempt)",
+                                                     "return min(RETRY_DELAY_S * (2 ** attempt), MAX_DELAY_S)"))
+        sh("git commit -qam 'Fix review findings'", repo)
     elif name == "dispatch-critical":
         extra["dispatch"] = {"trivial": {"model": "model-small", "effort": "low"},
                              "standard": {"model": "model-a", "effort": "medium"},
@@ -503,9 +528,25 @@ def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, 
     return case_dir, repo, env, prompt
 
 
-def claude(args, extra: list, cwd: Path, env: dict, out: Path, prompt: str) -> int:
+def hook_settings(case: dict, arm: str) -> dict:
+    """The README's jsmd hooks for the skill arm of a case with `hooks`: true for both, or a list of event names.
+    They read the arm's JSMD_CONFIG. A resumed headless turn fires SessionStart again, so a case about the message
+    hook lists only UserPromptSubmit."""
+    if not case.get("hooks") or arm != "skill":
+        return {}
+    command = f"{shlex.quote(sys.executable)} -I {shlex.quote(str(SCRIPTS / 'config.py'))} session --json"
+    every = {"SessionStart": command, "UserPromptSubmit": f"{command} --event prompt || true"}
+    events = every if case["hooks"] is True else case["hooks"]
+    unknown = sorted(set(events) - set(every))
+    if unknown:
+        raise ValueError(f"{case.get('id', 'case')}: unknown hook events {unknown}; use {sorted(every)}")
+    return {"hooks": {event: [{"hooks": [{"type": "command", "command": every[event], "timeout": 10}]}]
+                      for event in events}}
+
+
+def claude(args, extra: list, cwd: Path, env: dict, out: Path, prompt: str, hooks: dict | None = None) -> int:
     cmd = ["claude", "-p", "--model", args.model, "--setting-sources", "project", "--strict-mcp-config",
-           "--settings", json.dumps({"disableBundledSkills": not args.bundled}),
+           "--settings", json.dumps({"disableBundledSkills": not args.bundled, **(hooks or {})}),
            "--output-format", "stream-json", "--verbose",
            "--allowedTools", *ALLOWED, "--disallowedTools", *DENIED, *extra, "--", prompt]
     with open(out, "a", encoding="utf-8") as f:
@@ -516,7 +557,8 @@ def claude(args, extra: list, cwd: Path, env: dict, out: Path, prompt: str) -> i
 def run_one(case: dict, arm: str, args, today: date) -> str:
     case_dir, repo, env, prompt = prepare(case, arm, args, today)
     out = case_dir / "transcript.jsonl"
-    code = claude(args, [], repo, env, out, prompt)
+    hooks = hook_settings(case, arm)
+    code = claude(args, [], repo, env, out, prompt, hooks)
     for turn in case.get("followups", []):
         sid = None
         for line in out.read_text(encoding="utf-8").splitlines():
@@ -526,7 +568,7 @@ def run_one(case: dict, arm: str, args, today: date) -> str:
                 pass
         with open(out, "a", encoding="utf-8") as f:
             f.write(json.dumps({"type": "followup", "text": turn}) + "\n")
-        code = claude(args, ["--resume", sid], repo, env, out, turn)
+        code = claude(args, ["--resume", sid], repo, env, out, turn, hooks)
     return f"{case['id']} {arm} exit {code}"
 
 

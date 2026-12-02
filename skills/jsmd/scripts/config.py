@@ -20,8 +20,10 @@ Commands:
                        are null when git.branch is not set
   branch --name NAME [--cwd DIR]
                        the same for a name chosen elsewhere: base and worktree path for NAME
-  session [--json]     print the always-on reply settings and the lead's call name for a session-start
-                       hook; prints nothing when the file is missing, and never fails the session
+  session [--json] [--event start|prompt]
+                       print the always-on reply settings and the lead's call name for a session-start
+                       hook; prints nothing when the file is missing, and never fails the session.
+                       --event prompt prints only the reply language, for a hook on every user message
   backlog [--cwd DIR]  print, as JSON, where the repo's backlog files are: the backlog section with
                        every matching override merged in, defaults filled; each file's path and
                        state (missing, ours, other), and whether git ignores it; the exclude
@@ -434,11 +436,20 @@ def command_modes(path: Path, cwd: Path) -> int:
     return 0
 
 
+def language_line(data: dict) -> str:
+    language = data.get("reply", {}).get("language")
+    if not language:
+        return ""
+    return (f"Reply in {language}. This covers progress lines between tool calls and replies to task "
+            "notifications, whatever language the tool output or the notification is in. Text written for "
+            "others (a drafted message, a commit, a PR body, a file) keeps the language its mode or repo sets.")
+
+
 def session_text(data: dict, path: Path) -> str:
     reply = data.get("reply", {})
     lines = [f"jsmd settings, always on (source: {path}):"]
-    if reply.get("language"):
-        lines.append(f"- Reply in {reply['language']}.")
+    if language_line(data):
+        lines.append(f"- {language_line(data)}")
     lines += [f"- {note}" for note in reply.get("notes", [])]
     call = data.get("lead", {}).get("call")
     if call:
@@ -456,21 +467,23 @@ def session_text(data: dict, path: Path) -> str:
     return "\n".join(lines) if len(lines) > 1 else ""
 
 
-def command_session(path: Path, as_json: bool) -> int:
+def command_session(path: Path, as_json: bool, event: str = "start") -> int:
     try:
         data, errors = load(path)
-        if errors:
+        if event == "prompt":  # the session start already warned about a bad file; never repeat it per message
+            text = "" if errors or not data else (f"jsmd: {language_line(data)}" if language_line(data) else "")
+        elif errors:
             text = (f"jsmd settings at {path} are invalid, so none were applied. "
                     f"Tell the user and run: python3 {Path(__file__)} check")
         else:
             text = session_text(data, path) if data else ""
-    except Exception as error:  # a session-start hook must never block the session
-        text = f"jsmd settings could not be read ({error.__class__.__name__}: {error})."
+    except Exception as error:  # a session hook must never block the session
+        text = "" if event == "prompt" else f"jsmd settings could not be read ({error.__class__.__name__}: {error})."
     if not text:
         return 0
     if as_json:
         print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "SessionStart", "additionalContext": text,
+            "hookEventName": "UserPromptSubmit" if event == "prompt" else "SessionStart", "additionalContext": text,
         }}, ensure_ascii=False))
     else:
         print(text)
@@ -758,6 +771,9 @@ def main(argv: list[str] | None = None) -> int:
     session = commands.add_parser("session", help="print always-on settings for a session start")
     session.add_argument("--json", action="store_true",
                          help="wrap the text as hookSpecificOutput.additionalContext")
+    session.add_argument("--event", choices=("start", "prompt"), default="start",
+                         help="start: every always-on setting, for SessionStart (default); prompt: only the "
+                              "reply language, for UserPromptSubmit")
     backlog = commands.add_parser("backlog", help="print where the repo's backlog files are, and their state")
     backlog.add_argument("--cwd", type=Path, default=Path.cwd(),
                          help="directory inside the repo (default: current)")
@@ -771,7 +787,7 @@ def main(argv: list[str] | None = None) -> int:
         print(path)
         return 0
     if args.command == "session":
-        return command_session(path, args.json)
+        return command_session(path, args.json, args.event)
     if args.command == "modes":
         return command_modes(path, args.cwd.expanduser())
     if args.command in ("set", "unset"):

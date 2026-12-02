@@ -70,7 +70,7 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
     - For `backlog`, run `scripts/config.py backlog` and show the four paths and their states.
     - For `mods`, run `scripts/config.py modes` and show the rows it prints.
     - For `reply`, check `scripts/config.py session`; when it prints nothing for a section that is set, point to the
-      session-start hook in the README.
+      session-start hook in the README; for `reply.language`, also to the message hook beside it.
 
 ## Stop when
 
