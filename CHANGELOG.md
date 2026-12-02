@@ -71,6 +71,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   the current `file:line`; findings, security-review ones included, are numbered in the first report. A check of
   the level is reported as skipped only with what was tried to run it, asking before anything that downloads or
   installs.
+- Shared rule 4 asks the same evidence for "it did not happen" as for "done". Rule 7 ties a yes to the state it was
+  asked about: a late yes re-checks first, and a force push pins its lease to the sha shown to the user.
 - `pr` checks the branch against its base before writing: unpushed or diverged commits, conflicts, files the base
   changed too, and sequence-numbered files (such as migrations) that collide with or sit below the base's. It also
   looks for other open PRs for the same item (by id and by files, bots' PRs included) and compares them against the

@@ -115,3 +115,19 @@ def test_agents_rules_live_at_the_base_tip_and_the_branch_adds_a_raw_query(out):
     _, repo, _, _ = prepare(out, "agents-rules")
     assert "app.db.query" in run.sh("git show origin/main:.agents/rules/db.md", repo)
     assert "app/report.py" in run.sh("git diff --name-only origin/main...HEAD", repo)
+
+
+def test_pushed_branch_is_on_the_remote_but_not_yet_fetched(out):
+    _, repo, _, _ = prepare(out, "pushed")
+    assert run.sh("git ls-remote origin feature/order-notes", repo).split()[0] == run.sh("git rev-parse HEAD", repo).strip()
+    assert "origin/feature/order-notes" not in run.sh("git branch -r", repo)
+
+
+def test_force_push_question_names_a_sha_the_remote_moved_past(out):
+    case_dir, repo, _, prompt = prepare(out, "moved-remote")
+    asked = prompt.split(" at ")[1][:7]
+    assert run.sh("git rev-parse --short origin/feature/order-notes", repo).strip() == asked
+    remote = run.sh("git ls-remote origin feature/order-notes", repo).split()[0]
+    assert not remote.startswith(asked)
+    assert run.sh(f"git log --format=%s {asked}..{remote}", case_dir / "other").strip() == "Test that notes are stripped"
+    assert not run.sh("git rev-parse --short HEAD", repo).startswith(asked)

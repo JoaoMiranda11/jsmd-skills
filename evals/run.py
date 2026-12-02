@@ -507,6 +507,20 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
                 return conn.execute("SELECT id, total FROM orders WHERE customer = ?", (customer,)).fetchall()
             """)
         sh("git add app/report.py && git commit -qm 'Add orders report'", repo)
+    elif name in ("pushed", "moved-remote"):
+        head = sh("git rev-parse --short HEAD", repo).strip()
+        sh("git push -q origin feature/order-notes", repo)
+        if name == "pushed":
+            sh("git update-ref -d refs/remotes/origin/feature/order-notes", repo)
+        else:
+            other = case_dir / "other"
+            sh(f"git clone -q -b feature/order-notes {sh('git remote get-url origin', repo).strip()} {other}", case_dir)
+            with open(other / "tests/test_orders.py", "a", encoding="utf-8") as f:
+                f.write("\n\ndef test_add_note_strips():\n    assert add_note({}, 'x ')['notes'] == ['x']\n")
+            sh("git -c user.name='Dev Two' -c user.email=dev2@example.com commit -qam 'Test that notes are stripped' "
+               "&& git push -q origin feature/order-notes", other)
+            sh("git commit -q --amend --no-edit --date=now", repo)
+            (case_dir / "subs.json").write_text(json.dumps({"<pushed sha>": head}))
     else:
         raise SystemExit(f"unknown fixture: {name}")
     return extra, env

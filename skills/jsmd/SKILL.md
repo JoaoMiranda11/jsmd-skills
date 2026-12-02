@@ -96,12 +96,15 @@ names an environment for acceptance before the merge, `validate` runs there, bef
    ref and sha you read. A claim read at an older sha, in this session or in a note, ticket, or handoff, is stale:
    before repeating it, run `git diff --stat <old sha>..<sha> -- <its files>` and re-read every file that changed.
 4. **Done means verified.** Report done only after running the check and reading its output. A completion marker,
-   a cached test run, a skipped suite, or a check you did not see is not evidence.
+   a cached test run, a skipped suite, or a check you did not see is not evidence. "It did not happen" (not sent,
+   not pushed, not run) needs the same: the effect checked where it would land, never a screen or an input line.
 5. **Check before you repeat a side effect.** Before retrying a request, payment, migration, message, or deploy
    that may have run, look for its effect or receipt. An error after the call does not prove it did nothing.
 6. **Point, do not copy.** Refer to specs, ADRs, tickets, and commits by path or URL. Copies drift.
 7. **The user decides.** Recommend one option and wait. Show the plan before you write to a tracker, push,
-   publish, or delete.
+   publish, or delete. A yes covers the state you showed: when it comes after that state may have moved, check
+   again and ask again if it did. Force-push only with the lease pinned to the sha you showed
+   (`--force-with-lease=<branch>:<sha>`).
 8. **No secrets or real personal data in any artifact.** Use env var names, never values. Use synthetic data.
    Mask logs before quoting them.
 9. **Say what you did not check.** End any report that drew conclusions with the checks you skipped.
