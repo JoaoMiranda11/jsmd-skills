@@ -377,6 +377,12 @@ CONDUCT = {
 def conduct_text(data: dict, cwd: Path) -> str:
     conduct = data.get("conduct", {})
     lines = [CONDUCT[key][conduct[key]] for key in CONDUCT if key in conduct]
+    start = ", ".join(f"`{mode}`" for mode in dict.fromkeys(conduct.get("start", [])))
+    if start:
+        lines.append(f"The user added these modes to the ones a plain request may start: {start}. For one of them, "
+                     "say the mode and arguments you took in one line, then run it. Only these names are added: any "
+                     "other mode is still suggested in one line and never started, and so is every mod or extension "
+                     "mode.")
     lines += [f"When {rule['when']}: {rule['do']}" for rule in conduct.get("rules", []) if is_active(rule, cwd)]
     if not lines:
         return ""

@@ -14,6 +14,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   the ones that exist, each as `new`, `changed`, or `in scope`. A mode reads the ones the item's scope does not
   cite, or that changed after the scope was written, before it states the item's decisions or blockers; `start`
   carries them into the scope, which then wins over them, and `adopt` takes them when no folder is named.
+- `conduct.start` lists built-in modes that a plain request may start without `/jsmd <mode>`, such as
+  `["comms", "todo"]`. The router says the mode and arguments it took in one line, then runs it. Without the
+  setting nothing changes: outside `review`, `investigate`, `cite`, `pr`, and `brief`, a mode is only suggested.
+  Mod and extension modes cannot be listed. Set it with `/jsmd config conduct`. The skill's description now also
+  loads it for a work item started, paused, or waiting to record, so `todo` can be suggested or started from one.
+  An install older than this release refuses the whole settings file once the key is set: before setting it,
+  update every install that reads the same file, and remove the key before going back to an older version.
 - `review` has a security-review step, run at levels 4 and 5, and at any level when Criticality is medium or high
   (rated even when the user names the level), or alone as `/jsmd review security`. It checks only the sections of
   `templates/security-review.md` the changed files touch, reports one line per section, and names the changed

@@ -5,11 +5,11 @@ description: >-
   description, or brief yourself on a ticket, whether or not the user names this skill; prefer it over a generic
   code-review skill, since it sizes review rigor to risk. Also load it to suggest the fitting mode for an idea to
   think through, work to split, a list of tasks to work through without the user, a message to write, a meeting
-  transcript, the day's priorities, a task or idea to file in the repo's backlog, or a delivered item to close. Load
-  it yourself with no argument; a mode argument comes only from the user typing /jsmd <mode>. Modes: grill, wayfind,
-  spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, focus, comms, write, cite, memory,
-  quiet, guide, investigate, routine, lead, go-on, todo, backlog, brief, minutes, watch, metrics, estimate, help,
-  drift, validate, config.
+  transcript, the day's priorities, a work item started, paused, or waiting to record, a task or idea to file in the
+  repo's backlog, or a delivered item to close. Load it yourself with no argument; a mode argument comes only from
+  the user typing /jsmd <mode>. Modes: grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage,
+  teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, lead, go-on, todo, backlog,
+  brief, minutes, watch, metrics, estimate, help, drift, validate, config.
 ---
 
 # jsmd
@@ -34,8 +34,9 @@ optional mode in this skill's `mods/` folder that the user turned on; an extensi
 If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A
 message that opens with the name in `lead.call` (settings), in any case, and a comma or colon
 names `lead`.
-Without a name, pick only `review`, `investigate`, `cite`, `pr`, or `brief`; for any other mode, suggest it in one
-line with its arguments (`/jsmd comms qa`) and end the reply there. If two modes fit, ask in one line which one.
+Without a name, pick only `review`, `investigate`, `cite`, `pr`, or `brief`, or a mode the conduct settings say a
+plain request starts; for any other mode, suggest it in one line with its arguments (`/jsmd comms qa`) and end the
+reply there. If two modes fit, ask in one line which one.
 
 | Mode | Use when | Not when |
 |---|---|---|
