@@ -11,7 +11,9 @@ agent reads only when it runs that mode.
   body loads when the skill is invoked, and a mode file only when that mode runs. Templates and scripts load only
   when a mode points to them.
 - **On demand by default.** Without an explicit `/jsmd <mode>`, the agent may start only `review`, `investigate`,
-  `cite`, `pr`, and `brief`, which only read. The rest are suggested, never started unasked.
+  `cite`, `pr`, and `brief`, which only read. The rest are suggested, never started unasked. A user who keeps
+  typing the same mode can list it under `conduct.start`: a plain request then starts it, after one line saying
+  which mode and arguments were taken. The list takes built-in modes only.
 - **Trade-off.** One description has to cover every trigger, so automatic routing is coarser than with separate
   skills. To be exact, the user can name the mode: `/jsmd <mode>`. When two modes fit, the router asks instead of
   guessing.
