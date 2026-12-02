@@ -6,7 +6,7 @@ read>`; a section with nothing in it says `none`.
 ```text
 Brief <id> · <title> · read <YYYY-MM-DD HH:MM>
 
-Ask:        <what is asked> · asked by <who> · due <date or none> · <source @ time>
+Ask:        <the ask, quoted from its source> · asked by <who> · due <date or none> · <source @ time>
 State:      tracker <status> · PRs <link: state, checks, reviews> · todo <state from todo.py> · <source @ time>
 Decisions:  <decision> · <where it was made @ time>
 Open:       <question> · raised in <source @ time> · (to confirm: <who can answer>)
@@ -25,6 +25,7 @@ Build a brief for <id>. Use only these sources and tools: <the routine.sources e
 
 1. Read the item in its tracker: description, comments, links (hop 1).
 2. Follow what it links to: PRs (description, reviews, checks), chat threads, documents (hop 2). Go no further.
+   Also search open PRs by the item's id, bots' PRs included; one the item does not link goes under Conflicts.
 3. Read at most 10 documents in all. For a long thread keep only its last decision and its open questions.
 4. Do not read code.
 5. Name a person only with a source: the tracker's assignee, a request that names them, or a reviewer listed on a

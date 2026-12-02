@@ -23,7 +23,8 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - Worktrees: `git worktree list`.
    - Repo rules: branch or commit conventions in AGENTS.md, CLAUDE.md, CONTRIBUTING, or the PR template.
    - Not in a repo: skip this step and say the recommendations are generic.
-5. Ask one question at a time.
+5. Ask one question at a time, or in rounds when the `questions` conduct setting is `rounds`. The orders in steps 6
+   to 10 hold either way: a round asks every question in that order whose answer does not depend on another.
    - Each question shows the current value, a recommended answer with its evidence, and the options.
    - Take options and limits from the field's `description` in `config.schema.json`; never offer a value the
      schema refuses.
@@ -38,7 +39,9 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - Base branch, only when it is not the remote's default.
    - Scope: everywhere, or only under some folders through `overrides` with `only_in`. Recommend an override when
      this repo's evidence differs from the user's other repos or from habits already set.
-7. For `conduct`, ask one situation at a time, in the schema's order: `asks`, `drafts`, `relayed`, `start`.
+7. For `conduct`, ask `questions` first and alone, since it changes how the rest are asked; recommend `one` unless
+   the user has asked for batched questions before. Then ask the situations in the schema's order, `asks`,
+   `drafts`, `relayed`, `start`, one at a time or as one round, as the answer to `questions` says.
    - Show each option with what it does, from the field's description, and a free answer: "other: say what to do".
    - Recommend the option the user's past corrections point to; with none, recommend `ask`.
    - For `start`, list the modes its schema accepts and ask which ones a plain request may start. Recommend only
@@ -54,14 +57,21 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - Turning one on writes `{}` for it; ask for its settings only when the user wants other values than the
      defaults its `settings.schema.json` describes, one question at a time as in step 5.
    - Scope: everywhere, or only under some folders with `only_in`, as for `git`.
-10. Show the change before writing.
+10. For `artifacts`, run `scripts/config.py artifacts` first; a path that `exists` is already in use here.
+   - A location the repo's AGENTS.md or CLAUDE.md names wins: say so, and set only what it leaves out.
+   - `track`: `commit`, or `local` (recommended when the repo belongs to a team that has not asked for these files).
+   - Paths: keep the defaults unless the user names others; with `local`, recommend one folder for all four:
+     `.jsmd/GLOSSARY.md`, `.jsmd/adr`, `.jsmd/specs`, `.jsmd/out-of-scope`. A path the script prints as `tracked`
+     holds committed files: never set it with `local`.
+   - Scope: everywhere, or per folder through `overrides` with `only_in`, as for `git`.
+11. Show the change before writing.
    - Show only the changed section, before and after, as JSON.
    - Wait for the user's yes.
-11. Write the whole section in one call: `scripts/config.py set <section> '<json>'`; remove with `unset <key>`.
+12. Write the whole section in one call: `scripts/config.py set <section> '<json>'`; remove with `unset <key>`.
    - Never edit the file by hand: `set` validates the whole file and keeps the file as it was before that write
      as `config.json.bak`. One write per section keeps the user's previous section there.
    - A refused write prints the schema error: fix the value with the user, then retry.
-12. Verify.
+13. Verify.
     - Run `scripts/config.py check`.
     - For `git`, run `scripts/config.py git` and
       `scripts/config.py branch --type feature --id ABC-1 --title "Sample title"`, and show the branch and worktree
@@ -69,6 +79,7 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
     - For `conduct`, run `scripts/config.py modes` and show the lines it prints.
     - For `backlog`, run `scripts/config.py backlog` and show the four paths and their states.
     - For `mods`, run `scripts/config.py modes` and show the rows it prints.
+    - For `artifacts`, run `scripts/config.py artifacts` and show the four paths, `exists`, `ignored`, and `tracked`.
     - For `reply`, check `scripts/config.py session`; when it prints nothing for a section that is set, point to the
       session-start hook in the README; for `reply.language`, also to the message hook beside it.
 

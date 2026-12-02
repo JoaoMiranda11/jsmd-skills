@@ -537,6 +537,31 @@ def test_backlog_merges_overrides_and_reads_each_file(run_script, tmp_path):
     assert elsewhere["track"] == "commit" and elsewhere["dir"] == str((other / ".jsmd").resolve())
 
 
+def test_main_checkout_of_a_separate_git_dir_is_not_guessed(run_script, tmp_path):
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": "/usr/bin:/bin"}
+    repo, linked = tmp_path / "app", tmp_path / "wt"
+    for args in (["init", "-q", "-b", "main", f"--separate-git-dir={tmp_path / 'app.git'}", str(repo)],
+                 ["-C", str(repo), "commit", "-q", "--allow-empty", "-m", "x"],
+                 ["-C", str(repo), "worktree", "add", "-q", "-b", "feature", str(linked)]):
+        subprocess.run(["git", *args], env=env, check=True, capture_output=True)
+    path = write(tmp_path, {"version": 1, "artifacts": {"track": "local"}})
+    main = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)
+    assert main["root"] == str(repo.resolve())
+    for command in ("artifacts", "backlog"):
+        result = run_script("config.py", "--file", path, command, "--cwd", linked)
+        assert result.returncode == 1 and "is unknown; run this there" in result.stderr
+
+
+@pytest.mark.parametrize("data", [
+    {"version": 1, "artifacts": {"adr": "a\0b"}},
+    {"version": 1, "git": {"overrides": [{"only_in": ["a\0b"], "commit": {"style": "plain"}}]}},
+])
+def test_a_nul_character_fails_check(run_script, tmp_path, data):
+    result = run_script("config.py", "--file", write(tmp_path, data), "check")
+    assert result.returncode == 1 and "contains a NUL character" in result.stderr
+
+
 def test_backlog_refuses_outside_a_repo(run_script, tmp_path):
     result = run_script("config.py", "--file", tmp_path / "none.json", "backlog", "--cwd", tmp_path)
     assert result.returncode == 1 and "not inside a git repo" in result.stderr
@@ -744,3 +769,88 @@ def test_readme_message_hook_lets_the_prompt_through_when_the_script_fails(tmp_p
     result = subprocess.run(command.replace("~/.claude/skills/jsmd/scripts/config.py", str(old)), shell=True,
                             capture_output=True, text=True)
     assert result.returncode == 0 and result.stdout == ""
+
+
+def test_artifacts_give_the_defaults_in_the_current_worktree(run_script, tmp_path):
+    git_repo(tmp_path)
+    worktree = tmp_path / "wt"
+    output = json.loads(run_script("config.py", "--file", tmp_path / "none.json", "artifacts", "--cwd", worktree).stdout)
+    assert (output["configured"], output["track"], output["root"]) == (False, "commit", str(worktree.resolve()))
+    assert {kind: p["path"] for kind, p in output["paths"].items()} == {
+        kind: str(worktree.resolve() / default) for kind, default in config.ARTIFACTS.items()}
+    assert {p["exists"] for p in output["paths"].values()} == {False}
+
+
+def test_artifacts_local_track_uses_the_main_checkout_and_the_override(run_script, tmp_path):
+    repo = git_repo(tmp_path)
+    (repo / "notes" / "specs").mkdir(parents=True)
+    (repo / ".git" / "info" / "exclude").write_text("/notes/\n", encoding="utf-8")
+    path = write(tmp_path, {"version": 1, "artifacts": {"specs": "docs/specs", "overrides": [
+        {"only_in": [str(repo)], "track": "local", "specs": "notes/specs", "adr": "notes/adr"}]}})
+    output = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", tmp_path / "wt").stdout)
+    assert (output["configured"], output["track"], output["root"]) == (True, "local", str(repo.resolve()))
+    specs = output["paths"]["specs"]
+    assert specs == {"path": str(repo.resolve() / "notes" / "specs"), "exists": True, "ignored": True,
+                     "tracked": False, "pattern": "/notes/specs/"}
+    assert output["paths"]["adr"]["path"].endswith("/notes/adr")
+    assert output["paths"]["adr"]["ignored"] is True  # a folder not created yet still matches /notes/
+    assert output["paths"]["glossary"]["pattern"] == "/GLOSSARY.md"
+    assert output["paths"]["glossary"]["ignored"] is False
+    assert output["exclude"] == str((repo / ".git" / "info" / "exclude").resolve())
+
+
+def test_artifacts_give_no_pattern_for_a_path_the_repo_commits(run_script, tmp_path):
+    import subprocess
+    repo = git_repo(tmp_path)
+    (repo / "docs" / "adr").mkdir(parents=True)
+    (repo / "docs" / "adr" / "0001-db.md").write_text("# 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "docs"], cwd=repo, check=True)
+    path = write(tmp_path, {"version": 1, "artifacts": {"track": "local", "specs": ".jsmd/specs"}})
+    output = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)
+    adr, specs = output["paths"]["adr"], output["paths"]["specs"]
+    assert (adr["tracked"], adr["ignored"], adr["pattern"]) == (True, False, None)
+    assert (specs["tracked"], specs["pattern"]) == (False, "/.jsmd/specs/")
+
+
+def test_artifacts_pattern_matches_a_path_with_glob_characters_only_by_its_name(run_script, tmp_path):
+    repo = git_repo(tmp_path)
+    path = write(tmp_path, {"version": 1, "artifacts": {"track": "local", "adr": "docs[old]/a*"}})
+    output = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)
+    pattern = output["paths"]["adr"]["pattern"]
+    assert pattern == "/docs\\[old]/a\\*/"
+    (repo / ".git" / "info" / "exclude").write_text(pattern + "\n", encoding="utf-8")
+    ignored = lambda name: subprocess.run(["git", "-C", str(repo), "check-ignore", "-q", "--no-index", name]).returncode
+    assert (ignored("docs[old]/a*/x"), ignored("docso/ab/x"), ignored("docs[old]/ab/x")) == (0, 1, 1)
+
+
+def test_artifacts_refuse_outside_a_repo(run_script, tmp_path):
+    result = run_script("config.py", "--file", tmp_path / "none.json", "artifacts", "--cwd", tmp_path)
+    assert result.returncode == 1 and "not inside a git repo" in result.stderr
+
+
+@pytest.mark.parametrize(("artifacts", "error"), [
+    ({"specs": "../shared"}, "/artifacts/specs: does not match"),
+    ({"adr": "/abs"}, "/artifacts/adr: does not match"),
+    ({"glossary": "~/GLOSSARY.md"}, "/artifacts/glossary: does not match"),
+    ({"specs": ".git/specs"}, "/artifacts/specs: does not match"),
+    ({"adr": "."}, "/artifacts/adr: does not match"),
+    ({"track": "push"}, "/artifacts/track: must be one of"),
+    ({"memory": ".memory"}, "/artifacts: unknown key memory"),
+    ({"overrides": [{"specs": "x"}]}, "/artifacts/overrides/0: missing only_in"),
+])
+def test_artifacts_settings_refuse_paths_outside_the_repo(run_script, tmp_path, artifacts, error):
+    result = run_script("config.py", "--file", write(tmp_path, {"version": 1, "artifacts": artifacts}), "check")
+    assert result.returncode == 1
+    assert error in result.stderr
+
+
+def test_modes_prints_the_questions_conduct(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "conduct": {"questions": "rounds"}})
+    output = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+    assert config.CONDUCT["questions"]["rounds"] in output
+
+
+def test_conduct_questions_refuses_other_values(run_script, tmp_path):
+    result = run_script("config.py", "--file", write(tmp_path, {"version": 1, "conduct": {"questions": "many"}}),
+                        "check")
+    assert result.returncode == 1 and "/conduct/questions: must be one of" in result.stderr

@@ -45,6 +45,14 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   task notifications, and leaves text written for others (drafts, commits, PR bodies, files) to its mode or repo.
   The README's hook command ends in `|| true`, so an older install that does not know `--event` never blocks
   a message.
+- `artifacts` settings: where the glossary, decision records, specs and tickets, and rejected ideas go, and
+  whether they are committed or kept local (listed in `.git/info/exclude`, in the main checkout), with
+  per-folder overrides. A location the repo's AGENTS.md or CLAUDE.md names still wins. `config.py artifacts`
+  prints the paths in effect, with no exclude pattern for a path the repo already commits; `/jsmd config artifacts`
+  sets them.
+- `conduct.questions`: `rounds` makes `grill` and `config` ask every question that can be asked now in one
+  message, numbered, each with its recommended answer; a bare yes accepts them all. `one`, the default, keeps one
+  question per message.
 
 ### Changed
 
@@ -63,9 +71,52 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   the current `file:line`; findings, security-review ones included, are numbered in the first report. A check of
   the level is reported as skipped only with what was tried to run it, asking before anything that downloads or
   installs.
+- Shared rule 4 asks the same evidence for "it did not happen" as for "done". Rule 7 ties a yes to the state it was
+  asked about: a late yes re-checks first, and a force push pins its lease to the sha shown to the user.
+- `templates/security-review.md` covers more of what slips: role ceilings, closed records written by another
+  path, an empty scope read as "all", token type, hashed tokens and server-side revocation, test hooks and
+  bypasses, run-time secrets in reports, rate-limiter mechanics, lockouts an attacker can trigger, CSRF, open
+  redirects, controls behind a flag that is off in production, and a new section O for schema changes, jobs, and
+  consumers.
+- `routine start` also proposes dropping items whose change already reached the base, and runs the `pr` pre-flight
+  on each of the user's open PRs, at the PR's own head and base. `routine standup` writes the standup text at any
+  time, reading the clock and calendar first.
+- `lead`: confirmations (push, PR, delete) go from a session to the lead, never to the user directly; a session
+  reports each text result as a file in `links=`; `status` offers to adopt sessions the ledger lacks; a closing
+  handoff goes to `lead/handoffs/<id>.md` instead of the temp dir.
+- `grill` records the recommendations a reply only implied consent to as `assumed (not asked)`, not as decisions.
+- `pr` checks the branch against its base before writing: unpushed or diverged commits, conflicts, files the base
+  changed too, and sequence-numbered files (such as migrations) that collide with or sit below the base's. It also
+  looks for other open PRs for the same item (by id and by files, bots' PRs included) and compares them against the
+  item's criteria; `brief` lists an open PR the item does not link under Conflicts. It runs its pre-flight again
+  before each push to an open PR and when the base moves, finds two files with one sequence number inside the branch
+  and PRs merged since the merge base that make the branch redundant, searches PR heads over git when the host's CLI
+  is missing, stamps the body with the sha it describes, and hands a browser user the compare URL with the body as a
+  file.
+- `review` maps each changed file to the criterion it serves or supports; a file with neither is reported as work
+  nobody asked for. It also reads the rule files written for other agents (`.agents/`, `.cursor/rules/`,
+  `.github/copilot-instructions.md`, `GEMINI.md`) as standards. It fetches and compares sequence-numbered files with
+  the base's tip, reads only the rule files whose globs match the diff, reads the commit messages for untested
+  parts, asks for a real response behind an integration built on a mock, reads the deployed value of each new or
+  changed setting, and in security-review greps the sites a per-site rule did not reach.
+- `brief` reads an item pasted as a screenshot: it transcribes the ask, decisions, and people verbatim, masks
+  personal data and secrets, cites the image, and marks unreadable text `[illegible]`. Its Ask line quotes the
+  source. It copies a pasted screenshot next to the task's notes before citing it, unless the image shows personal
+  data or secrets, and lists what the frame cuts off under Not read.
+- `handoff` to a receiver that builds adds Scope: the ask quoted, each task tied to the part of the ask it
+  serves, out of scope, checks as commands, and the report shape. A task that adds data or behaviour the ask does
+  not name becomes a question instead. With the `taskdocs` mod on, Scope points to the item's `scope.md` for what
+  that file holds.
+- Shared rule 1: a search across files cites each match with its own file.
+- Shared rule 3: fetch before reading a remote ref, and re-read a claim's files that changed since the sha it was
+  read at before repeating it.
+- Shared rule 12: a subagent's brief points to the project's rule files it must follow.
 
 ### Fixed
 
+- `config.py check` refuses a NUL character in any setting; one used to pass and then crash the command that read
+  it. `backlog` and `artifacts` stop with an error in a linked worktree of a repo whose git dir is not `.git`
+  (`--separate-git-dir`, a bare repo), where they used to take that worktree for the main checkout.
 - `taskdocs.py init` runs one at a time under the root, and `log` appends in one write. Sessions started together
   in one epic lost rows of `epic.md`, and two that created the same item at once ended in a traceback.
 - The send guard classifies every recipient: a field holding several addresses was matched as one place, and

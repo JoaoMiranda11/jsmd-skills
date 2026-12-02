@@ -4,19 +4,44 @@ Produces the body of a pull request. Does not create branches, push, or open the
 
 ## Steps
 
-1. Check whether the branch was reviewed (a `review` in this conversation or a review on its PR). If not, write the
+1. Pre-flight: check the branch against its base before writing. The base is the open PR's own base when there
+   is one (its remote and branch, such as `upstream/release` for a PR from a fork), else the `base` that
+   `scripts/config.py git` prints, else the remote's default branch. Fetch first and compare with the remote's
+   copy (`<remote>/<base>`), never a local branch.
+   - Commits not pushed, and whether the remote branch diverged (a rebase that will need a force push).
+   - Conflicts: `git merge-tree --write-tree <remote>/<base> HEAD` (git 2.38 or later; otherwise say conflicts were
+     not checked).
+   - Files the base changed since the merge base that the branch changes too.
+   - Sequence-numbered files, such as migrations: a number the base already uses, one below the base's highest, or
+     two files with one number inside the branch.
+   - PRs merged into the base since the merge base that touch the same item or files: is this branch still needed,
+     whole or in part?
+   - Report each problem above the body as a blocker, and write the body only when the user says to go on.
+   - Run this step again before each push to a branch with an open PR, and whenever its base moves.
+2. Check whether the branch was reviewed (a `review` in this conversation or a review on its PR). If not, write the
    body anyway and open Evidence with `Not reviewed yet.`
-2. If the repo has a pull request template (for example `.github/pull_request_template.md`), fill it and fit the
+3. Look for other open PRs for the same item: by its id, and by the files the branch changes, bots' PRs included.
+   For each, compare both against the item's criteria, not their size: what each has more or less, and whether
+   they collide. Recommend one and wait; closing a PR or telling its author is the user's call.
+   - Without the host's CLI, fetch the PR heads (on GitHub, `+refs/pull/*/head:refs/remotes/origin/pr/*`) and
+     search their commit messages and files. Whether each is open, its reviews, and its checks go under "not read".
+4. If the repo has a pull request template (for example `.github/pull_request_template.md`), fill it and fit the
    three sections below inside it. Otherwise use `templates/pr.md`.
-3. **Summary**: the smallest visual that makes the point. Pick one: call tree, file tree, short pseudo-code,
+5. **Summary**: the smallest visual that makes the point. Pick one: call tree, file tree, short pseudo-code,
    trimmed diff, or a diagram if the host renders it. A reader should get the change without opening the diff.
-4. **Evidence**: before and after. The test that failed and now passes, the command with its output, or a
+6. **Evidence**: before and after. The test that failed and now passes, the command with its output, or a
    screenshot path with how it was taken. "Tests are green" alone is not evidence.
-5. **Merge danger**:
+7. **Merge danger**:
    - One-way or two-way door, and why. Label this as the author's view and invite the reviewer to challenge it.
    - Blast radius: who and what breaks if it is wrong.
    - What to watch after deploy, and the rollback step.
-6. If the diff is too big to review, say so in the body and propose how to split it.
+8. If the diff is too big to review, say so in the body and propose how to split it.
+9. End the body with `Describes <short sha>` on a line of its own, below any template and above any footer the repo
+   or harness requires, such as an attribution line. When the branch moves past that sha, the body is stale: write
+   it again and say what changed. Keep the body to about one screen; move detail into a `<details>` block.
+10. When the user opens PRs in a browser, give the host's compare URL with the title filled in, and the body as a
+    file: a long body in the URL gets cut. With a backlog, record pasting an updated body into an open PR with
+    `need` (`modes/backlog.md`).
 
 ## Stop when
 

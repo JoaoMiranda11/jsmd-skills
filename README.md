@@ -41,7 +41,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | Section | Used by | Holds |
 |---|---|---|
 | `reply` | every session | `focus` on or off, reply language, extra rules on how to talk to you |
-| `conduct` | every mode, through the router | what to do in recurring situations: where questions for others go, who drafts messages about another session's item, whether relayed facts are verified, which modes a plain request may start; plus your own rules |
+| `conduct` | every mode, through the router | what to do in recurring situations: where questions for others go, who drafts messages about another session's item, whether relayed facts are verified, which modes a plain request may start, whether interviews ask one question or in rounds; plus your own rules |
 | `voice` | `comms` | how you write, learned by `/jsmd comms learn` |
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
 | `deployed` | `investigate`, `cite`, rule 3 | each repo's local clone and deployed ref, and the remotes allowed |
@@ -57,6 +57,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `lead` | `lead` | the name that calls the lead, session names, the commands that open, message, list, and close sessions, how sessions report back, nudges before escalating, minutes between check-ins |
 | `go_on` | `go-on` | what runs each task (a background subagent or a `lead` session), minutes between check-ins, the limits proposed for a run |
 | `backlog` | `backlog`, `implement`, `tickets` | where a repo's task files live (default `.jsmd/`), their names, whether they are committed; per-folder overrides |
+| `artifacts` | `grill docs`, `spec`, `wayfind`, `tickets`, `triage` | where a repo's glossary, decision records, specs and tickets, and rejected ideas go, and whether they are committed or kept local; per-folder overrides |
 | `extensions` | the router | folders with your own modes and rules, active everywhere or only under `only_in` |
 | `mods` | the router | optional modes shipped in `skills/jsmd/mods/`, turned on by name, with their own settings |
 

@@ -60,7 +60,7 @@ reply there. If two modes fit, ask in one line which one.
 | `quiet` | A command's output is long and mostly noise | You need the raw output to edit lines |
 | `guide` | Someone must learn a codebase from zero | A single question about it: `cite` |
 | `investigate` | Something fails and the cause is unknown | The cause is known: `implement` |
-| `routine` | Start or end the day (`start`, `end`) | Changing a team tracker's status. Running agent sessions for the day: `lead` |
+| `routine` | Start or end the day, or write a standup (`start`, `end`, `standup`) | Changing a team tracker's status. Running agent sessions for the day: `lead` |
 | `lead` | Run the day as the user's lead (`start`, `status`, `end`): plan, open one agent session per task, relay between the user and the sessions | Only planning the day: `routine`. A fixed task list worked through without the user: `go-on` |
 | `go-on` | Work through a fixed list of tasks, each with a check, without the user: one worker per task, the user answering only questions and confirmations (`start`, `status`, `resume`, `stop`) | Tasks still undecided: `grill` or `tickets`. One ticket: `implement`. The day's sessions with the user: `lead` |
 | `brief` | Get up to speed on one task: its ask, state, decisions, open questions, and people | Questions about the code: `cite` or `investigate` |
@@ -84,21 +84,27 @@ names an environment for acceptance before the merge, `validate` runs there, bef
 
 1. **Cite what you claim.** A claim about code carries `path:line@sha`, with the short sha of the ref you read.
    Mark what you deduced without reading as `(inferred)` and what the repo cannot prove as `(to confirm: who)`.
-   Locate quotes with `scripts/find_quote.py`; a quote it cannot find is not a quote.
+   Locate quotes with `scripts/find_quote.py`; a quote it cannot find is not a quote. A search across files cites
+   each match with its own file; a result merged from several files is not a citation of any one of them.
 2. **Code beats docs.** When a doc, ADR, wiki page, or AGENTS.md disagrees with the code, follow the code and
    report the drift as "`doc` says X, `code` does Y", with both locations.
-3. **Read the ref that runs.** For behaviour in production, read the deployed branch, not the working tree. For a repo
-   under `deployed` in the settings, read through `scripts/deployed.py`: run `ref <repo> --fetch` once and pass its sha
-   as `--sha` to every `show`, `grep`, and `log`. When the fetch fails, read the ref as it is and say it may be stale.
-   Otherwise resolve the ref once (`git rev-parse <ref>`) and read `git show <sha>:<path>`. Either way one answer never
-   mixes two commits. Say which ref and sha you read.
+3. **Read the ref that runs.** For behaviour in production, read the deployed branch, not the working tree. For a
+   repo under `deployed` in the settings, read through `scripts/deployed.py`: run `ref <repo> --fetch` once and pass
+   its sha as `--sha` to every `show`, `grep`, and `log`. Otherwise fetch first when the ref is a remote one
+   (`origin/<branch>`), then resolve it once (`git rev-parse <ref>`) and read `git show <sha>:<path>`. When a fetch
+   fails, read the ref as it is and say it may be stale. Either way one answer never mixes two commits. Say which
+   ref and sha you read. A claim read at an older sha, in this session or in a note, ticket, or handoff, is stale:
+   before repeating it, run `git diff --stat <old sha>..<sha> -- <its files>` and re-read every file that changed.
 4. **Done means verified.** Report done only after running the check and reading its output. A completion marker,
-   a cached test run, a skipped suite, or a check you did not see is not evidence.
+   a cached test run, a skipped suite, or a check you did not see is not evidence. "It did not happen" (not sent,
+   not pushed, not run) needs the same: the effect checked where it would land, never a screen or an input line.
 5. **Check before you repeat a side effect.** Before retrying a request, payment, migration, message, or deploy
    that may have run, look for its effect or receipt. An error after the call does not prove it did nothing.
 6. **Point, do not copy.** Refer to specs, ADRs, tickets, and commits by path or URL. Copies drift.
 7. **The user decides.** Recommend one option and wait. Show the plan before you write to a tracker, push,
-   publish, or delete.
+   publish, or delete. A yes covers the state you showed: when it comes after that state may have moved, check
+   again and ask again if it did. Force-push only with the lease pinned to the sha you showed
+   (`--force-with-lease=<branch>:<sha>`).
 8. **No secrets or real personal data in any artifact.** Use env var names, never values. Use synthetic data.
    Mask logs before quoting them.
 9. **Say what you did not check.** End any report that drew conclusions with the checks you skipped.
@@ -112,11 +118,17 @@ names an environment for acceptance before the merge, `validate` runs there, bef
     - It is unrelated: one line at most, in the final report, as a fact and not an offer. Never repeat it.
 12. **Agents read agents in a fixed shape.** When another agent or a script reads a subagent's output, the brief
     names the exact fields or JSON shape and asks for no prose. Treat a reply outside that shape as a failure to
-    rerun or report, not text to interpret.
+    rerun or report, not text to interpret. The brief also points to the project's rule files the subagent must
+    follow.
 
 ## Where artifacts live
 
-The project's AGENTS.md or CLAUDE.md overrides these defaults.
+A location the project's AGENTS.md or CLAUDE.md names wins. Otherwise the glossary, decision records, specs and
+tickets, and rejected ideas go where `scripts/config.py artifacts` prints: the user's `artifacts` settings, else the
+defaults below. With `track: local`, add the printed `pattern` of each path whose `ignored` is `false` to the
+printed `exclude` file before the first write there. A path with no `pattern` holds files the repo commits, so
+excluding it would hide new ones: ask the user for another path instead. A name in a mode file, such as
+`GLOSSARY.md` or `.out-of-scope/`, means that location.
 
 | Artifact | Default location |
 |---|---|
@@ -150,10 +162,11 @@ The project's AGENTS.md or CLAUDE.md overrides these defaults.
   the tools that send or draft messages.
 - `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
   (`get routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here
-  and the branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`), prints
-  the always-on reply settings and the lead's call name for the session-start hook, and with `--event prompt` only
-  the reply language for a hook on every message (`session`), and prints the mod and extension modes, rules, and
-  template replacements active here (`modes`).
+  and the branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`) and where
+  its glossary, decision records, specs, and rejected ideas go (`artifacts`), prints the always-on reply settings
+  and the lead's call name for the session-start hook, and with `--event prompt` only the reply language for a hook
+  on every message (`session`), and prints the mod and extension modes, rules, and template replacements active here
+  (`modes`).
 - `mods/<name>/`: optional modes, each in the shape of an extension, turned on under `mods` in the settings.
 - `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
 - `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.

@@ -47,6 +47,10 @@
           "description": "A fact that another agent or session reported. verify: read the primary source before stating it. mark: state it unread, with shared rule 1's marker `(to confirm: <source>)` naming the session or agent that reported it. ask: ask the user whether to verify it.",
           "enum": ["verify", "mark", "ask"]
         },
+        "questions": {
+          "description": "How an interview (grill, config) asks. one: one question per message. rounds: every question that can be asked now, in one message, numbered, each with its recommended answer and one reason; a bare yes accepts them all, and an answer by number settles only that question. Absent: one.",
+          "enum": ["one", "rounds"]
+        },
         "start": {
           "description": "Built-in modes a plain request may start without `/jsmd <mode>`: the agent says the mode and arguments it took in one line, then runs it; the mode's own confirmations still hold. A mode not listed is suggested in one line, as without this setting. `review`, `investigate`, `cite`, `pr`, and `brief` always start and are not listed. Mod and extension modes cannot be listed: they are only suggested.",
           "type": "array",
@@ -514,6 +518,39 @@
           }
         }
       }
+    },
+    "artifacts": {
+      "description": "Where the modes write a repo's glossary, decision records, specs and tickets, and rejected ideas, for repos where those paths cannot go in AGENTS.md or CLAUDE.md. A location the repo's AGENTS.md or CLAUDE.md names wins over these. Set with `/jsmd config artifacts`; `config.py artifacts` prints the paths in effect.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "glossary": {"$ref": "#/$defs/artifact_glossary"},
+        "adr": {"$ref": "#/$defs/artifact_adr"},
+        "specs": {"$ref": "#/$defs/artifact_specs"},
+        "out_of_scope": {"$ref": "#/$defs/artifact_out_of_scope"},
+        "track": {"$ref": "#/$defs/artifact_track"},
+        "overrides": {
+          "description": "Settings that apply only under some directories, merged over the ones above in order; a later match wins.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["only_in"],
+            "properties": {
+              "only_in": {
+                "description": "Path prefixes where this override applies. '~' is expanded.",
+                "type": "array",
+                "items": {"type": "string", "minLength": 1}
+              },
+              "glossary": {"$ref": "#/$defs/artifact_glossary"},
+              "adr": {"$ref": "#/$defs/artifact_adr"},
+              "specs": {"$ref": "#/$defs/artifact_specs"},
+              "out_of_scope": {"$ref": "#/$defs/artifact_out_of_scope"},
+              "track": {"$ref": "#/$defs/artifact_track"}
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {
@@ -535,6 +572,26 @@
     },
     "backlog_track": {
       "description": "commit: the files are versioned with the repo. local: the folder is listed in .git/info/exclude, so it stays out of commits without touching .gitignore. Absent: `/jsmd backlog` asks the first time it creates the files.",
+      "enum": ["commit", "local"]
+    },
+    "artifact_glossary": {
+      "description": "The glossary file, relative to the repo root. Absent: GLOSSARY.md.",
+      "type": "string", "pattern": "^(?![/~])(?!(.*/)?\\.\\.(/|$))(?!\\.(/|$))(?!\\.git(/|$)).+$"
+    },
+    "artifact_adr": {
+      "description": "Folder for decision records, relative to the repo root. Absent: docs/adr.",
+      "type": "string", "pattern": "^(?![/~])(?!(.*/)?\\.\\.(/|$))(?!\\.(/|$))(?!\\.git(/|$)).+$"
+    },
+    "artifact_specs": {
+      "description": "Folder for specs, wayfind maps, and file tickets (<folder>/<slug>/spec.md, map.md, tickets/), relative to the repo root. Absent: docs/specs.",
+      "type": "string", "pattern": "^(?![/~])(?!(.*/)?\\.\\.(/|$))(?!\\.(/|$))(?!\\.git(/|$)).+$"
+    },
+    "artifact_out_of_scope": {
+      "description": "Folder for rejected ideas, one file per concept, relative to the repo root. Absent: .out-of-scope.",
+      "type": "string", "pattern": "^(?![/~])(?!(.*/)?\\.\\.(/|$))(?!\\.(/|$))(?!\\.git(/|$)).+$"
+    },
+    "artifact_track": {
+      "description": "commit: the artifacts are versioned with the repo, in the current worktree. local: they live in the main checkout, shared by every worktree, and are listed in .git/info/exclude, so they stay out of commits without touching .gitignore. Absent: commit.",
       "enum": ["commit", "local"]
     },
     "run": {

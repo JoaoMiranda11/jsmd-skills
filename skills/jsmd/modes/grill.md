@@ -11,11 +11,17 @@ Produces a plan with no open questions; in `grill docs`, also writes settled ter
 3. Before asking, check code, docs, and GLOSSARY.md for an existing answer.
    - If found, state the answer and move on.
    - Facts are yours to find; decisions are the user's.
-4. Ask exactly one frontier question per message.
+4. Ask exactly one frontier question per message, or the whole frontier when the `questions` conduct setting is
+   `rounds`.
    - A frontier question is one whose prerequisites are already answered. Never ask one that depends on an answer
      not yet given.
    - Give the recommended answer and one reason so the user can say yes.
+   - In rounds, number the questions. A bare yes accepts every recommendation; an answer by number settles only
+     that question, and the rest stay open. The answers make the next round's frontier.
 5. Record each answer as decided, deferred, or open risk.
+   - A reply that skips open questions without answering them ("go ahead", moving on to the next step) decides
+     nothing: record their recommendations as `assumed (not asked)` and list them in the plan to confirm. A yes
+     to a round's numbered message is the bare yes of step 4.
    - Accept "don't know" as an answer.
    - Never insist on an answer.
 6. If conversation cannot settle a question, such as "which layout reads better?", say so and propose a throwaway prototype instead of guessing.
@@ -27,7 +33,8 @@ Produces a plan with no open questions; in `grill docs`, also writes settled ter
 
 ## Stop when
 
-- The frontier is empty: every branch is decided, deferred by the user, or recorded as a risk.
+- The frontier is empty: every branch is decided, deferred by the user, recorded as a risk, or listed as
+  `assumed (not asked)` for the user to confirm.
 - In `grill docs`: settled terms are written to GLOSSARY.md and qualifying decisions are written as ADRs.
 
 ## Pitfalls

@@ -32,6 +32,12 @@ Commands:
   modes [--cwd DIR]    print the mod and extension modes and rules, and the conduct settings, active
                        in DIR (default: the current directory); skips a broken mod or extension with a
                        one-line warning, never fails
+  artifacts [--cwd DIR]
+                       print, as JSON, where the modes write the repo's glossary, decision records,
+                       specs, and rejected ideas: the artifacts section with every matching override
+                       merged in, defaults filled; each path, whether it exists, whether git
+                       ignores it, and the pattern that would exclude it; the exclude file. With track local the paths are the main
+                       checkout's, otherwise the current worktree's
 
 A mod is an optional mode shipped in this skill's mods/ folder, in the same shape as an extension, and
 turned on by naming it under `mods` in the settings. `check` also checks every mod and extension: its
@@ -72,6 +78,8 @@ GIT_PARTS = ("base", "worktree", "branch", "commit")
 BACKLOG_PARTS = ("dir", "files", "track")
 BACKLOG_FILES = {"todo": "TODO.md", "support": "SUPPORT.md", "actions": "REQUIRE-ACTIONS.md", "ideas": "IDEAS.md"}
 BACKLOG_MARKER = "<!-- jsmd backlog:"
+ARTIFACT_PARTS = ("glossary", "adr", "specs", "out_of_scope", "track")
+ARTIFACTS = {"glossary": "GLOSSARY.md", "adr": "docs/adr", "specs": "docs/specs", "out_of_scope": ".out-of-scope"}
 DEFAULT_WORKTREE_DIR = "../{repo}-worktrees/{branch}"
 DEFAULT_SLUG_WORDS = 5
 BAD_REF = re.compile(r"\.\.|@\{|//|[\x00-\x20\x7f~^:?*\[\\]|^[-/.]|[/.]$|\.lock$|/\.")
@@ -135,6 +143,8 @@ def validate(value, schema: dict, root: dict, where: str = "") -> list[str]:
     if "minimum" in schema and is_type(value, "number") and value < schema["minimum"]:
         errors.append(f"{at}: must be at least {schema['minimum']}")
     if isinstance(value, str):
+        if "\0" in value:
+            errors.append(f"{at}: contains a NUL character")
         if len(value) < schema.get("minLength", 0):
             errors.append(f"{at}: must not be empty")
         if "pattern" in schema and not pattern_matches(schema["pattern"], value):
@@ -373,6 +383,12 @@ CONDUCT = {
                 "with the session or agent that reported it (shared rule 1).",
         "ask": "A fact another agent or session reported: ask the user whether to verify it before stating it.",
     },
+    "questions": {
+        "one": "An interview (grill, config) asks one question per message.",
+        "rounds": "An interview (grill, config) asks in rounds: every question that can be asked now, in one "
+                  "message, numbered, each with its recommended answer and one reason. A bare yes accepts them "
+                  "all; an answer by number settles only that question.",
+    },
 }
 
 
@@ -605,17 +621,25 @@ def git_habits(git: dict, cwd: Path) -> dict:
 
 
 def main_checkout(cwd: Path) -> tuple[Path, Path] | None:
-    """The main checkout's root and the shared git dir, also from inside a linked worktree; None outside a repo."""
+    """The main checkout's root and the shared git dir, also from inside a linked worktree; None outside a repo.
+
+    A git dir not named `.git` (`--separate-git-dir`, a bare repo) does not record where the main checkout is, so a
+    linked worktree of one exits with an error instead of standing in for it.
+    """
     try:
         result = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--path-format=absolute", "--show-toplevel",
-                                 "--git-common-dir"], capture_output=True, encoding="utf-8", timeout=10)
+                                 "--git-dir", "--git-common-dir"], capture_output=True, encoding="utf-8", timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
     lines = result.stdout.splitlines()
-    if result.returncode != 0 or len(lines) != 2:
+    if result.returncode != 0 or len(lines) != 3:
         return None
-    top, common = Path(lines[0]).resolve(), Path(lines[1]).resolve()
-    return (common.parent if common.name == ".git" else top), common
+    top, git_dir, common = (Path(line).resolve() for line in lines)
+    if common.name == ".git":
+        return common.parent, common
+    if git_dir == common:
+        return top, common
+    raise SystemExit(f"{cwd}: the main checkout of a repo whose git dir is {common} is unknown; run this there")
 
 
 def file_state(path: Path) -> str:
@@ -627,13 +651,25 @@ def file_state(path: Path) -> str:
         return "ours" if handle.readline().startswith(BACKLOG_MARKER) else "other"
 
 
-def is_ignored(root: Path, path: Path) -> bool | None:
+def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
+    """A folder is checked with a trailing slash, so a `/dir/` pattern matches it before it exists."""
+    target = str(path) + ("/" if folder else "")
     try:
-        result = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--no-index", str(path)],
+        result = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--no-index", target],
                                 capture_output=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return {0: True, 1: False}.get(result.returncode)
+
+
+def is_tracked(root: Path, path: Path) -> bool | None:
+    """True when the repo commits a file at the path or under it: excluding it would hide new files there."""
+    try:
+        result = subprocess.run(["git", "-C", str(root), "ls-files", "--", str(path)], capture_output=True,
+                                encoding="utf-8", timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return bool(result.stdout.strip()) if result.returncode == 0 else None
 
 
 def command_backlog(section: dict | None, cwd: Path) -> int:
@@ -654,6 +690,39 @@ def command_backlog(section: dict | None, cwd: Path) -> int:
         "files": {kind: {"path": str(folder / name), "state": file_state(folder / name),
                          "ignored": is_ignored(root, folder / name)}
                   for kind, name in names.items()},
+    }, indent=2, ensure_ascii=False))
+    return 0
+
+
+def gitignore_literal(path: str) -> str:
+    """Escape what gitignore reads as a glob or strips, so a folder named `docs[old]` matches only itself."""
+    escaped = re.sub(r"([*?\[\\])", r"\\\1", path)
+    return re.sub(r" +$", lambda spaces: "\\ " * len(spaces.group()), escaped)
+
+
+def command_artifacts(section: dict | None, cwd: Path) -> int:
+    found = main_checkout(cwd)
+    if found is None:
+        print(f"{cwd}: not inside a git repo", file=sys.stderr)
+        return 1
+    main_root, common = found
+    habits = in_effect(section or {}, ARTIFACT_PARTS, cwd)
+    track = habits.get("track", "commit")
+    root = main_root if track == "local" else repo_root(cwd).resolve()
+    paths = {kind: root / habits.get(kind, default) for kind, default in ARTIFACTS.items()}
+
+    def entry(kind: str, path: Path) -> dict:
+        folder = kind != "glossary"
+        tracked = is_tracked(root, path)
+        pattern = "/" + gitignore_literal(path.relative_to(root).as_posix()) + ("/" if folder else "")
+        return {"path": str(path), "exists": path.exists(), "ignored": is_ignored(root, path, folder),
+                "tracked": tracked, "pattern": None if tracked is not False else pattern}
+    print(json.dumps({
+        "configured": section is not None,
+        "root": str(root),
+        "track": track,
+        "exclude": str(common / "info" / "exclude"),
+        "paths": {kind: entry(kind, path) for kind, path in paths.items()},
     }, indent=2, ensure_ascii=False))
     return 0
 
@@ -777,6 +846,9 @@ def main(argv: list[str] | None = None) -> int:
     backlog = commands.add_parser("backlog", help="print where the repo's backlog files are, and their state")
     backlog.add_argument("--cwd", type=Path, default=Path.cwd(),
                          help="directory inside the repo (default: current)")
+    artifacts = commands.add_parser("artifacts", help="print where the modes write the repo's artifacts")
+    artifacts.add_argument("--cwd", type=Path, default=Path.cwd(),
+                           help="directory inside the repo (default: current)")
     modes = commands.add_parser("modes", help="print the mod and extension modes and rules active here")
     modes.add_argument("--cwd", type=Path, default=Path.cwd(),
                        help="directory to match against each extension's only_in (default: current)")
@@ -795,6 +867,8 @@ def main(argv: list[str] | None = None) -> int:
     data, errors = load(path)
     if args.command == "backlog" and data is None and not errors:
         return command_backlog(None, args.cwd.expanduser())
+    if args.command == "artifacts" and data is None and not errors:
+        return command_artifacts(None, args.cwd.expanduser())
     if data is None and not errors:
         print(f"{path}: no settings file", file=sys.stderr)
         return 1
@@ -811,6 +885,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "backlog":
         return command_backlog(data.get("backlog"), args.cwd.expanduser())
+    if args.command == "artifacts":
+        return command_artifacts(data.get("artifacts"), args.cwd.expanduser())
     if args.command in ("git", "branch"):
         if "git" not in data:
             print("git: not set; run /jsmd config git", file=sys.stderr)

@@ -1,6 +1,7 @@
 # routine
 
-Produces the day's plan (`start`) and the day's record (`end`). Run as `/jsmd routine start|end`.
+Produces the day's plan (`start`), the day's record (`end`), and a standup text (`standup`). Run as
+`/jsmd routine start|end|standup`.
 `/jsmd routine todo ...` runs the `todo` mode (`modes/todo.md`).
 
 ## Setup
@@ -28,8 +29,11 @@ here.
 1. Read the last file in `days/`: its carry-over and its first action for today. With no file there yet (the
    first run), start from `todo.md` alone and say there is no carry-over. Read `todo.md` and run
    `scripts/todo.py status`.
-2. Read every source (Setup step 3). List the `todo.md` items whose tracker says done as proposed drops, for
-   step 5; remove none yet.
+2. Read every source (Setup step 3). List as proposed drops, for step 5, the `todo.md` items whose tracker says
+   done and those whose change is already on its base branch (a merged PR or commit that names the id, even one
+   a bot or a colleague made); remove none yet. For each of the user's open PRs in a repo cloned here, fetch its
+   head and run the checks of `modes/pr.md` step 1 (Pre-flight) on it, against the PR's own base and with that
+   head in place of `HEAD`, without writing a body; list its blockers, and a PR with no clone as not checked.
 3. Propose **Now** within `todo.py limits` (default three items, one P1), ordered by: a deadline or a promise to
    someone today → work that blocks someone else (reviews requested, people waiting) → work already in progress
    (finish before starting) → tracker priority → fit with the free time between today's meetings. One line per
@@ -57,10 +61,17 @@ here.
 5. Update `todo.md`: carry-over into Now or Next. For anything now waiting or blocked, run the `todo` verb.
 6. Write the end section: the clock, done with minutes, carry-over, blockers, and tomorrow's first action in one
    line.
-7. Offer a standup text to paste (yesterday, today, blockers) using only tracker ids and the user's own words.
+7. Offer a standup text (`standup` below).
+
+## standup
+
+Any time of day. Read the clock first, and today's meetings from the `calendar` source, else ask the user for them.
+Cover what happened since the last day file, today's plan, and blockers, with only tracker ids and the user's own
+words. Mark what is already past (a meeting that has happened, a deadline gone) as such, never as still to come.
 
 ## Stop when
 
-The user has confirmed the plan or the record, and the files are written. The day file stays under 30 lines.
+`standup`: the text is shown. `start` and `end`: the user has confirmed the plan or the record, and the files are
+written. The day file stays under 30 lines.
 
 Next: none.

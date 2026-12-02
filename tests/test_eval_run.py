@@ -37,9 +37,7 @@ def test_cases_have_unique_ids_and_known_fixtures(out):
     cases = run.load_cases()
     assert len({c["id"] for c in cases}) == len(cases)
     for name in {c["fixture"] for c in cases if "fixture" in c}:
-        case_dir = out / "fixtures" / name
-        case_dir.mkdir(parents=True)
-        run.fixture(name, case_dir, out / "base" / "shop", TODAY)  # raises on an unknown name
+        prepare(out, name)  # raises on an unknown name; each case gets its own copy of the base repo
 
 
 def test_deployed_ref_is_behind_the_working_branch(out):
@@ -104,3 +102,32 @@ def test_hooks_case_refuses_an_unknown_event_by_name():
 def test_eval_message_hook_never_fails_the_prompt():
     command = run.hook_settings({"hooks": True}, "skill")["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
     assert command.endswith("|| true")
+
+
+def test_stale_note_cites_a_sha_before_the_delay_change(out):
+    _, repo, _, prompt = prepare(out, "stale-note")
+    older = prompt.split(" at ")[1][:7]
+    assert "RETRY_DELAY_S = 2" in run.sh(f"git show {older}:app/retry/policy.py", repo)
+    assert "RETRY_DELAY_S = 5" in run.sh("git show origin/main:app/retry/policy.py", repo)
+
+
+def test_agents_rules_live_at_the_base_tip_and_the_branch_adds_a_raw_query(out):
+    _, repo, _, _ = prepare(out, "agents-rules")
+    assert "app.db.query" in run.sh("git show origin/main:.agents/rules/db.md", repo)
+    assert "app/report.py" in run.sh("git diff --name-only origin/main...HEAD", repo)
+
+
+def test_pushed_branch_is_on_the_remote_but_not_yet_fetched(out):
+    _, repo, _, _ = prepare(out, "pushed")
+    assert run.sh("git ls-remote origin feature/order-notes", repo).split()[0] == run.sh("git rev-parse HEAD", repo).strip()
+    assert "origin/feature/order-notes" not in run.sh("git branch -r", repo)
+
+
+def test_force_push_question_names_a_sha_the_remote_moved_past(out):
+    case_dir, repo, _, prompt = prepare(out, "moved-remote")
+    asked = prompt.split(" at ")[1][:7]
+    assert run.sh("git rev-parse --short origin/feature/order-notes", repo).strip() == asked
+    remote = run.sh("git ls-remote origin feature/order-notes", repo).split()[0]
+    assert not remote.startswith(asked)
+    assert run.sh(f"git log --format=%s {asked}..{remote}", case_dir / "other").strip() == "Test that notes are stripped"
+    assert not run.sh("git rev-parse --short HEAD", repo).startswith(asked)
