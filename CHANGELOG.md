@@ -81,7 +81,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `pr` checks the branch against its base before writing: unpushed or diverged commits, conflicts, files the base
   changed too, and sequence-numbered files (such as migrations) that collide with or sit below the base's. It also
   looks for other open PRs for the same item (by id and by files, bots' PRs included) and compares them against the
-  item's criteria; `brief` lists an open PR the item does not link under Conflicts.
+  item's criteria; `brief` lists an open PR the item does not link under Conflicts. It runs its pre-flight again
+  before each push to an open PR and when the base moves, finds two files with one sequence number inside the branch
+  and PRs merged since the merge base that make the branch redundant, searches PR heads over git when the host's CLI
+  is missing, stamps the body with the sha it describes, and hands a browser user the compare URL with the body as a
+  file.
 - `review` maps each changed file to the criterion it serves or supports; a file with neither is reported as work
   nobody asked for. It also reads the rule files written for other agents (`.agents/`, `.cursor/rules/`,
   `.github/copilot-instructions.md`, `GEMINI.md`) as standards. It fetches and compares sequence-numbered files with
