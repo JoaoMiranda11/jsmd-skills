@@ -24,8 +24,8 @@ Produce a rewritten explanation of a message the user did not follow; shorter an
 8. Carry over exactly the information from the original message.
    - Do not add facts, options, or arguments.
    - Do not reopen a decision already made.
-   - Do not read code or docs to check the original: the rewrite draws no new conclusion, so it ends with no list
-     of what was not checked.
+   - Do not read code or docs to check the original; step 4's glossary is read for terms only. The rewrite draws
+     no new conclusion, so it ends with no list of what was not checked.
 9. End with no question.
 
 ## Stop when

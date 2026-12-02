@@ -43,6 +43,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `config.py session --event prompt` prints only the reply language, for a `UserPromptSubmit` hook (README):
   the language no longer fades in a long session. The language line now covers progress lines and replies to
   task notifications, and leaves text written for others (drafts, commits, PR bodies, files) to its mode or repo.
+  The README's hook command ends in `|| true`, so an older install that does not know `--event` never blocks
+  a message.
 
 ### Changed
 

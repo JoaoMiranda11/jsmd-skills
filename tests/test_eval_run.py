@@ -94,3 +94,13 @@ def test_hooks_case_gives_the_readme_hooks_to_the_skill_arm_only(out):
     assert output["hookEventName"] == "UserPromptSubmit" and "Reply in pt-BR." in output["additionalContext"]
     assert run.hook_settings(case, "base") == {}
     assert run.hook_settings({"prompt": "x"}, "skill") == {}
+
+
+def test_hooks_case_refuses_an_unknown_event_by_name():
+    with pytest.raises(ValueError, match="UserPromptsubmit"):
+        run.hook_settings({"id": "x", "hooks": ["UserPromptsubmit"]}, "skill")
+
+
+def test_eval_message_hook_never_fails_the_prompt():
+    command = run.hook_settings({"hooks": True}, "skill")["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
+    assert command.endswith("|| true")

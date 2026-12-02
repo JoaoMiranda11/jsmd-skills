@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import re
+import subprocess
 
 import pytest
 
@@ -731,3 +732,15 @@ def test_help_and_schema_name_every_replaceable_template():
     for name in config.REPLACEABLE:
         stem = name.removesuffix(".md")
         assert stem in help_text and stem in schema, stem
+
+
+def test_readme_message_hook_lets_the_prompt_through_when_the_script_fails(tmp_path):
+    """An install without `--event` exits 2, and a UserPromptSubmit hook that exits 2 blocks the prompt."""
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    command = next(line.split('"command": "', 1)[1].split('"', 1)[0]
+                   for line in readme.splitlines() if "--event prompt" in line and '"command"' in line)
+    old = tmp_path / "config.py"
+    old.write_text("import sys\nsys.stderr.write('unrecognized arguments: --event prompt')\nsys.exit(2)\n")
+    result = subprocess.run(command.replace("~/.claude/skills/jsmd/scripts/config.py", str(old)), shell=True,
+                            capture_output=True, text=True)
+    assert result.returncode == 0 and result.stdout == ""

@@ -74,12 +74,13 @@ you send. Claude Code (`~/.claude/settings.json`):
 "hooks": {"SessionStart": [{"hooks": [{"type": "command",
   "command": "python3 -I ~/.claude/skills/jsmd/scripts/config.py session --json", "timeout": 10}]}],
   "UserPromptSubmit": [{"hooks": [{"type": "command",
-  "command": "python3 -I ~/.claude/skills/jsmd/scripts/config.py session --json --event prompt", "timeout": 10}]}]}
+  "command": "python3 -I ~/.claude/skills/jsmd/scripts/config.py session --json --event prompt || true", "timeout": 10}]}]}
 ```
 
 Codex (`~/.codex/hooks.json`) takes the same entries with the `~/.codex/skills/jsmd` path; approve them once in
 `/hooks`. Without settings, the hooks print nothing; without `reply.language`, the second one prints nothing. The
-message hook is not tested under Codex yet.
+message hook ends in `|| true`: a message hook that exits 2 blocks your message, and an install
+older than `--event` exits 2. It is not tested under Codex yet.
 
 In Claude Code, to stop messages going out unchecked, add the send guard for the tools listed under
 `comms.guard.tools`. It denies a draft or send to a place with no circle, asks before any direct send, and asks

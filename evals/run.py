@@ -535,8 +535,11 @@ def hook_settings(case: dict, arm: str) -> dict:
     if not case.get("hooks") or arm != "skill":
         return {}
     command = f"{shlex.quote(sys.executable)} -I {shlex.quote(str(SCRIPTS / 'config.py'))} session --json"
-    every = {"SessionStart": command, "UserPromptSubmit": f"{command} --event prompt"}
+    every = {"SessionStart": command, "UserPromptSubmit": f"{command} --event prompt || true"}
     events = every if case["hooks"] is True else case["hooks"]
+    unknown = sorted(set(events) - set(every))
+    if unknown:
+        raise ValueError(f"{case.get('id', 'case')}: unknown hook events {unknown}; use {sorted(every)}")
     return {"hooks": {event: [{"hooks": [{"type": "command", "command": every[event], "timeout": 10}]}]
                       for event in events}}
 
