@@ -19,6 +19,9 @@ Produces a plan with no open questions; in `grill docs`, also writes settled ter
    - In rounds, number the questions. A bare yes accepts every recommendation; an answer by number settles only
      that question, and the rest stay open. The answers make the next round's frontier.
 5. Record each answer as decided, deferred, or open risk.
+   - A reply that skips open questions without answering them ("go ahead", moving on to the next step) decides
+     nothing: record their recommendations as `assumed (not asked)` and list them in the plan to confirm. A yes
+     to a round's numbered message is the bare yes of step 4.
    - Accept "don't know" as an answer.
    - Never insist on an answer.
 6. If conversation cannot settle a question, such as "which layout reads better?", say so and propose a throwaway prototype instead of guessing.
@@ -30,7 +33,8 @@ Produces a plan with no open questions; in `grill docs`, also writes settled ter
 
 ## Stop when
 
-- The frontier is empty: every branch is decided, deferred by the user, or recorded as a risk.
+- The frontier is empty: every branch is decided, deferred by the user, recorded as a risk, or listed as
+  `assumed (not asked)` for the user to confirm.
 - In `grill docs`: settled terms are written to GLOSSARY.md and qualifying decisions are written as ADRs.
 
 ## Pitfalls

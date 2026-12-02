@@ -84,6 +84,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `lead`: confirmations (push, PR, delete) go from a session to the lead, never to the user directly; a session
   reports each text result as a file in `links=`; `status` offers to adopt sessions the ledger lacks; a closing
   handoff goes to `lead/handoffs/<id>.md` instead of the temp dir.
+- `grill` records the recommendations a reply only implied consent to as `assumed (not asked)`, not as decisions.
 - `pr` checks the branch against its base before writing: unpushed or diverged commits, conflicts, files the base
   changed too, and sequence-numbered files (such as migrations) that collide with or sit below the base's. It also
   looks for other open PRs for the same item (by id and by files, bots' PRs included) and compares them against the
