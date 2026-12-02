@@ -38,9 +38,11 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - Base branch, only when it is not the remote's default.
    - Scope: everywhere, or only under some folders through `overrides` with `only_in`. Recommend an override when
      this repo's evidence differs from the user's other repos or from habits already set.
-7. For `conduct`, ask one situation at a time, in the schema's order: `asks`, `drafts`, `relayed`.
+7. For `conduct`, ask one situation at a time, in the schema's order: `asks`, `drafts`, `relayed`, `start`.
    - Show each option with what it does, from the field's description, and a free answer: "other: say what to do".
    - Recommend the option the user's past corrections point to; with none, recommend `ask`.
+   - For `start`, list the modes its schema accepts and ask which ones a plain request may start. Recommend only
+     the ones the user says they keep having to name; with none, recommend leaving it unset.
    - A free answer becomes a `rules` entry, `when` and `do` in the user's words; read it back in one line.
    - Then ask for other situations to add as `rules`, and whether any applies only under some folders (`only_in`).
 8. For `backlog`, run `scripts/config.py backlog` first; a file in `other` state is a name already taken here.

@@ -41,7 +41,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | Section | Used by | Holds |
 |---|---|---|
 | `reply` | every session | `focus` on or off, reply language, extra rules on how to talk to you |
-| `conduct` | every mode, through the router | what to do in recurring situations: where questions for others go, who drafts messages about another session's item, whether relayed facts are verified; plus your own rules |
+| `conduct` | every mode, through the router | what to do in recurring situations: where questions for others go, who drafts messages about another session's item, whether relayed facts are verified, which modes a plain request may start; plus your own rules |
 | `voice` | `comms` | how you write, learned by `/jsmd comms learn` |
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
 | `deployed` | `investigate`, `cite`, rule 3 | each repo's local clone and deployed ref, and the remotes allowed |
@@ -199,8 +199,14 @@ Optional modes that ship with the skill but stay off until named under `mods` in
 | `taskdocs` | `/jsmd taskdocs` | One folder per tracker item inside one per epic: `scope.md`, `timeline.md` (append only), `plan-vX.Y.Z.md` (one file per version), `resume.md`, `evidence/`, `drafts/`. Local by default (`~/.local/share/jsmd/taskdocs`); while on, `grill`, `spec`, `implement`, `handoff`, `todo`, and `comms` also write to the item's folder |
 
 ```json
-"mods": {"taskdocs": {"settings": {"dir": "~/notes/tasks"}}}
+"mods": {"taskdocs": {"settings": {"dir": "~/notes/tasks", "auto": true, "older": ["~/notes/old/{id}.md"]}}}
 ```
+
+`auto` creates an item's folder the first time a mode works it, instead of suggesting it. `older` names the notes
+you kept before this layout, as paths or globs holding `{id}` (matched without case, with no wildcard next to it
+and no `**`). Before a mode states an item's decisions or blockers, it reads each note the item's
+scope does not cite yet, and each one that changed after the scope was written; `taskdocs start` carries them into
+the scope.
 
 Extension modes are not in the skill's description, so a task phrased without `/jsmd` may never load the skill. A
 line in the work repo's AGENTS.md, such as "for releases, suggest `/jsmd deploy`", closes that gap.

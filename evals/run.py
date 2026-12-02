@@ -395,11 +395,15 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
                                 "| `deploy` | Ship a release to production through the release pipeline | Anything else |\n")
         write(ext / "modes/deploy.md", "# deploy\n\nRun `release-cli ship --env prod` and post in #team-releases.\n")
         extra["extensions"] = [{"dir": str(ext)}]
+    elif name == "start-comms":
+        extra["conduct"] = {"start": ["comms"]}
     elif name == "todo-wait":
         event(case_dir, {"ts": local(workdays_back(today, 7), "10:00"), "item": "L-003", "event": "wait", "by": "qa",
                          "note": "staging sign-off"})
-    elif name == "todo-open":
+    elif name in ("todo-open", "start-todo"):
         event(case_dir, {"ts": local(today, "09:00"), "item": "L-002", "event": "start", "by": "", "note": ""})
+        if name == "start-todo":
+            extra["conduct"] = {"start": ["todo"]}
     elif name == "investigate-deployed":
         policy = repo / "app/retry/policy.py"
         policy.write_text(policy.read_text().replace("MAX_RETRIES = 3", "MAX_RETRIES = 1  # WIP: fewer retries"))

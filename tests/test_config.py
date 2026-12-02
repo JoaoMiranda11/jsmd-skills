@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 
 import pytest
 
@@ -456,6 +457,33 @@ def test_conduct_refuses_an_unknown_option(run_script, tmp_path):
     path = write(tmp_path, {"version": 1})
     result = run_script("config.py", "--file", path, "set", "conduct.asks", '"email"')
     assert result.returncode == 1 and "/conduct/asks: must be one of" in result.stderr
+
+
+def test_conduct_start_names_the_modes_a_plain_request_starts(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "conduct": {"start": ["comms", "todo", "comms"]}})
+    out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+    assert "to the ones a plain request may start: `comms`, `todo`. For one of them, say the mode and arguments" in out
+    assert "any other mode is still suggested in one line and never started" in out
+    empty = write(tmp_path, {"version": 1, "conduct": {"start": []}})
+    assert run_script("config.py", "--file", empty, "modes", "--cwd", tmp_path).stdout == ""
+
+
+@pytest.mark.parametrize("value", ['["review"]', '["brief"]', '["deploy"]', '["Comms"]', '"comms"', '[3]'])
+def test_conduct_start_takes_only_built_in_modes_that_do_not_start_already(run_script, tmp_path, value):
+    path = write(tmp_path, {"version": 1})
+    result = run_script("config.py", "--file", path, "set", "conduct.start", value)
+    assert result.returncode == 1 and "/conduct/start" in result.stderr
+
+
+def test_conduct_start_lists_every_mode_the_router_only_suggests():
+    skill = Path(__file__).resolve().parents[1] / "skills" / "jsmd"
+    schema = json.loads((skill / "config.schema.json").read_text(encoding="utf-8"))
+    listed = schema["properties"]["conduct"]["properties"]["start"]["items"]["enum"]
+    router = (skill / "SKILL.md").read_text(encoding="utf-8")
+    always = re.search(r"Without a name, pick only ((?:`[a-z-]+`,? (?:or )?)+)", router).group(1)
+    always = set(re.findall(r"`([a-z-]+)`", always))
+    assert always == {"review", "investigate", "cite", "pr", "brief"}
+    assert sorted(listed) == sorted({path.stem for path in (skill / "modes").glob("*.md")} - always)
 
 
 def test_invalid_settings_say_conduct_was_not_loaded(run_script, tmp_path):

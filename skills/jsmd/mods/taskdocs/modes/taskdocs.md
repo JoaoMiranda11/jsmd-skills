@@ -6,7 +6,8 @@ Keeps one folder per tracker item, inside one folder per epic: `scope.md`, `time
 ## Setup
 
 1. Every path comes from `scripts/taskdocs.py` (this mod's folder); never build one by hand. `where <id>` prints
-   the item's folder and files; exit 1 means the item has no folder yet.
+   the item's folder and files (`dir: null`: no folder yet) and, under `older`, the notes kept before this layout,
+   each with its `state`.
 2. The root is local by default (`mods.taskdocs.settings.dir`). Never commit it, push it, or copy it into a repo
    unless the user names that place.
 3. Write in the user's reply language; keep the templates' headings.
@@ -22,7 +23,7 @@ Keeps one folder per tracker item, inside one folder per epic: `scope.md`, `time
 | `scope <id>` | Update the scope from the conversation, a grill, or a spec |
 | `plan <id> [major or minor or patch]` | Write the next plan version |
 | `resume <id>` | Rewrite the resume and the item's row in `epic.md` |
-| `adopt <id> <folder>` | Bring an older folder of notes into this layout |
+| `adopt <id> [folder]` | Bring older notes into this layout: a folder, or the paths `where` lists under `older` |
 
 ## start
 
@@ -32,6 +33,10 @@ Keeps one folder per tracker item, inside one folder per epic: `scope.md`, `time
    epic, leave `--epic` out: the item goes under the `no_epic` folder.
 3. Fill `scope.md` from the ticket: problem, goal, and the acceptance criteria it states, each with its source.
    Leave a section empty rather than guess; put each gap under Open questions with who can answer it.
+   - Read each path `where` lists under `older` as `new` or `changed`. Every decision and hold found there goes
+     in Decisions with its date and `path:line`, the path written as `where` prints it; what only the user can
+     confirm still holds goes under Open questions. With nothing to carry, write one Decisions row that cites the
+     paths read and the date, or update that row: the scope then counts as newer than the notes.
 4. Fill the epic's Goal in `epic.md` when it is empty and the tracker states one.
 
 ## log
@@ -75,11 +80,13 @@ Keeps one folder per tracker item, inside one folder per epic: `scope.md`, `time
 
 ## adopt
 
-1. List the old folder's files and propose, in one table, where each goes: context or understanding → `scope.md`;
-   state, status, or history → timeline lines with the date the file gives; a plan → a plan version, oldest
-   first; a summary or handover → `resume.md`; anything else → `evidence/` or `drafts/`.
+1. List the old folder's files, or the `older` paths when no folder is given, and propose, in one table, where
+   each goes: context or understanding → `scope.md`; state, status, or history → timeline lines with the date the
+   file gives; a plan → a plan version, oldest first; a summary or handover → `resume.md`; anything else →
+   `evidence/` or `drafts/`.
 2. Wait for the user's yes. Copy, never move: the old folder stays as it was.
-3. Run `start` first when the item has no folder. Log `adopted from <old folder>`, then run `resume`.
+3. Run `start` first when the item has no folder. Log `adopted from <old folder>`, or `adopted from` and the
+   `older` paths taken when no folder was given, then run `resume`.
 
 ## Stop when
 
