@@ -27,6 +27,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go_on` settings: what runs each task (a background subagent, or the `lead` session commands), minutes between
   check-ins, and the limits proposed for a new run.
 - `implement` inside a `go-on` worker takes the class, model, and effort from the brief instead of asking.
+- `config.py session --event prompt` prints only the reply language, for a `UserPromptSubmit` hook (README):
+  the language no longer fades in a long session. The language line now covers progress lines and replies to
+  task notifications.
 
 ### Changed
 
@@ -39,6 +42,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   questions and runs the review and the user's approval, a second subagent delivers only an approved text, and
   the log records what the delivery returned.
 - Shared rule 3 also pins one sha for a repo read with `git show`, outside `deployed`.
+- `review` re-review prints one line per earlier finding, by its number, as `fixed`, `open`, or `refuted`, with
+  the current `file:line`; findings are numbered in the first report. A check of the level is reported as skipped
+  only with what was tried to run it.
 
 ### Fixed
 
@@ -51,6 +57,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   reason, instead of pointing to `.memory/` files, so notes are not split across two stores.
 - A value with a line break no longer passes any settings field with a pattern; one ending in a newline no longer
   passes a watch slug or round offset, or a taskdocs item id.
+- `explain` opens with the answer the user missed and gives its premise right after, so it no longer contradicts
+  `focus`, which puts the answer in the first line.
 
 ## 0.2.0 (2026-12-01)
 

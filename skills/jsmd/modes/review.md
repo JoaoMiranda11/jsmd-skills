@@ -54,8 +54,11 @@ Criticality is medium or high.
    changing the status code, types written by hand on the other side.
 5. Keep a candidate only if you can write its failure scenario: starting state or input → action → wrong result.
 6. Run security-review when the rule under the level table calls for it.
-7. Report: the level and the axis ratings, the pinned sha, then findings by severity as `file:line` · defect in one
-   sentence · scenario. If you wrote the diff, say so. Then the security-review result.
+7. Report: the level and the axis ratings, the pinned sha, then findings by severity, numbered from 1, as `file:line` ·
+   defect in one sentence · scenario. If you wrote the diff, say so. Then the security-review result.
+8. Before reporting a check of the level as skipped, try another way to run it: another runtime version through a
+   version manager, a container, a smaller target. Report it as skipped only with what you tried and the error
+   each attempt gave.
 
 ## security-review
 
@@ -76,8 +79,10 @@ below, and report the pinned sha and their result.
 
 ## Re-review
 
-Diff the old sha against the new one. Mark every earlier finding fixed, still open, or refuted, with its current
-location.
+Diff the old sha against the new one. Print one line per earlier finding, in the earlier report's numbering,
+never grouped by theme: number · `fixed`, `open`, or `refuted` · current `file:line` (for `fixed`, the line of the
+fix). The count of lines equals the count of earlier findings. Findings the fix diff introduces come after, numbered
+on from the last.
 
 ## Stop when
 

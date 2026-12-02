@@ -102,6 +102,36 @@ def test_session_hook_output_carries_focus_rules_only(run_script, tmp_path):
     assert "## Stop when" not in text and "## Turning it on" not in text
 
 
+def test_session_language_covers_progress_lines(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "reply": {"language": "pt-BR"}})
+    text = run_script("config.py", "--file", path, "session").stdout
+    assert "Reply in pt-BR." in text and "progress lines" in text and "task notifications" in text
+
+
+def test_prompt_event_repeats_only_the_language_line(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "reply": {"language": "pt-BR", "focus": True}, "lead": {"call": "Chief"}})
+    result = run_script("config.py", "--file", path, "session", "--json", "--event", "prompt")
+    output = json.loads(result.stdout)["hookSpecificOutput"]
+    assert output["hookEventName"] == "UserPromptSubmit"
+    text = output["additionalContext"]
+    assert "Reply in pt-BR." in text and "progress lines" in text
+    assert "Focus" not in text and "Chief" not in text and len(text.splitlines()) == 1
+
+
+def test_prompt_event_is_silent_without_a_language(run_script, tmp_path):
+    for data in ({"version": 1, "reply": {"focus": True}}, None):
+        path = write(tmp_path, data) if data else tmp_path / "absent.json"
+        result = run_script("config.py", "--file", path, "session", "--json", "--event", "prompt")
+        assert (result.returncode, result.stdout) == (0, "")
+
+
+def test_prompt_event_stays_silent_on_invalid_settings(run_script, tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text("{not json", encoding="utf-8")
+    result = run_script("config.py", "--file", path, "session", "--json", "--event", "prompt")
+    assert (result.returncode, result.stdout) == (0, "")
+
+
 def test_session_announces_the_lead_call_name(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"}})
     result = run_script("config.py", "--file", path, "session")
