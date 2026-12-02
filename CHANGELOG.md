@@ -98,8 +98,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   the base's tip, reads only the rule files whose globs match the diff, reads the commit messages for untested
   parts, asks for a real response behind an integration built on a mock, reads the deployed value of each new or
   changed setting, and in security-review greps the sites a per-site rule did not reach.
-- `brief` takes a screenshot of the item: it transcribes the ask, decisions, and people verbatim, cites the
-  image, and marks unreadable text `[illegible]`. Its Ask line quotes the source.
+- `brief` reads an item pasted as a screenshot: it transcribes the ask, decisions, and people verbatim, masks
+  personal data and secrets, cites the image, and marks unreadable text `[illegible]`. Its Ask line quotes the
+  source. It copies a pasted screenshot next to the task's notes before citing it, unless the image shows personal
+  data or secrets, and lists what the frame cuts off under Not read.
 - `handoff` to a receiver that builds adds Scope: the ask quoted, each task tied to the part of the ask it
   serves, out of scope, checks as commands, and the report shape. A task that adds data or behaviour the ask does
   not name becomes a question instead.

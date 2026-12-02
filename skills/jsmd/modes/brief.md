@@ -10,8 +10,12 @@ and conflicts, each fact with its source and the time it was read. Run as `/jsmd
    - Read the sources from `scripts/config.py get routine.sources`. Without settings, use `gh` when the id looks
      like `owner/repo#N`, else ask the user to paste the item.
    - A screenshot or photo of the item counts as pasted: transcribe verbatim the text that carries the ask,
-     decisions, and people, and cite the image's path, or `screenshot pasted <HH:MM>` without one. Write text you
-     cannot read as `[illegible]`; never fill it in.
+     decisions, and people, and cite the image's path, or `screenshot pasted <HH:MM>` without one. Mask personal
+     data and secrets in it as shared rule 8 says. Write text you cannot read as `[illegible]`; never fill it in.
+   - A pasted image with a path lives in a temp folder: copy it next to the task's notes before citing it, unless
+     it shows personal data or secrets; then keep only the masked transcription and say so. Put what the frame
+     cuts off (more replies than it shows, collapsed text, the part below) under Not read, and ask for it only
+     when it could change the reading.
 2. Start one subagent (the Agent tool or the harness's equivalent) with the gatherer brief from `templates/brief.md`,
    filled with the sources and how to call each. Your own next tool call is that start, not a read.
    - Its reply must be the screen and nothing else (shared rule 12). A reply in another shape is rerun once,
