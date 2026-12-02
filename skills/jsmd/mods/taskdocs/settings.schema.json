@@ -17,6 +17,15 @@
     "slug_words": {
       "description": "Words of the title kept in a folder name after the id. Default: 5.",
       "type": "integer"
+    },
+    "auto": {
+      "description": "true: a mode working an item that has no folder creates it, as `start` does, instead of suggesting it. Default: false.",
+      "type": "boolean"
+    },
+    "older": {
+      "description": "Notes kept before this layout: paths or globs with {id} (the item id) and {id_lower}, such as \"~/notes/{id_lower}.md\". `where` lists the ones that exist, and a mode reads them before it states the item's decisions or blockers. '~' is expanded.",
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
     }
   }
 }

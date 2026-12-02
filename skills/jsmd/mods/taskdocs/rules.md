@@ -1,5 +1,7 @@
 While the taskdocs mod is on, a mode working a tracker item first runs `scripts/taskdocs.py where <id>` from the
-taskdocs mod's folder. When the item has a folder, the mode also writes there:
+taskdocs mod's folder. Read every path it lists under `older` before stating the item's decisions or blockers: a
+decision or hold recorded there ("only after…") stands until the user says otherwise; cite it as `path:line`.
+When the item has a folder (`dir` is set), the mode also writes there:
 
 - `grill` and `spec`: settled criteria, scope, and decisions go to `scope.md` as the `taskdocs` mode's `scope`
   verb says.
@@ -9,4 +11,5 @@ taskdocs mod's folder. When the item has a folder, the mode also writes there:
 - `comms` drafts about the item go to `drafts/`; evidence gathered by `investigate` or `validate` goes to
   `evidence/`, masked as the `taskdocs` mode says.
 
-When the item has no folder, never create one unasked: suggest `/jsmd taskdocs start <id>` once.
+When the item has no folder: with `create: true`, run the `taskdocs` mode's `start` for it first and say so in
+one line; otherwise never create one unasked, and suggest `/jsmd taskdocs start <id>` once.

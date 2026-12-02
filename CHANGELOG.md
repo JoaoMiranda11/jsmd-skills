@@ -8,6 +8,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Added
 
+- `taskdocs` mod settings `auto` and `older`. `auto: true` has a mode create an item's folder the first time it
+  works the item, instead of suggesting `taskdocs start`. `older` lists notes kept before this layout (paths or
+  globs with `{id}` and `{id_lower}`): `taskdocs.py where` prints the ones that exist, a mode reads them before it
+  states the item's decisions or blockers, `start` carries them into the scope, and `adopt` takes them when no
+  folder is named.
 - `review` has a security-review step, run at levels 4 and 5, and at any level when Criticality is medium or high
   (rated even when the user names the level), or alone as `/jsmd review security`. It checks only the sections of
   `templates/security-review.md` the changed files touch, reports one line per section, and names the changed
@@ -30,6 +35,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Changed
 
+- `taskdocs.py where` exits 0 for an item with no folder and prints `dir: null`; it used to exit 1, which every
+  mode's first call showed as a failed command.
 - The investigator's lock denies a read without `--sha`, any `--fetch`, a `~` in an argument, and whatever the
   shell would treat as an operator or expand outside single quotes; inside them, `'|'` and `'${VAR}'` are now
   allowed as patterns. Copy `templates/agents/investigator.md` to `~/.claude/agents/` again: the old copy's reads

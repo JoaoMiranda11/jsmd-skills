@@ -13,8 +13,9 @@ Layout under the root (mods.taskdocs.settings.dir, default ~/.local/share/jsmd/t
 An item without an epic goes under the `no_epic` folder (default _no-epic).
 
 Commands:
-  where ID             print, as JSON, the item's folder, its files, and its plan versions;
-                       exit 1 when the item has no folder
+  where ID             print, as JSON, the item's folder, its files, and its plan versions. Without a
+                       folder `dir` is null and `create` says whether the `auto` setting asks a mode to
+                       create it. Either way `older` lists the notes kept before this layout that exist
   list [--epic EPIC]   print, as JSON, every item with its epic and last timeline line
   init ID --title T [--epic EPIC --epic-title T] [--link URL]
                        create the item's folder and its scope, timeline, and resume from the mod's
@@ -25,11 +26,13 @@ Commands:
                        create the next plan file from the template (v1.0.0 for the first, whatever
                        the bump) and print, as JSON, its path, version, and the previous plan's path
 
-The settings come from `config.py get mods.taskdocs.settings`; --dir overrides the root.
+The settings come from `config.py get mods.taskdocs.settings`; --dir overrides the root. `older` is a list of
+paths or globs with `{id}` (the item id) and `{id_lower}`, such as "~/notes/{id_lower}.md" or "~/old/{id}-*".
 """
 
 import argparse
 import datetime
+import glob
 import json
 from pathlib import Path
 import re
@@ -40,7 +43,8 @@ import unicodedata
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
 TEMPLATES = MOD_DIR / "templates"
-DEFAULTS = {"dir": "~/.local/share/jsmd/taskdocs", "no_epic": "_no-epic", "slug_words": 5}
+DEFAULTS = {"dir": "~/.local/share/jsmd/taskdocs", "no_epic": "_no-epic", "slug_words": 5, "auto": False,
+            "older": []}
 ITEM_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._#/-]*$")
 PLAN = re.compile(r"^plan-v(\d+)\.(\d+)\.(\d+)\.md$")
 FILES = ("scope.md", "timeline.md", "resume.md")
@@ -64,15 +68,30 @@ def slugify(title: str, words: int) -> str:
     return "-".join(re.findall(r"[a-z0-9]+", ascii_text.lower())[:max(words, 1)])
 
 
+def safe_id(item: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", item).strip("-")
+
+
+def older(patterns: list[str], item: str) -> list[str]:
+    """The existing paths the `older` patterns name for this item, in the settings' order, each once."""
+    safe, found = safe_id(item), []
+    for pattern in patterns:
+        filled = pattern.replace("{id_lower}", safe.lower()).replace("{id}", safe)
+        for path in sorted(glob.glob(str(Path(filled).expanduser()))):
+            if path not in found:
+                found.append(path)
+    return found
+
+
 def folder_name(item: str, title: str | None, words: int) -> str:
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", item).strip("-")
+    safe = safe_id(item)
     slug = slugify(title or "", words)
     return f"{safe}-{slug}" if slug else safe
 
 
 def find(parent: Path, item: str) -> Path | None:
     """The folder named <item> or <item>-<slug> under parent, matched without case."""
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", item).strip("-").lower()
+    safe = safe_id(item).lower()
     if not parent.is_dir():
         return None
     for path in sorted(parent.iterdir()):
@@ -218,12 +237,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "init":
         return command_init(conf, args.id, args.title, args.epic, args.epic_title, args.link)
     folder = find_item(conf["dir"], args.id)
+    if args.command == "where":
+        found = describe(folder) if folder else {"dir": None, "create": bool(conf["auto"])}
+        print(json.dumps({**found, "older": older(conf["older"], args.id)}, indent=2, ensure_ascii=False))
+        return 0
     if folder is None:
         print(f"{args.id} has no folder under {conf['dir']}; create it with init", file=sys.stderr)
         return 1
-    if args.command == "where":
-        print(json.dumps(describe(folder), indent=2, ensure_ascii=False))
-        return 0
     if args.command == "log":
         if "\n" in args.text or (args.source and "\n" in args.source):
             print("an event is one line", file=sys.stderr)
