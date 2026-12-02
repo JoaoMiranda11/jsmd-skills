@@ -73,6 +73,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   installs.
 - Shared rule 4 asks the same evidence for "it did not happen" as for "done". Rule 7 ties a yes to the state it was
   asked about: a late yes re-checks first, and a force push pins its lease to the sha shown to the user.
+- `templates/security-review.md` covers more of what slips: role ceilings, closed records written by another
+  path, an empty scope read as "all", token type, hashed tokens and server-side revocation, test hooks and
+  bypasses, run-time secrets in reports, rate-limiter mechanics, lockouts an attacker can trigger, CSRF, open
+  redirects, controls behind a flag that is off in production, and a new section O for schema changes, jobs, and
+  consumers.
 - `pr` checks the branch against its base before writing: unpushed or diverged commits, conflicts, files the base
   changed too, and sequence-numbered files (such as migrations) that collide with or sit below the base's. It also
   looks for other open PRs for the same item (by id and by files, bots' PRs included) and compares them against the
