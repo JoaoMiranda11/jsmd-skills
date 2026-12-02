@@ -105,7 +105,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   data or secrets, and lists what the frame cuts off under Not read.
 - `handoff` to a receiver that builds adds Scope: the ask quoted, each task tied to the part of the ask it
   serves, out of scope, checks as commands, and the report shape. A task that adds data or behaviour the ask does
-  not name becomes a question instead.
+  not name becomes a question instead. With the `taskdocs` mod on, Scope points to the item's `scope.md` for what
+  that file holds.
 - Shared rule 1: a search across files cites each match with its own file.
 - Shared rule 3: fetch before reading a remote ref, and re-read a claim's files that changed since the sha it was
   read at before repeating it.
