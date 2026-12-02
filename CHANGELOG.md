@@ -29,7 +29,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `implement` inside a `go-on` worker takes the class, model, and effort from the brief instead of asking.
 - `config.py session --event prompt` prints only the reply language, for a `UserPromptSubmit` hook (README):
   the language no longer fades in a long session. The language line now covers progress lines and replies to
-  task notifications.
+  task notifications, and leaves text written for others (drafts, commits, PR bodies, files) to its mode or repo.
 
 ### Changed
 
@@ -43,8 +43,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   the log records what the delivery returned.
 - Shared rule 3 also pins one sha for a repo read with `git show`, outside `deployed`.
 - `review` re-review prints one line per earlier finding, by its number, as `fixed`, `open`, or `refuted`, with
-  the current `file:line`; findings are numbered in the first report. A check of the level is reported as skipped
-  only with what was tried to run it.
+  the current `file:line`; findings, security-review ones included, are numbered in the first report. A check of
+  the level is reported as skipped only with what was tried to run it, asking before anything that downloads or
+  installs.
 
 ### Fixed
 
@@ -58,7 +59,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - A value with a line break no longer passes any settings field with a pattern; one ending in a newline no longer
   passes a watch slug or round offset, or a taskdocs item id.
 - `explain` opens with the answer the user missed and gives its premise right after, so it no longer contradicts
-  `focus`, which puts the answer in the first line.
+  `focus`, which puts the answer in the first line. It no longer reads code or docs to check the original message,
+  so the rewrite carries no new facts.
 
 ## 0.2.0 (2026-12-01)
 

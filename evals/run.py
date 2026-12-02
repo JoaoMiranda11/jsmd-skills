@@ -3,7 +3,7 @@
 
 Each case runs twice from the same synthetic repo: arm `skill` (this checkout's skills/jsmd as a project skill)
 and arm `base` (no skill). Both arms skip user settings, hooks, CLAUDE.md, MCP servers, and bundled skills; a case
-with `"hooks": true` gives the skill arm the README's two jsmd session hooks.
+with `"hooks"` gives the skill arm the README's jsmd session hooks (true for both, or a list of event names).
 A judge model then grades every `expect` line of both arms, under random labels, quoting the transcript.
 
 Usage:
@@ -525,13 +525,16 @@ def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, 
 
 
 def hook_settings(case: dict, arm: str) -> dict:
-    """The README's two jsmd hooks, for the skill arm of a case with `hooks`; they read the arm's JSMD_CONFIG."""
+    """The README's jsmd hooks for the skill arm of a case with `hooks`: true for both, or a list of event names.
+    They read the arm's JSMD_CONFIG. A resumed headless turn fires SessionStart again, so a case about the message
+    hook lists only UserPromptSubmit."""
     if not case.get("hooks") or arm != "skill":
         return {}
     command = f"{shlex.quote(sys.executable)} -I {shlex.quote(str(SCRIPTS / 'config.py'))} session --json"
-    return {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": command, "timeout": 10}]}],
-                      "UserPromptSubmit": [{"hooks": [{"type": "command", "command": f"{command} --event prompt",
-                                                       "timeout": 10}]}]}}
+    every = {"SessionStart": command, "UserPromptSubmit": f"{command} --event prompt"}
+    events = every if case["hooks"] is True else case["hooks"]
+    return {"hooks": {event: [{"hooks": [{"type": "command", "command": every[event], "timeout": 10}]}]
+                      for event in events}}
 
 
 def claude(args, extra: list, cwd: Path, env: dict, out: Path, prompt: str, hooks: dict | None = None) -> int:

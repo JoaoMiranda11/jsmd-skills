@@ -132,6 +132,22 @@ def test_prompt_event_stays_silent_on_invalid_settings(run_script, tmp_path):
     assert (result.returncode, result.stdout) == (0, "")
 
 
+def test_language_line_leaves_text_for_others_to_its_mode(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "reply": {"language": "pt-BR"}})
+    text = run_script("config.py", "--file", path, "session", "--event", "prompt").stdout
+    assert "drafted message" in text and "commit" in text and "PR body" in text
+
+
+def test_prompt_event_stays_silent_when_reading_fails(monkeypatch, capsys, tmp_path):
+    def broken(path):
+        raise OSError("disk gone")
+    monkeypatch.setattr(config, "load", broken)
+    assert config.command_session(tmp_path / "config.json", True, "prompt") == 0
+    assert capsys.readouterr().out == ""
+    assert config.command_session(tmp_path / "config.json", True, "start") == 0
+    assert "could not be read" in capsys.readouterr().out
+
+
 def test_session_announces_the_lead_call_name(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"}})
     result = run_script("config.py", "--file", path, "session")

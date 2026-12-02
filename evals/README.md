@@ -27,6 +27,7 @@ By hand:
 
 Optional fields, read by `run.py`: `fixture` names a setup in `run.py` that makes the `setup` line true; `context`
 and `append` are text sent before and after the prompt, the same to both arms, for setups that live in the
-conversation; `followups` are later user turns; `hooks: true` gives the skill arm the README's two jsmd
-session hooks. An expectation about a later step needs a follow-up, or the run
+conversation; `followups` are later user turns; `hooks` gives the skill arm the README's jsmd session
+hooks, `true` for both or a list of event names; a resumed turn fires `SessionStart` again, so a case about the
+message hook lists only `UserPromptSubmit`. An expectation about a later step needs a follow-up, or the run
 ends before it.

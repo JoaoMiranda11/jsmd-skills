@@ -54,11 +54,12 @@ Criticality is medium or high.
    changing the status code, types written by hand on the other side.
 5. Keep a candidate only if you can write its failure scenario: starting state or input → action → wrong result.
 6. Run security-review when the rule under the level table calls for it.
-7. Report: the level and the axis ratings, the pinned sha, then findings by severity, numbered from 1, as `file:line` ·
-   defect in one sentence · scenario. If you wrote the diff, say so. Then the security-review result.
+7. Report: the level and the axis ratings, the pinned sha, then findings by severity, security-review ones
+   included, numbered from 1, as `file:line` · defect in one sentence · scenario. If you wrote the diff, say so.
+   Then the security-review result.
 8. Before reporting a check of the level as skipped, try another way to run it: another runtime version through a
-   version manager, a container, a smaller target. Report it as skipped only with what you tried and the error
-   each attempt gave.
+   version manager, a container, a smaller target; ask first when the way downloads or installs anything. Report
+   it as skipped only with what you tried and the error each attempt gave.
 
 ## security-review
 
@@ -73,9 +74,10 @@ below, and report the pinned sha and their result.
    for. Something wrong that the diff did not touch goes under "outside the diff".
 4. Before reporting a weakness outside the diff, check it at the base branch's tip and drop it if it is fixed
    there. A finding in the diff is judged at the pinned target only.
-5. Report one line per section checked: `<letter> <name>: <file:line of each finding | clear>`, then the sections
-   skipped and why, then each changed file that no row of the table covers. "Clear" means the items were
-   checked, not that the section looked fine.
+5. Report one line per section checked: `<letter> <name>: <number of each finding | clear>`, by its number in the
+   findings list of `## 2` step 7 (run alone, list the findings numbered from 1 first); then the sections skipped
+   and why, then each changed file that no row of the table covers. "Clear" means the items were checked, not
+   that the section looked fine.
 
 ## Re-review
 

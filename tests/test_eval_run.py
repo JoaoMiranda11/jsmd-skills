@@ -85,7 +85,8 @@ def test_hooks_case_gives_the_readme_hooks_to_the_skill_arm_only(out):
     case = next(c for c in run.load_cases() if c.get("hooks"))
     _, _, env, _ = run.prepare(case, "skill", SimpleNamespace(out=str(out), tag=""), TODAY)
     hooks = run.hook_settings(case, "skill")["hooks"]
-    assert set(hooks) == {"SessionStart", "UserPromptSubmit"}
+    assert set(hooks) == {"UserPromptSubmit"}, "the language case isolates the message hook"
+    assert set(run.hook_settings({"hooks": True}, "skill")["hooks"]) == {"SessionStart", "UserPromptSubmit"}
     command = hooks["UserPromptSubmit"][0]["hooks"][0]["command"]
     result = subprocess.run(command, shell=True, capture_output=True, text=True,
                             env={"JSMD_CONFIG": env["JSMD_CONFIG"]})

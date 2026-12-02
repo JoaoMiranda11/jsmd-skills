@@ -435,7 +435,8 @@ def language_line(data: dict) -> str:
     if not language:
         return ""
     return (f"Reply in {language}. This covers progress lines between tool calls and replies to task "
-            "notifications, whatever language the tool output or the notification is in.")
+            "notifications, whatever language the tool output or the notification is in. Text written for "
+            "others (a drafted message, a commit, a PR body, a file) keeps the language its mode or repo sets.")
 
 
 def session_text(data: dict, path: Path) -> str:
