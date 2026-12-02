@@ -652,14 +652,20 @@ def file_state(path: Path) -> str:
 
 
 def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
-    """A folder is checked with a trailing slash, so a `/dir/` pattern matches it before it exists."""
+    """A folder is checked with a trailing slash, so a `/dir/` pattern matches it before it exists. A folder matched
+    only through its contents (`/dir/*`, `dir/**`) is not ignored: a later `!` can take files under it back, and
+    only a pattern for the folder itself cannot be undone."""
     target = str(path) + ("/" if folder else "")
     try:
-        result = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--no-index", target],
-                                capture_output=True, timeout=10)
+        result = subprocess.run(["git", "-C", str(root), "check-ignore", "-v", "-z", "--stdin", "--no-index"],
+                                input=target.encode() + b"\0", capture_output=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return {0: True, 1: False}.get(result.returncode)
+    if result.returncode != 0:
+        return {1: False}.get(result.returncode)
+    fields = result.stdout.split(b"\0")  # source, line, pattern, path; -v also reports a `!` pattern that matched
+    pattern = fields[2].decode("utf-8", "replace").rstrip() if len(fields) > 2 else ""
+    return not (pattern.startswith("!") or folder and pattern.endswith(("/*", "/**")))
 
 
 def is_tracked(root: Path, path: Path) -> bool | None:
