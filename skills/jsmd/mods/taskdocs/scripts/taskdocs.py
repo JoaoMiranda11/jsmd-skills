@@ -23,6 +23,7 @@ Commands:
                        create the item's folder and its scope, timeline, and resume from the mod's
                        templates, and the epic's folder and epic.md when new; never overwrites. One
                        init runs at a time under the root, so sessions started together lose no row
+                       (where Python has no `fcntl`, as on Windows, it does not lock)
   log ID TEXT [--source S]
                        append "- YYYY-MM-DD HH:MM · TEXT · S" to the item's timeline, local time now
   plan ID --bump major|minor|patch
@@ -31,8 +32,8 @@ Commands:
 
 The settings come from `config.py get mods.taskdocs.settings`; --dir overrides the root. `older` is a list of
 absolute or ~/ paths or globs holding `{id}`, such as "~/notes/{id}.md" or "~/old/{id}-*"; the id is matched
-without case, like the folders, and `**` matches any depth. A wildcard right after `{id}` is refused: it would
-also match the items whose id starts with this one.
+without case, like the folders. The schema refuses a wildcard next to `{id}`, which would also match another
+item's id, and `**`: `where` is every mode's first call and must not walk a tree, so write one `*` per level.
 """
 
 import argparse
@@ -45,8 +46,12 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import time
 import unicodedata
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
@@ -81,29 +86,41 @@ def safe_id(item: str) -> str:
 
 
 def modified(path: Path) -> float:
-    """When the note last changed; for a folder, the newest of it and everything under it."""
-    return max(p.stat().st_mtime for p in (path, *(path.rglob("*") if path.is_dir() else ())))
+    """When the note last changed; for a folder, the newest of it and everything under it. An entry that cannot
+    be read, such as a broken link or a file deleted meanwhile, is skipped."""
+    newest = 0.0
+    for entry in (path, *(Path(folder, name) for folder, dirs, files in os.walk(path) for name in dirs + files)):
+        with contextlib.suppress(OSError):
+            newest = max(newest, entry.stat().st_mtime)
+    return newest
+
+
+def cites(text: str, path: str) -> bool:
+    """Whether the scope names this very path: not one that only starts with it (`…/ABC-12-plan-v2` does not cite
+    `…/ABC-12-plan`) or ends with it. A file under a cited folder cites the folder."""
+    return bool(re.search(r"(?<![\w/\\.~-])" + re.escape(path) + r"(?![\w-]|\.\w)", text))
 
 
 def older(patterns: list[str], item: str, scope: Path | None) -> list[dict]:
     """The existing paths the `older` patterns name for this item, in the settings' order, each once. The id
     matches without case: each of its letters becomes a glob class of both cases. A path is `in scope` when
     scope.md cites it, as printed here or with `~` for the home folder, and was written after the note changed."""
+    written = scope.stat().st_mtime if scope and scope.is_file() else None
     any_case = "".join(f"[{c.lower()}{c.upper()}]" if c.isalpha() else c for c in safe_id(item))
     paths = []
     for pattern in patterns:
-        for path in sorted(glob.glob(str(Path(pattern.replace("{id}", any_case)).expanduser()), recursive=True)):
+        for path in sorted(glob.glob(str(Path(pattern.replace("{id}", any_case)).expanduser()))):
             if path not in paths:
                 paths.append(path)
-    text = scope.read_text(encoding="utf-8") if scope and scope.is_file() else None
+    text = scope.read_text(encoding="utf-8") if written is not None else ""
     home = str(Path.home())
     found = []
     for path in paths:
         short = "~" + path[len(home):] if path.startswith(home + os.sep) else path
-        if text is None or (path not in text and short not in text):
+        if not cites(text, path) and not cites(text, short):
             state = "new"
         else:
-            state = "changed" if modified(Path(path)) > scope.stat().st_mtime else "in scope"
+            state = "changed" if modified(Path(path)) > written else "in scope"
         found.append({"path": path, "state": state})
     return found
 
@@ -174,31 +191,15 @@ def append_line(path: Path, line: str) -> None:
 
 
 @contextlib.contextmanager
-def init_lock(root: Path, wait: float = 10.0):
+def init_lock(root: Path):
     """Hold <root>/.init.lock: `init` looks for the item and for epic.md and then creates them, and sessions a
-    lead starts together run it at the same time."""
+    lead starts together run it at the same time. The system frees the lock when an init dies, so none is ever
+    left behind to break."""
     root.mkdir(parents=True, exist_ok=True)
-    lock = root / ".init.lock"
-    deadline = time.monotonic() + wait
-    while True:
-        try:
-            handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            break
-        except FileExistsError:
-            try:
-                stale = time.time() - lock.stat().st_mtime > 60  # left behind by a killed init
-            except FileNotFoundError:  # released between the open and the stat: try again
-                continue
-            if stale:
-                lock.unlink(missing_ok=True)
-            elif time.monotonic() > deadline:
-                raise TimeoutError(f"{lock} is held by another init; retry, or delete it if none is running")
-            time.sleep(0.05)
-    try:
+    with (root / ".init.lock").open("a") as handle:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX)
         yield
-    finally:
-        os.close(handle)
-        lock.unlink(missing_ok=True)
 
 
 def command_init(conf: dict, item: str, title: str, epic: str | None, epic_title: str | None,
@@ -206,9 +207,8 @@ def command_init(conf: dict, item: str, title: str, epic: str | None, epic_title
     try:
         with init_lock(conf["dir"]):
             return create(conf, item, title, epic, epic_title, link)
-    except (TimeoutError, FileExistsError) as error:
-        print(error if isinstance(error, TimeoutError) else f"{item} was not created: {error.filename} exists",
-              file=sys.stderr)
+    except FileExistsError as error:
+        print(f"{item} was not created: {error.filename} exists", file=sys.stderr)
         return 1
 
 

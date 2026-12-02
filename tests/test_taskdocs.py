@@ -41,7 +41,7 @@ def test_init_builds_the_epic_and_item_folders(td):
 def test_a_second_item_joins_the_existing_epic_and_init_never_overwrites(td):
     td("init", "ABC-12", "--title", "One", "--epic", "ABC-1", "--epic-title", "Rework")
     assert td("init", "ABC-13", "--title", "Two", "--epic", "ABC-1").returncode == 0
-    assert sorted(p.name for p in td.root.iterdir()) == ["ABC-1-rework"]
+    assert sorted(p.name for p in td.root.iterdir() if p.is_dir()) == ["ABC-1-rework"]
     again = td("init", "abc-12", "--title", "Other")
     assert again.returncode == 1 and "already has a folder" in again.stderr
 
@@ -167,12 +167,39 @@ def test_each_older_note_is_read_until_the_scope_cites_it_and_again_when_it_chan
     assert states() == ["in scope", "in scope"], "the scope written again is newer"
 
 
-def test_a_double_star_in_older_matches_any_depth(tmp_path):
-    deep = tmp_path / "notes" / "2025" / "q3"
-    deep.mkdir(parents=True)
-    (deep / "ABC-12.md").write_text("x", encoding="utf-8")
-    run = older_run(tmp_path, [str(tmp_path / "notes" / "**" / "{id}.md")])
-    assert [note["path"] for note in json.loads(run("where", "abc-12").stdout)["older"]] == [str(deep / "ABC-12.md")]
+def test_a_citation_of_a_longer_or_nested_path_does_not_settle_a_note(tmp_path):
+    notes = tmp_path / "notes"
+    for name in ("ABC-12-plan", "ABC-12-plan-v2"):
+        (notes / name).mkdir(parents=True)
+    for name in ("abc-12.md", "abc-12.md.bak", "abc-12.txt"):
+        (notes / name).write_text("x", encoding="utf-8")
+    run = older_run(tmp_path, [str(notes / "{id}-*"), str(notes / "{id}.*")])
+    scope = Path(json.loads(run("init", "ABC-12", "--title", "One").stdout)["files"]["scope.md"])
+
+    def settled(cited):
+        scope.write_text(cited, encoding="utf-8")
+        os.utime(scope, (time.time() + 60,) * 2)
+        found = json.loads(run("where", "ABC-12").stdout)["older"]
+        return [Path(note["path"]).name for note in found if note["state"] == "in scope"]
+
+    assert settled(f"| hold | {notes}/ABC-12-plan-v2/a.md:3 |") == ["ABC-12-plan-v2"]
+    assert settled(f"see `{notes}/abc-12.md.bak`") == ["abc-12.md.bak"]
+    assert settled(f"copy at /backup{notes}/abc-12.md") == []
+    assert settled(f"read `{notes}/abc-12.md`, ({notes}/abc-12.txt) and {notes}/ABC-12-plan.") == [
+        "ABC-12-plan", "abc-12.md", "abc-12.txt"]
+
+
+def test_where_survives_a_broken_link_inside_a_cited_folder(tmp_path):
+    folder = tmp_path / "notes" / "ABC-12-plan"
+    folder.mkdir(parents=True)
+    (folder / "gone.md").symlink_to(folder / "missing.md")
+    run = older_run(tmp_path, [str(tmp_path / "notes" / "{id}-*")])
+    scope = Path(json.loads(run("init", "ABC-12", "--title", "One").stdout)["files"]["scope.md"])
+    scope.write_text(f"| plan | {folder} |", encoding="utf-8")
+    os.utime(scope, (time.time() + 60,) * 2)
+    result = run("where", "ABC-12")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["older"] == [{"path": str(folder), "state": "in scope"}]
 
 
 def test_inits_started_together_keep_every_row_and_never_crash(tmp_path):
@@ -190,16 +217,6 @@ def test_inits_started_together_keep_every_row_and_never_crash(tmp_path):
     assert run("init", "ABC-16", "--title", "One").returncode == 0, "the lock is released"
 
 
-def test_init_removes_a_lock_left_by_a_killed_init(tmp_path):
-    run = older_run(tmp_path, [])
-    lock = tmp_path / "docs" / ".init.lock"
-    lock.parent.mkdir()
-    lock.write_text("", encoding="utf-8")
-    os.utime(lock, (time.time() - 120,) * 2)
-    assert run("init", "ABC-12", "--title", "One").returncode == 0 and not lock.exists()
-    assert [row["item"] for row in json.loads(run("list").stdout)] == ["ABC-12-one"]
-
-
 def test_log_keeps_a_last_line_that_has_no_line_break(td):
     timeline = Path(json.loads(td("init", "ABC-12", "--title", "One").stdout)["files"]["timeline.md"])
     timeline.write_text(timeline.read_text(encoding="utf-8").rstrip("\n") + "\n- by hand", encoding="utf-8")
@@ -209,7 +226,9 @@ def test_log_keeps_a_last_line_that_has_no_line_break(td):
 
 @pytest.mark.parametrize("older", ["~/notes", ["~/notes/shared.md"], ["notes/{id}.md"], [3], [""],
                                    ["~notes/{id}.md"], ["~/notes/{id}*"], ["~/notes/{id}?.md"],
-                                   ["~/notes/{id}[0-9].md"], ["~/notes/{id}*/{id}.md"]])
+                                   ["~/notes/{id}[0-9].md"], ["~/notes/{id}*/{id}.md"], ["~/notes/*{id}.md"],
+                                   ["~/notes/?{id}.md"], ["~/notes/[a-z]{id}.md"], ["~/**/{id}.md"],
+                                   ["/**/{id}.md"], ["~/notes/**/{id}.md"]])
 def test_older_must_be_a_list_of_rooted_patterns_that_hold_the_id(tmp_path, older):
     result = older_run(tmp_path, older)("where", "X-1")
     assert result.returncode != 0 and "older" in result.stderr

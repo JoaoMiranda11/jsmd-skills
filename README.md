@@ -199,8 +199,8 @@ Optional modes that ship with the skill but stay off until named under `mods` in
 ```
 
 `auto` creates an item's folder the first time a mode works it, instead of suggesting it. `older` names the notes
-you kept before this layout, as paths or globs holding `{id}` (matched without case, and followed by a separator
-or the end, not a wildcard). Before a mode states an item's decisions or blockers, it reads each note the item's
+you kept before this layout, as paths or globs holding `{id}` (matched without case, with no wildcard next to it
+and no `**`). Before a mode states an item's decisions or blockers, it reads each note the item's
 scope does not cite yet, and each one that changed after the scope was written; `taskdocs start` carries them into
 the scope.
 
