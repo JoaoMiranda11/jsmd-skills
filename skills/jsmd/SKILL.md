@@ -60,7 +60,7 @@ reply there. If two modes fit, ask in one line which one.
 | `quiet` | A command's output is long and mostly noise | You need the raw output to edit lines |
 | `guide` | Someone must learn a codebase from zero | A single question about it: `cite` |
 | `investigate` | Something fails and the cause is unknown | The cause is known: `implement` |
-| `routine` | Start or end the day (`start`, `end`) | Changing a team tracker's status. Running agent sessions for the day: `lead` |
+| `routine` | Start or end the day, or write a standup (`start`, `end`, `standup`) | Changing a team tracker's status. Running agent sessions for the day: `lead` |
 | `lead` | Run the day as the user's lead (`start`, `status`, `end`): plan, open one agent session per task, relay between the user and the sessions | Only planning the day: `routine`. A fixed task list worked through without the user: `go-on` |
 | `go-on` | Work through a fixed list of tasks, each with a check, without the user: one worker per task, the user answering only questions and confirmations (`start`, `status`, `resume`, `stop`) | Tasks still undecided: `grill` or `tickets`. One ticket: `implement`. The day's sessions with the user: `lead` |
 | `brief` | Get up to speed on one task: its ask, state, decisions, open questions, and people | Questions about the code: `cite` or `investigate` |

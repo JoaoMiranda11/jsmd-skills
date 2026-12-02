@@ -78,6 +78,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   bypasses, run-time secrets in reports, rate-limiter mechanics, lockouts an attacker can trigger, CSRF, open
   redirects, controls behind a flag that is off in production, and a new section O for schema changes, jobs, and
   consumers.
+- `routine start` also proposes dropping items whose change already reached the base, and runs the `pr` pre-flight
+  on each of the user's open PRs, at the PR's own head and base. `routine standup` writes the standup text at any
+  time, reading the clock and calendar first.
 - `pr` checks the branch against its base before writing: unpushed or diverged commits, conflicts, files the base
   changed too, and sequence-numbered files (such as migrations) that collide with or sit below the base's. It also
   looks for other open PRs for the same item (by id and by files, bots' PRs included) and compares them against the
