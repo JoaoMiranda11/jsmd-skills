@@ -84,7 +84,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   item's criteria; `brief` lists an open PR the item does not link under Conflicts.
 - `review` maps each changed file to the criterion it serves or supports; a file with neither is reported as work
   nobody asked for. It also reads the rule files written for other agents (`.agents/`, `.cursor/rules/`,
-  `.github/copilot-instructions.md`, `GEMINI.md`) as standards.
+  `.github/copilot-instructions.md`, `GEMINI.md`) as standards. It fetches and compares sequence-numbered files with
+  the base's tip, reads only the rule files whose globs match the diff, reads the commit messages for untested
+  parts, asks for a real response behind an integration built on a mock, reads the deployed value of each new or
+  changed setting, and in security-review greps the sites a per-site rule did not reach.
 - `brief` takes a screenshot of the item: it transcribes the ask, decisions, and people verbatim, cites the
   image, and marks unreadable text `[illegible]`. Its Ask line quotes the source.
 - `handoff` to a receiver that builds adds Scope: the ask quoted, each task tied to the part of the ask it

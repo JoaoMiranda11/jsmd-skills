@@ -46,16 +46,25 @@ Criticality is medium or high.
    - Uncommitted work has no sha: its changed files are those of `git diff <base>` plus the untracked ones
      (`git ls-files --others --exclude-standard`), which no diff shows: read each of those whole. Report the
      target as `working tree, not pinned`.
+   - Fetch first. Compare sequence-numbered files (migrations and the like) with the base branch's tip too: a
+     number taken there since the merge base is a finding the pinned diff cannot show.
 2. Collect what the chosen level needs: standards (AGENTS.md, CLAUDE.md, lint config, contributing docs, review-criteria files such as `REVIEW.md`), the
    spec's criteria, and from level 3, callers and tests.
-   - Read the rule files written for other agents too (`.agents/`, `.cursor/rules/`, `.github/copilot-instructions.md`,
-     `GEMINI.md`): a team's rules may live only there, where this harness does not load them.
+   - Read other agents' rule files too, such as `.agents/`, `.cursor/rules/`, `.github/copilot-instructions.md`,
+     and `GEMINI.md`, at the base's tip; a file scoped by path globs only when they match a changed file.
+   - Read the commit messages in the range. A line saying what was not tested is a question to answer or report;
+     one saying every new X must also do Y names sites to check.
 3. Keep Standards findings (a documented rule broken, with its location) apart from Spec findings (a criterion
    missing or wrong, or work nobody asked for).
    - With a spec or ticket, map each changed file to the criterion it serves, or to direct support of one (its
      test, its doc). A file with neither is a Spec finding: work nobody asked for.
 4. Boundary questions (level 3+): casing, null versus absent, unknown fields dropped silently, wrapped errors
    changing the status code, types written by hand on the other side.
+   - An integration built against a mock: ask for a recorded real response or a contract test, else report it as
+     unverified.
+   - Each new or changed environment variable or flag: read its deployed values where they are kept (infra files
+     at the deployed sha through `scripts/deployed.py`, or the platform's settings when the user can read them);
+     report a value you could not read as unverified. For a renamed one, check the old name is no longer set.
 5. Keep a candidate only if you can write its failure scenario: starting state or input → action → wrong result.
 6. Run security-review when the rule under the level table calls for it.
 7. Report: the level and the axis ratings, the pinned sha, then findings by severity, security-review ones
@@ -74,6 +83,8 @@ below, and report the pinned sha and their result.
    Never walk the whole list for every diff.
 2. For each item of those sections, find the diff lines it covers and check them at the pinned target (the
    working tree when it is not pinned). Follow the value: where it enters, where it is checked, where it is used.
+   When a rule is applied site by site (a guard around each route, a cleanup on each delete), grep the sites the
+   diff did not touch; a gap there goes under "outside the diff" (step 4).
 3. An item becomes a finding only when a changed line falls in it, with the failure scenario `## 2` step 5 asks
    for. Something wrong that the diff did not touch goes under "outside the diff".
 4. Before reporting a weakness outside the diff, check it at the base branch's tip and drop it if it is fixed
