@@ -33,7 +33,8 @@ Keeps one folder per tracker item, inside one folder per epic: `scope.md`, `time
 3. Fill `scope.md` from the ticket: problem, goal, and the acceptance criteria it states, each with its source.
    Leave a section empty rather than guess; put each gap under Open questions with who can answer it.
    - Read each path `where` lists under `older`. Every decision and hold found there goes in Decisions with its
-     date and `path:line`; what only the user can confirm still holds goes under Open questions.
+     date and `path:line`; what only the user can confirm still holds goes under Open questions. With nothing to
+     carry, write one Decisions row that cites the paths read, so later sessions read the scope instead.
 4. Fill the epic's Goal in `epic.md` when it is empty and the tracker states one.
 
 ## log

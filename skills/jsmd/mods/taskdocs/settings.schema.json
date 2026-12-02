@@ -23,9 +23,9 @@
       "type": "boolean"
     },
     "older": {
-      "description": "Notes kept before this layout: paths or globs with {id} (the item id) and {id_lower}, such as \"~/notes/{id_lower}.md\". `where` lists the ones that exist, and a mode reads them before it states the item's decisions or blockers. '~' is expanded.",
+      "description": "Notes kept before this layout: absolute or ~ paths or globs, each holding {id} (the item id, matched without case), such as \"~/notes/{id}.md\". `where` lists the ones that exist; a mode reads them until the item's scope cites them.",
       "type": "array",
-      "items": {"type": "string", "minLength": 1}
+      "items": {"type": "string", "pattern": "^(~|/|[A-Za-z]:[\\\\/]).*\\{id\\}"}
     }
   }
 }

@@ -195,12 +195,12 @@ Optional modes that ship with the skill but stay off until named under `mods` in
 | `taskdocs` | `/jsmd taskdocs` | One folder per tracker item inside one per epic: `scope.md`, `timeline.md` (append only), `plan-vX.Y.Z.md` (one file per version), `resume.md`, `evidence/`, `drafts/`. Local by default (`~/.local/share/jsmd/taskdocs`); while on, `grill`, `spec`, `implement`, `handoff`, `todo`, and `comms` also write to the item's folder |
 
 ```json
-"mods": {"taskdocs": {"settings": {"dir": "~/notes/tasks", "auto": true, "older": ["~/notes/old/{id_lower}.md"]}}}
+"mods": {"taskdocs": {"settings": {"dir": "~/notes/tasks", "auto": true, "older": ["~/notes/old/{id}.md"]}}}
 ```
 
 `auto` creates an item's folder the first time a mode works it, instead of suggesting it. `older` names the notes
-you kept before this layout, as paths or globs with `{id}` and `{id_lower}`: a mode reads the ones that exist
-before it states an item's decisions or blockers, and `taskdocs start` carries them into the scope.
+you kept before this layout, as paths or globs holding `{id}` (matched without case): a mode reads the ones that
+exist before it states an item's decisions or blockers, until `taskdocs start` has carried them into the scope.
 
 Extension modes are not in the skill's description, so a task phrased without `/jsmd` may never load the skill. A
 line in the work repo's AGENTS.md, such as "for releases, suggest `/jsmd deploy`", closes that gap.

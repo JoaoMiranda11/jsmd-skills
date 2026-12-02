@@ -105,35 +105,46 @@ def test_invalid_settings_stop_instead_of_falling_back(tmp_path):
     assert result.returncode == 1 and "could not be read" in result.stderr
 
 
+def older_run(tmp_path, older, auto=False):
+    settings = tmp_path / "config.json"
+    settings.write_text(json.dumps({"version": 1, "mods": {"taskdocs": {"settings": {
+        "dir": str(tmp_path / "docs"), "auto": auto, "older": older}}}}), encoding="utf-8")
+
+    def run(*args):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, encoding="utf-8",
+                              env={**os.environ, "JSMD_CONFIG": str(settings)}, timeout=10)
+    return run
+
+
 def test_where_lists_older_notes_and_says_when_to_create(tmp_path):
     notes = tmp_path / "notes"
     (notes / "history" / "ABC-12-old plan").mkdir(parents=True)
     (notes / "abc-12.md").write_text("hold: only after the call", encoding="utf-8")
     (notes / "abc-12.summary.md").write_text("x", encoding="utf-8")
     (notes / "abc-123.md").write_text("another item", encoding="utf-8")
-    settings = tmp_path / "config.json"
-    settings.write_text(json.dumps({"version": 1, "mods": {"taskdocs": {"settings": {
-        "dir": str(tmp_path / "docs"), "auto": True,
-        "older": [str(notes / "{id_lower}.md"), str(notes / "{id_lower}.*.md"), str(notes / "history" / "{id}-*"),
-                  str(notes / "{id_lower}.md"), str(notes / "missing" / "{id}.md")]}}}}), encoding="utf-8")
-
-    def run(*args):
-        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, encoding="utf-8",
-                              env={**os.environ, "JSMD_CONFIG": str(settings)}, timeout=10)
+    run = older_run(tmp_path, [str(notes / "{id}.md"), str(notes / "{id}.*.md"), str(notes / "history" / "{id}-*"),
+                               str(notes / "{id}.md"), str(notes / "missing" / "{id}.md")], auto=True)
     found = json.loads(run("where", "ABC-12").stdout)
     assert found["dir"] is None and found["create"] is True
     assert found["older"] == [str(notes / "abc-12.md"), str(notes / "abc-12.summary.md"),
                               str(notes / "history" / "ABC-12-old plan")]
+    assert json.loads(run("where", "abc-12").stdout)["older"] == found["older"]
     assert run("init", "ABC-12", "--title", "One").returncode == 0
     after = json.loads(run("where", "ABC-12").stdout)
     assert after["dir"].endswith("ABC-12-one") and "create" not in after and after["older"] == found["older"]
     assert json.loads(run("where", "owner/repo#12").stdout)["older"] == []
 
 
-def test_older_and_auto_are_checked_by_the_schema(tmp_path):
+@pytest.mark.parametrize("older", ["~/notes", ["~/notes/shared.md"], ["notes/{id}.md"], [3], [""]])
+def test_older_must_be_a_list_of_rooted_patterns_that_hold_the_id(tmp_path, older):
+    result = older_run(tmp_path, older)("where", "X-1")
+    assert result.returncode != 0 and "older" in result.stderr
+
+
+def test_auto_is_checked_by_the_schema(tmp_path):
     settings = tmp_path / "config.json"
-    settings.write_text(json.dumps({"version": 1, "mods": {"taskdocs": {"settings": {"older": "~/notes"}}}}),
+    settings.write_text(json.dumps({"version": 1, "mods": {"taskdocs": {"settings": {"auto": "yes"}}}}),
                         encoding="utf-8")
     result = subprocess.run([sys.executable, str(SCRIPT), "where", "X-1"], capture_output=True, encoding="utf-8",
                             env={**os.environ, "JSMD_CONFIG": str(settings)}, timeout=10)
-    assert result.returncode != 0 and "older" in result.stderr
+    assert result.returncode != 0 and "auto" in result.stderr

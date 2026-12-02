@@ -27,7 +27,8 @@ Commands:
                        the bump) and print, as JSON, its path, version, and the previous plan's path
 
 The settings come from `config.py get mods.taskdocs.settings`; --dir overrides the root. `older` is a list of
-paths or globs with `{id}` (the item id) and `{id_lower}`, such as "~/notes/{id_lower}.md" or "~/old/{id}-*".
+absolute or ~ paths or globs holding `{id}`, such as "~/notes/{id}.md" or "~/old/{id}-*"; the id is matched
+without case, like the folders.
 """
 
 import argparse
@@ -73,11 +74,12 @@ def safe_id(item: str) -> str:
 
 
 def older(patterns: list[str], item: str) -> list[str]:
-    """The existing paths the `older` patterns name for this item, in the settings' order, each once."""
-    safe, found = safe_id(item), []
+    """The existing paths the `older` patterns name for this item, in the settings' order, each once. The id
+    matches without case: each of its letters becomes a glob class of both cases."""
+    any_case = "".join(f"[{c.lower()}{c.upper()}]" if c.isalpha() else c for c in safe_id(item))
+    found = []
     for pattern in patterns:
-        filled = pattern.replace("{id_lower}", safe.lower()).replace("{id}", safe)
-        for path in sorted(glob.glob(str(Path(filled).expanduser()))):
+        for path in sorted(glob.glob(str(Path(pattern.replace("{id}", any_case)).expanduser()))):
             if path not in found:
                 found.append(path)
     return found
