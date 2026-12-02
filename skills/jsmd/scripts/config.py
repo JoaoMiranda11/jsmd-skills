@@ -652,20 +652,28 @@ def file_state(path: Path) -> str:
 
 
 def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
-    """A folder is checked with a trailing slash, so a `/dir/` pattern matches it before it exists. A folder matched
-    only through its contents (`/dir/*`, `dir/**`) is not ignored: a later `!` can take files under it back, and
-    only a pattern for the folder itself cannot be undone."""
-    target = str(path) + ("/" if folder else "")
+    """Whether git ignores the path, as `git status` would treat what gets written there.
+
+    A path whose last matching pattern is a `!` is not ignored. A folder counts as ignored only when a pattern
+    excludes the folder itself, which no later `!` can undo: its bare name matches (`/dir`, `/parent/*`), or with a
+    trailing slash, so that `/dir/` matches before the folder exists, it matches a pattern that does not end in a
+    component of only `*` (`/dir/*`, `/dir/**/`), since those take only its contents."""
+    targets = [os.fsencode(path)] + ([os.fsencode(path) + b"/"] if folder else [])
     try:
-        result = subprocess.run(["git", "-C", str(root), "check-ignore", "-v", "-z", "--stdin", "--no-index"],
-                                input=target.encode() + b"\0", capture_output=True, timeout=10)
+        result = subprocess.run(["git", "-C", str(root), "check-ignore", "-v", "-n", "-z", "--stdin", "--no-index"],
+                                input=b"".join(target + b"\0" for target in targets), capture_output=True,
+                                timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    if result.returncode != 0:
-        return {1: False}.get(result.returncode)
-    fields = result.stdout.split(b"\0")  # source, line, pattern, path; -v also reports a `!` pattern that matched
-    pattern = fields[2].decode("utf-8", "replace").rstrip() if len(fields) > 2 else ""
-    return not (pattern.startswith("!") or folder and pattern.endswith(("/*", "/**")))
+    fields = result.stdout.split(b"\0")  # per path: source, line, pattern, path (empty fields when nothing matched)
+    if result.returncode not in (0, 1) or len(fields) < 4 * len(targets):
+        return None
+    patterns = [fields[4 * i + 2] for i in range(len(targets))]
+    excludes = [bool(pattern) and not pattern.startswith(b"!") for pattern in patterns]
+    if not folder or excludes[0]:
+        return excludes[0]
+    last = patterns[1].rstrip(b"/").rsplit(b"/", 1)[-1]
+    return excludes[1] and not (last and set(last) == {ord("*")})
 
 
 def is_tracked(root: Path, path: Path) -> bool | None:
