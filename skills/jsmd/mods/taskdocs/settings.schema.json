@@ -23,9 +23,9 @@
       "type": "boolean"
     },
     "older": {
-      "description": "Notes kept before this layout: absolute or ~ paths or globs, each holding {id} (the item id, matched without case), such as \"~/notes/{id}.md\". `where` lists the ones that exist; a mode reads them until the item's scope cites them.",
+      "description": "Notes kept before this layout: absolute or ~/ paths or globs, each holding {id} (the item id, matched without case), such as \"~/notes/{id}.md\" or \"~/old/{id}-*\". After {id} comes a separator or the end, never a wildcard: \"{id}*\" would also match the items whose id starts with this one. `**` matches any depth. `where` lists the ones that exist; a mode reads each one the item's scope does not cite, or that changed after the scope was written.",
       "type": "array",
-      "items": {"type": "string", "pattern": "^(~|/|[A-Za-z]:[\\\\/]).*\\{id\\}"}
+      "items": {"type": "string", "pattern": "^(~[\\\\/]|/|[A-Za-z]:[\\\\/])(?!.*\\{id\\}[*?\\[]).*\\{id\\}"}
     }
   }
 }

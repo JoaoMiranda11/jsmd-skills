@@ -10,9 +10,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 - `taskdocs` mod settings `auto` and `older`. `auto: true` has a mode create an item's folder the first time it
   works the item, instead of suggesting `taskdocs start`. `older` lists notes kept before this layout (paths or
-  globs holding `{id}`, matched without case): `taskdocs.py where` prints the ones that exist, a mode reads them
-  before it states the item's decisions or blockers, `start` carries them into the scope, which then wins over
-  them, and `adopt` takes them when no folder is named.
+  globs holding `{id}`, matched without case): `taskdocs.py where` prints the ones that exist, each as `new`,
+  `changed`, or `in scope`. A mode reads the ones the item's scope does not cite, or that changed after the scope
+  was written, before it states the item's decisions or blockers; `start` carries them into the scope, which then
+  wins over them, and `adopt` takes them when no folder is named.
 - `review` has a security-review step, run at levels 4 and 5, and at any level when Criticality is medium or high
   (rated even when the user names the level), or alone as `/jsmd review security`. It checks only the sections of
   `templates/security-review.md` the changed files touch, reports one line per section, and names the changed
@@ -49,6 +50,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `taskdocs.py init` runs one at a time under the root, and `log` appends in one write. Sessions started together
+  in one epic lost rows of `epic.md`, and two that created the same item at once ended in a traceback.
 - The send guard classifies every recipient: a field holding several addresses was matched as one place, and
   entries it could not read were dropped. One unknown recipient now denies the call; an unreadable one asks.
   A tool whose `place` is an empty list is refused by `config.py check`.

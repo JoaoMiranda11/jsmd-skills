@@ -1,10 +1,12 @@
 While the taskdocs mod is on, a mode working a tracker item first runs `scripts/taskdocs.py where <id>` from the
-taskdocs mod's folder. `older` lists notes kept before this layout:
+taskdocs mod's folder. `older` lists notes kept before this layout, each with a `state`:
 
-- No folder, or a `scope.md` that cites none of them: read each one before stating the item's decisions or
-  blockers. A decision or hold recorded there ("only after…") stands until the user says otherwise; cite it as
-  `path:line`.
-- A `scope.md` that cites them is newer and wins: read the scope, not the notes.
+- `new` (the item has no folder, or its `scope.md` does not cite that path) or `changed` (modified after
+  `scope.md` was written): read it before stating the item's decisions or blockers. A decision or hold recorded
+  there ("only after…") stands until the user says otherwise; cite it as `path:line`. When the item has a folder,
+  carry what the note adds into `scope.md` as step 3 of the `taskdocs` mode's `start` says, so the next session
+  reads the scope.
+- `in scope`: `scope.md` cites that path and is newer, so it wins: read the scope, not the note.
 
 When the item has a folder (`dir` is set), the mode also writes there:
 

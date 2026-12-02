@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -126,8 +127,8 @@ def test_where_lists_older_notes_and_says_when_to_create(tmp_path):
                                str(notes / "{id}.md"), str(notes / "missing" / "{id}.md")], auto=True)
     found = json.loads(run("where", "ABC-12").stdout)
     assert found["dir"] is None and found["create"] is True
-    assert found["older"] == [str(notes / "abc-12.md"), str(notes / "abc-12.summary.md"),
-                              str(notes / "history" / "ABC-12-old plan")]
+    assert found["older"] == [{"path": str(path), "state": "new"} for path in (
+        notes / "abc-12.md", notes / "abc-12.summary.md", notes / "history" / "ABC-12-old plan")]
     assert json.loads(run("where", "abc-12").stdout)["older"] == found["older"]
     assert run("init", "ABC-12", "--title", "One").returncode == 0
     after = json.loads(run("where", "ABC-12").stdout)
@@ -135,7 +136,80 @@ def test_where_lists_older_notes_and_says_when_to_create(tmp_path):
     assert json.loads(run("where", "owner/repo#12").stdout)["older"] == []
 
 
-@pytest.mark.parametrize("older", ["~/notes", ["~/notes/shared.md"], ["notes/{id}.md"], [3], [""]])
+def test_each_older_note_is_read_until_the_scope_cites_it_and_again_when_it_changes(tmp_path):
+    notes = tmp_path / "notes"
+    (notes / "history" / "ABC-12-plan").mkdir(parents=True)
+    state, inside = notes / "abc-12.md", notes / "history" / "ABC-12-plan" / "v1.md"
+    for path in (state, inside):
+        path.write_text("hold: only after the call", encoding="utf-8")
+    run = older_run(tmp_path, [str(notes / "{id}.md"), str(notes / "history" / "{id}-*")])
+    scope = Path(json.loads(run("init", "ABC-12", "--title", "One").stdout)["files"]["scope.md"])
+
+    def states():
+        return [note["state"] for note in json.loads(run("where", "ABC-12").stdout)["older"]]
+
+    def stamp(path, seconds):
+        os.utime(path, (time.time() + seconds,) * 2)
+
+    assert states() == ["new", "new"]
+    scope.write_text(scope.read_text(encoding="utf-8") + f"\n| hold | {state}:1 |\n", encoding="utf-8")
+    stamp(state, -60)
+    assert states() == ["in scope", "new"], "one citation settles that note only"
+    scope.write_text(scope.read_text(encoding="utf-8") + f"| plan | {inside.parent} |\n", encoding="utf-8")
+    stamp(inside, -60)
+    stamp(inside.parent, -60)
+    assert states() == ["in scope", "in scope"]
+    stamp(inside, 60)
+    assert states() == ["in scope", "changed"], "a file changed inside a cited folder"
+    stamp(state, 60)
+    assert states() == ["changed", "changed"]
+    stamp(scope, 120)
+    assert states() == ["in scope", "in scope"], "the scope written again is newer"
+
+
+def test_a_double_star_in_older_matches_any_depth(tmp_path):
+    deep = tmp_path / "notes" / "2025" / "q3"
+    deep.mkdir(parents=True)
+    (deep / "ABC-12.md").write_text("x", encoding="utf-8")
+    run = older_run(tmp_path, [str(tmp_path / "notes" / "**" / "{id}.md")])
+    assert [note["path"] for note in json.loads(run("where", "abc-12").stdout)["older"]] == [str(deep / "ABC-12.md")]
+
+
+def test_inits_started_together_keep_every_row_and_never_crash(tmp_path):
+    run = older_run(tmp_path, [])
+    items = [f"ABC-{n}" for n in range(10, 16)] + ["ABC-10", "ABC-10"]
+    settings = {**os.environ, "JSMD_CONFIG": str(tmp_path / "config.json")}
+    started = [subprocess.Popen([sys.executable, str(SCRIPT), "init", item, "--title", "One", "--epic", "ABC-1"],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", env=settings)
+               for item in items]
+    results = [(process.wait(timeout=60), process.communicate()[1]) for process in started]
+    assert sorted(code for code, _ in results) == [0] * 6 + [1] * 2, results
+    assert all("already has a folder" in error for code, error in results if code), results
+    rows = (tmp_path / "docs" / "ABC-1" / "epic.md").read_text(encoding="utf-8")
+    assert all(rows.count(f"| [ABC-{n}](") == 1 for n in range(10, 16)), rows
+    assert run("init", "ABC-16", "--title", "One").returncode == 0, "the lock is released"
+
+
+def test_init_removes_a_lock_left_by_a_killed_init(tmp_path):
+    run = older_run(tmp_path, [])
+    lock = tmp_path / "docs" / ".init.lock"
+    lock.parent.mkdir()
+    lock.write_text("", encoding="utf-8")
+    os.utime(lock, (time.time() - 120,) * 2)
+    assert run("init", "ABC-12", "--title", "One").returncode == 0 and not lock.exists()
+    assert [row["item"] for row in json.loads(run("list").stdout)] == ["ABC-12-one"]
+
+
+def test_log_keeps_a_last_line_that_has_no_line_break(td):
+    timeline = Path(json.loads(td("init", "ABC-12", "--title", "One").stdout)["files"]["timeline.md"])
+    timeline.write_text(timeline.read_text(encoding="utf-8").rstrip("\n") + "\n- by hand", encoding="utf-8")
+    td("log", "ABC-12", "started")
+    assert re.search(r"\n- by hand\n- \S+ \S+ · started\n$", timeline.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("older", ["~/notes", ["~/notes/shared.md"], ["notes/{id}.md"], [3], [""],
+                                   ["~notes/{id}.md"], ["~/notes/{id}*"], ["~/notes/{id}?.md"],
+                                   ["~/notes/{id}[0-9].md"], ["~/notes/{id}*/{id}.md"]])
 def test_older_must_be_a_list_of_rooted_patterns_that_hold_the_id(tmp_path, older):
     result = older_run(tmp_path, older)("where", "X-1")
     assert result.returncode != 0 and "older" in result.stderr
