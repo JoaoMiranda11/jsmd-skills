@@ -97,8 +97,13 @@ def modified(path: Path) -> float:
 
 def cites(text: str, path: str) -> bool:
     """Whether the scope names this very path: not one that only starts with it (`…/ABC-12-plan-v2` does not cite
-    `…/ABC-12-plan`) or ends with it. A file under a cited folder cites the folder."""
-    return bool(re.search(r"(?<![\w/\\.~-])" + re.escape(path) + r"(?![\w-]|\.\w)", text))
+    `…/ABC-12-plan`) or ends with it. A file under a cited folder cites the folder. Inside backticks the whole span
+    is the path, so `` `…/ABC-12.md backup` `` does not cite `…/ABC-12.md`; a `:line` after it still does."""
+    for span in re.findall(r"`([^`\n]+)`", text):
+        if re.fullmatch(re.escape(path) + r"(?:[/\\].*|:\d[\d-]*)?", span.strip()):
+            return True
+    outside = re.sub(r"`[^`\n]+`", " ", text)
+    return bool(re.search(r"(?<![\w/\\.~-])" + re.escape(path) + r"(?![\w-]|\.\w)", outside))
 
 
 def older(patterns: list[str], item: str, scope: Path | None) -> list[dict]:
@@ -106,12 +111,16 @@ def older(patterns: list[str], item: str, scope: Path | None) -> list[dict]:
     matches without case: each of its letters becomes a glob class of both cases. A path is `in scope` when
     scope.md cites it, as printed here or with `~` for the home folder, and was written after the note changed."""
     written = scope.stat().st_mtime if scope and scope.is_file() else None
-    any_case = "".join(f"[{c.lower()}{c.upper()}]" if c.isalpha() else c for c in safe_id(item))
+    def any_case(text: str) -> str:
+        return "".join(f"[{c.lower()}{c.upper()}]" if c.isalpha() else glob.escape(c) for c in text)
+
+    names = [any_case(name) for name in dict.fromkeys((item, safe_id(item)))]  # as written, then as a slug
     paths = []
     for pattern in patterns:
-        for path in sorted(glob.glob(str(Path(pattern.replace("{id}", any_case)).expanduser()))):
-            if path not in paths:
-                paths.append(path)
+        for name in names:
+            for path in sorted(glob.glob(str(Path(pattern.replace("{id}", name)).expanduser()))):
+                if path not in paths:
+                    paths.append(path)
     text = scope.read_text(encoding="utf-8") if written is not None else ""
     home = str(Path.home())
     found = []

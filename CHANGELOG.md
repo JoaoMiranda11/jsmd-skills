@@ -26,6 +26,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   first glob as `team`, so facts meant for the team passed for a draft that also went to a client. A comma inside a
   quoted display name (`"Silva, Ana" <ana@example.test>`) no longer splits the recipient, and `Name <address>` is
   classified by the address when no rule matches it as written.
+- The investigator's lock denies `--help` and `-h` in a read, as `templates/agents/investigator.md` says.
+- `taskdocs.py where` finds older notes saved under the id as written (`owner/repo#12`) as well as its slug, and a
+  scope that cites `` `…/ABC-1.md backup` `` in backticks no longer counts as citing `…/ABC-1.md`.
 
 ## 0.3.0 (2026-12-02)
 

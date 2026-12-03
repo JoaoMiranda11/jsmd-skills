@@ -122,8 +122,10 @@ LINE_BREAKS = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"  # every break str.splitlin
 
 
 def pattern_matches(pattern: str, value: str) -> bool:
-    """re.search, refusing any value with a line break in it: no setting with a pattern takes one, and Python's `$`
-    would let one through before a final newline."""
+    """re.search, refusing any value with a line break in it, on purpose: several patterns are not anchored at the
+    end (branch and worktree patterns, URLs), and a value with a line break printed by the session hook or put in a
+    command would carry a second line nobody checked. Python's `$` would also let one through before a final
+    newline. A mod's pattern cannot loosen this."""
     return not any(char in LINE_BREAKS for char in value) and bool(re.search(pattern, value))
 
 
