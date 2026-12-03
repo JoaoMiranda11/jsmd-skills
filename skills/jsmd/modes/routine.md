@@ -29,6 +29,9 @@ here.
 1. Read the last file in `days/`: its carry-over and its first action for today. With no file there yet (the
    first run), start from `todo.md` alone and say there is no carry-over. Read `todo.md` and run
    `scripts/todo.py status`.
+   An item with `stale: true` is still active from an earlier day: that day's `end` did not run. List those in one
+   line and offer `todo.py stop <item>` for each; stop them only on the user's yes, one item per call (a bare
+   `stop` would also close what was started today).
 2. Read every source (Setup step 3). List as proposed drops, for step 5, the `todo.md` items whose tracker says
    done and those whose change is already on its base branch (a merged PR or commit that names the id, even one
    a bot or a colleague made); remove none yet. For each of the user's open PRs in a repo cloned here, fetch its
@@ -44,7 +47,8 @@ here.
    settings, the class rated as `implement` step 1 does, and always ask. Dispatch only what the user approves, with
    the model and effort the user picked.
 5. Wait for the user to confirm or reorder, and to accept the proposed drops. Then write the start section of
-   today's day file and update `todo.md`, dropping only the items the user accepted.
+   today's day file (above its `## Done` when a `done` already made the file) and update `todo.md`, dropping only
+   the items the user accepted: run `todo.py done` for each, so the line moves to the day file.
 6. End with the first action, doable in under two minutes.
 
 ## end
@@ -55,7 +59,8 @@ here.
    `git log --since=midnight --author="$(git config user.email)" --oneline`, plus PRs opened, merged, or reviewed
    today (`gh search prs --author=@me --updated=">=$(date +%F)"`), tracker transitions where a source exposes them, and the
    results of agents dispatched in `start`.
-3. Compare with the plan: each Now item `done` (link the evidence), `partial`, or `not started` (blocked,
+3. Compare with the plan, with the day file's `## Done` (what `todo.py done` moved there) for what finished: each
+   Now item `done` (link the evidence), `partial`, or `not started` (blocked,
    interrupted, or reprioritized, and by what).
 4. List tracker fixes the user should make (the tracker rule). Apply none.
 5. Update `todo.md`: carry-over into Now or Next. For anything now waiting or blocked, run the `todo` verb.

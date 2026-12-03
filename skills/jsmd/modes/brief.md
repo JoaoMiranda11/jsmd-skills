@@ -23,8 +23,8 @@ and conflicts, each fact with its source and the time it was read. Run as `/jsmd
      then gathered here.
    - Without subagents, follow the same brief yourself.
 3. Keep the limits in the brief: two hops from the item, ten documents, no code.
-4. Add the item's personal state: run `scripts/todo.py status <id>`. The refusal `no events for <id>` means it has
-   no events: write `todo none`. Any other refusal (settings invalid or missing) goes under Not read.
+4. Add the item's personal state: run `scripts/todo.py status <id>`. `recorded: false` means it has no events:
+   write `todo none`. A refusal (settings invalid or missing) goes under Not read.
 5. Check the screen before showing it:
    - Every fact has a source and a read time as `HH:MM` (today) or `YYYY-MM-DD HH:MM`.
    - Every person has a source, or is `(to confirm: owner)` (shared rule 10).
