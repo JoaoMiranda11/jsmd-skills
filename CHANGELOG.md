@@ -6,6 +6,14 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+## 0.3.0 (2026-12-02)
+
+The `go-on` and `overview` modes, and changes from daily use. `go-on` works through a fixed task list without
+you, one worker per task, and closes a task only with a receipt from a check it ran; `overview` shows the board in
+one table, with what needs you first. A plain request can start the modes you list under `conduct.start`,
+`artifacts` decides where specs, decision records, and the glossary go, `review` adds a security-review step, and
+`pr` checks the branch against its base before writing. Now 35 modes.
+
 ### Added
 
 - `taskdocs` mod settings `auto` and `older`. `auto: true` has a mode create an item's folder the first time it
