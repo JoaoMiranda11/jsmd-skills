@@ -241,6 +241,12 @@ def takes_value(arg: str) -> bool:
                                                                        or "--config".startswith(arg))
 
 
+def option_like(arg: str) -> bool:
+    """Whether argparse would take this leftover argument for an option. It reads `-`, a negative number, and
+    anything with a space as a positional, so a pattern such as `- item` or `-1` needs no `--` before it."""
+    return arg.startswith("-") and arg != "-" and " " not in arg and not re.fullmatch(r"-\d+|-\d*\.\d+", arg)
+
+
 def grep_arguments(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespace:
     """Parse a grep call. argparse does not join positionals that an option separates (`grep api -e A app/`), so
     grep collects its own: what argparse leaves over before `--`, and everything after it. An option argparse does
@@ -248,7 +254,7 @@ def grep_arguments(parser: argparse.ArgumentParser, argv: list[str]) -> argparse
     is refused, as git does: taken as a path, a pattern put there would answer "not found" for text that exists."""
     cut = argv.index("--") if "--" in argv else len(argv)
     args, extra = parser.parse_known_args(argv[:cut])
-    unknown = [arg for arg in extra if arg.startswith("-")]
+    unknown = [arg for arg in extra if option_like(arg)]
     if unknown:
         parser.error(f"unrecognized arguments: {' '.join(unknown)}")
     given = [*extra, *argv[cut + 1:]]
@@ -261,11 +267,11 @@ def grep_arguments(parser: argparse.ArgumentParser, argv: list[str]) -> argparse
         for arg in argv[:cut]:
             if skip:
                 skip = False
-            elif arg == "-e" or (arg.startswith("-e") and not arg.startswith("--")):
-                break
+            elif arg.startswith("-") and not arg.startswith("--") and "e" in arg[1:]:
+                break  # -e, -eVALUE, or -e inside a cluster such as -ie: none of grep's other short flags is `e`
             elif takes_value(arg):
                 skip = True
-            elif not arg.startswith("-"):
+            elif not option_like(arg):
                 words.append(arg)
         if len(words) > 2:  # the command word, the repo, and something more
             args.misplaced = words[2]

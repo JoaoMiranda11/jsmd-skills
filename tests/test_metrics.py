@@ -163,7 +163,10 @@ def session(tmp_path, name, *entries):
     here = dict(cwd="/w/ops", branch="HEAD")
     lines = []
     for minute, (kind, text, *extra) in enumerate(entries):
-        entry = json.loads(line(kind, minute, hour=13, text=text, msg_id=f"{name}{minute}", **here))
+        entry = json.loads(line("user" if kind == "system" else kind, minute, hour=13, text=text,
+                                msg_id=f"{name}{minute}", **here))
+        if kind == "system":
+            entry = {key: value for key, value in entry.items() if key != "message"} | {"type": "system"}
         entry.update(extra[0] if extra else {})
         lines.append(json.dumps(entry))
     write(tmp_path / "projects" / "w-ops" / f"{name}.jsonl", lines)
@@ -204,6 +207,29 @@ def test_a_command_the_harness_runs_itself_does_not_hide_the_first_message(world
     assert items["ABC-80"] == 1 and items["ABC-81"] == 1
     assert "OPUS-4" not in items, "an argument of the harness's own command is never an item"
     assert items["ABC-82"] == 1, "a typed message that quotes the tags is typed text"
+
+
+def test_the_output_of_a_harness_command_may_be_an_entry_of_its_own_kind(world, tmp_path):
+    """Some versions write that output as a `system` entry, which is otherwise skipped."""
+    output = ("system", None, {"subtype": "local_command",
+                               "content": "<local-command-stdout>ok</local-command-stdout>"})
+    session(tmp_path, "mmm", ("user", slash("clear", "start over", name_first=True)), output,
+            ("user", "fix the retry for ABC-91"), ("assistant", None))
+    session(tmp_path, "nnn", ("user", slash("model", "name-opus-4-5", name_first=True)), output,
+            ("user", "tidy the readme"), ("assistant", None))
+    items = {row["item"] for row in world("day", DAY)["items"]}
+    assert "ABC-91" in items and "OPUS-4" not in items
+
+
+def test_only_the_arguments_of_a_skill_command_are_read_and_the_typed_message_after_it_too(world, tmp_path):
+    session(tmp_path, "ooo", ("user", slash("pr-2", "tidy the readme")), SKILL_TEXT, ("assistant", None))
+    session(tmp_path, "ppp", ("user", slash("skill", "review")), SKILL_TEXT, ("assistant", None),
+            ("user", "review the retry change of ABC-93"), ("assistant", None),
+            ("user", "and then look at ABC-94"))
+    items = {row["item"] for row in world("day", DAY)["items"]}
+    assert "PR-2" not in items, "a command's name is not the user's words"
+    assert "ABC-93" in items, "a command that names no item does not end the opening"
+    assert "ABC-94" not in items, "the first plain message does"
 
 
 def test_a_long_message_full_of_command_tags_is_read_in_no_time(world, tmp_path):

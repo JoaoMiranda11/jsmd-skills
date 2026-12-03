@@ -80,6 +80,19 @@ def test_grep_refuses_a_pattern_written_before_the_first_e(deployed, repo):
     assert mixed.returncode == 1 and "'backoff' comes before the first -e" in mixed.stderr
     assert deployed("grep", "api", "--sha", short, "-i", "-e", "delay", "app/").returncode == 0, "a value is no path"
     assert deployed("grep", "api", "-eDELAY", "app/").stdout.count("@") == 2
+    for cluster in ("-ie", "-le", "-Fe", "-ne"):
+        assert deployed("grep", "api", cluster, "DELAY").returncode == 0, f"{cluster}: its value is no stray word"
+    assert deployed("grep", "api", "-ie", "delay").stdout.count("@") == 2
+
+
+def test_grep_takes_a_pattern_argparse_reads_as_a_word(deployed, repo):
+    """A leftover that starts with a dash is an unknown option only when argparse would call it one."""
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    for pattern in ("- item", "-1", "-0.5", "-"):
+        result = deployed("grep", "api", pattern)
+        assert (result.returncode, result.stdout.strip()) == (0, f"not found at {short}"), pattern
+    assert deployed("grep", "api", "-F", "= 5 ").returncode == 0
+    assert deployed("grep", "api", "-x").returncode == 2
 
 
 def test_grep_keeps_the_forms_it_had_and_the_paths_stay_paths(deployed, run_script, repo, tmp_path):
