@@ -17,6 +17,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go_on.py check` records nothing when HEAD moves or the tree changes while the check runs, or when a question
   opens during the final check. A check now runs in its own process group, killed when it ends or times out: a
   test server it started no longer outlives it. A `start` cut short by a crash no longer blocks the run's name.
+- `config.py artifacts` gives no pattern for a path that a `!` in the repo's `.gitignore` takes back, and names
+  that line in `taken_back`: a `.gitignore` wins over `.git/info/exclude`, so the pattern did not hide the file, and
+  the router now asks for another path. `tracked` reads the path literally, so `[g]lossary.md` no longer matches a
+  committed `glossary.md`.
 
 ## 0.3.0 (2026-12-02)
 

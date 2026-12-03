@@ -62,7 +62,8 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - `track`: `commit`, or `local` (recommended when the repo belongs to a team that has not asked for these files).
    - Paths: keep the defaults unless the user names others; with `local`, recommend one folder for all four:
      `.jsmd/GLOSSARY.md`, `.jsmd/adr`, `.jsmd/specs`, `.jsmd/out-of-scope`. A path the script prints as `tracked`
-     holds committed files: never set it with `local`.
+     holds committed files, and one with `taken_back` is kept in git by the repo's `.gitignore`: never set either
+     with `local`.
    - Scope: everywhere, or per folder through `overrides` with `only_in`, as for `git`.
 11. Show the change before writing.
    - Show only the changed section, before and after, as JSON.
@@ -79,7 +80,8 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
     - For `conduct`, run `scripts/config.py modes` and show the lines it prints.
     - For `backlog`, run `scripts/config.py backlog` and show the four paths and their states.
     - For `mods`, run `scripts/config.py modes` and show the rows it prints.
-    - For `artifacts`, run `scripts/config.py artifacts` and show the four paths, `exists`, `ignored`, and `tracked`.
+    - For `artifacts`, run `scripts/config.py artifacts` and show the four paths, `exists`, `ignored`, `tracked`, and
+      `taken_back`.
     - For `reply`, check `scripts/config.py session`; when it prints nothing for a section that is set, point to the
       session-start hook in the README; for `reply.language`, also to the message hook beside it.
 

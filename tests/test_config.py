@@ -791,7 +791,7 @@ def test_artifacts_local_track_uses_the_main_checkout_and_the_override(run_scrip
     assert (output["configured"], output["track"], output["root"]) == (True, "local", str(repo.resolve()))
     specs = output["paths"]["specs"]
     assert specs == {"path": str(repo.resolve() / "notes" / "specs"), "exists": True, "ignored": True,
-                     "tracked": False, "pattern": "/notes/specs/"}
+                     "tracked": False, "taken_back": None, "pattern": "/notes/specs/"}
     assert output["paths"]["adr"]["path"].endswith("/notes/adr")
     assert output["paths"]["adr"]["ignored"] is True  # a folder not created yet still matches /notes/
     assert output["paths"]["glossary"]["pattern"] == "/GLOSSARY.md"
@@ -903,3 +903,25 @@ def test_conduct_questions_refuses_other_values(run_script, tmp_path):
     result = run_script("config.py", "--file", write(tmp_path, {"version": 1, "conduct": {"questions": "many"}}),
                         "check")
     assert result.returncode == 1 and "/conduct/questions: must be one of" in result.stderr
+
+
+def test_artifacts_give_no_pattern_for_a_path_a_gitignore_takes_back(run_script, tmp_path):
+    """A `!` in the tree's .gitignore wins over .git/info/exclude: a pattern there would not hide the file."""
+    repo = git_repo(tmp_path)
+    (repo / ".gitignore").write_text("*.md\n!/GLOSSARY.md\n", encoding="utf-8")
+    (repo / ".git" / "info" / "exclude").write_text("!/notes/\n", encoding="utf-8")
+    path = write(tmp_path, {"version": 1, "artifacts": {"track": "local", "specs": "notes"}})
+    paths = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)["paths"]
+    glossary, specs = paths["glossary"], paths["specs"]
+    assert (glossary["ignored"], glossary["taken_back"], glossary["pattern"]) == (False, ".gitignore:!/GLOSSARY.md",
+                                                                                  None)
+    assert (specs["taken_back"], specs["pattern"]) == (None, "/notes/")  # a `!` in exclude: a later line wins
+
+
+def test_artifacts_tracked_reads_the_path_literally(run_script, tmp_path):
+    repo = git_repo(tmp_path)
+    (repo / "go.md").write_text("x\n", encoding="utf-8")
+    subprocess.run(["git", "add", "go.md"], cwd=repo, check=True)
+    path = write(tmp_path, {"version": 1, "artifacts": {"track": "local", "glossary": "[g]o.md"}})
+    glossary = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)["paths"]["glossary"]
+    assert (glossary["tracked"], glossary["pattern"]) == (False, "/\\[g]o.md")

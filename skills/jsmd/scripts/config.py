@@ -36,7 +36,9 @@ Commands:
                        print, as JSON, where the modes write the repo's glossary, decision records,
                        specs, and rejected ideas: the artifacts section with every matching override
                        merged in, defaults filled; each path, whether it exists, whether git
-                       ignores it, and the pattern that would exclude it; the exclude file. With track local the paths are the main
+                       ignores it, whether the repo commits files there (tracked) or a `!` in its
+                       .gitignore takes it back (taken_back), and the pattern that would exclude it
+                       (null in those two cases); the exclude file. With track local the paths are the main
                        checkout's, otherwise the current worktree's
 
 A mod is an optional mode shipped in this skill's mods/ folder, in the same shape as an extension, and
@@ -651,13 +653,9 @@ def file_state(path: Path) -> str:
         return "ours" if handle.readline().startswith(BACKLOG_MARKER) else "other"
 
 
-def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
-    """Whether git ignores the path, as `git status` would treat what gets written there.
-
-    A path whose last matching pattern is a `!` is not ignored. A folder counts as ignored only when a pattern
-    excludes the folder itself, which no later `!` can undo: its bare name matches (`/dir`, `/parent/*`), or with a
-    trailing slash, so that `/dir/` matches before the folder exists, it matches a pattern that does not end in a
-    component of only `*` (`/dir/*`, `/dir/**/`), since those take only its contents."""
+def last_matches(root: Path, path: Path, folder: bool) -> list[tuple[bytes, bytes]] | None:
+    """For the path (and, for a folder, the path with a trailing slash): the source and the pattern of the last
+    gitignore line that matches it, empty when none does."""
     targets = [os.fsencode(path)] + ([os.fsencode(path) + b"/"] if folder else [])
     try:
         result = subprocess.run(["git", "-C", str(root), "check-ignore", "-v", "-n", "-z", "--stdin", "--no-index"],
@@ -668,7 +666,20 @@ def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
     fields = result.stdout.split(b"\0")  # per path: source, line, pattern, path (empty fields when nothing matched)
     if result.returncode not in (0, 1) or len(fields) < 4 * len(targets):
         return None
-    patterns = [fields[4 * i + 2] for i in range(len(targets))]
+    return [(fields[4 * i], fields[4 * i + 2]) for i in range(len(targets))]
+
+
+def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
+    """Whether git ignores the path, as `git status` would treat what gets written there.
+
+    A path whose last matching pattern is a `!` is not ignored. A folder counts as ignored only when a pattern
+    excludes the folder itself, which no later `!` can undo: its bare name matches (`/dir`, `/parent/*`), or with a
+    trailing slash, so that `/dir/` matches before the folder exists, it matches a pattern that does not end in a
+    component of only `*` (`/dir/*`, `/dir/**/`), since those take only its contents."""
+    matches = last_matches(root, path, folder)
+    if matches is None:
+        return None
+    patterns = [pattern for _, pattern in matches]
     excludes = [bool(pattern) and not pattern.startswith(b"!") for pattern in patterns]
     if not folder or excludes[0]:
         return excludes[0]
@@ -676,11 +687,23 @@ def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
     return excludes[1] and not (last and set(last) == {ord("*")})
 
 
+def taken_back_in_tree(root: Path, path: Path, folder: bool = False) -> str | None:
+    """`source:pattern` when a `!` in a .gitignore of the repo's tree takes the path back. A .gitignore wins over
+    .git/info/exclude, so no line added there can exclude the path."""
+    for source, pattern in last_matches(root, path, folder) or []:
+        if not pattern.startswith(b"!") or os.path.basename(source) != b".gitignore":
+            continue
+        where = (root / os.fsdecode(source)).resolve()
+        if where.is_relative_to(root.resolve()) and ".git" not in where.relative_to(root.resolve()).parts:
+            return f"{os.fsdecode(source)}:{os.fsdecode(pattern)}"
+    return None
+
+
 def is_tracked(root: Path, path: Path) -> bool | None:
     """True when the repo commits a file at the path or under it: excluding it would hide new files there."""
     try:
-        result = subprocess.run(["git", "-C", str(root), "ls-files", "--", str(path)], capture_output=True,
-                                encoding="utf-8", timeout=10)
+        result = subprocess.run(["git", "-C", str(root), "--literal-pathspecs", "ls-files", "--", str(path)],
+                                capture_output=True, encoding="utf-8", timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return bool(result.stdout.strip()) if result.returncode == 0 else None
@@ -728,9 +751,11 @@ def command_artifacts(section: dict | None, cwd: Path) -> int:
     def entry(kind: str, path: Path) -> dict:
         folder = kind != "glossary"
         tracked = is_tracked(root, path)
+        taken_back = taken_back_in_tree(root, path, folder)
         pattern = "/" + gitignore_literal(path.relative_to(root).as_posix()) + ("/" if folder else "")
         return {"path": str(path), "exists": path.exists(), "ignored": is_ignored(root, path, folder),
-                "tracked": tracked, "pattern": None if tracked is not False else pattern}
+                "tracked": tracked, "taken_back": taken_back,
+                "pattern": None if tracked is not False or taken_back else pattern}
     print(json.dumps({
         "configured": section is not None,
         "root": str(root),
