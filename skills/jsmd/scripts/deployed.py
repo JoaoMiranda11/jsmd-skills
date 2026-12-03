@@ -205,6 +205,9 @@ def lock_decision(event: dict) -> tuple[str, str] | None:
                 else ("deny", guidance)
         if "--" in args:
             args = args[:args.index("--")]
+        if any(arg.startswith("--h") or (arg.startswith("-") and not arg.startswith("--") and "h" in arg)
+               for arg in args):
+            return "deny", "--help is not a read; the commands are in the brief"
         if not any(
             (arg == "--sha" and i + 1 < len(args) and args[i + 1] and not args[i + 1].startswith("-"))
             or (arg.startswith("--sha=") and arg != "--sha=")

@@ -17,6 +17,61 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   older than this release refuses a settings file that holds the key: update every install that reads the file
   before setting it, and remove the key before going back to an older version.
 
+### Fixed
+
+- `go-on`: a `judging` attempt left by a background check or a resume now gets its reviewer from the loop; it
+  used to sit there, holding a slot, until the budget stopped the run. A merge conflict is left out of `merge`
+  until it is resolved, and the item's check runs on the resolution before `merged`, instead of the loop retrying
+  the merge and asking again. A worker lost at `resume` is released, not checked half-done. Workers never push:
+  with `push` or `pr` allowed, the manager pushes each run branch and opens its PR once the run finishes. A run
+  stopped by budget or breaker deletes its check-in until the user answers, so the report is not sent again every
+  check-in, and a resume sets it again. The manager pushes only a run with no failed or held item. A subagent
+  worker is reached with `SendMessage`.
+- `implement` inside a `go-on` worker writes nothing to the backlog and runs `review` without a second agent or
+  an install; the worker brief counts as the `brief` a `standard` item needs.
+- `overview` reads `todo.md` for the tracker ids before it reads the tracker, and has a `section` column.
+- `comms` "Through subagents": an edited draft goes back through the card (`## <audience>` step 3) when the edit
+  touches a fact, and is shown again otherwise; the voice step runs when the user rewrote part of it.
+- `config`: an existing `routine` (such as `routine.overview`) is changed in `/jsmd config routine`, and only a
+  missing one goes to `/jsmd routine start`. For `reply`, it looks for the hooks in the harness settings instead
+  of in `config.py session`'s output, which never showed whether they were installed. `mods` settings follow
+  `conduct.questions`.
+- `taskdocs`: `handoff` writes `handoff.md` in the item's folder (or the path its caller names, as `lead end`
+  does) and links it from `resume.md`; it wrote `resume.md`, which the next `resume` rewrote whole.
+- `drift` fetches each deployed repo before reading it, and `review` compares with the remote's base after its
+  fetch, never a local branch, as `pr` does.
+- `pr`: with a blocker, it stops and writes the body only on the user's go, with the open blockers above it; a
+  body file goes in the system temp dir, and `need` runs only when the backlog is the repo's own.
+- `brief` copies a pasted image into the item's `evidence/` only when the taskdocs mod gives it a folder, and
+  writes only `no events for <id>` as `todo none`; any other `todo.py` refusal goes under Not read.
+- `lead end` removes a worktree with `git worktree remove`.
+- `todo.py overview` keeps every `--due` when the option is repeated, as `overview` passes one per item; only the
+  last one was kept, so the other items lost their due dates and a late one left the count.
+- `go-on` run branches are `go-on/<run>/run` and worker branches `go-on/<run>/<id>-<n>`: a run `cache-1` with an
+  item `cache` gave both `go-on/cache-1`, and a second run in the same repo met the first run's worker branches.
+  `go_on.py merged` takes the run branch by default and refuses a commit off it, and `check --final` refuses a
+  directory that is not a work tree on the run branch holding every merged item, when the plan has items in git.
+- `go_on.py check` records nothing when HEAD moves or the tree changes while the check runs, or when a question
+  opens during the final check. A check now runs in its own process group, killed when it ends or times out: a
+  test server it started no longer outlives it. A `start` cut short by a crash no longer blocks the run's name.
+- `config.py artifacts` gives no pattern for a path that a `!` in the repo's `.gitignore` takes back, and names
+  that line in `taken_back`: a `.gitignore` wins over `.git/info/exclude`, so the pattern did not hide the file, and
+  the router now asks for another path. `tracked` reads the path literally, so `[g]lossary.md` no longer matches a
+  committed `glossary.md`. A folder that does not exist yet and that a `!dir/` takes back after a `/parent/*` is
+  no longer reported as ignored: when a `.gitignore` holds a `!`, `taken_back` says one re-includes it, and no
+  pattern is given.
+- `comms.py circle` and `check --dest` split a place holding several recipients, as the guard does, and take the
+  most open circle, or none while one is unclassified: `#team-x, someone@client.example` was classified by its
+  first glob as `team`, so facts meant for the team passed for a draft that also went to a client. A comma inside a
+  quoted display name (`"Silva, Ana" <ana@example.test>`, escaped quotes included) no longer splits the recipient,
+  and `Name <address>` is classified by its last `<address>` alone, whatever follows it: a display name such as `Daniel` matched a `D*` rule
+  meant for direct messages, and the guard let a client draft through as `me`.
+- The investigator's lock denies `--help` and `-h` in a read, as `templates/agents/investigator.md` says.
+- `taskdocs.py where` finds older notes saved under the id as written (`owner/repo#12`) as well as its slug, never
+  through a `..` in the id, and lists `handoff.md`. A scope that cites `` `…/ABC-1.md backup` `` in backticks no
+  longer counts as citing `…/ABC-1.md`; `start` now writes the older notes' paths in backticks, and `resume` keeps
+  the link to `handoff.md`.
+
 ## 0.3.0 (2026-12-02)
 
 The `go-on` and `overview` modes, and changes from daily use. `go-on` works through a fixed task list without

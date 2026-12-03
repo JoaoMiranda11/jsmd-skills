@@ -270,3 +270,10 @@ def test_grep_keeps_a_colon_in_the_path(run_script, tmp_path):
     short = git(clone, "rev-parse", "origin/main")[:9]
     out = run_script("deployed.py", "--config", config, "grep", "docs", "needle").stdout.strip()
     assert out == f"a:b.md:2@{short}: needle here"
+
+
+@pytest.mark.parametrize("args", ["show api x --help --sha 123abcd", "grep api x -h --sha 123abcd",
+                                  "log api --sha 123abcd --he", "grep api x -Fh --sha 123abcd"])
+def test_lock_denies_help(run_script, tmp_path, args):
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} {args}") == "deny"
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api --sha 123abcd -F -- -h") == "allow"

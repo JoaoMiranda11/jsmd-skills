@@ -127,8 +127,9 @@ names an environment for acceptance before the merge, `validate` runs there, bef
 A location the project's AGENTS.md or CLAUDE.md names wins. Otherwise the glossary, decision records, specs and
 tickets, and rejected ideas go where `scripts/config.py artifacts` prints: the user's `artifacts` settings, else the
 defaults below. With `track: local`, add the printed `pattern` of each path whose `ignored` is `false` to the
-printed `exclude` file before the first write there. A path with no `pattern` holds files the repo commits, so
-excluding it would hide new ones: ask the user for another path instead. A name in a mode file, such as
+printed `exclude` file before the first write there. A path with no `pattern` holds files the repo commits, or a
+`!` in the repo's `.gitignore` takes it back (`taken_back`), which no exclude line overrides: ask the user for
+another path instead. A name in a mode file, such as
 `GLOSSARY.md` or `.out-of-scope/`, means that location.
 
 | Artifact | Default location |

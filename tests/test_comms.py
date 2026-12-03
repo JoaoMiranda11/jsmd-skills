@@ -543,3 +543,43 @@ def test_a_relative_log_does_not_put_the_notes_in_the_current_folder(strict, scr
                                 cwd=tmp_path / folder, capture_output=True, encoding="utf-8", timeout=10)
         assert result.returncode == 0 and (command[0] == "approved" or result.stdout.strip() == ""), result.stdout
     assert (tmp_path / "xdg" / "jsmd" / "comms-approved.jsonl").exists() and not (tmp_path / "one" / "state").exists()
+
+
+# ---- several recipients in one string (split as the guard splits them)
+
+def test_circle_and_check_take_the_most_open_of_several_recipients(comms):
+    out = comms("circle", "#team-core, ana@client.example")[1]
+    assert out["circle"] == "external" and [p["circle"] for p in out["parts"]] == ["team", "external"]
+    assert comms("circle", "#team-core; stranger")[1]["circle"] is None
+    code, out, _ = comms("check", "--dest", "#team-core, ana@client.example", "--fact", "team")
+    assert code == 0 and out["allowed"] is False and out["too_closed"] == ["team"]
+    code, _, err = comms("check", "--dest", "#team-core, stranger", "--fact", "org")
+    assert code == 1 and "'stranger'" in err and "#team-core" not in err
+
+
+def test_a_comma_inside_a_quoted_display_name_keeps_one_recipient(comms):
+    assert comms("circle", '"Silva, Ana" <ana@client.example>')[1]["circle"] == "external"
+    assert guard(comms, "mail_draft", to='"Silva, Ana" <ana@client.example>, #team-core') == (None, "")
+
+
+def test_a_display_name_never_decides_the_circle(comms):
+    assert comms("circle", "Daniel <daniel@client.example>")[1]["circle"] == "external"  # not `D*` (me)
+    assert comms("circle", "Daniel <daniel@unknown.example>")[1]["circle"] is None
+    assert guard(comms, "mail_draft", to='"O\\"Brien, Ana" <ana@client.example>') == (None, "")
+
+
+@pytest.mark.parametrize("to", ["Daniel <daniel@client.example> (Sales)", '"Dan\nny" <daniel@client.example>',
+                                '"D <x>" <daniel@client.example>'])
+def test_the_last_address_decides_the_circle(comms, to):
+    assert comms("circle", to)[1]["circle"] == "external"
+
+
+def test_the_key_splits_recipients_as_the_guard_does(strict):
+    """A comma inside a quoted display name is one recipient for the key too, so the same call written as a list
+    or as one string gives the same key; without the quotes the name splits, and the guard refuses the stray part."""
+    one = '"Silva, Ana" <ana@client.example>'
+    code, out, _ = approved(strict, "mail_draft", to=[one, "bo@client.example"], body="b")
+    assert code == 0 and out["places"] == [one, "bo@client.example"]
+    assert guard(strict, "mail_draft", to=f"bo@client.example; {one}", body="b") == (None, "")
+    decision, reason = guard(strict, "mail_draft", to="Silva, Ana <ana@client.example>, bo@client.example", body="b")
+    assert decision == "deny" and "'Silva'" in reason

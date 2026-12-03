@@ -1,7 +1,7 @@
 # taskdocs
 
 Keeps one folder per tracker item, inside one folder per epic: `scope.md`, `timeline.md`, `plan-vX.Y.Z.md`,
-`resume.md`, `evidence/`, and `drafts/`. Run as `/jsmd taskdocs [verb] [id]`.
+`resume.md`, `handoff.md` (from `handoff`), `evidence/`, and `drafts/`. Run as `/jsmd taskdocs [verb] [id]`.
 
 ## Setup
 
@@ -34,7 +34,7 @@ Keeps one folder per tracker item, inside one folder per epic: `scope.md`, `time
 3. Fill `scope.md` from the ticket: problem, goal, and the acceptance criteria it states, each with its source.
    Leave a section empty rather than guess; put each gap under Open questions with who can answer it.
    - Read each path `where` lists under `older` as `new` or `changed`. Every decision and hold found there goes
-     in Decisions with its date and `path:line`, the path written as `where` prints it; what only the user can
+     in Decisions with its date and `path:line`, the path in backticks as `where` prints it; what only the user can
      confirm still holds goes under Open questions. With nothing to carry, write one Decisions row that cites the
      paths read and the date, or update that row: the scope then counts as newer than the notes.
 4. Fill the epic's Goal in `epic.md` when it is empty and the tracker states one.
@@ -66,7 +66,7 @@ Keeps one folder per tracker item, inside one folder per epic: `scope.md`, `time
 ## resume
 
 1. Rewrite `resume.md` whole, for a person with two minutes: state, next step, what it waits on and on whom,
-   what was done, what is left, links (tracker, PRs, latest plan).
+   what was done, what is left, links (tracker, PRs, latest plan, `handoff.md` when `where` lists it).
 2. Build it from `scope.md`, the timeline, the latest plan, and the tracker read now; each state carries its
    source. A state seen only in the timeline is as of that line's time; say so.
 3. Update the item's row in `epic.md`: state and date.

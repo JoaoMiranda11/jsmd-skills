@@ -198,3 +198,12 @@ def test_overview_lists_done_items_still_in_the_file(board):
 def test_overview_refuses_a_bad_due_date(board):
     code, _, err = board("overview", "--due", "ABC-1=soon", at="2026-12-01T10:00:00")
     assert code == 1 and "ABC-1" in err
+
+
+def test_overview_keeps_every_repeated_due(board):
+    code, out, _ = board("overview", "--due", "ABC-1=2026-12-03", "--due", "L-002=2026-11-28",
+                         at="2026-12-01T10:00:00")
+    assert code == 0
+    rows = {row["item"]: row for row in out["rows"]}
+    assert rows["ABC-1"]["due"] == "2026-12-03"
+    assert rows["L-002"]["due"] == "2026-11-28" and "late" in rows["L-002"]["why"]

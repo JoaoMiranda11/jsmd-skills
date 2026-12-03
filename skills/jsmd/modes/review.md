@@ -40,8 +40,9 @@ Criticality is medium or high.
 
 ## 2. Review
 
-1. Pin the target: record the sha under review and its base (`git merge-base <base-branch> <sha>`). The base
-   branch is the `base` that `scripts/config.py git` prints, else the remote's default branch. Read at that sha
+1. Pin the target: record the sha under review and its base (`git merge-base <remote>/<base-branch> <sha>`). The
+   base branch is the open PR's base, else the `base` that `scripts/config.py git` prints, else the remote's
+   default branch; after the fetch, compare with the remote's copy, never a local branch. Read at that sha
    (`git diff <base> <sha>`, `git show <sha>:<path>`), even if the branch moves.
    - Uncommitted work has no sha: its changed files are those of `git diff <base>` plus the untracked ones
      (`git ls-files --others --exclude-standard`), which no diff shows: read each of those whole. Report the

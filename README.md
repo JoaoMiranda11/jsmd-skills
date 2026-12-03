@@ -201,7 +201,7 @@ Optional modes that ship with the skill but stay off until named under `mods` in
 
 | Mod | Mode | What it keeps |
 |---|---|---|
-| `taskdocs` | `/jsmd taskdocs` | One folder per tracker item inside one per epic: `scope.md`, `timeline.md` (append only), `plan-vX.Y.Z.md` (one file per version), `resume.md`, `evidence/`, `drafts/`. Local by default (`~/.local/share/jsmd/taskdocs`); while on, `grill`, `spec`, `implement`, `handoff`, `todo`, and `comms` also write to the item's folder |
+| `taskdocs` | `/jsmd taskdocs` | One folder per tracker item inside one per epic: `scope.md`, `timeline.md` (append only), `plan-vX.Y.Z.md` (one file per version), `resume.md`, `handoff.md` when one is written, `evidence/`, `drafts/`. Local by default (`~/.local/share/jsmd/taskdocs`); while on, `grill`, `spec`, `implement`, `handoff`, `todo`, and `comms` also write to the item's folder |
 
 ```json
 "mods": {"taskdocs": {"settings": {"dir": "~/notes/tasks", "auto": true, "older": ["~/notes/old/{id}.md"]}}}

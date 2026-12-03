@@ -5,9 +5,11 @@ plan.
 
 ## Steps
 
-Inside a `go-on` worker, the brief sets the class, model, effort, worktree, and branch, and the run's start did
-step 3: skip the waits of steps 1 to 3 and the branch naming of step 6, claim nothing in step 7, and write nothing
-to a tracker. Report `needs-user` instead of building when you rate the change above the brief's class.
+Inside a `go-on` worker, the brief sets the class, model, effort, worktree, and branch; it is the `brief` step 3
+asks, and the run's start met the rest of step 3. Skip the waits of steps 1 to 3 and the branch naming of step 6,
+claim nothing in step 7, and write nothing to a tracker or backlog: put what only the user can do in the report.
+Run `review` alone, with no second agent and no install: the run's own check and reviewer cover the rest. Report
+`needs-user` instead of building when you rate the change above the brief's class.
 
 1. Classify the change before touching code.
    - Rate the five axes of `modes/review.md` (Impact, Reversibility, Criticality, Relevance, Cost) on the ticket

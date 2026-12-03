@@ -241,3 +241,33 @@ def test_auto_is_checked_by_the_schema(tmp_path):
     result = subprocess.run([sys.executable, str(SCRIPT), "where", "X-1"], capture_output=True, encoding="utf-8",
                             env={**os.environ, "JSMD_CONFIG": str(settings)}, timeout=10)
     assert result.returncode != 0 and "auto" in result.stderr
+
+
+def test_older_finds_notes_under_the_id_as_written_and_as_a_slug(tmp_path):
+    notes = tmp_path / "notes"
+    (notes / "owner").mkdir(parents=True)
+    (notes / "owner" / "repo#12.md").write_text("as written", encoding="utf-8")
+    (notes / "owner-repo-12.md").write_text("as a slug", encoding="utf-8")
+    run = older_run(tmp_path, [str(notes / "{id}.md")])
+    found = json.loads(run("where", "owner/repo#12").stdout)["older"]
+    assert [entry["path"] for entry in found] == [str(notes / "owner" / "repo#12.md"), str(notes / "owner-repo-12.md")]
+
+
+def test_a_cited_path_inside_backticks_is_the_whole_span():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("taskdocs_mod", SCRIPT)
+    taskdocs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(taskdocs)
+    assert not taskdocs.cites("Source: `/notes/ABC-1.md backup`", "/notes/ABC-1.md")
+    assert taskdocs.cites("Source: `/notes/ABC-1.md`", "/notes/ABC-1.md")
+    assert taskdocs.cites("Source: `/notes/ABC-1.md:12-20`", "/notes/ABC-1.md")
+    assert taskdocs.cites("Source: `/notes/ABC-1/plan.md`", "/notes/ABC-1")
+    assert taskdocs.cites("Source: /notes/ABC-1.md, read", "/notes/ABC-1.md")
+
+
+def test_older_never_follows_dot_dot_in_an_id(tmp_path):
+    notes = tmp_path / "notes" / "old"
+    (notes / "owner").mkdir(parents=True)
+    (tmp_path / "secret.md").write_text("not a note", encoding="utf-8")
+    run = older_run(tmp_path, [str(notes / "{id}.md")])
+    assert json.loads(run("where", "owner/../../../secret").stdout)["older"] == []

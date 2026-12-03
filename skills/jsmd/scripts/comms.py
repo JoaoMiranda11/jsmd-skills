@@ -6,7 +6,9 @@ Circles, from most closed to most open: me, team, org, external. A fact may go t
 as the fact's or more closed. Places are classified in comms.places of the settings, first matching glob wins.
 
 Commands (all print JSON except guard, which prints hook output or nothing):
-  circle PLACE                      the circle of PLACE, or null when no rule in comms.places matches
+  circle PLACE                      the circle of PLACE, or null when no rule in comms.places matches; several
+                                    recipients in PLACE (split on , ; and line breaks outside quotes and <>)
+                                    give the most open circle, null when any is unclassified, and `parts`
   check --dest PLACE --fact CIRCLE  whether facts of these circles may go to PLACE (repeat --fact)
   sample                            whether this message falls in the 1-in-N review sample (comms.review_every)
   log --audience A --place P ...    append the outcome of one message to the decision log (never its text)
@@ -64,11 +66,51 @@ def comms_settings(config_file: Path | None) -> dict:
     return (data or {}).get("comms", {})
 
 
-def circle_of(place: str, settings: dict) -> dict:
+def split_places(entry: str) -> list[str]:
+    """The recipients in one string: split on `,`, `;`, and line breaks, except inside double quotes or `<…>`,
+    so `"Silva, Ana" <ana@example.test>` stays one recipient."""
+    parts, current, quoted, angled, escaped = [], "", False, False, False
+    for char in entry:
+        if escaped:
+            escaped = False
+        elif char == "\\" and quoted:
+            escaped = True
+        elif char == '"' and not angled:
+            quoted = not quoted
+        elif char == "<" and not quoted:
+            angled = True
+        elif char == ">" and not quoted:
+            angled = False
+        if char in ",;\r\n" and not quoted and not angled:
+            parts.append(current)
+            current = ""
+        else:
+            current += char
+    parts.append(current)
+    return [part.strip() for part in parts if part.strip()]
+
+
+def one_circle(place: str, settings: dict) -> dict:
+    """The first rule matching the recipient: for `Name <address>`, the address alone, since the display name is
+    free text that a channel glob such as `D*` could match."""
+    addresses = re.findall(r"<([^<>]+)>", place)  # the last one: a quoted name may hold `<…>`, a comment may follow
+    candidate = addresses[-1].strip() if addresses else place
     for rule in settings.get("places", []):
-        if fnmatchcase(place, rule["match"]):
+        if fnmatchcase(candidate, rule["match"]):
             return {"place": place, "circle": rule["circle"], "match": rule["match"]}
     return {"place": place, "circle": None, "match": None}
+
+
+def circle_of(place: str, settings: dict) -> dict:
+    """One recipient's circle; for several in one string, the most open one, and null when any is unclassified,
+    with each recipient's own result under `parts`."""
+    parts = split_places(place)
+    if len(parts) <= 1:
+        return one_circle(parts[0] if parts else place, settings)
+    found = [one_circle(part, settings) for part in parts]
+    circles = [entry["circle"] for entry in found]
+    circle = None if None in circles else max(circles, key=CIRCLES.index)
+    return {"place": place, "circle": circle, "match": None, "parts": found}
 
 
 def log_path(settings: dict, override: Path | None) -> Path:
@@ -164,7 +206,7 @@ def destinations(spec: dict, tool_input: dict) -> tuple[list[str], list[str], li
         value = tool_input.get(field)
         for entry in value if isinstance(value, list) else [] if value is None else [value]:
             if isinstance(entry, str):
-                places.extend(place for part in re.split(r"[,;\r\n]", entry) if (place := part.strip()))
+                places.extend(split_places(entry))
             elif field not in unreadable:
                 unreadable.append(field)
     hidden = [field for field in spec.get("hidden", []) if tool_input.get(field)]
@@ -183,8 +225,7 @@ def message_key(spec: dict, tool_input: dict) -> str:
     so a huge call costs what it cost before, and escaped to ASCII, so no character can fail to encode."""
     def recipients(value) -> list[str]:
         entries = value if isinstance(value, list) else [] if value is None else [value]
-        return sorted({place for entry in entries if isinstance(entry, str)
-                       for part in re.split(r"[,;\r\n]", entry) if (place := part.strip())})
+        return sorted({place for entry in entries if isinstance(entry, str) for place in split_places(entry)})
     routing = routing_fields(spec)
     to = {field: found for field in place_fields(spec) if (found := recipients(tool_input.get(field)))}
     route = {name: tool_input[name] for name in routing - set(place_fields(spec)) if tool_input.get(name)}
@@ -300,7 +341,7 @@ def guard(event: dict, settings: dict, now: datetime | None = None) -> tuple[str
         return None
     tool_input = event.get("tool_input") or {}
     places, unreadable, hidden = destinations(spec, tool_input)
-    circles = {p: circle_of(p, settings)["circle"] for p in places}
+    circles = {p: one_circle(p, settings)["circle"] for p in places}
     unknown = [p for p, c in circles.items() if c is None]
     if unknown:  # a deny outranks every ask below
         return "deny", (f"place {', '.join(map(repr, unknown))} is not classified in comms.places; classify it "
@@ -387,7 +428,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "check":
             dest = circle_of(args.dest, settings)
             if dest["circle"] is None:
-                raise Refused(f"place {args.dest!r} is not classified in comms.places; ask the user for its circle")
+                unknown = [part["place"] for part in dest.get("parts", [dest]) if part["circle"] is None]
+                raise Refused(f"place {', '.join(map(repr, unknown))} is not classified in comms.places; ask the user "
+                              "for its circle")
             limit = CIRCLES.index(dest["circle"])
             above = sorted({fact for fact in args.fact if CIRCLES.index(fact) < limit}, key=CIRCLES.index)
             result = {"dest": dest, "allowed": not above, "too_closed": above}

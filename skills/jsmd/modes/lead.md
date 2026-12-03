@@ -102,7 +102,7 @@ Offer to adopt each other session it shows: send it this lead's name and the Rep
 2. Run `modes/routine.md` `end`, with the ledger as the evidence for each session's result.
 3. Per session, propose: close it (`lead.close`; evidence linked), keep it, or close it after it writes a `handoff`
    to `lead/handoffs/<id>.md` (name the path). For each closed session whose branch is pushed, offer to remove its
-   worktree (`claude rm`, by default). Act on the user's choices, then delete the check-in.
+   worktree (`git worktree remove <path>`). Act on the user's choices, then delete the check-in.
 4. Add the day's line to the week file's progress. On the week's last working day, add a one-line week summary.
 
 ## Stop when
