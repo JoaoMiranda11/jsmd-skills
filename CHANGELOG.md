@@ -8,6 +8,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `go-on`: a `judging` attempt left by a background check or a resume now gets its reviewer from the loop; it
+  used to sit there, holding a slot, until the budget stopped the run. A merge conflict is left out of `merge`
+  until it is resolved, and the item's check runs on the resolution before `merged`, instead of the loop retrying
+  the merge and asking again. A worker lost at `resume` is released, not checked half-done. Workers never push:
+  with `push` or `pr` allowed, the manager pushes each run branch and opens its PR once the run finishes. A run
+  stopped by budget or breaker deletes its check-in until the user answers, so the report is not sent again every
+  check-in. A subagent worker is reached with `SendMessage`.
+- `implement` inside a `go-on` worker writes nothing to the backlog and runs `review` without a second agent or
+  an install; the worker brief counts as the `brief` a `standard` item needs.
 - `todo.py overview` keeps every `--due` when the option is repeated, as `overview` passes one per item; only the
   last one was kept, so the other items lost their due dates and a late one left the count.
 - `go-on` run branches are `go-on/<run>/run` and worker branches `go-on/<run>/<id>-<n>`: a run `cache-1` with an
