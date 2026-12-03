@@ -8,6 +8,21 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Added
 
+- `comms.guard.approved_within`, in minutes: the send guard asks about a draft or send whose text and destination were
+  not noted as approved within that time, so a message written outside the `comms` mode, or changed after you approved
+  it, no longer passes like one that went through it. The mode leaves the note with the new
+  `comms.py approved --tool <tool>`, run on the call's arguments right before it delivers. A note is a time and a
+  digest of the whole call, never the text or the recipients, in `comms-approved.jsonl` beside the log; each new
+  note drops the ones older than a day. Numbers are read as the hook receives them (`10.0` is `10`), recipients
+  in any field, hidden ones included, match in any order or spelling, and only space at the end of a text is
+  ignored. The guard reads the notes only from a regular file of the user that no one else can write, never
+  through a link at the file itself, a pipe, or a device, and its question names the file it read. Without the setting nothing is
+  asked and nothing is noted. An install
+  older than this release refuses a settings file that holds the key: update every install that reads the file
+  before setting it, and remove the key before going back to an older version.
+- `comms` writes out the `comms.py log` command with its flags in step 11, and the exact `approved` call in step
+  10, so a session no longer runs `--help` to find them.
+
 - `todo.py move <item> <section>` moves an item in `todo.md`, with its notes, to the end of the section or to
   `--top`, `--before <id>`, or `--after <id>`; `todo.py next <item> <text>` sets its `next:` field. Each edit
   holds a lock and replaces the file with one rename, so sessions that share a board through the script no longer

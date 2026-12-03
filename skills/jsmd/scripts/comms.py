@@ -13,27 +13,42 @@ Commands (all print JSON except guard, which prints hook output or nothing):
   sample                            whether this message falls in the 1-in-N review sample (comms.review_every)
   log --audience A --place P ...    append the outcome of one message to the decision log (never its text)
   stats [--since YYYY-MM-DD]        decisions, reasons, and reviewer misses from the log, for `comms retro`
+  approved --tool TOOL              note that the user approved the message in this call's arguments (JSON on
+                                    stdin, the same ones the tool will get), for the guard
   guard                             read a PreToolUse hook event on stdin and deny, ask, or stay silent
 
 The log is comms.log from the settings, else ${XDG_STATE_HOME:-~/.local/state}/jsmd/comms.jsonl.
+
+With comms.guard.approved_within (minutes) set, the guard also asks about a draft or send that no `approved`
+call noted within that time: a message written outside the comms mode, or changed after the user approved it.
+A note is a time and a digest of the whole call, never its text or who it goes to. Notes are in
+comms-approved.jsonl beside the log (in the default folder when comms.log is relative), readable by the user
+only; each new note drops the ones older than a day, and one older than the window is never honoured.
 """
 
 import argparse
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from fnmatch import fnmatchcase
+import contextlib
+import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import random
 import re
+import stat
 import sys
+import time
 
 CIRCLES = ["me", "team", "org", "external"]
 VERDICTS = ["skipped", "approved", "approved-with-notes", "blocked"]
 DECISIONS = ["approved", "edited", "refused"]
 OUTPUTS = ["draft", "sent", "none"]
+NOTES_TAIL = 65536  # bytes of the approvals file the guard reads: a day of notes is far smaller
+NOTES_KEPT = timedelta(days=1)
+LONGEST_WINDOW = 1440  # minutes; a larger approved_within is read as this
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 NUMBER = re.compile(r"\d(?:[ .-]?\d){10,}")
 
@@ -181,7 +196,216 @@ def content_warnings(text: str, circle: str, terms: list[str]) -> list[str]:
     return warnings
 
 
-def guard(event: dict, settings: dict) -> tuple[str, str] | None:
+def place_fields(spec: dict) -> list[str]:
+    return spec["place"] if isinstance(spec["place"], list) else [spec["place"]]
+
+
+def destinations(spec: dict, tool_input: dict) -> tuple[list[str], list[str], list[str]]:
+    """Where a call sends: the places it names, the destination fields that could not be read, and the `hidden`
+    fields it sets."""
+    places, unreadable = [], []
+    for field in place_fields(spec):
+        value = tool_input.get(field)
+        for entry in value if isinstance(value, list) else [] if value is None else [value]:
+            if isinstance(entry, str):
+                places.extend(split_places(entry))
+            elif field not in unreadable:
+                unreadable.append(field)
+    hidden = [field for field in spec.get("hidden", []) if tool_input.get(field)]
+    return places, unreadable, hidden
+
+
+def routing_fields(spec: dict) -> set[str]:
+    return {*place_fields(spec), *spec.get("hidden", []), spec.get("thread", "")}
+
+
+def as_javascript(value):
+    """The value as it reaches the hook. The harness hands the hook a call it serialised in JavaScript, where every
+    number is a double: `10.0` arrives as `10`, and an integer past 2**53 loses digits. `approved` reads the
+    session's own JSON, so both sides go through this before the digest."""
+    if isinstance(value, dict):
+        return {key: as_javascript(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [as_javascript(item) for item in value]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    if isinstance(value, int) and abs(value) <= 2 ** 53:
+        return value
+    try:
+        number = float(value)
+    except OverflowError:
+        return None  # JSON.stringify writes Infinity as null
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return int(number) if number.is_integer() and abs(number) <= 2 ** 53 else number
+
+
+def message_key(spec: dict, tool_input: dict) -> str:
+    """A digest of one call: who it goes to, field by field (hidden recipients too), its thread, and every other
+    argument as it is, text, numbers, and switches alike, lists in their order. The same call gives the same key
+    whatever the order of its fields, the order or spelling (list or `a, b`) of the recipients in a field, or
+    the space and line breaks at the end of a top-level string; any other difference gives another key.
+    Recipients are a set: a duplicate, `;` for `,`, or two addresses in one list item give the key of the same
+    recipients written out, as the guard classifies them the same way. Built with one `json.dumps`, so a huge
+    call costs what it cost before, and escaped to ASCII, so no character can fail to encode."""
+    def recipients(value):
+        entries = value if isinstance(value, list) else [] if value is None else [value]
+        if not all(isinstance(entry, str) for entry in entries):
+            return value  # not a list of addresses: kept as it is, so any change to it is another message
+        return sorted({place for entry in entries for place in split_places(entry)})
+    tool_input = as_javascript(tool_input)
+    routing = routing_fields(spec)
+    to = {field: found for field in place_fields(spec) if (found := recipients(tool_input.get(field)))}
+    hidden = {field: recipients(tool_input[field]) for field in spec.get("hidden", []) if tool_input.get(field)}
+    route = {name: tool_input[name] for name in routing - set(place_fields(spec)) - set(hidden)
+             if tool_input.get(name)}
+    rest = {name: value.rstrip(" \t\r\n") if isinstance(value, str) else value for name, value in tool_input.items()
+            if name not in routing and value is not None and value != ""}
+    whole = json.dumps({"to": to, "hidden": hidden, "route": route, "rest": rest}, ensure_ascii=True,
+                       sort_keys=True, default=str)
+    return hashlib.sha256(whole.encode("ascii")).hexdigest()
+
+
+def approvals_path(settings: dict) -> Path:
+    """comms-approved.jsonl beside the log. A relative comms.log would put it wherever the command happens to
+    run, and the guard, run from another folder, would read another file: then it goes to the default folder."""
+    path = log_path(settings, None)
+    if not path.is_absolute():
+        path = log_path({}, None)
+    return path.with_name("comms-approved.jsonl")
+
+
+def window_of(settings: dict) -> int | None:
+    """guard.approved_within in minutes, capped at a day; None when it is not set."""
+    minutes = settings.get("guard", {}).get("approved_within")
+    return min(minutes, LONGEST_WINDOW) if minutes else None
+
+
+SAFE_OPEN = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+
+
+def owned_file(fd: int) -> bool:
+    """A regular file of this user that no one else can write to. A pipe, a device, a link, or a file someone
+    else could have written holds no note the guard may trust."""
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        return False
+    if hasattr(os, "getuid") and (info.st_uid != os.getuid() or info.st_mode & 0o022):
+        return False
+    return True
+
+
+def read_notes(path: Path) -> list[tuple[datetime, str]]:
+    """The notes at the end of the approvals file. Only the last NOTES_TAIL bytes are read, and a line that
+    cannot be read (cut, not JSON, not UTF-8, absurdly nested) counts for nothing: a damaged or huge file can
+    only make the guard ask, never fail or run long. A file that is a link, a pipe, a device, or one the user
+    does not own alone holds no notes: it is never followed, waited on, or read. Links in the folders above it
+    are followed, as for any other path."""
+    try:
+        fd = os.open(path, os.O_RDONLY | SAFE_OPEN)
+    except OSError:
+        return []
+    try:
+        if not owned_file(fd):
+            return []
+        size = os.lseek(fd, 0, os.SEEK_END)
+        os.lseek(fd, max(size - NOTES_TAIL, 0), os.SEEK_SET)
+        chunks, left = [], NOTES_TAIL
+        while left > 0:
+            chunk = os.read(fd, left)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            left -= len(chunk)
+        tail = b"".join(chunks).decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    finally:
+        os.close(fd)
+    notes = []
+    for line in tail.split("\n"):
+        try:
+            record = json.loads(line)
+            stamp = datetime.fromisoformat(record["ts"])
+            notes.append((stamp if stamp.tzinfo else stamp.astimezone(), str(record["key"])))
+        except Exception:  # noqa: BLE001 - any unreadable line is skipped, RecursionError included
+            continue
+    return notes
+
+
+def is_approved(settings: dict, key: str, minutes: int, now: datetime) -> bool:
+    window = timedelta(minutes=minutes)
+    return any(noted == key and timedelta(0) <= now - stamp <= window
+               for stamp, noted in read_notes(approvals_path(settings)))
+
+
+def note_approval(settings: dict, key: str, now: datetime) -> Path:
+    """Append the note and drop the ones older than a day, in one replace of a file only the user can read."""
+    path = approvals_path(settings)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_fd = os.open(path.with_name(path.name + ".lock"), os.O_WRONLY | os.O_CREAT | SAFE_OPEN, 0o600)
+        if not stat.S_ISREG(os.fstat(lock_fd).st_mode):  # its content is never read: a regular file is enough
+            os.close(lock_fd)
+            raise OSError(f"{path.name}.lock is not a regular file")
+        with os.fdopen(lock_fd, "w") as lock:
+            with contextlib.suppress(ImportError):
+                import fcntl
+                for _ in range(50):  # five seconds, then refuse: never wait for ever on another holder
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        time.sleep(0.1)
+                else:
+                    raise OSError(f"{path.name}.lock is held by another process")
+            kept = [(stamp, noted) for stamp, noted in read_notes(path) if timedelta(0) <= now - stamp <= NOTES_KEPT]
+            kept.append((now, key))
+            draft = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+            try:
+                with contextlib.suppress(FileNotFoundError):
+                    draft.unlink()  # a draft left by a killed run, or a link put there: never written through
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                with open(os.open(draft, flags, 0o600), "w", encoding="utf-8") as out:
+                    for stamp, noted in kept:
+                        out.write(json.dumps({"ts": stamp.isoformat(timespec="seconds"), "key": noted}) + "\n")
+                os.replace(draft, path)
+            finally:
+                with contextlib.suppress(OSError):
+                    draft.unlink()
+    except OSError as error:
+        raise Refused(f"cannot note the approval in {path}: {error.strerror or error}") from None
+    return path
+
+
+def approve(settings: dict, tool: str, tool_input, now: datetime) -> dict:
+    """Note the call for the guard. Where there is nothing to note, say so with `noted: false` and exit 0, so
+    the comms mode can run this before every delivery: the setting is off, or the guard does not check the tool.
+    Refuse only a call the guard would check and this cannot stand for."""
+    minutes = window_of(settings)
+    if minutes is None:
+        with contextlib.suppress(OSError):  # the setting was turned off: its notes go with it
+            approvals_path(settings).unlink()
+        return {"noted": False, "why": "comms.guard.approved_within is not set: the guard asks for no approval"}
+    spec = settings.get("guard", {}).get("tools", {}).get(tool)
+    if not spec:
+        return {"noted": False, "why": f"tool {tool!r} is not under comms.guard.tools: the guard does not check "
+                                       "its calls. Use the tool's exact name, as the hook sees it"}
+    if not isinstance(tool_input, dict):
+        raise Refused("stdin must hold the call's arguments as one JSON object")
+    places, unreadable, hidden = destinations(spec, tool_input)
+    if unreadable:
+        raise Refused(f"expected a string or list of strings in field {unreadable[0]!r}")
+    if not places and not hidden:
+        raise Refused(f"no destination in field {spec['place']!r}")
+    unknown = [place for place in places if circle_of(place, settings)["circle"] is None]
+    if unknown:
+        raise Refused(f"place {', '.join(map(repr, unknown))} is not classified in comms.places")
+    path = note_approval(settings, message_key(spec, tool_input), now)
+    return {"noted": True, "places": places, "minutes": minutes, "file": str(path)}
+
+
+def guard(event: dict, settings: dict, now: datetime | None = None) -> tuple[str, str] | None:
     """Return (decision, reason) for a guarded tool, or None to leave the call to the normal permission flow."""
     tools = settings.get("guard", {}).get("tools", {})
     if not tools:
@@ -191,16 +415,7 @@ def guard(event: dict, settings: dict) -> tuple[str, str] | None:
     if not spec:
         return None
     tool_input = event.get("tool_input") or {}
-    fields = spec["place"] if isinstance(spec["place"], list) else [spec["place"]]
-    places, unreadable = [], []
-    for field in fields:
-        value = tool_input.get(field)
-        for entry in value if isinstance(value, list) else [] if value is None else [value]:
-            if isinstance(entry, str):
-                places.extend(split_places(entry))
-            elif field not in unreadable:
-                unreadable.append(field)
-    hidden = [field for field in spec.get("hidden", []) if tool_input.get(field)]
+    places, unreadable, hidden = destinations(spec, tool_input)
     circles = {p: one_circle(p, settings)["circle"] for p in places}
     unknown = [p for p, c in circles.items() if c is None]
     if unknown:  # a deny outranks every ask below
@@ -219,9 +434,15 @@ def guard(event: dict, settings: dict) -> tuple[str, str] | None:
         reasons.append(f"this sends now, in the user's name, to {place} ({circle})")
     elif circle == "external" and spec.get("thread") and not tool_input.get(spec["thread"]):
         reasons.append(f"draft at the root of external place {place}, not in a thread")
-    routing = {*fields, *spec.get("hidden", []), spec.get("thread", "")}
+    routing = routing_fields(spec)
     text = "\n".join(strings({k: v for k, v in tool_input.items() if k not in routing}))
     reasons += content_warnings(text, circle, settings.get("internal_terms", []))
+    minutes = window_of(settings)
+    if minutes and not is_approved(settings, message_key(spec, tool_input), minutes,
+                                   now or datetime.now().astimezone()):
+        reasons.append(f"no approval is noted for this text to {place} in the last {minutes} minutes: it may not "
+                       "have come through the comms mode, or it changed after the user approved it; run /jsmd "
+                       f"comms for it, or confirm it by hand (notes read from {approvals_path(settings)})")
     return ("ask", "; ".join(reasons)) if reasons else None
 
 
@@ -237,7 +458,7 @@ def command_guard(config_file: Path | None) -> int:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": decision,
             "permissionDecisionReason": f"jsmd comms guard: {reason}",
-        }}, ensure_ascii=False))
+        }}))
     return 0
 
 
@@ -265,9 +486,11 @@ def main(argv: list[str] | None = None) -> int:
     log.add_argument("--decision", required=True, choices=DECISIONS)
     log.add_argument("--reason", help="required when the decision is edited or refused")
     log.add_argument("--output", required=True, choices=OUTPUTS)
-    stat = commands.add_parser("stats", help="summarise the log for comms retro")
-    stat.add_argument("--log", type=Path, help="log file (default: comms.log, else the XDG state dir)")
-    stat.add_argument("--since", type=date.fromisoformat)
+    stats_cmd = commands.add_parser("stats", help="summarise the log for comms retro")
+    stats_cmd.add_argument("--log", type=Path, help="log file (default: comms.log, else the XDG state dir)")
+    stats_cmd.add_argument("--since", type=date.fromisoformat)
+    approved = commands.add_parser("approved", help="note that the user approved the message of a call")
+    approved.add_argument("--tool", required=True, help="the tool's exact name, as under comms.guard.tools")
     commands.add_parser("guard", help="PreToolUse hook: read the event on stdin")
     args = parser.parse_args(argv)
 
@@ -286,6 +509,12 @@ def main(argv: list[str] | None = None) -> int:
             limit = CIRCLES.index(dest["circle"])
             above = sorted({fact for fact in args.fact if CIRCLES.index(fact) < limit}, key=CIRCLES.index)
             result = {"dest": dest, "allowed": not above, "too_closed": above}
+        elif args.command == "approved":
+            try:
+                tool_input = json.loads(sys.stdin.read() or "null")
+            except json.JSONDecodeError as error:
+                raise Refused(f"stdin is not JSON ({error.msg}); pass the call's arguments as one object") from None
+            result = approve(settings, args.tool, tool_input, datetime.now().astimezone())
         elif args.command == "sample":
             every = settings.get("review_every", 5)
             result = {"review": every <= 1 or random.Random(args.seed).randrange(every) == 0, "every": every}

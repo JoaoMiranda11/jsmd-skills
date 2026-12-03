@@ -259,6 +259,299 @@ def test_guard_reads_nested_fields_named_like_the_destination(comms):
     assert decision == "ask" and "e-mail address" in reason
 
 
+# ---- guard.approved_within: a message needs the note the comms mode leaves when the user approves it
+
+NO_NOTE = "no approval is noted for this text"
+
+
+@pytest.fixture
+def strict(comms, tmp_path):
+    """The same settings with guard.approved_within on, a reply tool with hidden recipients, and the log (so the
+    approvals file beside it) in a throwaway folder."""
+    settings = json.loads(json.dumps(SETTINGS))
+    settings["comms"]["guard"]["approved_within"] = 30
+    settings["comms"]["guard"]["tools"]["mail_reply"] = {
+        "kind": "draft", "place": ["to", "cc"], "hidden": ["messageId"]}
+    settings["comms"]["log"] = str(tmp_path / "state" / "comms.jsonl")
+    comms.config.write_text(json.dumps(settings), encoding="utf-8")
+    comms.notes = tmp_path / "state" / "comms-approved.jsonl"
+    return comms
+
+
+def approved(comms, tool, **tool_input):
+    return comms("approved", "--tool", tool, stdin=json.dumps(tool_input))
+
+
+def notes(comms):
+    return [json.loads(line) for line in comms.notes.read_text(encoding="utf-8").splitlines()]
+
+
+def test_a_message_the_user_did_not_approve_is_asked_about(strict):
+    """A draft written outside the comms mode has no card, check, or review: with the setting on, it has no note."""
+    call = dict(channel_id="#team-payments", thread_ts="1.2", text="on it, back in an hour")
+    decision, reason = guard(strict, "chat_draft", **call)
+    assert decision == "ask" and f"{NO_NOTE} to #team-payments in the last 30 minutes" in reason
+    code, out, _ = approved(strict, "chat_draft", **call)
+    assert code == 0 and out == {"noted": True, "places": ["#team-payments"], "minutes": 30,
+                                 "file": str(strict.notes)}
+    assert guard(strict, "chat_draft", **call) == (None, "")
+
+
+@pytest.mark.parametrize("change", [
+    {"text": "on it, back in two hours"},      # another wording
+    {"channel_id": "#team-core"},              # another place
+    {"thread_ts": "9.9"},                      # another thread of the same place
+    {"text": "on it, back in an hour", "note": "p.s. also this"},  # a field that was not there
+])
+def test_the_note_covers_that_text_in_that_place_and_nothing_else(strict, change):
+    call = dict(channel_id="#team-payments", thread_ts="1.2", text="on it, back in an hour")
+    approved(strict, "chat_draft", **call)
+    decision, reason = guard(strict, "chat_draft", **{**call, **change})
+    assert decision == "ask" and NO_NOTE in reason
+
+
+def test_the_same_call_matches_whatever_its_field_order_or_trailing_space(strict):
+    approved(strict, "mail_draft", body="Hello Ana,\nthe release moves to next week.\n \n", to=["ana@client.example"],
+             subject="Release date")
+    assert guard(strict, "mail_draft", subject="Release date", to="ana@client.example",
+                 body="Hello Ana,\nthe release moves to next week.")[1].count(NO_NOTE) == 0
+    decision, reason = guard(strict, "mail_draft", subject="Release date", to="ana@client.example",
+                             body="Hello Ana,\nthe release moves to next  week.")
+    assert NO_NOTE in reason, "space inside the text is part of the text"
+    for changed in ("    Hello Ana,\nthe release moves to next week.",  # indented: Markdown shows a code block
+                    "Hello Ana,\nthe release moves to next week.\u3000"):  # a space that is not ASCII
+        assert NO_NOTE in guard(strict, "mail_draft", subject="Release date", to="ana@client.example",
+                                body=changed)[1], repr(changed)
+
+
+def test_every_recipient_and_a_hidden_one_are_part_of_the_message(strict):
+    call = dict(to=["ana@client.example", "bo@client.example"], body="hi")
+    approved(strict, "mail_draft", **call)
+    assert NO_NOTE not in guard(strict, "mail_draft", to="bo@client.example; ana@client.example", body="hi")[1]
+    assert NO_NOTE in guard(strict, "mail_draft", to="ana@client.example", body="hi")[1]
+    reply = dict(to=["#team-core"], messageId="m-1", body="thanks")
+    assert approved(strict, "mail_reply", **reply)[1]["noted"] is True
+    decision, reason = guard(strict, "mail_reply", **reply)
+    assert decision == "ask" and "'messageId'" in reason and NO_NOTE not in reason, "the hidden-field question stays"
+    assert NO_NOTE in guard(strict, "mail_reply", **{**reply, "messageId": "m-2"})[1]
+
+
+def test_a_send_keeps_its_own_question_with_or_without_the_note(strict):
+    call = dict(channel_id="D123", text="hi")
+    decision, reason = guard(strict, "chat_send", **call)
+    assert decision == "ask" and "this sends now" in reason and NO_NOTE in reason
+    approved(strict, "chat_send", **call)
+    decision, reason = guard(strict, "chat_send", **call)
+    assert decision == "ask" and "this sends now" in reason and NO_NOTE not in reason
+
+
+def test_only_a_note_inside_the_window_counts(strict):
+    from datetime import datetime, timedelta
+    call = dict(channel_id="#team-payments", thread_ts="1.2", text="ok")
+    approved(strict, "chat_draft", **call)
+    key, now = notes(strict)[0]["key"], datetime.now().astimezone()
+
+    def with_note(stamp):
+        strict.notes.write_text(json.dumps({"ts": stamp, "key": key}) + "\n", encoding="utf-8")
+        return guard(strict, "chat_draft", **call)[1]
+
+    from datetime import timezone
+    assert with_note((now - timedelta(minutes=29)).isoformat()) == ""
+    assert NO_NOTE in with_note((now - timedelta(minutes=31)).isoformat())
+    assert NO_NOTE in with_note((now + timedelta(minutes=5)).isoformat()), "a note from the future is no approval"
+    assert with_note((now - timedelta(minutes=5)).replace(tzinfo=None).isoformat()) == "", (
+        "a time with no zone is local time, and the guard stays silent, with no error of its own")
+    assert with_note((now - timedelta(minutes=5)).astimezone(timezone.utc).isoformat()) == ""
+
+
+def test_a_damaged_or_huge_notes_file_makes_the_guard_ask_with_its_reasons(strict):
+    import time
+    call = dict(channel_id="C-EXT1", thread_ts="1", text="orion-core card 4111 1111 1111 1111")
+    strict.notes.parent.mkdir(parents=True)
+    strict.notes.write_bytes(b"[" * 100000 + b"\n{\"ts\": 5}\nnot json\n\xff\xfe not text\n")
+    decision, reason = guard(strict, "chat_draft", **call)
+    assert decision == "ask" and "card checksum" in reason and "internal term" in reason and NO_NOTE in reason
+    assert "guard error" not in reason
+    with strict.notes.open("wb") as handle:
+        handle.write(b'{"ts": "2020-01-01T00:00:00+00:00", "key": "0"}\n' * 600000)  # about 28 MB
+    started = time.monotonic()
+    decision, reason = guard(strict, "chat_draft", **call)
+    assert decision == "ask" and NO_NOTE in reason and time.monotonic() - started < 3
+    assert approved(strict, "chat_draft", **call)[0] == 0
+    assert strict.notes.stat().st_size < 1000, "the next note drops what is older than a day"
+    assert NO_NOTE not in guard(strict, "chat_draft", **call)[1]
+
+
+def test_the_notes_hold_no_text_or_recipient_and_only_the_user_can_read_them(strict):
+    import os
+    import stat
+    approved(strict, "mail_draft", to="ana@client.example", body="the contract value is 12345")
+    raw = strict.notes.read_text(encoding="utf-8")
+    assert set(notes(strict)[0]) == {"ts", "key"} and "ana" not in raw and "12345" not in raw
+    if os.name == "posix":
+        assert stat.S_IMODE(strict.notes.stat().st_mode) == 0o600
+    beside = sorted(p.name for p in strict.notes.parent.iterdir())
+    assert beside == ["comms-approved.jsonl", "comms-approved.jsonl.lock"], "no draft is left"
+
+
+@pytest.mark.parametrize(("tool", "stdin", "reason"), [
+    ("chat_draft", '{"channel_id": "stranger", "text": "x"}', "is not classified in comms.places"),
+    ("chat_draft", '{"text": "x"}', "no destination in field"),
+    ("chat_draft", '{"channel_id": 7, "text": "x"}', "expected a string or list of strings"),
+    ("chat_draft", '["#team-core"]', "one JSON object"),
+    ("chat_draft", "not json", "stdin is not JSON"),
+])
+def test_approved_refuses_a_call_it_cannot_stand_for(strict, tool, stdin, reason):
+    code, out, err = strict("approved", "--tool", tool, stdin=stdin)
+    assert code == 1 and out is None and reason in err and not strict.notes.exists()
+
+
+def test_approved_says_so_when_it_cannot_write_and_check_is_untouched(strict):
+    import os
+    if os.name != "posix" or os.geteuid() == 0:
+        pytest.skip("needs a folder the user cannot write to")
+    strict.notes.parent.mkdir(parents=True)
+    os.chmod(strict.notes.parent, 0o555)
+    try:
+        code, out, err = approved(strict, "chat_draft", channel_id="#team-core", text="x")
+        check = strict("check", "--dest", "#team-core", "--fact", "team")
+    finally:
+        os.chmod(strict.notes.parent, 0o755)
+    assert code == 1 and err.startswith("refused: cannot note the approval") and "Traceback" not in err
+    assert check[0] == 0 and check[1]["allowed"] is True, "check writes nothing, so it still answers"
+
+
+def test_without_the_setting_nothing_is_asked_and_nothing_is_noted(comms, tmp_path):
+    settings = json.loads(json.dumps(SETTINGS))
+    settings["comms"]["log"] = str(tmp_path / "state" / "comms.jsonl")
+    comms.config.write_text(json.dumps(settings), encoding="utf-8")
+    code, out, _ = approved(comms, "chat_draft", channel_id="#team-payments", text="on it")
+    assert code == 0 and out["noted"] is False and "approved_within is not set" in out["why"]
+    assert comms("check", "--dest", "#team-payments", "--fact", "team")[1]["allowed"] is True
+    assert not (tmp_path / "state").exists()
+    assert guard(comms, "chat_draft", channel_id="#team-payments", thread_ts="1.2", text="on it") == (None, "")
+
+
+@pytest.mark.parametrize("value", [0, -5, "30", 1.5])
+def test_approved_within_takes_whole_minutes_from_one_up(comms, run_script, value):
+    settings = json.loads(json.dumps(SETTINGS))
+    settings["comms"]["guard"]["approved_within"] = value
+    comms.config.write_text(json.dumps(settings), encoding="utf-8")
+    result = run_script("config.py", "--file", comms.config, "check")
+    assert result.returncode == 1 and "/comms/guard/approved_within" in result.stderr
+
+
+def test_a_window_longer_than_a_day_is_read_as_a_day(strict):
+    settings = json.loads(strict.config.read_text(encoding="utf-8"))
+    settings["comms"]["guard"]["approved_within"] = 2000000000000
+    strict.config.write_text(json.dumps(settings), encoding="utf-8")
+    call = dict(channel_id="#team-payments", thread_ts="1.2", text="ok")
+    decision, reason = guard(strict, "chat_draft", **call)
+    assert decision == "ask" and "in the last 1440 minutes" in reason and "guard error" not in reason
+    assert approved(strict, "chat_draft", **call)[1]["minutes"] == 1440
+    assert guard(strict, "chat_draft", **call) == (None, "")
+
+
+# ---- second review: what the key must tell apart, and what `approved` must not turn into a failure
+
+@pytest.mark.parametrize(("noted", "called"), [
+    ({"text": "only here"}, {"text": "only here", "reply_broadcast": True}),                 # a switch
+    ({"text": "pay", "amount": 10}, {"text": "pay", "amount": 1000}),                         # a number
+    ({"blocks": [{"t": "Approved", "v": "PR 1"}, {"t": "Rejected", "v": "PR 2"}]},
+     {"blocks": [{"t": "Approved", "v": "PR 2"}, {"t": "Rejected", "v": "PR 1"}]}),           # values swapped
+    ({"blocks": ["first", "second"]}, {"blocks": ["second", "first"]}),                       # list order
+    ({"subject": "hello", "text": "x"}, {"subject": "x", "text": "hello"}),                   # which field
+    ({"a/b": "x"}, {"a": {"b": "x"}}),                                                        # shape
+])
+def test_any_difference_in_the_call_is_another_message(strict, noted, called):
+    place = dict(channel_id="#team-payments", thread_ts="1.2")
+    approved(strict, "chat_draft", **place, **noted)
+    assert guard(strict, "chat_draft", **place, **noted) == (None, "")
+    decision, reason = guard(strict, "chat_draft", **place, **called)
+    assert decision == "ask" and NO_NOTE in reason
+
+
+def test_which_field_a_recipient_is_in_is_part_of_the_message(strict):
+    settings = json.loads(strict.config.read_text(encoding="utf-8"))
+    settings["comms"]["guard"]["tools"]["mail_draft"]["place"] = ["to", "cc", "bcc"]
+    strict.config.write_text(json.dumps(settings), encoding="utf-8")
+    approved(strict, "mail_draft", to="ana@client.example", bcc="bo@client.example", body="b")
+    assert guard(strict, "mail_draft", to=["ana@client.example"], bcc=["bo@client.example"], body="b") == (None, "")
+    for moved in (dict(to="ana@client.example, bo@client.example"),
+                  dict(to="bo@client.example", bcc="ana@client.example"),
+                  dict(to="ana@client.example", cc="bo@client.example")):
+        assert NO_NOTE in guard(strict, "mail_draft", body="b", **moved)[1], moved
+
+
+def test_a_new_note_keeps_the_earlier_ones_of_the_day(strict):
+    from datetime import datetime, timedelta
+    settings = json.loads(strict.config.read_text(encoding="utf-8"))
+    settings["comms"]["guard"]["approved_within"] = 600
+    strict.config.write_text(json.dumps(settings), encoding="utf-8")
+    first, second = dict(channel_id="#team-core", text="one"), dict(channel_id="#team-core", text="two")
+    approved(strict, "chat_draft", **first)
+    key, now = notes(strict)[0]["key"], datetime.now().astimezone()
+    stamps = [now - timedelta(hours=3), now - timedelta(hours=30), now + timedelta(hours=1)]
+    lines = [json.dumps({"ts": stamp.isoformat(), "key": key}) + "\n" for stamp in stamps]
+    strict.notes.write_text("".join(lines), "utf-8")
+    approved(strict, "chat_draft", **second)
+    kept = notes(strict)
+    assert len(kept) == 2 and kept[0]["key"] == key, "three hours old stays; thirty hours old and the future go"
+    assert guard(strict, "chat_draft", **first) == (None, "") and guard(strict, "chat_draft", **second) == (None, "")
+
+
+def test_approvals_made_at_the_same_time_are_all_noted(strict):
+    import sys
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "scripts" / "comms.py"
+    running = [subprocess.Popen([sys.executable, str(script), "--config", str(strict.config), "approved", "--tool",
+                                 "chat_draft"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+               for _ in range(12)]
+    for number, process in enumerate(running):
+        process.communicate(json.dumps({"channel_id": "#team-core", "text": f"message {number}"}).encode(), timeout=30)
+    assert [process.returncode for process in running] == [0] * 12 and len(notes(strict)) == 12
+
+
+def test_approved_has_nothing_to_note_without_the_setting_or_for_a_tool_the_guard_does_not_check(strict, tmp_path):
+    """The comms mode runs it before every delivery, so neither case may look like a failure."""
+    code, out, err = approved(strict, "some_other_tool", channel_id="#team-core", text="x")
+    assert (code, err) == (0, "") and out["noted"] is False and "is not under comms.guard.tools" in out["why"]
+    approved(strict, "chat_draft", channel_id="#team-core", text="x")
+    assert strict.notes.exists()
+    bare = tmp_path / "bare.json"
+    bare.write_text(json.dumps({"version": 1, "comms": {"log": str(strict.notes.with_name("comms.jsonl"))}}), "utf-8")
+    code, out, err = strict("approved", "--tool", "chat_draft", stdin='{"channel_id": "anything"}', settings=bare)
+    assert (code, err) == (0, "") and out["noted"] is False and "approved_within is not set" in out["why"]
+    assert not strict.notes.exists(), "with the setting off, the notes go"
+
+
+def test_a_character_that_cannot_be_encoded_is_part_of_the_key_not_an_error(strict):
+    call = '{"channel_id": "D123", "text": "hi \\ud83d there"}'
+    code, out, err = strict("approved", "--tool", "chat_send", stdin=call)
+    assert code == 0 and out["noted"] is True and "Traceback" not in err
+    code, out, _ = strict("guard", stdin='{"tool_name": "chat_send", "tool_input": ' + call + "}")
+    reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "this sends now" in reason and NO_NOTE not in reason and "guard error" not in reason
+
+
+def test_a_relative_log_does_not_put_the_notes_in_the_current_folder(strict, script_command, tmp_path):
+    settings = json.loads(strict.config.read_text(encoding="utf-8"))
+    settings["comms"]["log"] = "state/comms.jsonl"
+    strict.config.write_text(json.dumps(settings), encoding="utf-8")
+    call = json.dumps({"channel_id": "#team-core", "thread_ts": "1", "text": "x"})
+    env = {**__import__("os").environ, "XDG_STATE_HOME": str(tmp_path / "xdg")}
+    for folder, command in (("one", ["approved", "--tool", "chat_draft"]), ("two", ["guard"])):
+        (tmp_path / folder).mkdir()
+        event = json.dumps({"tool_name": "chat_draft", "tool_input": json.loads(call)})
+        stdin = call if command[0] == "approved" else event
+        result = subprocess.run(script_command("comms.py", "--config", strict.config, *command), input=stdin, env=env,
+                                cwd=tmp_path / folder, capture_output=True, encoding="utf-8", timeout=10)
+        assert result.returncode == 0 and (command[0] == "approved" or result.stdout.strip() == ""), result.stdout
+    assert (tmp_path / "xdg" / "jsmd" / "comms-approved.jsonl").exists() and not (tmp_path / "one" / "state").exists()
+
+
+# ---- several recipients in one string (split as the guard splits them)
+
 def test_circle_and_check_take_the_most_open_of_several_recipients(comms):
     out = comms("circle", "#team-core, ana@client.example")[1]
     assert out["circle"] == "external" and [p["circle"] for p in out["parts"]] == ["team", "external"]
@@ -284,3 +577,92 @@ def test_a_display_name_never_decides_the_circle(comms):
                                 '"D <x>" <daniel@client.example>'])
 def test_the_last_address_decides_the_circle(comms, to):
     assert comms("circle", to)[1]["circle"] == "external"
+
+
+def test_the_key_splits_recipients_as_the_guard_does(strict):
+    """A comma inside a quoted display name is one recipient for the key too, so the same call written as a list
+    or as one string gives the same key; without the quotes the name splits, and the guard refuses the stray part."""
+    one = '"Silva, Ana" <ana@client.example>'
+    code, out, _ = approved(strict, "mail_draft", to=[one, "bo@client.example"], body="b")
+    assert code == 0 and out["places"] == [one, "bo@client.example"]
+    assert guard(strict, "mail_draft", to=f"bo@client.example; {one}", body="b") == (None, "")
+    decision, reason = guard(strict, "mail_draft", to="Silva, Ana <ana@client.example>, bo@client.example", body="b")
+    assert decision == "deny" and "'Silva'" in reason
+
+
+def test_numbers_match_as_the_hook_receives_them(strict):
+    """The hook gets the call through JavaScript, where 10.0 is 10 and an integer past 2**53 loses digits;
+    `approved` reads the session's JSON. Both sides give the same key, and a real change still asks."""
+    place = dict(channel_id="#team-payments", thread_ts="1.2", text="pay")
+    approved(strict, "chat_draft", **place, amount=10.0, ref=12345678901234567890)
+    assert guard(strict, "chat_draft", **place, amount=10, ref=12345678901234567000) == (None, "")
+    assert NO_NOTE in guard(strict, "chat_draft", **place, amount=10.5, ref=12345678901234567000)[1]
+    assert NO_NOTE in guard(strict, "chat_draft", **place, amount=10, ref=12345678901234569000)[1]
+
+
+def test_hidden_recipients_match_in_any_order_or_spelling_but_not_in_another_field(strict):
+    settings = json.loads(strict.config.read_text(encoding="utf-8"))
+    settings["comms"]["guard"]["tools"]["mail_draft"]["hidden"] = ["bcc"]
+    strict.config.write_text(json.dumps(settings), encoding="utf-8")
+    approved(strict, "mail_draft", to="ana@client.example", bcc=["bo@client.example", "cy@client.example"], body="b")
+    for spelling in (["cy@client.example", "bo@client.example"], "bo@client.example, cy@client.example"):
+        assert NO_NOTE not in guard(strict, "mail_draft", to="ana@client.example", bcc=spelling, body="b")[1]
+    assert NO_NOTE in guard(strict, "mail_draft", to="ana@client.example", bcc="bo@client.example", body="b")[1]
+    assert NO_NOTE in guard(strict, "mail_draft", to="ana@client.example, bo@client.example",
+                            bcc="cy@client.example", body="b")[1]
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "mkfifo"), reason="needs named pipes")
+def test_a_notes_path_that_is_no_file_of_the_user_holds_no_notes_and_never_hangs(strict, tmp_path):
+    """A pipe would block the guard on open, a link to a device would read for ever, and a file others can write
+    could hold forged notes. The guard asks with its other reasons in about no time; `approved` replaces the path
+    with a file of its own."""
+    import os
+    import time
+    call = dict(channel_id="C-EXT1", thread_ts="1", text="orion-core")
+    strict.notes.parent.mkdir(parents=True)
+    approved(strict, "chat_draft", **call)
+    good = strict.notes.read_bytes()
+    strict.notes.unlink()
+
+    def asks_fast():
+        started = time.monotonic()
+        decision, reason = guard(strict, "chat_draft", **call)
+        assert time.monotonic() - started < 5
+        assert decision == "ask" and NO_NOTE in reason and "internal term" in reason and "guard error" not in reason
+
+    os.mkfifo(strict.notes)
+    asks_fast()
+    code, out, _ = approved(strict, "chat_draft", **call)
+    assert code == 0 and out["noted"] is True and strict.notes.is_file()
+    assert NO_NOTE not in guard(strict, "chat_draft", **call)[1]
+    strict.notes.unlink()
+    os.symlink("/dev/zero", strict.notes)
+    asks_fast()
+    strict.notes.unlink()
+    real = tmp_path / "elsewhere.jsonl"
+    real.write_bytes(good)
+    os.chmod(real, 0o600)
+    os.symlink(real, strict.notes)
+    asks_fast()  # a link is never followed, even to good notes
+    strict.notes.unlink()
+    strict.notes.write_bytes(good)
+    os.chmod(strict.notes, 0o620)
+    asks_fast()  # a file someone else could write
+    os.chmod(strict.notes, 0o600)
+    assert NO_NOTE not in guard(strict, "chat_draft", **call)[1]
+
+
+def test_approved_gives_up_on_a_lock_another_process_holds(strict):
+    """It used to wait for ever; the guard, which takes no lock, never waited."""
+    import fcntl
+    import time
+    call = dict(channel_id="#team-payments", thread_ts="1.2", text="on it")
+    strict.notes.parent.mkdir(parents=True, exist_ok=True)
+    with open(strict.notes.with_name(strict.notes.name + ".lock"), "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        started = time.monotonic()
+        code, _, err = approved(strict, "chat_draft", **call)
+        assert code != 0 and "held by another process" in err and time.monotonic() - started < 15
+        assert guard(strict, "chat_draft", **call)[0] == "ask"
+    assert approved(strict, "chat_draft", **call)[1]["noted"] is True
