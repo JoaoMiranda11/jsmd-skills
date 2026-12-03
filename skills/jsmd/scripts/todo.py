@@ -39,11 +39,12 @@ Commands (all print JSON):
 Working days come from routine.calendar (workdays and a holidays file, one YYYY-MM-DD per line, '#' for
 comments). Nudge steps come from routine.nudge, working days since the wait began (default 2, 4, 6).
 
-An overview row needs the user (action: true) when any of these holds, each named in `why`: the item is in Now,
-active or idle (`your-turn`), blocked (`blocked`), waiting with a nudge step due (the step's name), active since
+An overview row needs the user (action: true) when any of these holds, each named in `why`: the item is active or
+idle in Now, or in Waiting with no wait running (`your-turn`), blocked (`blocked`), waiting with a nudge step due (the step's name), active since
 an earlier day (`still-open`: no stop closed it, usually because the day's end did not run), past its due date
 (`late`), or due within routine.overview.due_soon working days (`due-soon`, default 2). An idle item outside Now
-with none of these needs nothing yet. `status` marks an item active since an earlier day with `stale: true`.
+with none of these needs nothing yet. `status` marks an item active since an earlier day with `stale: true`; the
+day is read on the clock of the `start` event, as the working days of a wait are.
 """
 
 import argparse
@@ -195,8 +196,8 @@ def describe(item_id: str, item: dict, now: datetime, calendar: Calendar, steps:
     out = {"item": item_id, "state": item["state"]}
     if item["open_since"]:
         out["open_since"] = item["open_since"].isoformat()
-        if item["open_since"].astimezone(now.tzinfo).date() < now.date():
-            out["stale"] = True  # opened on an earlier day and never stopped: the day's end did not run
+        if now.astimezone(item["open_since"].tzinfo).date() > item["open_since"].date():
+            out["stale"] = True  # opened on an earlier day of its own clock, never stopped: the end did not run
     if item["state"] == "waiting":
         wait = item["wait"]
         days = calendar.between(wait["since"].date(), now.date())
@@ -684,7 +685,7 @@ def overview(path: Path, settings: dict, items: dict, now: datetime, calendar: C
             if "url" in entry:
                 row["url"] = entry["url"]
             why = []
-            if state["state"] in ("active", "idle") and section == "Now":
+            if state["state"] in ("active", "idle") and section in ("Now", "Waiting"):
                 why.append("your-turn")
             elif state["state"] == "blocked":
                 why.append("blocked")

@@ -198,6 +198,31 @@ def test_overview_asks_only_for_now_and_for_a_period_left_open(todo):
     assert todo("overview", at="2026-12-01T10:10:00")[1]["count"]["action"] == 1
 
 
+
+def test_an_item_back_under_waiting_without_a_wait_is_the_users_turn(todo):
+    """A `back` that could not move the line leaves it under Waiting with no wait running."""
+    todo.dir.mkdir(parents=True, exist_ok=True)
+    (todo.dir / "todo.md").write_text("## Now\n\n## Waiting\n- L-1 · next: a\n", encoding="utf-8")
+    todo("wait", "L-1", "--by", "qa", at="2026-11-30T09:00:00")
+    todo("back", "L-1", at="2026-12-01T09:00:00")
+    row = todo("overview", at="2026-12-01T10:00:00")[1]["rows"][0]
+    assert row["section"] == "waiting" and row["why"] == ["your-turn"]
+
+
+def test_stale_reads_the_day_on_the_clock_of_the_start(todo):
+    """A routine run in UTC, or a clock change, must not make an item started today look stale."""
+    todo.dir.mkdir(parents=True, exist_ok=True)
+    (todo.dir / "todo.md").write_text("## Now\n- L-1 · next: a\n- L-2 · next: b\n", encoding="utf-8")
+    todo("--now", "2026-11-30T20:00:00-03:00", "start", "L-1")
+    todo("--now", "2026-11-01T00:30:00-04:00", "start", "L-2")
+    rows = {r["item"]: r for r in todo("--now", "2026-12-01T01:00:00+00:00", "status", "L-1")[1]}
+    assert "stale" not in rows["L-1"], "still 30 November on the clock it was started on"
+    rows = {r["item"]: r for r in todo("--now", "2026-11-01T10:00:00-05:00", "status", "L-2")[1]}
+    assert "stale" not in rows["L-2"], "same local day across a clock change"
+    rows = {r["item"]: r for r in todo("--now", "2026-12-01T09:00:00-03:00", "status", "L-1")[1]}
+    assert rows["L-1"]["stale"] is True
+
+
 def test_overview_reads_sections_and_due_soon_from_settings(board, tmp_path):
     config = tmp_path / "config.json"
     settings = json.loads(config.read_text(encoding="utf-8"))
