@@ -6,6 +6,21 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Added
+
+- `todo.py move <item> <section>` moves an item's line in `todo.md`, to the end of the section or to `--top`,
+  `--before <id>`, or `--after <id>`; `todo.py next <item> <text>` sets its `next:` field. Each changes one line
+  under a lock and replaces the file in one step, so sessions that share a board no longer write over each other
+  with edits made by hand.
+
+### Changed
+
+- `todo.py wait` moves the item's line to Waiting and prints, under `board`, whether it did. The event is
+  recorded first: an item that is not on the board is reported with `moved: false`, not refused.
+- `todo.py status <item>` prints an item with no event as idle, and `todo.py stop` on an item with no open period
+  records nothing and says so. Both used to exit 1, which a session that was only asked for its state, or asked
+  to stop after a `wait`, showed as a failed command.
+
 ### Fixed
 
 - `go-on`: a `judging` attempt left by a background check or a resume now gets its reviewer from the loop; it

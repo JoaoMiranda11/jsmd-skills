@@ -4,19 +4,27 @@ is not measured here: metrics.py reads it from session transcripts. start and st
 
 Events are appended to <routine dir>/events.jsonl, one JSON object per line:
   {"ts": "2026-11-30T10:00:00-03:00", "item": "L-001", "event": "start", "by": "...", "note": "..."}
-The file is append-only: a mistake is corrected by a new event, never by editing a line. This script never
-edits todo.md; it only reads it for `limits` and `overview`.
+The file is append-only: a mistake is corrected by a new event, never by editing a line. In todo.md this script
+changes one line at a time and nothing else: `move` and `next`, and `wait`, which moves the item to Waiting. Each
+edit holds a lock and replaces the file in one step, so sessions that share a board do not lose each other's.
 
 Commands (all print JSON):
   start ITEM               open a work period; refuses if one is already open
-  stop [ITEM]              close the open period of ITEM, or of every item without ITEM
-  wait ITEM --by WHO       the ball is with someone else (closes an open period first)
+  stop [ITEM]              close the open period of ITEM, or of every item without ITEM; with none open it
+                           records nothing and says so
+  wait ITEM --by WHO       the ball is with someone else (closes an open period first); moves the item's line
+                           in todo.md to Waiting, and prints under `board` whether it did
   back ITEM                the ball is back with the user
   block ITEM --note WHY    blocked by something that is not a person (closes an open period first)
   unblock ITEM             no longer blocked
   nudge ITEM               the user sent a nudge to whoever the item waits on
   done ITEM                finished (closes an open period first)
-  status [ITEM]            state, and for waiting items the nudge step to propose
+  status [ITEM]            state, and for waiting items the nudge step to propose; an item with no event
+                           is idle
+  move ITEM SECTION [--top | --before ID | --after ID]
+                           move the item's line in todo.md to now, next, waiting, or later; at the end of the
+                           section unless a place is given
+  next ITEM TEXT           set the `next:` field of the item's line in todo.md
   workdays FROM [TO]       working days after FROM up to and including TO (default: today)
   limits [--p1 ID ...]     count todo.md against routine.limits; --p1 names tracker items that are P1
   overview [--due ID=DATE ...]
@@ -32,12 +40,19 @@ idle (`your-turn`), blocked (`blocked`), waiting with a nudge step due (the step
 """
 
 import argparse
+import contextlib
 from datetime import date, datetime, timedelta
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import sys
+
+try:
+    import fcntl
+except ImportError:  # no flock on this system: edits to todo.md are not serialised
+    fcntl = None
 
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 STEPS = ["nudge", "nudge-again", "escalate"]
@@ -149,8 +164,6 @@ def check(verb: str, item_id: str, item: dict | None) -> None:
     state = item["state"] if item else "idle"
     if verb == "start" and item and item["open_since"]:
         raise Refused(f"{item_id} already started at {item['open_since'].isoformat()}")
-    if verb == "stop" and not (item and item["open_since"]):
-        raise Refused(f"{item_id} has no open work period")
     if verb in ("back", "nudge") and state != "waiting":
         raise Refused(f"{item_id} is not waiting (state: {state})")
     if verb == "unblock" and state != "blocked":
@@ -185,6 +198,13 @@ def describe(item_id: str, item: dict, now: datetime, calendar: Calendar, steps:
     return out
 
 
+def state_of(item_id: str, items: dict, now: datetime, calendar: Calendar, steps: list[int]) -> dict:
+    """An item with no event yet is idle: it is on the board and nobody has recorded anything about it."""
+    if item_id not in items:
+        return {"item": item_id, "state": "idle"}
+    return describe(item_id, items[item_id], now, calendar, steps)
+
+
 def parse_todo(path: Path) -> dict[str, list[dict]]:
     """Return each section's items as {id, fields} from todo.md's ' · '-separated lines."""
     sections, current = {name: [] for name in SECTIONS}, None
@@ -201,6 +221,124 @@ def parse_todo(path: Path) -> dict[str, list[dict]]:
                 entry["url"] = link.group(2)
             sections[current].append(entry)
     return sections
+
+
+def line_id(line: str) -> str:
+    first = line[2:].split(" · ")[0].strip()
+    link = re.match(r"^\[([^\]]+)\]", first)
+    return link.group(1) if link else first
+
+
+def board(lines: list[str]) -> dict[str, dict]:
+    """Where each section sits in todo.md: its heading's index and the indexes of its item lines."""
+    found, current = {}, None
+    for index, line in enumerate(lines):
+        heading = re.match(r"^## (\w+)\s*$", line)
+        if heading:
+            current = heading.group(1) if heading.group(1) in SECTIONS else None
+            if current:
+                found[current] = {"heading": index, "items": []}
+        elif current and line.startswith("- "):
+            found[current]["items"].append(index)
+    return found
+
+
+def find_line(lines: list[str], item_id: str) -> int:
+    hits = [index for part in board(lines).values() for index in part["items"] if line_id(lines[index]) == item_id]
+    if not hits:
+        raise Refused(f"{item_id} is not listed in todo.md")
+    if len(hits) > 1:
+        raise Refused(f"{item_id} is listed {len(hits)} times in todo.md (lines "
+                      f"{', '.join(str(index + 1) for index in hits)}); fix that by hand first")
+    return hits[0]
+
+
+@contextlib.contextmanager
+def editing(path: Path):
+    """Read todo.md, let the caller change its lines, and write it back, all under one lock. The new text lands
+    with one rename, so a reader never sees half a file and two sessions never write over each other."""
+    if not path.is_file():
+        raise Refused(f"todo file not found: {path}")
+    with path.with_name(".todo.lock").open("a") as handle:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        before = path.read_text(encoding="utf-8")
+        lines = before.split("\n")
+        yield lines
+        after = "\n".join(lines)
+        if after != before:
+            draft = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+            draft.write_text(after, encoding="utf-8")
+            os.replace(draft, path)
+
+
+def section_named(name: str) -> str:
+    for section in SECTIONS:
+        if section.lower() == name.lower():
+            return section
+    raise Refused(f"{name!r} is not a section; use one of {', '.join(s.lower() for s in SECTIONS)}")
+
+
+def move(path: Path, item_id: str, section: str, top: bool = False, before: str | None = None,
+         after: str | None = None) -> dict:
+    """Move one item's line to a section of todo.md; every other line stays as it was."""
+    section = section_named(section)
+    with editing(path) as lines:
+        if section not in board(lines):
+            raise Refused(f"todo.md has no `## {section}` section")
+        source = find_line(lines, item_id)
+        came_from = next(name for name, part in board(lines).items() if source in part["items"])
+        anchor = before or after
+        if anchor == item_id:
+            raise Refused(f"{item_id} cannot be placed before or after itself")
+        line = lines.pop(source)
+        part = board(lines)[section]
+        if anchor:
+            spot = find_line(lines, anchor)
+            if spot not in part["items"]:
+                lines.insert(source, line)
+                raise Refused(f"{anchor} is not in {section.lower()}")
+            target = spot if before else spot + 1
+        elif top or not part["items"]:
+            target = part["items"][0] if part["items"] else part["heading"] + 1
+        else:
+            target = part["items"][-1] + 1
+        lines.insert(target, line)
+        order = [line_id(lines[index]) for index in board(lines)[section]["items"]]
+    return {"item": item_id, "from": came_from.lower(), "section": section.lower(),
+            "position": order.index(item_id) + 1, "moved": came_from != section or target != source}
+
+
+def set_next(path: Path, item_id: str, text: str) -> dict:
+    text = text.strip()
+    if not text or "\n" in text or "\r" in text:
+        raise Refused("next takes one line of text")
+    if " · " in text:
+        raise Refused("the text cannot hold ' · ': it separates the fields of the line")
+    with editing(path) as lines:
+        index = find_line(lines, item_id)
+        parts = lines[index].split(" · ")
+        was = None
+        for position, field in enumerate(parts):
+            if position and field.strip().startswith("next: "):
+                was, parts[position] = field.strip()[len("next: "):], f"next: {text}"
+                break
+        else:
+            origin = [position for position, field in enumerate(parts)
+                      if position and field.strip().startswith("from: ")]
+            parts.insert(origin[0] if origin else len(parts), f"next: {text}")
+        lines[index] = " · ".join(parts)
+    return {"item": item_id, "next": text, "was": was, "changed": was != text}
+
+
+def to_waiting(path: Path, item_id: str) -> dict:
+    """After a `wait` event: the line goes to Waiting. The event is already recorded, so a board that cannot
+    follow it is reported, never refused."""
+    try:
+        moved = move(path, item_id, "Waiting")
+    except Refused as error:
+        return {"moved": False, "why": str(error)}
+    return {"moved": moved["moved"], "section": moved["section"], "from": moved["from"]}
 
 
 def limits(path: Path, settings: dict, p1_ids: list[str]) -> dict:
@@ -307,6 +445,16 @@ def main(argv: list[str] | None = None) -> int:
     workdays.add_argument("end", type=date.fromisoformat, nargs="?")
     limit = commands.add_parser("limits", help="check todo.md against routine.limits")
     limit.add_argument("--p1", nargs="*", default=[], help="tracker ids that are P1")
+    mover = commands.add_parser("move", help="move an item's line in todo.md to a section")
+    mover.add_argument("item")
+    mover.add_argument("section", help="now, next, waiting, or later")
+    place = mover.add_mutually_exclusive_group()
+    place.add_argument("--top", action="store_true", help="first in the section (default: last)")
+    place.add_argument("--before", metavar="ID", help="right before this item of the section")
+    place.add_argument("--after", metavar="ID", help="right after this item of the section")
+    setter = commands.add_parser("next", help="set the next: field of an item's line in todo.md")
+    setter.add_argument("item")
+    setter.add_argument("text")
     view = commands.add_parser("overview", help="rows for the overview table, with what needs the user")
     view.add_argument("--due", nargs="*", action="extend", default=[], metavar="ID=DATE",
                       help="a tracker item's live due date, which wins over todo.md")
@@ -327,6 +475,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "limits":
             print(json.dumps(limits(root / "todo.md", settings, args.p1), indent=2, ensure_ascii=False))
             return 0
+        if args.command == "move":
+            print(json.dumps(move(root / "todo.md", args.item, args.section, args.top, args.before, args.after),
+                             indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "next":
+            print(json.dumps(set_next(root / "todo.md", args.item, args.text), indent=2, ensure_ascii=False))
+            return 0
         path = root / "events.jsonl"
         items = replay(read_events(path))
         steps = settings.get("nudge", [2, 4, 6])
@@ -342,10 +497,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command in VERBS:
             targets = [args.item] if args.item else [i for i, item in items.items() if item["open_since"]]
-            records = []
+            records, notes = [], {}
             for item_id in targets:
                 if not item_id or any(c.isspace() for c in item_id):
                     raise Refused(f"item id must be non-empty and have no spaces: {item_id!r}")
+                if args.command == "stop" and not (item_id in items and items[item_id]["open_since"]):
+                    notes[item_id] = {"note": "no open work period; nothing recorded"}
+                    continue
                 check(args.command, item_id, items.get(item_id))
                 record = {"ts": now.isoformat(timespec="seconds"), "item": item_id, "event": args.command}
                 for key in ("by", "note"):
@@ -354,15 +512,14 @@ def main(argv: list[str] | None = None) -> int:
                 records.append(record)
             append(path, records)
             items = replay(read_events(path))
-            print(json.dumps([describe(i, items[i], now, calendar, steps) for i in targets],
+            if args.command == "wait" and (root / "todo.md").is_file():
+                notes = {item_id: {"board": to_waiting(root / "todo.md", item_id)} for item_id in targets}
+            print(json.dumps([{**state_of(i, items, now, calendar, steps), **notes.get(i, {})} for i in targets],
                              indent=2, ensure_ascii=False))
             return 0
-        if args.item and args.item not in items:
-            raise Refused(f"no events for {args.item}")
         chosen = [args.item] if args.item else [
             i for i, item in items.items() if args.all or item["state"] != "done"]
-        print(json.dumps([describe(i, items[i], now, calendar, steps) for i in chosen],
-                         indent=2, ensure_ascii=False))
+        print(json.dumps([state_of(i, items, now, calendar, steps) for i in chosen], indent=2, ensure_ascii=False))
         return 0
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)

@@ -179,12 +179,12 @@ def test_overview_flags_what_needs_the_user_and_puts_it_first(board):
 def test_overview_reads_sections_and_due_soon_from_settings(board, tmp_path):
     config = tmp_path / "config.json"
     settings = json.loads(config.read_text(encoding="utf-8"))
-    settings["routine"]["overview"] = {"sections": ["next", "later"], "due_soon": 7}
+    settings["routine"]["overview"] = {"sections": ["waiting", "later"], "due_soon": 7}
     config.write_text(json.dumps(settings), encoding="utf-8")
     code, out, _ = board("overview", at="2026-12-01T10:00:00")
     assert code == 0
     rows = {row["item"]: row for row in out["rows"]}
-    assert set(rows) == {"L-002", "L-003", "L-005"}
+    assert set(rows) == {"L-002", "L-003", "L-004", "L-005"}, "the two waits moved their lines to Waiting"
     assert rows["L-002"]["why"] == ["due-soon"]
 
 
@@ -207,3 +207,124 @@ def test_overview_keeps_every_repeated_due(board):
     rows = {row["item"]: row for row in out["rows"]}
     assert rows["ABC-1"]["due"] == "2026-12-03"
     assert rows["L-002"]["due"] == "2026-11-28" and "late" in rows["L-002"]["why"]
+
+def section_ids(todo, name):
+    text = (todo.dir / "todo.md").read_text(encoding="utf-8")
+    body = text.split(f"## {name}\n", 1)[1].split("\n## ", 1)[0]
+    return [line[2:].split(" · ")[0].strip("[]").split("](")[0] for line in body.splitlines() if line.startswith("- ")]
+
+
+@pytest.fixture
+def plain(todo):
+    """The board with no event recorded, so every line is where BOARD puts it."""
+    todo.dir.mkdir(parents=True, exist_ok=True)
+    (todo.dir / "todo.md").write_text(BOARD, encoding="utf-8")
+    return todo
+
+
+def test_move_puts_one_line_in_a_section_and_leaves_the_rest_alone(plain):
+    code, out, _ = plain("move", "L-003", "now")
+    assert code == 0 and out == {"item": "L-003", "from": "next", "section": "now", "position": 3, "moved": True}
+    assert section_ids(plain, "Now") == ["ABC-1", "L-001", "L-003"] and section_ids(plain, "Next") == ["L-002"]
+    assert plain("move", "L-005", "Now", "--top")[1]["position"] == 1
+    assert plain("move", "L-002", "now", "--before", "L-001")[1]["position"] == 3
+    assert plain("move", "L-004", "now", "--after", "ABC-1")[1]["position"] == 3
+    assert section_ids(plain, "Now") == ["L-005", "ABC-1", "L-004", "L-002", "L-001", "L-003"]
+    assert section_ids(plain, "Next") == [] == section_ids(plain, "Later")
+    assert plain("move", "L-003", "later")[1]["position"] == 1, "an empty section takes the line under its heading"
+    after = (plain.dir / "todo.md").read_text(encoding="utf-8")
+    assert sorted(after.splitlines()) == sorted(BOARD.splitlines()), "no line was changed, added, or lost"
+    assert plain("move", "L-003", "later")[1]["moved"] is False
+
+
+@pytest.mark.parametrize(("args", "reason"), [
+    (("move", "L-404", "now"), "L-404 is not listed in todo.md"),
+    (("move", "L-001", "soon"), "'soon' is not a section"),
+    (("move", "L-001", "next", "--before", "L-004"), "L-004 is not in next"),
+    (("move", "L-001", "now", "--after", "L-001"), "cannot be placed before or after itself"),
+    (("next", "L-404", "x"), "L-404 is not listed in todo.md"),
+    (("next", "L-001", "a · b"), "cannot hold ' · '"),
+    (("next", "L-001", "  "), "next takes one line of text"),
+])
+def test_board_edits_refuse_what_they_cannot_place(plain, args, reason):
+    code, _, err = plain(*args)
+    assert code == 1 and reason in err
+    assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD, "a refusal writes nothing"
+
+
+def test_move_refuses_an_item_listed_twice(plain):
+    with (plain.dir / "todo.md").open("a", encoding="utf-8") as handle:
+        handle.write("- L-001 · name: again · from: personal\n")
+    code, _, err = plain("move", "L-001", "next")
+    assert code == 1 and "L-001 is listed 2 times in todo.md (lines 5, 16)" in err
+
+
+def test_next_sets_the_field_and_adds_it_before_the_origin_when_missing(plain):
+    code, out, _ = plain("next", "ABC-1", "ask for the second review")
+    assert code == 0 and out == {"item": "ABC-1", "next": "ask for the second review", "was": "open the PR",
+                                 "changed": True}
+    lines = (plain.dir / "todo.md").read_text(encoding="utf-8").splitlines()
+    assert lines[3] == "- [ABC-1](https://tracker.example/ABC-1) · next: ask for the second review · from: team"
+    with (plain.dir / "todo.md").open("a", encoding="utf-8") as handle:
+        handle.write("- L-009 · name: no next yet · from: team · cx: S\n- L-010 · name: bare\n")
+    assert plain("next", "L-009", "start")[1]["was"] is None
+    assert plain("next", "L-010", "start")[0] == 0
+    text = (plain.dir / "todo.md").read_text(encoding="utf-8")
+    assert "- L-009 · name: no next yet · next: start · from: team · cx: S\n" in text
+    assert "- L-010 · name: bare · next: start\n" in text
+
+
+def test_wait_moves_the_line_to_waiting_and_says_so(plain):
+    code, out, _ = plain("wait", "ABC-1", "--by", "reviewer", at="2026-11-30T09:00:00")
+    assert code == 0 and out[0]["state"] == "waiting"
+    assert out[0]["board"] == {"moved": True, "section": "waiting", "from": "now"}
+    assert section_ids(plain, "Now") == ["L-001"] and section_ids(plain, "Waiting") == ["L-004", "ABC-1"]
+
+
+def test_wait_for_an_item_off_the_board_is_recorded_and_reported(plain):
+    code, out, _ = plain("wait", "L-404", "--by", "qa", at="2026-11-30T09:00:00")
+    assert code == 0 and out[0]["state"] == "waiting", "the event is the record; the board only follows it"
+    assert out[0]["board"] == {"moved": False, "why": "L-404 is not listed in todo.md"}
+    assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD
+
+
+def test_wait_without_a_board_still_records(todo):
+    code, out, _ = todo("wait", "L-001", "--by", "qa", at="2026-11-30T09:00:00")
+    assert code == 0 and "board" not in out[0]
+
+
+def test_status_and_stop_take_an_item_nothing_was_recorded_for(todo):
+    """A session that never ran `start` is asked to stop, or asked for its state: neither is an error."""
+    assert todo("status", "L-777") == (0, [{"item": "L-777", "state": "idle"}], "")
+    code, out, _ = todo("stop", "L-777", at="2026-11-30T09:00:00")
+    assert code == 0 and out == [{"item": "L-777", "state": "idle", "note": "no open work period; nothing recorded"}]
+    assert not (todo.dir / "events.jsonl").exists() or (todo.dir / "events.jsonl").read_text() == ""
+    todo("start", "L-001", at="2026-11-30T09:00:00")
+    todo("wait", "L-001", "--by", "qa", at="2026-11-30T09:10:00")
+    code, out, _ = todo("stop", "L-001", at="2026-11-30T09:20:00")
+    assert code == 0 and out[0]["state"] == "waiting" and "nothing recorded" in out[0]["note"]
+    events = [json.loads(line)["event"] for line in (todo.dir / "events.jsonl").read_text().splitlines()]
+    assert events == ["start", "wait"], "a stop after a wait adds no event"
+
+
+def test_edits_made_at_the_same_time_all_land(plain, run_script, tmp_path):
+    """Sessions that share one board each change their own line; none may write over another's."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "scripts" / "todo.py"
+    listed = ["ABC-1", "L-001", "L-002", "L-003", "L-005"]
+    jobs = [("next", item, f"step {n} for {item}") for n, item in enumerate(listed)]
+    jobs += [("move", "L-004", "now"), ("move", "L-005", "next")]
+    for _ in range(8):
+        (plain.dir / "todo.md").write_text(BOARD, encoding="utf-8")
+        running = [subprocess.Popen([sys.executable, str(script), "--config", str(tmp_path / "config.json"), *job],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE) for job in jobs]
+        assert [process.wait(timeout=20) for process in running] == [0] * len(jobs)
+        for process in running:
+            process.stdout.close()
+            process.stderr.close()
+        text = (plain.dir / "todo.md").read_text(encoding="utf-8")
+        assert all(f"next: step {n} for {item}" in text for n, (_, item, _) in enumerate(jobs[:5]))
+        assert "L-004" in section_ids(plain, "Now") and "L-005" in section_ids(plain, "Next")
+        assert len([line for line in text.splitlines() if line.startswith("- ")]) == 6

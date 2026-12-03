@@ -9,6 +9,9 @@ trackers. Run as `/jsmd todo [verb] [args]`; `/jsmd routine todo ...` is the sam
    first.
 2. Both files sit in the routine directory. `todo.md` follows `templates/todo.md`. `events.jsonl` is written only
    by `scripts/todo.py`.
+   - Change `todo.md` through `todo.py move` and `todo.py next`: each changes one line under a lock, so sessions
+     that share the board keep each other's edits. Edit the file yourself only for what they do not cover: a new
+     item, a removed one, a field other than `next`.
 3. Take every age, working-day count, nudge step, and limit from `todo.py` output, and time worked from
    `scripts/metrics.py`. Never compute one yourself. `start` and `stop` only mark which item is active.
 4. Map the user's words in any language to a verb by meaning, never by a fixed word list: "kicking off" →
@@ -30,10 +33,12 @@ means the item is already active, not that the call failed.
 
 | Verb | Runs | Then |
 |---|---|---|
-| `start <item>` | `todo.py start` | Move the item to Now if it is elsewhere; check limits |
+| `start <item>` | `todo.py start` | `todo.py move <item> now` if it is elsewhere; check limits |
 | `stop [item]` | `todo.py stop`, every active item without an item | Nothing else: time comes from `metrics` |
-| `wait <item> <who>` | `todo.py wait --by` | Move it to Waiting |
-| `back <item>` | `todo.py back` | Move it back to Now or Next; ask which |
+| `wait <item> <who>` | `todo.py wait --by` | Nothing else: it moves the line to Waiting. Relay a `board` with `moved: false` and its reason |
+| `back <item>` | `todo.py back` | Ask whether it goes back to Now or Next, then `todo.py move` |
+| `move <item> <section>` | `todo.py move`, with `--top`, `--before <id>`, or `--after <id>` for a place | Check limits when the section is Now |
+| `next <item> <text>` | `todo.py next` | Nothing else |
 | `block <item> <why>` | `todo.py block --note` | Leave it in place, marked blocked in the table |
 | `unblock <item>` | `todo.py unblock` | Nothing else |
 | `nudge <item>` | `todo.py nudge`, only after the user says the nudge went out | Nothing else |
@@ -73,7 +78,8 @@ The verb's event is written and `todo.md` matches it, or the user has seen the t
 
 ## Pitfalls
 
-- An item missing from `events.jsonl` is idle, not an error. `status <item>` refuses it.
+- An item missing from `events.jsonl` is idle, not an error: `status <item>` prints it as idle, and `stop` on an
+  item with no open period records nothing and says so.
 - The script records what happened; it does not send anything. Record `nudge` only after the message went out.
 - A wrong event is fixed by a new event, such as `back` after a mistaken `wait`. Never edit `events.jsonl`.
 
