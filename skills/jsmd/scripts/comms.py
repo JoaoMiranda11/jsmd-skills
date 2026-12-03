@@ -31,6 +31,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from fnmatch import fnmatchcase
 import contextlib
+import errno
 import hashlib
 import importlib.util
 import json
@@ -48,6 +49,8 @@ DECISIONS = ["approved", "edited", "refused"]
 OUTPUTS = ["draft", "sent", "none"]
 NOTES_TAIL = 65536  # bytes of the approvals file the guard reads: a day of notes is far smaller
 NOTES_KEPT = timedelta(days=1)
+NOTES_AHEAD = timedelta(minutes=5)  # how far ahead a note written while `approved` waited for the lock can be
+LOCK_UNSUPPORTED = {errno.ENOSYS, errno.EOPNOTSUPP, errno.EINVAL}  # flock is missing here, not failing now
 LONGEST_WINDOW = 1440  # minutes; a larger approved_within is read as this
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 NUMBER = re.compile(r"\d(?:[ .-]?\d){10,}")
@@ -240,9 +243,9 @@ def as_javascript(value):
     return int(number) if number.is_integer() and abs(number) <= 2 ** 53 else number
 
 
-def message_key(spec: dict, tool_input: dict) -> str:
-    """A digest of one call: who it goes to, field by field (hidden recipients too), its thread, and every other
-    argument as it is, text, numbers, and switches alike, lists in their order. The same call gives the same key
+def message_key(tool: str, spec: dict, tool_input: dict) -> str:
+    """A digest of one call: the tool, who it goes to, field by field (hidden recipients too), its thread, and every
+    other argument as it is, text, numbers, and switches alike, lists in their order. The same call gives the same key
     whatever the order of its fields, the order or spelling (list or `a, b`) of the recipients in a field, or
     the space and line breaks at the end of a top-level string; any other difference gives another key.
     Recipients are a set: a duplicate, `;` for `,`, or two addresses in one list item give the key of the same
@@ -261,7 +264,7 @@ def message_key(spec: dict, tool_input: dict) -> str:
              if tool_input.get(name)}
     rest = {name: value.rstrip(" \t\r\n") if isinstance(value, str) else value for name, value in tool_input.items()
             if name not in routing and value is not None and value != ""}
-    whole = json.dumps({"to": to, "hidden": hidden, "route": route, "rest": rest}, ensure_ascii=True,
+    whole = json.dumps({"tool": tool, "to": to, "hidden": hidden, "route": route, "rest": rest}, ensure_ascii=True,
                        sort_keys=True, default=str)
     return hashlib.sha256(whole.encode("ascii")).hexdigest()
 
@@ -357,10 +360,16 @@ def note_approval(settings: dict, key: str, now: datetime) -> Path:
                         break
                     except BlockingIOError:
                         time.sleep(0.1)
+                    except OSError as error:
+                        if error.errno not in LOCK_UNSUPPORTED:
+                            raise
+                        break  # this filesystem has no flock: write unlocked, as without fcntl
                 else:
                     raise OSError(f"{path.name}.lock is held by another process")
-            kept = [(stamp, noted) for stamp, noted in read_notes(path) if timedelta(0) <= now - stamp <= NOTES_KEPT]
-            kept.append((now, key))
+            # a note a little ahead of `now` was written by another `approved` while this one waited: the guard
+            # ignores it until its time; one further ahead came from a clock that jumped, and goes
+            kept = [(stamp, noted) for stamp, noted in read_notes(path) if -NOTES_AHEAD <= now - stamp <= NOTES_KEPT]
+            kept.append((now.replace(microsecond=0), key))
             draft = path.with_name(f".{path.name}.{os.getpid()}.tmp")
             try:
                 with contextlib.suppress(FileNotFoundError):
@@ -368,7 +377,7 @@ def note_approval(settings: dict, key: str, now: datetime) -> Path:
                 flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
                 with open(os.open(draft, flags, 0o600), "w", encoding="utf-8") as out:
                     for stamp, noted in kept:
-                        out.write(json.dumps({"ts": stamp.isoformat(timespec="seconds"), "key": noted}) + "\n")
+                        out.write(json.dumps({"ts": stamp.isoformat(), "key": noted}) + "\n")
                 os.replace(draft, path)
             finally:
                 with contextlib.suppress(OSError):
@@ -401,7 +410,7 @@ def approve(settings: dict, tool: str, tool_input, now: datetime) -> dict:
     unknown = [place for place in places if circle_of(place, settings)["circle"] is None]
     if unknown:
         raise Refused(f"place {', '.join(map(repr, unknown))} is not classified in comms.places")
-    path = note_approval(settings, message_key(spec, tool_input), now)
+    path = note_approval(settings, message_key(tool, spec, tool_input), now)
     return {"noted": True, "places": places, "minutes": minutes, "file": str(path)}
 
 
@@ -438,7 +447,7 @@ def guard(event: dict, settings: dict, now: datetime | None = None) -> tuple[str
     text = "\n".join(strings({k: v for k, v in tool_input.items() if k not in routing}))
     reasons += content_warnings(text, circle, settings.get("internal_terms", []))
     minutes = window_of(settings)
-    if minutes and not is_approved(settings, message_key(spec, tool_input), minutes,
+    if minutes and not is_approved(settings, message_key(event.get("tool_name", ""), spec, tool_input), minutes,
                                    now or datetime.now().astimezone()):
         reasons.append(f"no approval is noted for this text to {place} in the last {minutes} minutes: it may not "
                        "have come through the comms mode, or it changed after the user approved it; run /jsmd "

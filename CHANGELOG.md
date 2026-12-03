@@ -6,22 +6,14 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
-### Added
+## 0.4.0 (2026-12-03)
 
-- `comms.guard.approved_within`, in minutes: the send guard asks about a draft or send whose text and destination were
-  not noted as approved within that time, so a message written outside the `comms` mode, or changed after you approved
-  it, no longer passes like one that went through it. The mode leaves the note with the new
-  `comms.py approved --tool <tool>`, run on the call's arguments right before it delivers. A note is a time and a
-  digest of the whole call, never the text or the recipients, in `comms-approved.jsonl` beside the log; each new
-  note drops the ones older than a day. Numbers are read as the hook receives them (`10.0` is `10`), recipients
-  in any field, hidden ones included, match in any order or spelling, and only space at the end of a text is
-  ignored. The guard reads the notes only from a regular file of the user that no one else can write, never
-  through a link at the file itself, a pipe, or a device, and its question names the file it read. Without the setting nothing is
-  asked and nothing is noted. An install
-  older than this release refuses a settings file that holds the key: update every install that reads the file
-  before setting it, and remove the key before going back to an older version.
-- `comms` writes out the `comms.py log` command with its flags in step 11, and the exact `approved` call in step
-  10, so a session no longer runs `--help` to find them.
+Board edits through `todo.py`, an opt-in approval check in the send guard, and script fixes from daily use.
+`todo.py` now moves items in `todo.md` itself, under a lock, so sessions sharing one board keep each other's
+edits, and `done` files the item in the day file. With `comms.guard.approved_within` set, the send guard asks
+about a message the `comms` mode did not approve. Still 35 modes.
+
+### Added
 
 - `todo.py move <item> <section>` moves an item in `todo.md`, with its notes, to the end of the section or to
   `--top`, `--before <id>`, or `--after <id>`; `todo.py next <item> <text>` sets its `next:` field. Each edit
@@ -29,40 +21,59 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   write over each other. It keeps every line's own ending, a missing final newline, the file's permissions, and a
   board that is a symbolic link; it refuses a board that is read-only, not UTF-8, or hard-linked, and a lock held
   for more than five seconds.
+- `comms.guard.approved_within`, in minutes: the send guard asks about a draft or send whose text and destination
+  were not noted as approved within that time, so a message written outside the `comms` mode, or changed after
+  you approved it, no longer passes like one that went through it. The mode leaves the note with the new
+  `comms.py approved --tool <tool>`, run on the call's arguments right before it delivers. A note is a time and a
+  digest of the whole call, the tool included, never the text or the recipients, in `comms-approved.jsonl` beside
+  the log; each new note drops the ones older than a day. Numbers are read as the hook receives them (`10.0` is
+  `10`), recipients in any field, hidden ones included, match in any order or spelling, and only space at the end
+  of a text is ignored. The guard reads the notes only from a regular file of the user that no one else can
+  write, never through a link at the file itself, a pipe, or a device, and its question names the file it read.
+  Without the setting, the guard asks for no approval and nothing is noted; its other questions stay. An
+  install older than this release refuses a settings file that holds the key: update every install that reads
+  the file before setting it, and remove the key before going back to an older version.
+- `comms` writes out the `comms.py log` command with its flags in step 11, and the exact `approved` call in step
+  10, so a session no longer runs `--help` to find them.
 
 ### Changed
 
-- `todo.py overview` asks for the user only where there is something to do: `your-turn` is now for items in Now,
-  and an item still active from an earlier day gets `still-open`. `status` marks it `stale: true`, and `routine
-  start` offers to stop it. On a real board of 23 items, 22 needed the user, every idle item in Next among them,
-  and eight items were active from earlier days because no end of day had stopped them.
-- `todo.py wait` moves the item to Waiting, and `todo.py back` returns it to the end of the section the wait took it
-  from. Both print, under `board`, whether the line moved, or why not. The event is recorded first: a board that
-  cannot follow it is reported with `moved: false`, never as a failed command.
+- `todo.py wait` moves the item to Waiting, and `todo.py back` returns it to the end of the section the wait took
+  it from. Both print, under `board`, whether the line moved, or why not. The event is recorded first: a board
+  that cannot follow it is reported with `moved: false`, never as a failed command. The line moves only while the
+  item is still in the state its event left, so a `back` recorded while a `wait` waited for the lock does not
+  leave the line under Waiting.
 - `todo.py done` moves the item, with its notes, from `todo.md` to the `## Done` section of the day file
   (`days/YYYY-MM-DD.md`), creating the file or the section when missing, under the same lock and with the same
   guarantees. Sessions used to move the line with a script of their own, outside the lock. Like `wait`, it
   records first and reports a board that cannot follow; run again on a done item still in `todo.md`, it moves the
   line and records nothing, into the day file of the day it was done; an item whose lines are all already in that
-  day's Done is not added twice, and one with other notes is added again. `templates/day.md` has the
-  `## Done` section, `routine start` drops an accepted item with `done`, and `routine end` reads that section.
-- `todo.py start` of an item that is already active records nothing, says so in `note`, and exits 0. It used to be
-  refused with exit 1, so a session opened with a `start` for an item still active from the day before showed
+  day's Done is not added twice, and one with other notes is added again. The day file is read again right before
+  its rename, so an edit made there meanwhile, such as `routine end` writing its section, is kept; when both files
+  change by hand during one `done`, it stops, leaves the item on the board, and says so. `templates/day.md` has
+  the `## Done` section, `routine start` drops an accepted item with `done`, `routine end` reads that section, and
+  `metrics` reads an item's `from` there too, so its hours keep their group once it leaves `todo.md`.
+- `todo.py overview` asks for the user only where there is something to do: `your-turn` is now for items in Now,
+  or under Waiting with no wait running, and an item still active from an earlier day gets `still-open`. `status`
+  marks it `stale: true`, and `routine start` offers to stop it, one item per call. The day is earlier both on the
+  clock of the `start` event and in the machine's time zone, so neither a routine run in UTC nor the end of
+  summer time makes an item started today stale. On a real board of 23 items, 22 needed the user, every idle item
+  in Next among them, and eight items were active from earlier days because no end of day had stopped them.
+- `todo.py start` of an item that is already active records nothing, says so in `note`, and exits 0. It used to
+  be refused with exit 1, so a session opened with a `start` for an item still active from the day before showed
   its first command as failed.
 - `todo.py status <item>` prints an item with no event as idle, with `recorded: false`, and `todo.py stop` on an
   item with no open period records nothing and says so. Both used to exit 1, which a session that was only asked
   for its state, or asked to stop after a `wait`, showed as a failed command. `brief` reads `recorded: false`
   where it read the refusal.
-- `todo.md` is read the same way by the edits and by `limits`, `overview`, and `metrics`. A section ends at the next
-  `#` or `##` heading, whatever its text, so items under `## Next (this week)` or `# Archive` are in no section and
-  are no longer counted; a `###` group stays inside its section. A heading is `#` to `######`, a space or tab, and
-  text, at the start of the line: a bare `#` ends nothing, and neither does an indented note such as `  # setup`.
-  Code fences are not tracked, so a fence left open cannot swallow the sections after it; a `# comment` at the
-  start of a line inside a fence does end the section, so indent code under an item. A line ends at a line feed or a carriage return only: a form feed or
-  a Unicode line separator typed inside one no longer cuts the item in two.
-
-### Changed
-
+- `todo.md` is read the same way by the edits and by `limits`, `overview`, and `metrics`. A section ends at the
+  next `#` or `##` heading, whatever its text, so items under `## Next (this week)` or `# Archive` are in no
+  section and are no longer counted; a `###` group stays inside its section. A heading is `#` to `######`, a
+  space or tab, and text, at the start of the line: a bare `#` ends nothing, and neither does an indented note
+  such as `  # setup`. Code fences are not tracked, so a fence left open cannot swallow the sections after it; a
+  `# comment` at the start of a line inside a fence does end the section, so indent code under an item. A line
+  ends at a line feed or a carriage return only: a form feed or a Unicode line separator typed inside one no
+  longer cuts the item in two.
 - `deployed.py grep` takes `-e PATTERN`, repeated to match any of several (every other argument is then a path
   and comes after the patterns), `-l` to print only the files that match, and `-n`, which it ignores because
   line numbers are always printed. Each of the three used to exit with "unrecognized arguments". The
@@ -119,8 +130,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   most open circle, or none while one is unclassified: `#team-x, someone@client.example` was classified by its
   first glob as `team`, so facts meant for the team passed for a draft that also went to a client. A comma inside a
   quoted display name (`"Silva, Ana" <ana@example.test>`, escaped quotes included) no longer splits the recipient,
-  and `Name <address>` is classified by its last `<address>` alone, whatever follows it: a display name such as `Daniel` matched a `D*` rule
-  meant for direct messages, and the guard let a client draft through as `me`.
+  and `Name <address>` is classified by its last `<address>` alone, whatever follows it: a display name such as
+  `Daniel` matched a `D*` rule meant for direct messages, and the guard let a client draft through as `me`.
 - The investigator's lock denies `--help` and `-h` in a read, as `templates/agents/investigator.md` says.
 - `taskdocs.py where` finds older notes saved under the id as written (`owner/repo#12`) as well as its slug, never
   through a `..` in the id, and lists `handoff.md`. A scope that cites `` `…/ABC-1.md backup` `` in backticks no

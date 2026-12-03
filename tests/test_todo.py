@@ -25,6 +25,7 @@ def todo(run_script, tmp_path):
         return result.returncode, out, result.stderr
 
     run.dir = tmp_path / "routine"
+    run.config = config
     return run
 
 
@@ -221,6 +222,16 @@ def test_stale_reads_the_day_on_the_clock_of_the_start(todo):
     assert "stale" not in rows["L-2"], "same local day across a clock change"
     rows = {r["item"]: r for r in todo("--now", "2026-12-01T09:00:00-03:00", "status", "L-1")[1]}
     assert rows["L-1"]["stale"] is True
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="sets TZ")
+def test_an_item_started_before_summer_time_ends_is_not_stale_that_evening(todo, monkeypatch):
+    monkeypatch.setenv("TZ", "America/New_York")
+    todo.dir.mkdir(parents=True, exist_ok=True)
+    (todo.dir / "todo.md").write_text("## Now\n- L-1 · next: a\n", encoding="utf-8")
+    todo("--now", "2026-11-01T00:30:00-04:00", "start", "L-1")
+    assert "stale" not in todo("--now", "2026-11-01T23:00:00-05:00", "status", "L-1")[1][0], "same local day"
+    assert todo("--now", "2026-11-02T09:00:00-05:00", "status", "L-1")[1][0]["stale"] is True
 
 
 def test_overview_reads_sections_and_due_soon_from_settings(board, tmp_path):
@@ -625,6 +636,33 @@ def test_a_lock_held_too_long_is_refused_and_a_wait_is_still_recorded_once(plain
     assert [event["event"] for event in events(plain)] == ["wait"]
 
 
+@pytest.mark.skipif(__import__("os").name != "posix", reason="needs flock")
+def test_a_back_recorded_while_a_wait_waits_for_the_lock_keeps_the_line_out_of_waiting(plain, script_command):
+    """Both record, then wait for the lock; whichever moves first, the line ends where the last event puts it."""
+    import fcntl
+    import subprocess
+    import time
+
+    def start(*args):
+        return subprocess.Popen(script_command("todo.py", "--config", plain.config, *args), stdout=subprocess.PIPE,
+                                encoding="utf-8")
+
+    def recorded(count):
+        deadline = time.monotonic() + 4
+        while len(events(plain)) < count and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+    with (plain.dir / ".todo.lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        waiting = start("wait", "L-001", "--by", "qa")
+        recorded(1)
+        back = start("back", "L-001")
+        recorded(2)
+    boards = [json.loads(process.communicate(timeout=10)[0])[0]["board"] for process in (waiting, back)]
+    assert [board["moved"] for board in boards] == [False, False], boards
+    assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD
+
+
 # ---- second review
 
 def test_a_note_paragraph_after_a_blank_line_and_an_unindented_line_belong_to_the_item(todo):
@@ -919,10 +957,10 @@ def test_a_hand_edit_while_the_day_file_is_written_is_not_lost(plain, monkeypatc
     module, board = load_todo(), plain.dir / "todo.md"
     real, done = module.write_whole, []
 
-    def write_whole(path, text, mode_from):
+    def write_whole(path, text, mode_from, **options):
         if not done:  # a writer that takes no lock adds an item while done writes the day file
             done.append(board.write_text(board.read_text(encoding="utf-8") + "- L-099 · name: by hand\n", "utf-8"))
-        return real(path, text, mode_from)
+        return real(path, text, mode_from, **options)
 
     monkeypatch.setattr(module, "write_whole", write_whole)
     day = plain.dir / "days" / "2026-11-30.md"
@@ -932,14 +970,54 @@ def test_a_hand_edit_while_the_day_file_is_written_is_not_lost(plain, monkeypatc
     assert day.read_text(encoding="utf-8").count("L-001") == 1
 
 
+def test_a_hand_edit_to_the_day_file_while_done_writes_it_is_kept(plain, monkeypatch):
+    """`routine end` writes its section with no lock; done reads the day file again before its rename."""
+    module, board = load_todo(), plain.dir / "todo.md"
+    day = plain.dir / "days" / "2026-11-30.md"
+    day.parent.mkdir()
+    day.write_text("# 2026-11-30\n", encoding="utf-8")
+    real, done = module.shutil.copymode, []
+
+    def copymode(source, target):
+        if str(source) == str(day.resolve()) and not done:
+            done.append(day.write_text(day.read_text(encoding="utf-8") + "\n## End\nClock: 6:10\n", "utf-8"))
+        return real(source, target)
+
+    monkeypatch.setattr(module.shutil, "copymode", copymode)
+    assert module.finish(board, "L-001", day, module.date(2026, 11, 30))["moved"] is True
+    text = day.read_text(encoding="utf-8")
+    assert "## End\nClock: 6:10\n" in text and text.count("L-001") == 1 and text.index("## Done") < text.index("## End")
+
+
+def test_done_stops_when_both_files_change_after_it_wrote_the_day_file(plain, monkeypatch):
+    """A redo would have to guess which lines of the edited day file are its own: it stops with the item in both."""
+    module, board = load_todo(), plain.dir / "todo.md"
+    board.write_text("## Now\n- L-001 · next: a\n  - old note\n", encoding="utf-8")
+    day = plain.dir / "days" / "2026-11-30.md"
+    real, done = module.os.replace, []
+
+    def replace(source, target):
+        result = real(source, target)
+        if str(target) == str(day.resolve()) and not done:
+            done.append(board.write_text(board.read_text(encoding="utf-8").replace("old", "new"), "utf-8"))
+            day.write_text(day.read_text(encoding="utf-8") + "\n## End\nClock: 6:10\n", "utf-8")
+        return result
+
+    monkeypatch.setattr(module.os, "replace", replace)
+    with pytest.raises(module.Refused, match="L-001 is still on the board"):
+        module.finish(board, "L-001", day, module.date(2026, 11, 30))
+    assert "new note" in board.read_text(encoding="utf-8")
+    assert day.read_text(encoding="utf-8").endswith("- L-001 · next: a\n  - old note\n\n## End\nClock: 6:10\n")
+
+
 def test_a_note_changed_by_hand_while_the_day_file_is_written_is_filed_once(plain, monkeypatch):
     """The redo starts again from the day file as it was, so the item is filed once, with the note it has now."""
     module, board = load_todo(), plain.dir / "todo.md"
     board.write_text("## Now\n- L-001 · next: a\n  - old note\n- L-002 · next: b\n", encoding="utf-8")
     real, done = module.write_whole, []
 
-    def write_whole(path, text, mode_from):
-        result = real(path, text, mode_from)
+    def write_whole(path, text, mode_from, **options):
+        result = real(path, text, mode_from, **options)
         if not done:
             done.append(board.write_text(board.read_text(encoding="utf-8").replace("old note", "new note"), "utf-8"))
         return result

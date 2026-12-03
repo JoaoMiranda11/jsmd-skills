@@ -310,6 +310,13 @@ def test_the_note_covers_that_text_in_that_place_and_nothing_else(strict, change
     assert decision == "ask" and NO_NOTE in reason
 
 
+def test_the_note_covers_the_tool_it_was_made_for_only(strict):
+    call = dict(channel_id="#team-payments", text="on it, back in an hour")
+    approved(strict, "chat_draft", **call)
+    assert NO_NOTE in guard(strict, "chat_send", **call)[1], "another tool with the same arguments is another call"
+    assert guard(strict, "chat_draft", **call) == (None, "")
+
+
 def test_the_same_call_matches_whatever_its_field_order_or_trailing_space(strict):
     approved(strict, "mail_draft", body="Hello Ana,\nthe release moves to next week.\n \n", to=["ana@client.example"],
              subject="Release date")
@@ -491,13 +498,25 @@ def test_a_new_note_keeps_the_earlier_ones_of_the_day(strict):
     first, second = dict(channel_id="#team-core", text="one"), dict(channel_id="#team-core", text="two")
     approved(strict, "chat_draft", **first)
     key, now = notes(strict)[0]["key"], datetime.now().astimezone()
-    stamps = [now - timedelta(hours=3), now - timedelta(hours=30), now + timedelta(hours=1)]
+    stamps = [now - timedelta(hours=3), now - timedelta(hours=30), now + timedelta(hours=30)]
     lines = [json.dumps({"ts": stamp.isoformat(), "key": key}) + "\n" for stamp in stamps]
     strict.notes.write_text("".join(lines), "utf-8")
     approved(strict, "chat_draft", **second)
     kept = notes(strict)
     assert len(kept) == 2 and kept[0]["key"] == key, "three hours old stays; thirty hours old and the future go"
     assert guard(strict, "chat_draft", **first) == (None, "") and guard(strict, "chat_draft", **second) == (None, "")
+
+
+def test_a_note_written_while_approved_waited_for_the_lock_is_kept(strict):
+    """`approved` takes its time before the lock: a note another process wrote meanwhile is a little ahead of it."""
+    from datetime import datetime, timedelta
+    first, second = dict(channel_id="#team-core", text="one"), dict(channel_id="#team-core", text="two")
+    approved(strict, "chat_draft", **first)
+    key, now = notes(strict)[0]["key"], datetime.now().astimezone()
+    strict.notes.write_text(json.dumps({"ts": (now + timedelta(seconds=3)).isoformat(), "key": key}) + "\n", "utf-8")
+    approved(strict, "chat_draft", **second)
+    assert [note["key"] for note in notes(strict)][0] == key and len(notes(strict)) == 2
+    assert guard(strict, "chat_draft", **second) == (None, "")
 
 
 def test_approvals_made_at_the_same_time_are_all_noted(strict):
@@ -666,3 +685,31 @@ def test_approved_gives_up_on_a_lock_another_process_holds(strict):
         assert code != 0 and "held by another process" in err and time.monotonic() - started < 15
         assert guard(strict, "chat_draft", **call)[0] == "ask"
     assert approved(strict, "chat_draft", **call)[1]["noted"] is True
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="needs fcntl")
+@pytest.mark.parametrize("code, noted", [("ENOSYS", True), ("ENOLCK", False)])
+def test_a_filesystem_without_flock_writes_unlocked_and_a_failing_lock_refuses(tmp_path, monkeypatch, code, noted):
+    """No flock at all cannot let two writers mix; a lock that fails now might, so that one refuses."""
+    import errno
+    import fcntl
+    import importlib.util
+    from datetime import datetime
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "comms_script", Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "scripts" / "comms.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    settings = {"log": str(tmp_path / "comms.jsonl"), "places": [{"match": "#team-*", "circle": "team"}],
+                "guard": {"approved_within": 30, "tools": {"chat_draft": {"kind": "draft", "place": "channel_id"}}}}
+
+    def flock(*_):
+        raise OSError(getattr(errno, code), code)
+
+    monkeypatch.setattr(fcntl, "flock", flock)
+    call, now = {"channel_id": "#team-core", "text": "x"}, datetime.now().astimezone()
+    if noted:
+        assert module.approve(settings, "chat_draft", call, now)["noted"] is True
+    else:
+        with pytest.raises(module.Refused, match="No locks available|ENOLCK"):
+            module.approve(settings, "chat_draft", call, now)

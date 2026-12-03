@@ -40,15 +40,17 @@ Working days come from routine.calendar (workdays and a holidays file, one YYYY-
 comments). Nudge steps come from routine.nudge, working days since the wait began (default 2, 4, 6).
 
 An overview row needs the user (action: true) when any of these holds, each named in `why`: the item is active or
-idle in Now, or in Waiting with no wait running (`your-turn`), blocked (`blocked`), waiting with a nudge step due (the step's name), active since
-an earlier day (`still-open`: no stop closed it, usually because the day's end did not run), past its due date
-(`late`), or due within routine.overview.due_soon working days (`due-soon`, default 2). An idle item outside Now
-with none of these needs nothing yet. `status` marks an item active since an earlier day with `stale: true`; the
-day is read on the clock of the `start` event, as the working days of a wait are.
+idle in Now, or in Waiting with no wait running (`your-turn`), blocked (`blocked`), waiting with a nudge step due
+(the step's name), active since an earlier day (`still-open`: no stop closed it, usually because the day's end did
+not run), past its due date (`late`), or due within routine.overview.due_soon working days (`due-soon`, default 2).
+An idle item outside Now with none of these needs nothing yet. `status` marks an item active since an earlier day
+with `stale: true`: earlier on the clock of the `start` event, as the working days of a wait are, and in this
+machine's time zone, so neither a routine run in UTC nor the end of summer time makes today's item stale.
 """
 
 import argparse
 import contextlib
+import errno
 from datetime import date, datetime, timedelta
 import importlib.util
 import json
@@ -73,6 +75,7 @@ SECTIONS = ["Now", "Next", "Waiting", "Later"]
 DEFAULT_LIMITS = {"now": 3, "p1": 1, "from": {"other-team": 3}}
 DEFAULT_OVERVIEW = {"sections": ["now", "next", "waiting"], "due_soon": 2}
 LOCK_WAIT = 5  # seconds an edit waits for another todo.py before it refuses
+LOCK_UNSUPPORTED = {errno.ENOSYS, errno.EOPNOTSUPP, errno.EINVAL}  # flock is missing here, not failing now
 
 
 class Refused(Exception):
@@ -196,8 +199,10 @@ def describe(item_id: str, item: dict, now: datetime, calendar: Calendar, steps:
     out = {"item": item_id, "state": item["state"]}
     if item["open_since"]:
         out["open_since"] = item["open_since"].isoformat()
-        if now.astimezone(item["open_since"].tzinfo).date() > item["open_since"].date():
-            out["stale"] = True  # opened on an earlier day of its own clock, never stopped: the end did not run
+        since = item["open_since"]
+        if (now.astimezone(since.tzinfo).date() > since.date()
+                and now.astimezone().date() > since.astimezone().date()):
+            out["stale"] = True  # an earlier day on its own clock and on this machine's zone: the end did not run
     if item["state"] == "waiting":
         wait = item["wait"]
         days = calendar.between(wait["since"].date(), now.date())
@@ -284,14 +289,30 @@ def parse_todo(path: Path) -> dict[str, list[dict]]:
     lines = split_lines(read_board(path))
     for name, part in blocks_of(lines).items():
         for start, _ in part["items"]:
-            parts = [piece.strip() for piece in lines[start].rstrip("\r\n")[2:].split(" · ")]
-            link = re.match(r"^\[([^\]]+)\](?:\(([^)]*)\))?", parts[0])
-            fields = dict(piece.split(": ", 1) for piece in parts[1:] if ": " in piece)
-            entry = {"id": link.group(1) if link else parts[0], "fields": fields}
-            if link and link.group(2):
-                entry["url"] = link.group(2)
-            sections[name].append(entry)
+            sections[name].append(item_entry(lines[start]))
     return sections
+
+
+def item_entry(line: str) -> dict:
+    """An item's `- ` line as {id, fields}, with `url` when the id is a link."""
+    parts = [piece.strip() for piece in line.rstrip("\r\n")[2:].split(" · ")]
+    link = re.match(r"^\[([^\]]+)\](?:\(([^)]*)\))?", parts[0])
+    fields = dict(piece.split(": ", 1) for piece in parts[1:] if ": " in piece)
+    entry = {"id": link.group(1) if link else parts[0], "fields": fields}
+    if link and link.group(2):
+        entry["url"] = link.group(2)
+    return entry
+
+
+def parse_done(path: Path) -> list[dict]:
+    """The items `done` filed under a day file's `## Done`, as parse_todo gives them."""
+    lines, inside, found = split_lines(read_board(path)), False, []
+    for line, level in zip(lines, headings(lines)):
+        if level in (1, 2):
+            inside = bool(re.match(r"^## Done\s*$", line.rstrip("\r\n")))
+        elif inside and line.startswith("- "):
+            found.append(item_entry(line))
+    return found
 
 
 def line_id(line: str) -> str:
@@ -335,8 +356,10 @@ def board_lock(target: Path):
                         raise Refused(f"another todo.py has held the board's lock for {LOCK_WAIT} s; the board "
                                       "was not changed") from None
                     time.sleep(0.05)
-                except OSError:
-                    break
+                except OSError as error:
+                    if error.errno not in LOCK_UNSUPPORTED:
+                        raise Refused(f"cannot lock the board ({error.strerror}); the board was not changed") from None
+                    break  # this filesystem has no flock: go on without one, as without fcntl
         yield
 
 
@@ -413,17 +436,25 @@ def section_named(name: str) -> str:
 
 
 def move(path: Path, item_id: str, section: str, top: bool = False, before: str | None = None,
-         after: str | None = None) -> dict:
-    """Move one item, with the notes indented under it, to a section of todo.md; nothing else changes."""
+         after: str | None = None, still=None, only_from: str | None = None) -> dict:
+    """Move one item, with the notes indented under it, to a section of todo.md; nothing else changes.
+    `still()`, when given, runs under the lock and refuses the move when it returns a reason. With `only_from`,
+    a line in another section stays where it is (`moved: false`, with `why`)."""
     section, anchor = section_named(section), before or after
     if anchor == item_id:
         raise Refused(f"{item_id} cannot be placed before or after itself")
 
     def change(lines: list[str]) -> dict:
+        reason = still() if still else None
+        if reason:
+            raise Refused(reason)
         parts = blocks_of(lines)
+        came_from, (start, end) = find_block(lines, item_id)
+        if only_from and came_from != only_from:  # nothing to move: say so before any other check
+            return {"item": item_id, "from": came_from.lower(), "section": came_from.lower(), "moved": False,
+                    "why": f"the line is not under {only_from}"}
         if section not in parts:
             raise Refused(f"todo.md has no `## {section}` section")
-        came_from, (start, end) = find_block(lines, item_id)
         blocks = parts[section]["items"]
         here = next((n for n, block in enumerate(blocks) if block[0] == start), None)
         others = [block for block in blocks if block[0] != start]
@@ -481,10 +512,15 @@ def set_next(path: Path, item_id: str, text: str) -> dict:
     return edit(path, change)
 
 
-def write_whole(path: Path, text: str, mode_from: Path) -> None:
+class DayChanged(Exception):
+    """The day file is no longer the text a `done` built its new text from."""
+
+
+def write_whole(path: Path, text: str, mode_from: Path, expected: str | None = None) -> None:
     """Replace or create a file with one rename. A link stays a link (the file it points to is replaced); an
     existing file keeps its permissions, a new one takes those of `mode_from`. Refused: a file the user cannot
-    write to, and one with a hard link."""
+    write to, and one with a hard link. With `expected`, the file is read again right before the rename and
+    DayChanged is raised, with nothing written, when it no longer holds that text (no file holds "")."""
     target = path.resolve()
     if target.exists():
         if not os.access(target, os.W_OK):
@@ -503,6 +539,8 @@ def write_whole(path: Path, text: str, mode_from: Path) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         shutil.copymode(target if target.exists() else mode_from, draft)
+        if expected is not None and (read_board(target) if target.exists() else "") != expected:
+            raise DayChanged
         os.replace(draft, target)
     except OSError as error:
         raise Refused(f"cannot write {path} ({error.strerror})") from None
@@ -564,18 +602,38 @@ def finish(path: Path, item_id: str, day_file: Path, day: date) -> dict:
         del lines[start:end]
         return {"section": section.lower(), "block": block}
 
-    first: dict = {}  # the day file as it was before this run wrote it: a redo starts again from there
+    first: dict = {}  # the day file before this run wrote it ("text"), and what this run wrote ("wrote")
 
     def commit(result: dict) -> None:
+        """Write the day file, safe to repeat. A redo after this run already wrote it starts again from the file
+        as it was, so a note changed on the board since is filed once. An edit by hand to the day file before
+        this run wrote it is kept: the file is read again right before the rename, and the text is built again
+        on a change. One made after it, with a redo to come, is refused rather than guessed at: the item stays
+        on the board, and the reason says to check the day file."""
         for stale in day_file.resolve().parent.glob(".day.*.tmp"):  # only a holder of the board's lock writes these
             with contextlib.suppress(OSError):
                 stale.unlink()
-        if "text" not in first:
+        for _ in range(3):
             try:
-                first["text"] = read_board(day_file) if day_file.exists() else ""
+                current = read_board(day_file) if day_file.exists() else ""
             except Refused as error:
-                raise Refused(f"{error}; neither file was changed") from None
-        write_whole(day_file, with_done(first["text"], day, result["block"]), path.resolve())
+                raise Refused(f"{error}; the board was not changed") from None
+            if current == first.get("wrote"):
+                base = first["text"]
+            elif "wrote" in first:
+                raise Refused(f"{day_file} was edited while done wrote it, and todo.md changed too: {item_id} is "
+                              "still on the board and may also be in the day file. Check its Done, then run done "
+                              "again")
+            else:
+                base = current
+            text = with_done(base, day, result["block"])
+            try:
+                write_whole(day_file, text, path.resolve(), expected=current)
+            except DayChanged:
+                continue
+            first.update(text=base, wrote=text)
+            return
+        raise Refused(f"{day_file} kept changing while done wrote it; the board was not changed")
 
     result = edit(path, change, commit)
     return {"moved": True, "from": result["section"], "to": str(day_file)}
@@ -589,19 +647,31 @@ def section_on_board(path: Path, item_id: str) -> str | None:
         return None
 
 
-def follow(path: Path, item_id: str, section: str | None) -> dict:
+def follow(path: Path, item_id: str, section: str | None, events: Path, waiting: bool,
+           only_from: str | None = None) -> dict:
     """After a `wait` or `back` event: move the line to where the event puts it. The event is already recorded,
     so a board that cannot follow it is reported under `why`, never raised: a failure here must not look like a
-    failed command, or the retry records the event twice."""
+    failed command, or the retry records the event twice. Under the lock, the move happens only while the item
+    is still waiting (`wait`) or no longer waiting (`back`): a `back` recorded while this `wait` waited for the
+    lock would otherwise leave the line under Waiting with no wait running."""
     recorded = "The event is recorded: do not run the command again; place the line with `move`"
     if section is None:
         return {"moved": False, "why": f"no section is recorded for this wait. {recorded}"}
+
+    def still() -> str | None:
+        state = (replay(read_events(events)).get(item_id) or {}).get("state")
+        if (state == "waiting") != waiting:
+            return f"a later event left {item_id} {state}; the line stays where it is"
+        return None
+
     try:
-        moved = move(path, item_id, section)
+        moved = move(path, item_id, section, still=still, only_from=only_from)
     except Refused as error:
         return {"moved": False, "why": f"{error}. {recorded}"}
     except Exception as error:  # the record is written; the board is the lesser half
         return {"moved": False, "why": f"{error.__class__.__name__}: {error}. {recorded}"}
+    if "why" in moved:
+        return {"moved": False, "why": moved["why"]}
     return {"moved": moved["moved"], "section": moved["section"], "from": moved["from"]}
 
 
@@ -816,16 +886,15 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == "wait":  # a line already under Waiting stays where it is in the section
                 notes = {item_id: {"board": ({"moved": False, "section": "waiting", "from": "waiting"}
                                              if section_on_board(todo_file, item_id) == "waiting" else
-                                             follow(todo_file, item_id, "Waiting"))} for item_id in targets}
+                                             follow(todo_file, item_id, "Waiting", path, True))}
+                         for item_id in targets}
             elif args.command == "done":
                 notes = {item_id: {**notes.get(item_id, {}), "board": file_done(
                     todo_file, item_id, root / "days" / f"{done_day(items, item_id, now).isoformat()}.md",
                     done_day(items, item_id, now))} for item_id in targets}
             elif args.command == "back":
-                notes = {item_id: {"board": (follow(todo_file, item_id, items[item_id].get("came_from"))
-                                             if section_on_board(todo_file, item_id) == "waiting" else
-                                             {"moved": False, "why": "the line is not under Waiting"})}
-                         for item_id in targets}
+                notes = {item_id: {"board": follow(todo_file, item_id, items[item_id].get("came_from"), path, False,
+                                                   only_from="Waiting")} for item_id in targets}
             print(json.dumps([{**state_of(i, items, now, calendar, steps), **notes.get(i, {})} for i in targets],
                              indent=2, ensure_ascii=False))
             return 0

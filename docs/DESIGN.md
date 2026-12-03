@@ -143,9 +143,11 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
   (one step at a time, never skipping), limits, and which overview rows need the user and in what order. It records
   no event that would double-count: a second `start` of an active item records nothing and says so, and an event
   that contradicts the state is refused. It is also the one writer of single items in `todo.md` (`move`, `next`,
-  and the line that follows a `wait`, a `back`, or a `done`, which takes it to the day file): several sessions share one board
-  that has no history, so an edit holds a lock, replaces the file with one rename, keeps every byte outside the
-  item it moves, and refuses a board it cannot read or write whole. The event is written before the board is
+  and the line that follows a `wait`, a `back`, or a `done`, which takes it to the day file): several sessions
+  share one board that has no history, so an edit holds a lock, replaces the file with one rename, keeps every
+  byte outside the item it moves, and refuses a board it cannot read or write whole. A `wait` or `back` moves the
+  line only while the item is still in the state its event left, and `done` reads the day file again right before
+  its rename, so a hand edit there is kept. The event is written before the board is
   touched and a board that cannot follow is reported, not raised: a failed command would be run again and
   record the event twice.
 - `comms.py` holds what `comms` must not judge by eye: the circle of a place (first matching glob in the settings,
