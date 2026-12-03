@@ -85,6 +85,19 @@ def test_grep_refuses_a_pattern_written_before_the_first_e(deployed, repo):
     assert deployed("grep", "api", "-ie", "delay").stdout.count("@") == 2
 
 
+def test_grep_refuses_a_spaced_pattern_before_the_first_e_and_context_flags(deployed, repo):
+    """`- name` is a word, not a flag cluster, so it is a misplaced pattern; `-n5` asks for context lines grep
+    does not take, and argparse would read its `5` as the pattern."""
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    spaced = deployed("grep", "api", "- name", "-e", "DELAY")
+    assert spaced.returncode == 1 and "'- name' comes before the first -e" in spaced.stderr
+    for flag in ("-n5", "-l5", "-i5", "-in5"):
+        result = deployed("grep", "api", flag, "DELAY")
+        assert result.returncode == 2 and f"unrecognized arguments: {flag}" in result.stderr, flag
+    assert deployed("grep", "api", "-ie5").stdout.strip() == f"app/retry.py:1@{short}: DELAY = 5", "after e, 5 is the pattern"
+    assert deployed("grep", "api", "-e", "- x", "app/").stdout.strip() == f"not found at {short}"
+
+
 def test_grep_takes_a_pattern_argparse_reads_as_a_word(deployed, repo):
     """A leftover that starts with a dash is an unknown option only when argparse would call it one."""
     short = git(repo, "rev-parse", "origin/main")[:9]
@@ -344,3 +357,10 @@ def test_lock_denies_help(run_script, tmp_path, args):
 def test_lock_reads_a_pattern_joined_to_e_as_the_pattern(run_script, tmp_path, args):
     assert lock(run_script, tmp_path, f"python3 {SCRIPT} {args}") == "allow"
     assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api -he x --sha 123abcd") == "deny"
+
+
+@pytest.mark.parametrize("args", ["grep api --sha 123abcd -e '- hash'", "grep api --sha 123abcd -e '- the'",
+                                  "log api -n5 --sha 123abcd"])
+def test_lock_allows_a_spaced_pattern_with_an_h(run_script, tmp_path, args):
+    """A dash-led pattern with a space is a word to argparse, so its `h` is no help flag."""
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} {args}") == "allow"

@@ -215,9 +215,7 @@ def lock_decision(event: dict) -> tuple[str, str] | None:
         if "--" in args:
             args = args[:args.index("--")]
         # in a short cluster, what follows `e` is grep's pattern (`-ehash`, `-ie hash`), not more flags
-        if any(arg.startswith("--h") or (arg.startswith("-") and not arg.startswith("--")
-                                         and "h" in arg[1:].split("e", 1)[0])
-               for arg in args):
+        if any(arg.startswith("--h") or "h" in short_flags(arg) for arg in args):
             return "deny", "--help is not a read; the commands are in the brief"
         if not any(
             (arg == "--sha" and i + 1 < len(args) and args[i + 1] and not args[i + 1].startswith("-"))
@@ -243,6 +241,24 @@ def takes_value(arg: str) -> bool:
                                                                        or "--config".startswith(arg))
 
 
+SHORT_FLAGS = set("hiFElne")  # every one-letter option of the read commands
+
+
+def short_flags(arg: str) -> str:
+    """The one-letter options argparse reads in arg, in order: `-iel` is `i` then `e`, whose value is `l`. It stops
+    at `e`, whose value is the rest, and at the first character that is no option (`- hash`, `-n5`, `-1`)."""
+    if not arg.startswith("-") or arg.startswith("--"):
+        return ""
+    flags = ""
+    for char in arg[1:]:
+        if char not in SHORT_FLAGS:
+            break
+        flags += char
+        if char == "e":
+            break
+    return flags
+
+
 def option_like(arg: str) -> bool:
     """Whether argparse would take this leftover argument for an option. It reads `-`, a negative number, and
     anything with a space as a positional, so a pattern such as `- item` or `-1` needs no `--` before it."""
@@ -255,6 +271,18 @@ def grep_arguments(parser: argparse.ArgumentParser, argv: list[str]) -> argparse
     not know is still refused. With `-e`, every other argument is a path, so one written before the first `-e`
     is refused, as git does: taken as a path, a pattern put there would answer "not found" for text that exists."""
     cut = argv.index("--") if "--" in argv else len(argv)
+    skip = False
+    for arg in argv[:cut]:  # argparse would read the `5` of `-n5` as an option `-5`, then take it for the pattern
+        if skip:
+            skip = False
+            continue
+        flags = short_flags(arg)
+        if flags.endswith("e"):
+            skip = len(flags) + 1 == len(arg)  # `-e` or `-ie`: the pattern is the next argument
+        elif takes_value(arg):
+            skip = True
+        elif flags and len(flags) + 1 < len(arg):
+            parser.error(f"unrecognized arguments: {arg} (grep takes no context lines or other short options)")
     args, extra = parser.parse_known_args(argv[:cut])
     unknown = [arg for arg in extra if option_like(arg)]
     if unknown:
@@ -269,8 +297,8 @@ def grep_arguments(parser: argparse.ArgumentParser, argv: list[str]) -> argparse
         for arg in argv[:cut]:
             if skip:
                 skip = False
-            elif arg.startswith("-") and not arg.startswith("--") and "e" in arg[1:]:
-                break  # -e, -eVALUE, or -e inside a cluster such as -ie: none of grep's other short flags is `e`
+            elif short_flags(arg).endswith("e"):
+                break  # -e, -eVALUE, or -e inside a cluster such as -ie; `- name` is a word, not a cluster
             elif takes_value(arg):
                 skip = True
             elif not option_like(arg):

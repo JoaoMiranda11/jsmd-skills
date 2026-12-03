@@ -9,8 +9,10 @@ metrics.idle_minutes apart (default 10) form an active period; longer gaps are i
   per item   each session's periods summed into its item: agent time, parallel sessions each counted
 
 A session's item is the first metrics.id_pattern match (default [A-Z][A-Z0-9]*-\\d+, case-insensitive) in its git
-branch, else in the user's first message; otherwise it is unassigned and grouped by project. Clock groups are the
-item's `from` in the routine's todo.md, else `unknown` for an item, else `project:<dir name>`.
+branch, else in what the user typed to open the session: the arguments of up to five opening slash commands that
+start a skill (`/skill start ABC-12`), then the first plain message; otherwise it is unassigned and grouped by
+project. Clock groups are the item's `from` in the routine's todo.md, else `unknown` for an item, else
+`project:<dir name>`.
 
 Commands (all print JSON):
   day [YYYY-MM-DD]       one day (default today)
