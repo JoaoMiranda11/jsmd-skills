@@ -8,12 +8,13 @@ Layout under the root (mods.taskdocs.settings.dir, default ~/.local/share/jsmd/t
                             timeline.md    one line per event, append only
                             plan-vX.Y.Z.md one file per plan version, never edited after the next exists
                             resume.md      the current summary for a person, rewritten
-                            evidence/ drafts/  created when first used
+                            evidence/ drafts/  created empty with the folder
 
 An item without an epic goes under the `no_epic` folder (default _no-epic).
 
 Commands:
-  where ID             print, as JSON, the item's folder, its files, and its plan versions. Without a
+  where ID             print, as JSON, the item's folder, its files, and its plan versions; in a folder
+                       that lacks them it also creates the empty `evidence/` and `drafts/`. Without a
                        folder `dir` is null and `create` says whether the `auto` setting asks a mode to
                        create it. Either way `older` lists the notes kept before this layout that exist,
                        each with a `state`: `new` (scope.md does not cite the path, or there is no scope),
@@ -181,6 +182,15 @@ def describe(folder: Path) -> dict:
     }
 
 
+def make_parts(folder: Path) -> None:
+    """Create evidence/ and drafts/. `where` prints both paths, and a session that writes to one right away got
+    "No such file or directory". A folder made before `init` created them gets them on its next `where`; one that
+    cannot be written to stays as it is."""
+    for name in ("evidence", "drafts"):
+        with contextlib.suppress(OSError):
+            (folder / name).mkdir(exist_ok=True)
+
+
 def render(template: str, fields: dict) -> str:
     text = (TEMPLATES / template).read_text(encoding="utf-8")
     return re.sub(r"\{(\w+)\}", lambda m: fields.get(m.group(1), m.group(0)), text)
@@ -238,6 +248,7 @@ def create(conf: dict, item: str, title: str, epic: str | None, epic_title: str 
               "date": now()[:10], "epic_title": epic_title or ("" if epic else "items without an epic")}
     for name in FILES:
         (folder / name).write_text(render(name, fields), encoding="utf-8")
+    make_parts(folder)
     append_line(folder / "timeline.md", f"- {now()} · folder created")
     index = epic_dir / "epic.md"
     if not index.exists():
@@ -287,7 +298,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--dir", help="root folder, instead of the settings")
     commands = parser.add_subparsers(dest="command", required=True)
-    where = commands.add_parser("where", help="print the item's folder, files, and plan versions")
+    where = commands.add_parser("where", help="print the item's folder, files, and plan versions; create its "
+                                              "evidence/ and drafts/ when they are missing")
     where.add_argument("id")
     listing = commands.add_parser("list", help="print every item with its last timeline line")
     listing.add_argument("--epic")
@@ -316,6 +328,8 @@ def main(argv: list[str] | None = None) -> int:
         return command_init(conf, args.id, args.title, args.epic, args.epic_title, args.link)
     folder = find_item(conf["dir"], args.id)
     if args.command == "where":
+        if folder:
+            make_parts(folder)
         found = describe(folder) if folder else {"dir": None, "create": bool(conf["auto"])}
         notes = older(conf["older"], args.id, folder / "scope.md" if folder else None)
         print(json.dumps({**found, "older": notes}, indent=2, ensure_ascii=False))

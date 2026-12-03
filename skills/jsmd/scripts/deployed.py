@@ -9,7 +9,10 @@ match one of the globs, or the repo is refused.
 Commands:
   ref REPO [--fetch]                 the deployed ref and its sha (JSON); --fetch updates the ref first
   show REPO PATH [--lines A-B]       a file at the deployed sha, each line prefixed path:line@sha
-  grep REPO PATTERN [PATHSPEC ...]   git grep at the deployed sha (-i, -F, -E), as path:line@sha: text
+  grep REPO PATTERN [PATHSPEC ...]   git grep at the deployed sha (-i, -F, -E), as path:line@sha: text;
+                                     -e PATTERN, repeated, matches any of several (every other argument
+                                     is then a path and comes after the patterns), and -l prints only
+                                     the files, as path@sha
   log REPO [PATH] [-n N]             commits reachable from the deployed sha, newest first
   lock                               PreToolUse hook for the investigator subagent: allows only this script's
                                      read commands as a plain Bash command, denies everything else
@@ -130,8 +133,14 @@ def show(repo: dict, head: dict, path: str, span: str | None) -> str:
     return capped([f"{path}:{n}@{head['short']}: {lines[n - 1]}" for n in range(max(first, 1), min(last, len(lines)) + 1)])
 
 
-def grep(repo: dict, head: dict, pattern: str, paths: list[str], flags: list[str]) -> str:
-    out = git(repo["path"], "grep", "-z", "-n", "-I", *flags, "-e", pattern, head["sha"], "--", *paths)
+def grep(repo: dict, head: dict, patterns: list[str], paths: list[str], flags: list[str],
+         names: bool = False) -> str:
+    wanted = [part for pattern in patterns for part in ("-e", pattern)]
+    if names:  # -z -l: "<sha>:<path>\0" per file
+        out = git(repo["path"], "grep", "-z", "-l", "-I", *flags, *wanted, head["sha"], "--", *paths)
+        files = [where.split(":", 1)[1] for where in filter(None, out.split("\0"))]
+        return capped([f"{path}@{head['short']}" for path in files]) if files else f"not found at {head['short']}"
+    out = git(repo["path"], "grep", "-z", "-n", "-I", *flags, *wanted, head["sha"], "--", *paths)
     lines = []
     for line in filter(None, out.split("\n")):  # -z: "<sha>:<path>\0<line>\0<text>", so a ':' in the path stays in the path
         where, number, text = line.split("\0", 2)
@@ -205,8 +214,9 @@ def lock_decision(event: dict) -> tuple[str, str] | None:
                 else ("deny", guidance)
         if "--" in args:
             args = args[:args.index("--")]
-        if any(arg.startswith("--h") or (arg.startswith("-") and not arg.startswith("--") and "h" in arg)
-               for arg in args):
+        # in a short cluster, what follows `e` is grep's pattern (`-ehash`, `-ie hash`), not more flags
+        # `=` is read through: before Python 3.11.9 and 3.12.3, argparse took `-i=h` for `-i` then `-h`
+        if any(arg.startswith("--h") or "h" in short_flags(arg.replace("=", "")) for arg in args):
             return "deny", "--help is not a read; the commands are in the brief"
         if not any(
             (arg == "--sha" and i + 1 < len(args) and args[i + 1] and not args[i + 1].startswith("-"))
@@ -216,6 +226,89 @@ def lock_decision(event: dict) -> tuple[str, str] | None:
             return "deny", guidance
         return "allow", "deployed.py read command"
     return "deny", f"only `python3 {me} {'|'.join(sorted(READS))} ...` may run here"
+
+
+def command_named(argv: list[str]) -> str | None:
+    """The command word in argv, found the way the real parser finds it, abbreviated `--config` included."""
+    first = argparse.ArgumentParser(add_help=False)
+    first.add_argument("--config")
+    first.add_argument("command", nargs="?")
+    return first.parse_known_args(argv)[0].command
+
+
+def takes_value(arg: str) -> bool:
+    """Whether this option's value is the next argument: `--sha` and `--config`, in full or abbreviated."""
+    return arg.startswith("--") and "=" not in arg and len(arg) > 2 and ("--sha".startswith(arg)
+                                                                       or "--config".startswith(arg))
+
+
+SHORT_FLAGS = set("hiFElne")  # every one-letter option of the read commands
+
+
+def short_flags(arg: str) -> str:
+    """The one-letter options argparse reads in arg, in order: `-iel` is `i` then `e`, whose value is `l`. It stops
+    at `e`, whose value is the rest, and at the first character that is no option (`- hash`, `-n5`, `-1`)."""
+    if not arg.startswith("-") or arg.startswith("--"):
+        return ""
+    flags = ""
+    for char in arg[1:]:
+        if char not in SHORT_FLAGS:
+            break
+        flags += char
+        if char == "e":
+            break
+    return flags
+
+
+def option_like(arg: str) -> bool:
+    """Whether argparse would take this leftover argument for an option. It reads `-`, a negative number, and
+    anything with a space as a positional, so a pattern such as `- item` or `-1` needs no `--` before it."""
+    return arg.startswith("-") and arg != "-" and " " not in arg and not re.fullmatch(r"-\d+|-\d*\.\d+", arg)
+
+
+def grep_arguments(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespace:
+    """Parse a grep call. argparse does not join positionals that an option separates (`grep api -e A app/`), so
+    grep collects its own: what argparse leaves over before `--`, and everything after it. An option argparse does
+    not know is still refused. With `-e`, every other argument is a path, so one written before the first `-e`
+    is refused, as git does: taken as a path, a pattern put there would answer "not found" for text that exists."""
+    cut = argv.index("--") if "--" in argv else len(argv)
+    skip = False
+    for arg in argv[:cut]:  # argparse would read the `5` of `-n5` as an option `-5`, then take it for the pattern
+        if skip:
+            skip = False
+            continue
+        flags = short_flags(arg)
+        if flags.endswith("e"):
+            skip = len(flags) + 1 == len(arg)  # `-e` or `-ie`: the pattern is the next argument
+        elif takes_value(arg):
+            skip = True
+        elif flags and len(flags) + 1 < len(arg):
+            parser.error(f"unrecognized arguments: {arg} (grep takes no context lines or other short options)")
+    args, extra = parser.parse_known_args(argv[:cut])
+    unknown = [arg for arg in extra if option_like(arg)]
+    if unknown:
+        parser.error(f"unrecognized arguments: {' '.join(unknown)}")
+    given = [*extra, *argv[cut + 1:]]
+    if not given:
+        parser.error("grep needs a repo: grep REPO PATTERN [PATHSPEC ...], or grep REPO -e PATTERN [PATHSPEC ...]")
+    args.repo, args.rest = given[0], given[1:]
+    args.misplaced = None
+    if args.e:
+        words, skip = [], False
+        for arg in argv[:cut]:
+            if skip:
+                skip = False
+            elif short_flags(arg).endswith("e"):
+                break  # -e, -eVALUE, or -e inside a cluster such as -ie; `- name` is a word, not a cluster
+            elif takes_value(arg):
+                skip = True
+            elif arg.startswith("--") and "=" in arg:
+                continue  # `--config=/a b.json`: an option with its value, even with a space in it
+            elif not option_like(arg):
+                words.append(arg)
+        if len(words) > 2:  # the command word, the repo, and something more
+            args.misplaced = words[2]
+    return args
 
 
 def command_lock() -> int:
@@ -244,12 +337,17 @@ def main(argv: list[str] | None = None) -> int:
     show_cmd.add_argument("repo")
     show_cmd.add_argument("path")
     show_cmd.add_argument("--lines", help="line span, such as 10-40")
-    grep_cmd = commands.add_parser("grep", help="git grep at the deployed sha")
-    grep_cmd.add_argument("repo")
-    grep_cmd.add_argument("pattern")
-    grep_cmd.add_argument("paths", nargs="*", help="pathspecs to limit the search")
+    grep_cmd = commands.add_parser(
+        "grep", help="git grep at the deployed sha",
+        usage="%(prog)s REPO PATTERN [PATHSPEC ...] | %(prog)s REPO -e PATTERN [-e PATTERN ...] [PATHSPEC ...]",
+        description="REPO, then the pattern, then pathspecs to limit the search. With -e, every argument after "
+                    "the patterns is a pathspec. Options: -i -F -E -l -n --sha SHA. After `--`, nothing is an option.")
     for flag, text in (("-i", "ignore case"), ("-F", "fixed string"), ("-E", "extended regex")):
         grep_cmd.add_argument(flag, action="store_true", help=text)
+    grep_cmd.add_argument("-e", action="append", metavar="PATTERN", default=[],
+                          help="a pattern; repeat it to match any of several")
+    grep_cmd.add_argument("-l", action="store_true", help="print only the files that match")
+    grep_cmd.add_argument("-n", action="store_true", help="accepted and ignored: line numbers are always printed")
     log = commands.add_parser("log", help="commits reachable from the deployed sha")
     log.add_argument("repo")
     log.add_argument("path", nargs="?")
@@ -257,7 +355,8 @@ def main(argv: list[str] | None = None) -> int:
     for command in (show_cmd, grep_cmd, log):
         command.add_argument("--sha", help="read this commit from the deployed ref's history")
     commands.add_parser("lock", help="PreToolUse hook for the investigator subagent")
-    args = parser.parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    args = grep_arguments(parser, argv) if command_named(argv) == "grep" else parser.parse_args(argv)
 
     if args.command == "lock":
         return command_lock()
@@ -271,7 +370,13 @@ def main(argv: list[str] | None = None) -> int:
             print(show(repo, head, args.path, args.lines))
         elif args.command == "grep":
             flags = [f"-{f}" for f in ("i", "F", "E") if getattr(args, f if f == "i" else f.upper(), False)]
-            print(grep(repo, head, args.pattern, args.paths, flags))
+            if args.misplaced is not None:
+                raise Refused(f"with -e, every other argument is a path, and {args.misplaced!r} comes before the "
+                              "first -e: give each pattern its own -e and put the paths after them")
+            patterns, paths = (args.e, args.rest) if args.e else (args.rest[:1], args.rest[1:])
+            if not patterns:
+                raise Refused("grep needs a pattern: `grep <repo> <pattern> [paths]`, or one or more `-e <pattern>`")
+            print(grep(repo, head, patterns, paths, flags, names=args.l))
         else:
             spec = ["--", args.path] if args.path else []
             out = git(repo["path"], "log", f"-n{args.n}", "--date=short", "--format=%h %ad %an: %s",
