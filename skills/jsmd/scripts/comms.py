@@ -38,6 +38,7 @@ import os
 from pathlib import Path
 import random
 import re
+import stat
 import sys
 
 CIRCLES = ["me", "team", "org", "external"]
@@ -217,21 +218,50 @@ def routing_fields(spec: dict) -> set[str]:
     return {*place_fields(spec), *spec.get("hidden", []), spec.get("thread", "")}
 
 
+def as_javascript(value):
+    """The value as it reaches the hook. The harness hands the hook a call it serialised in JavaScript, where every
+    number is a double: `10.0` arrives as `10`, and an integer past 2**53 loses digits. `approved` reads the
+    session's own JSON, so both sides go through this before the digest."""
+    if isinstance(value, dict):
+        return {key: as_javascript(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [as_javascript(item) for item in value]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    if isinstance(value, int) and abs(value) <= 2 ** 53:
+        return value
+    try:
+        number = float(value)
+    except OverflowError:
+        return None  # JSON.stringify writes Infinity as null
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return int(number) if number.is_integer() and abs(number) <= 2 ** 53 else number
+
+
 def message_key(spec: dict, tool_input: dict) -> str:
-    """A digest of one call: who it goes to, field by field, its thread and hidden recipients, and every other
+    """A digest of one call: who it goes to, field by field (hidden recipients too), its thread, and every other
     argument as it is, text, numbers, and switches alike, lists in their order. The same call gives the same key
     whatever the order of its fields, the order or spelling (list or `a, b`) of the recipients in a field, or
-    the space around a top-level string; any other difference gives another key. Built with one `json.dumps`,
-    so a huge call costs what it cost before, and escaped to ASCII, so no character can fail to encode."""
-    def recipients(value) -> list[str]:
+    the space and line breaks at the end of a top-level string; any other difference gives another key.
+    Recipients are a set: a duplicate, `;` for `,`, or two addresses in one list item give the key of the same
+    recipients written out, as the guard classifies them the same way. Built with one `json.dumps`, so a huge
+    call costs what it cost before, and escaped to ASCII, so no character can fail to encode."""
+    def recipients(value):
         entries = value if isinstance(value, list) else [] if value is None else [value]
-        return sorted({place for entry in entries if isinstance(entry, str) for place in split_places(entry)})
+        if not all(isinstance(entry, str) for entry in entries):
+            return value  # not a list of addresses: kept as it is, so any change to it is another message
+        return sorted({place for entry in entries for place in split_places(entry)})
+    tool_input = as_javascript(tool_input)
     routing = routing_fields(spec)
     to = {field: found for field in place_fields(spec) if (found := recipients(tool_input.get(field)))}
-    route = {name: tool_input[name] for name in routing - set(place_fields(spec)) if tool_input.get(name)}
-    rest = {name: value.strip() if isinstance(value, str) else value for name, value in tool_input.items()
+    hidden = {field: recipients(tool_input[field]) for field in spec.get("hidden", []) if tool_input.get(field)}
+    route = {name: tool_input[name] for name in routing - set(place_fields(spec)) - set(hidden)
+             if tool_input.get(name)}
+    rest = {name: value.rstrip(" \t\r\n") if isinstance(value, str) else value for name, value in tool_input.items()
             if name not in routing and value is not None and value != ""}
-    whole = json.dumps({"to": to, "route": route, "rest": rest}, ensure_ascii=True, sort_keys=True, default=str)
+    whole = json.dumps({"to": to, "hidden": hidden, "route": route, "rest": rest}, ensure_ascii=True,
+                       sort_keys=True, default=str)
     return hashlib.sha256(whole.encode("ascii")).hexdigest()
 
 
@@ -250,17 +280,46 @@ def window_of(settings: dict) -> int | None:
     return min(minutes, LONGEST_WINDOW) if minutes else None
 
 
+SAFE_OPEN = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+
+
+def owned_file(fd: int) -> bool:
+    """A regular file of this user that no one else can write to. A pipe, a device, a link, or a file someone
+    else could have written holds no note the guard may trust."""
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        return False
+    if hasattr(os, "getuid") and (info.st_uid != os.getuid() or info.st_mode & 0o022):
+        return False
+    return True
+
+
 def read_notes(path: Path) -> list[tuple[datetime, str]]:
     """The notes at the end of the approvals file. Only the last NOTES_TAIL bytes are read, and a line that
     cannot be read (cut, not JSON, not UTF-8, absurdly nested) counts for nothing: a damaged or huge file can
-    only make the guard ask, never fail or run long."""
+    only make the guard ask, never fail or run long. A path that is a link, a pipe, a device, or a file the user
+    does not own alone holds no notes: it is never followed, waited on, or read."""
     try:
-        with path.open("rb") as handle:
-            handle.seek(0, os.SEEK_END)
-            handle.seek(max(handle.tell() - NOTES_TAIL, 0))
-            tail = handle.read().decode("utf-8", errors="replace")
+        fd = os.open(path, os.O_RDONLY | SAFE_OPEN)
     except OSError:
         return []
+    try:
+        if not owned_file(fd):
+            return []
+        size = os.lseek(fd, 0, os.SEEK_END)
+        os.lseek(fd, max(size - NOTES_TAIL, 0), os.SEEK_SET)
+        chunks, left = [], NOTES_TAIL
+        while left > 0:
+            chunk = os.read(fd, left)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            left -= len(chunk)
+        tail = b"".join(chunks).decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    finally:
+        os.close(fd)
     notes = []
     for line in tail.split("\n"):
         try:
@@ -283,7 +342,11 @@ def note_approval(settings: dict, key: str, now: datetime) -> Path:
     path = approvals_path(settings)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.with_name(path.name + ".lock").open("a") as lock:
+        lock_fd = os.open(path.with_name(path.name + ".lock"), os.O_WRONLY | os.O_CREAT | SAFE_OPEN, 0o600)
+        if not stat.S_ISREG(os.fstat(lock_fd).st_mode):  # its content is never read: a regular file is enough
+            os.close(lock_fd)
+            raise OSError(f"{path.name}.lock is not a regular file")
+        with os.fdopen(lock_fd, "w") as lock:
             with contextlib.suppress(ImportError, OSError):
                 import fcntl
                 fcntl.flock(lock, fcntl.LOCK_EX)
@@ -291,7 +354,10 @@ def note_approval(settings: dict, key: str, now: datetime) -> Path:
             kept.append((now, key))
             draft = path.with_name(f".{path.name}.{os.getpid()}.tmp")
             try:
-                with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as out:
+                with contextlib.suppress(FileNotFoundError):
+                    draft.unlink()  # a draft left by a killed run, or a link put there: never written through
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                with open(os.open(draft, flags, 0o600), "w", encoding="utf-8") as out:
                     for stamp, noted in kept:
                         out.write(json.dumps({"ts": stamp.isoformat(timespec="seconds"), "key": noted}) + "\n")
                 os.replace(draft, path)
@@ -326,8 +392,8 @@ def approve(settings: dict, tool: str, tool_input, now: datetime) -> dict:
     unknown = [place for place in places if circle_of(place, settings)["circle"] is None]
     if unknown:
         raise Refused(f"place {', '.join(map(repr, unknown))} is not classified in comms.places")
-    note_approval(settings, message_key(spec, tool_input), now)
-    return {"noted": True, "places": places, "minutes": minutes}
+    path = note_approval(settings, message_key(spec, tool_input), now)
+    return {"noted": True, "places": places, "minutes": minutes, "file": str(path)}
 
 
 def guard(event: dict, settings: dict, now: datetime | None = None) -> tuple[str, str] | None:
@@ -367,7 +433,7 @@ def guard(event: dict, settings: dict, now: datetime | None = None) -> tuple[str
                                    now or datetime.now().astimezone()):
         reasons.append(f"no approval is noted for this text to {place} in the last {minutes} minutes: it may not "
                        "have come through the comms mode, or it changed after the user approved it; run /jsmd "
-                       "comms for it, or confirm it by hand")
+                       f"comms for it, or confirm it by hand (notes read from {approvals_path(settings)})")
     return ("ask", "; ".join(reasons)) if reasons else None
 
 

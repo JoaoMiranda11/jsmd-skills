@@ -292,7 +292,8 @@ def test_a_message_the_user_did_not_approve_is_asked_about(strict):
     decision, reason = guard(strict, "chat_draft", **call)
     assert decision == "ask" and f"{NO_NOTE} to #team-payments in the last 30 minutes" in reason
     code, out, _ = approved(strict, "chat_draft", **call)
-    assert code == 0 and out == {"noted": True, "places": ["#team-payments"], "minutes": 30}
+    assert code == 0 and out == {"noted": True, "places": ["#team-payments"], "minutes": 30,
+                                 "file": str(strict.notes)}
     assert guard(strict, "chat_draft", **call) == (None, "")
 
 
@@ -309,14 +310,18 @@ def test_the_note_covers_that_text_in_that_place_and_nothing_else(strict, change
     assert decision == "ask" and NO_NOTE in reason
 
 
-def test_the_same_call_matches_whatever_its_field_order_or_outer_space(strict):
-    approved(strict, "mail_draft", body="  Hello Ana,\nthe release moves to next week.\n", to=["ana@client.example"],
+def test_the_same_call_matches_whatever_its_field_order_or_trailing_space(strict):
+    approved(strict, "mail_draft", body="Hello Ana,\nthe release moves to next week.\n \n", to=["ana@client.example"],
              subject="Release date")
     assert guard(strict, "mail_draft", subject="Release date", to="ana@client.example",
                  body="Hello Ana,\nthe release moves to next week.")[1].count(NO_NOTE) == 0
     decision, reason = guard(strict, "mail_draft", subject="Release date", to="ana@client.example",
                              body="Hello Ana,\nthe release moves to next  week.")
     assert NO_NOTE in reason, "space inside the text is part of the text"
+    for changed in ("    Hello Ana,\nthe release moves to next week.",  # indented: Markdown shows a code block
+                    "Hello Ana,\nthe release moves to next week.\u3000"):  # a space that is not ASCII
+        assert NO_NOTE in guard(strict, "mail_draft", subject="Release date", to="ana@client.example",
+                                body=changed)[1], repr(changed)
 
 
 def test_every_recipient_and_a_hidden_one_are_part_of_the_message(strict):
@@ -583,3 +588,66 @@ def test_the_key_splits_recipients_as_the_guard_does(strict):
     assert guard(strict, "mail_draft", to=f"bo@client.example; {one}", body="b") == (None, "")
     decision, reason = guard(strict, "mail_draft", to="Silva, Ana <ana@client.example>, bo@client.example", body="b")
     assert decision == "deny" and "'Silva'" in reason
+
+
+def test_numbers_match_as_the_hook_receives_them(strict):
+    """The hook gets the call through JavaScript, where 10.0 is 10 and an integer past 2**53 loses digits;
+    `approved` reads the session's JSON. Both sides give the same key, and a real change still asks."""
+    place = dict(channel_id="#team-payments", thread_ts="1.2", text="pay")
+    approved(strict, "chat_draft", **place, amount=10.0, ref=12345678901234567890)
+    assert guard(strict, "chat_draft", **place, amount=10, ref=12345678901234567000) == (None, "")
+    assert NO_NOTE in guard(strict, "chat_draft", **place, amount=10.5, ref=12345678901234567000)[1]
+    assert NO_NOTE in guard(strict, "chat_draft", **place, amount=10, ref=12345678901234569000)[1]
+
+
+def test_hidden_recipients_match_in_any_order_or_spelling_but_not_in_another_field(strict):
+    settings = json.loads(strict.config.read_text(encoding="utf-8"))
+    settings["comms"]["guard"]["tools"]["mail_draft"]["hidden"] = ["bcc"]
+    strict.config.write_text(json.dumps(settings), encoding="utf-8")
+    approved(strict, "mail_draft", to="ana@client.example", bcc=["bo@client.example", "cy@client.example"], body="b")
+    for spelling in (["cy@client.example", "bo@client.example"], "bo@client.example, cy@client.example"):
+        assert NO_NOTE not in guard(strict, "mail_draft", to="ana@client.example", bcc=spelling, body="b")[1]
+    assert NO_NOTE in guard(strict, "mail_draft", to="ana@client.example", bcc="bo@client.example", body="b")[1]
+    assert NO_NOTE in guard(strict, "mail_draft", to="ana@client.example, bo@client.example",
+                            bcc="cy@client.example", body="b")[1]
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "mkfifo"), reason="needs named pipes")
+def test_a_notes_path_that_is_no_file_of_the_user_holds_no_notes_and_never_hangs(strict, tmp_path):
+    """A pipe would block the guard on open, a link to a device would read for ever, and a file others can write
+    could hold forged notes. The guard asks with its other reasons in about no time; `approved` replaces the path
+    with a file of its own."""
+    import os
+    import time
+    call = dict(channel_id="C-EXT1", thread_ts="1", text="orion-core")
+    strict.notes.parent.mkdir(parents=True)
+    approved(strict, "chat_draft", **call)
+    good = strict.notes.read_bytes()
+    strict.notes.unlink()
+
+    def asks_fast():
+        started = time.monotonic()
+        decision, reason = guard(strict, "chat_draft", **call)
+        assert time.monotonic() - started < 5
+        assert decision == "ask" and NO_NOTE in reason and "internal term" in reason and "guard error" not in reason
+
+    os.mkfifo(strict.notes)
+    asks_fast()
+    code, out, _ = approved(strict, "chat_draft", **call)
+    assert code == 0 and out["noted"] is True and strict.notes.is_file()
+    assert NO_NOTE not in guard(strict, "chat_draft", **call)[1]
+    strict.notes.unlink()
+    os.symlink("/dev/zero", strict.notes)
+    asks_fast()
+    strict.notes.unlink()
+    real = tmp_path / "elsewhere.jsonl"
+    real.write_bytes(good)
+    os.chmod(real, 0o600)
+    os.symlink(real, strict.notes)
+    asks_fast()  # a link is never followed, even to good notes
+    strict.notes.unlink()
+    strict.notes.write_bytes(good)
+    os.chmod(strict.notes, 0o620)
+    asks_fast()  # a file someone else could write
+    os.chmod(strict.notes, 0o600)
+    assert NO_NOTE not in guard(strict, "chat_draft", **call)[1]

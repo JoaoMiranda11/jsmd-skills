@@ -67,12 +67,21 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
     - By default, as a draft through the connector, for the user to send. Never send.
     - Send directly only when the audience has `send: true` and the user said yes naming the place.
     - Without a connector, the code block is the delivery.
-    - Right before the connector call, write the call's arguments as one JSON object and run
-      `comms.py approved --tool <tool> < <args.json>`, then make the call with exactly those arguments. `<tool>` is
-      the tool's full name, as the hook sees it (`mcp__<server>__<tool>` for a connector).
-      It notes for the send guard that the user approved this call: run it only for the text approved in step 9,
-      never to get past the guard. `noted: false` needs nothing. On `refused`, fix what it names and run it again;
-      when that is not possible, deliver anyway and tell the user the guard will ask.
+    - Right before the connector call, pass the call's arguments as one JSON object on stdin, through a heredoc
+      whose delimiter is quoted, so the shell expands nothing in the text (`$1` in `R$10` would vanish):
+      ```
+      comms.py approved --tool <tool> <<'JSON'
+      {"<field>": "<value>", ...}
+      JSON
+      ```
+      Never write the arguments to a file: they hold the text and its recipients. Then make the call with exactly
+      those arguments. `<tool>` is the tool's full name, as the hook sees it (`mcp__<server>__<tool>` for a
+      connector). It notes for the send guard that the user approved this call: run it only for the text approved
+      in step 9, never to get past the guard. `noted: false` needs nothing. On `refused`, fix what it names and run
+      it again; when that is not possible, deliver anyway and tell the user the guard will ask.
+    - The output names the notes `file`, and the guard's question names the file it read. When they differ, the
+      shell and the harness see different `XDG_STATE_HOME`: suggest an absolute `comms.log`, which puts the notes
+      beside it for both.
     - If the send guard denies the call, follow its reason (usually: classify the place), then retry once.
 11. Log the outcome; never put the text in the log:
     ```
