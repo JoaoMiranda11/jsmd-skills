@@ -114,7 +114,8 @@ def older(patterns: list[str], item: str, scope: Path | None) -> list[dict]:
     def any_case(text: str) -> str:
         return "".join(f"[{c.lower()}{c.upper()}]" if c.isalpha() else glob.escape(c) for c in text)
 
-    names = [any_case(name) for name in dict.fromkeys((item, safe_id(item)))]  # as written, then as a slug
+    as_written = (item,) if ".." not in re.split(r"[/\\]", item) else ()  # never a path out of the pattern's folder
+    names = [any_case(name) for name in dict.fromkeys((*as_written, safe_id(item)))]  # as written, then as a slug
     paths = []
     for pattern in patterns:
         for name in names:
@@ -172,7 +173,7 @@ def describe(folder: Path) -> dict:
     return {
         "dir": str(folder),
         "epic_dir": str(folder.parent),
-        "files": {name: str(folder / name) for name in FILES if (folder / name).is_file()},
+        "files": {name: str(folder / name) for name in (*FILES, "handoff.md") if (folder / name).is_file()},
         "plans": [str(path) for _, path in versions],
         "latest_plan": str(versions[-1][1]) if versions else None,
         "evidence": str(folder / "evidence"),

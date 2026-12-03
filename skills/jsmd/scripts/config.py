@@ -655,10 +655,13 @@ def file_state(path: Path) -> str:
         return "ours" if handle.readline().startswith(BACKLOG_MARKER) else "other"
 
 
+PROBE = ".jsmd-probe"  # a file name inside a folder that may not exist yet, asked about, never written
+
+
 def last_matches(root: Path, path: Path, folder: bool) -> list[tuple[bytes, bytes]] | None:
-    """For the path (and, for a folder, the path with a trailing slash): the source and the pattern of the last
-    gitignore line that matches it, empty when none does."""
-    targets = [os.fsencode(path)] + ([os.fsencode(path) + b"/"] if folder else [])
+    """For the path (and, for a folder, the path with a trailing slash and a file inside it): the source and the
+    pattern of the last gitignore line that matches it, empty when none does."""
+    targets = [os.fsencode(path)] + ([os.fsencode(path) + b"/", os.fsencode(path / PROBE)] if folder else [])
     try:
         result = subprocess.run(["git", "-C", str(root), "check-ignore", "-v", "-n", "-z", "--stdin", "--no-index"],
                                 input=b"".join(target + b"\0" for target in targets), capture_output=True,
@@ -683,6 +686,8 @@ def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
         return None
     patterns = [pattern for _, pattern in matches]
     excludes = [bool(pattern) and not pattern.startswith(b"!") for pattern in patterns]
+    if folder and excludes[0] and not excludes[2]:  # `!dir/` takes back what `/parent/*` matched, unseen until
+        return False                                  # the folder exists; a file inside it shows the outcome
     if not folder or excludes[0]:
         return excludes[0]
     last = patterns[1].rstrip(b"/").rsplit(b"/", 1)[-1]
@@ -691,8 +696,15 @@ def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
 
 def taken_back_in_tree(root: Path, path: Path, folder: bool = False) -> str | None:
     """`source:pattern` when a `!` in a .gitignore of the repo's tree takes the path back. A .gitignore wins over
-    .git/info/exclude, so no line added there can exclude the path."""
-    for source, pattern in last_matches(root, path, folder) or []:
+    .git/info/exclude, so no line added there can exclude the path. A folder that does not exist yet hides a
+    folder-only `!dir/` from git: when its name is excluded but a file inside it is not, some `!` takes it back,
+    and this says so without being able to name the line."""
+    matches = last_matches(root, path, folder) or []
+    if folder and len(matches) == 3:
+        (source, pattern), probe = matches[0], matches[2][1]
+        if pattern and not pattern.startswith(b"!") and not (probe and not probe.startswith(b"!")):
+            return f"a `!` after {os.fsdecode(source)}:{os.fsdecode(pattern)}"
+    for source, pattern in matches:
         if not pattern.startswith(b"!") or os.path.basename(source) != b".gitignore":
             continue
         where = (root / os.fsdecode(source)).resolve()

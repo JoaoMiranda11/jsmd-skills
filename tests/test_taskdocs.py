@@ -263,3 +263,11 @@ def test_a_cited_path_inside_backticks_is_the_whole_span():
     assert taskdocs.cites("Source: `/notes/ABC-1.md:12-20`", "/notes/ABC-1.md")
     assert taskdocs.cites("Source: `/notes/ABC-1/plan.md`", "/notes/ABC-1")
     assert taskdocs.cites("Source: /notes/ABC-1.md, read", "/notes/ABC-1.md")
+
+
+def test_older_never_follows_dot_dot_in_an_id(tmp_path):
+    notes = tmp_path / "notes" / "old"
+    (notes / "owner").mkdir(parents=True)
+    (tmp_path / "secret.md").write_text("not a note", encoding="utf-8")
+    run = older_run(tmp_path, [str(notes / "{id}.md")])
+    assert json.loads(run("where", "owner/../../../secret").stdout)["older"] == []

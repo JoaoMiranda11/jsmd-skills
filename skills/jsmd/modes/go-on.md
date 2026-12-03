@@ -44,8 +44,8 @@ the proof of each, and only questions and confirmations reach the user. Run as `
 ## Loop
 
 Run on every event: a report, an idle notice, a check-in, or a reply. A task added mid-run goes in a new run.
-1. Record what a reply brings first: an answer with `answer`, then to the worker (and `seen`) or into the next
-   brief; a yes to resume with `resume --ack`; a confirmation's yes or no with `answer` on its ask.
+1. Record what a reply brings first: an answer with `answer`, then to the worker (and `seen`) or the next brief;
+   a yes to resume with `resume --ack`, then the check-in again; a confirmation's answer with `answer` on its ask.
 2. Handle each report, which arrives as the `STATUS` line of `modes/lead.md` Report shape:
    - `done`: `check <run> <attempt>`. Uncommitted changes, or untracked files that belong to the work, go back to
      the worker as a request to commit, not a failure; for caches or build output, `--untracked-ok`.
@@ -63,8 +63,8 @@ Run on every event: a report, an idle notice, a check-in, or a reply. A task add
 4. `go_on.py next <run>` again. A worker listed `overdue`: one request for its STATUS line; still silent at the
    next check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`:
    - `final`: `check <run> --final --cwd <a worktree on the run branch>`.
-   - `finished`: with the final check passed or absent, push each run branch and open its PR if `allow` has them.
-     Send the report (a failed final check goes in it as a question), delete the check-in, then Stop.
+   - `finished`: no item failed or held, and the final check passed or absent: push each run branch and open its
+     PR, if `allow` has them. Send the report (a failed final check as a question), delete the check-in, Stop.
    - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict,
      send the report so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
 5. Claim up to `slots` of `ready`, in order: `claim <run> <id> --from <run branch tip>` (no `--from` outside git).

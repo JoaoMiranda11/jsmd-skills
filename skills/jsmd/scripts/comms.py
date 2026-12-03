@@ -56,9 +56,13 @@ def comms_settings(config_file: Path | None) -> dict:
 def split_places(entry: str) -> list[str]:
     """The recipients in one string: split on `,`, `;`, and line breaks, except inside double quotes or `<…>`,
     so `"Silva, Ana" <ana@example.test>` stays one recipient."""
-    parts, current, quoted, angled = [], "", False, False
+    parts, current, quoted, angled, escaped = [], "", False, False, False
     for char in entry:
-        if char == '"' and not angled:
+        if escaped:
+            escaped = False
+        elif char == "\\" and quoted:
+            escaped = True
+        elif char == '"' and not angled:
             quoted = not quoted
         elif char == "<" and not quoted:
             angled = True
@@ -74,12 +78,13 @@ def split_places(entry: str) -> list[str]:
 
 
 def one_circle(place: str, settings: dict) -> dict:
-    """The first rule matching the recipient as written, else its bare address inside `<…>`."""
+    """The first rule matching the recipient: for `Name <address>`, the address alone, since the display name is
+    free text that a channel glob such as `D*` could match."""
     bare = re.fullmatch(r".*<([^<>]+)>\s*", place)
-    for candidate in (place, bare.group(1).strip()) if bare else (place,):
-        for rule in settings.get("places", []):
-            if fnmatchcase(candidate, rule["match"]):
-                return {"place": place, "circle": rule["circle"], "match": rule["match"]}
+    candidate = bare.group(1).strip() if bare else place
+    for rule in settings.get("places", []):
+        if fnmatchcase(candidate, rule["match"]):
+            return {"place": place, "circle": rule["circle"], "match": rule["match"]}
     return {"place": place, "circle": None, "match": None}
 
 

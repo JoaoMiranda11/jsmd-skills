@@ -925,3 +925,11 @@ def test_artifacts_tracked_reads_the_path_literally(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "artifacts": {"track": "local", "glossary": "[g]o.md"}})
     glossary = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)["paths"]["glossary"]
     assert (glossary["tracked"], glossary["pattern"]) == (False, "/\\[g]o.md")
+
+
+def test_artifacts_folder_taken_back_before_it_exists_is_not_ignored(run_script, tmp_path):
+    repo = git_repo(tmp_path)
+    (repo / ".gitignore").write_text("docs/*\n!docs/specs/\n", encoding="utf-8")
+    path = write(tmp_path, {"version": 1, "artifacts": {"track": "local", "specs": "docs/specs"}})
+    specs = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)["paths"]["specs"]
+    assert (specs["ignored"], specs["taken_back"], specs["pattern"]) == (False, "a `!` after .gitignore:docs/*", None)

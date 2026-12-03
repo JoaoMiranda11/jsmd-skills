@@ -272,3 +272,9 @@ def test_circle_and_check_take_the_most_open_of_several_recipients(comms):
 def test_a_comma_inside_a_quoted_display_name_keeps_one_recipient(comms):
     assert comms("circle", '"Silva, Ana" <ana@client.example>')[1]["circle"] == "external"
     assert guard(comms, "mail_draft", to='"Silva, Ana" <ana@client.example>, #team-core') == (None, "")
+
+
+def test_a_display_name_never_decides_the_circle(comms):
+    assert comms("circle", "Daniel <daniel@client.example>")[1]["circle"] == "external"  # not `D*` (me)
+    assert comms("circle", "Daniel <daniel@unknown.example>")[1]["circle"] is None
+    assert guard(comms, "mail_draft", to='"O\\"Brien, Ana" <ana@client.example>') == (None, "")
