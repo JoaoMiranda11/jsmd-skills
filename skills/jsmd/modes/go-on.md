@@ -4,18 +4,17 @@ the proof of each, and only questions and confirmations reach the user. Run as `
 
 ## Setup
 
-1. `scripts/go_on.py` holds the run: the frozen plan, every attempt, receipts, asks, and budgets. Change state
-   only through its verbs and take every count, time, slot, and stop reason from its output. A `refused:` line is
-   the answer: relay or act on it, never work around it. `--help` shows the plan file's shape.
-2. Run branch: in each git repo of the plan, a local `go-on/<run>` from the base (`config.py git --cwd <repo>`,
-   else the default branch), in its own worktree. Attempts start from its tip and done items merge into it, with
-   no confirmation; merging into any other branch needs one.
+1. `scripts/go_on.py` holds the run. Change state only through its verbs; take every count, time, slot, and stop
+   reason from its output. A `refused:` line is the answer: act on it, never around it. `--help`: the plan's shape.
+2. Run branch: in each git repo of the plan, a local `go-on/<run>/run` from the base (`config.py git --cwd
+   <repo>`, else the default branch), in its own worktree. Attempts start from its tip and done items merge into
+   it, with no confirmation; merging into any other branch needs one. Worker branches are `go-on/<run>/<id>-<n>`.
 3. Read `scripts/config.py get go_on`; missing keys take the defaults named below. Workers, by `go_on.workers`:
    - `subagent` (default): a background subagent (`Agent`, `run_in_background: true`) in a worktree you add at
-     the `base` `claim` printed, on a new branch `go-on/<id>-<n>`; its final message is its report.
+     the `base` `claim` printed, on its worker branch; its final message is its report; `SendMessage` reaches it.
    - `session`: the session commands and filling rules of `modes/lead.md` Setup steps 3 and 4, with the `lead`
-     settings, `<id>-<n>` as the id in `{worktree}`; the name is `go-on <run> <attempt>`. Its brief starts with
-     `git switch -c go-on/<id>-<n> <base>`; its worktree is the one `git -C <dir> worktree list` shows for it.
+     settings, `<run>-<id>-<n>` as the id in `{worktree}`; the name is `go-on <run> <attempt>`. Its brief starts
+     with `git switch -c <worker branch> <base>`; its worktree is the one `git -C <dir> worktree list` shows.
 4. Waiting: end the turn after dispatching; replies, notices, and a check-in every `go_on.check` minutes (default
    30, the harness's scheduler) wake you. Never sleep or poll; run a long `check` in the background.
 
@@ -27,15 +26,15 @@ the proof of each, and only questions and confirmations reach the user. Run as `
    - `check`: a shell command, run in the worker's worktree, that fails while the item is not done and on skipped
      tests. Run it in `dir` now and rewrite one that passes. No check: the user gives one or the item leaves.
    - `judge`: only what no command can show (wording, a design fit); a separate reviewer confirms it.
-   - Class as `modes/implement.md` step 1 rates it; model and effort from `dispatch.<class>`, else a model id and
-     effort level you recommend. A `critical` item joins only once step 3 there is met.
+   - Class as `modes/implement.md` step 1 rates it; model and effort from `dispatch.<class>`, else your pick. The
+     worker brief is the `brief` step 3 there asks of `standard`; a `critical` item joins once step 3 is met.
    - An item that needs another's result, or edits the same files, gets an `after` on it.
 3. Sweep for open decisions before asking anything: one read-only subagent reads every item's pointers and
    returns only lines `Q <id> | <question> | <options> | <recommendation>` (rule 12).
 4. Show in one message: the table, every column of step 2 on every row, even when rows share a model; the
    questions, each with your recommendation; `allow`; the limits; the final check. Wait. One confirmation covers it.
-   - `allow`: `commit` always; `push` and `pr` only if the user ticks them. Merge (outside the run branch), delete,
-     tracker, chat, and mail are never allowed ahead: each is a confirmation during the run.
+   - `allow`: `commit` always; `push` and `pr` if the user ticks them, done by you once the run finishes. Merge
+     (outside the run branch), delete, tracker, chat, and mail are each a confirmation during the run.
    - Limits from `go_on.limits`, else `max_minutes` 240 and the defaults `go_on.py --help` shows.
    - Final check: a command over the integrated result, such as the full suite, and where it runs: one repo's run
      branch worktree (it may `cd` into the others'), or `dir` outside git.
@@ -44,36 +43,37 @@ the proof of each, and only questions and confirmations reach the user. Run as `
 
 ## Loop
 
-Run on every event: a worker's report, an idle notice, a check-in, or the user's reply. The plan is frozen: a task
-added mid-run goes in a new run.
-1. Record what a reply brings first: an answer with `answer`, then to the worker (and `seen`) or into the next
-   brief; a yes to resume with `resume --ack`; a confirmation's yes or no with `answer` on its ask.
+Run on every event: a report, an idle notice, a check-in, or a reply. A task added mid-run goes in a new run.
+1. Record what a reply brings first: an answer with `answer`, then to the worker (and `seen`) or the next brief;
+   a yes to resume with `resume --ack`, then the check-in again; a confirmation's answer with `answer` on its ask.
 2. Handle each report, which arrives as the `STATUS` line of `modes/lead.md` Report shape:
    - `done`: `check <run> <attempt>`. Uncommitted changes, or untracked files that belong to the work, go back to
      the worker as a request to commit, not a failure; for caches or build output, `--untracked-ok`.
-   - The item turned `judging`: never judge it yourself. A fresh read-only reviewer gets the criterion,
-     `<base>..<sha>`, and the test files' diff, and returns `VERDICT pass|fail <reason>`; record it with
-     `verdict <run> <attempt> --pass|--fail --by <its name> --note <reason>`.
+   - A check that turned the item `judging`: a fresh read-only reviewer, never you, gets the criterion, the
+     `<base>..<sha>` diff and its tests' diff, returns `VERDICT pass|fail <reason>`; record it with `verdict`.
    - `working`: `seen <run> <attempt>`. `failed`: `fail <run> <attempt> --reason <the worker's words>`.
    - `blocked` or `needs-user`: answer from the plan, the item's pointers, or a decision the user gave in this
      run, citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.
    Close the `session` worker of each attempt that ended with `lead.close`.
-3. `go_on.py next <run>`. Each entry of `merge`, one at a time, except in a repo with a conflict ask open: merge
-   its sha into the run branch (`git merge --no-ff`), then `merged <run> <id> --into go-on/<run>`. On a conflict,
-   `git merge --abort` and `ask` (no `--item`): a worker resolves it on the run branch, then `merged`; or the user.
+3. `go_on.py next <run>`. Each `judging` attempt with no reviewer out (after a background check or a resume):
+   start one as above. Each entry of `merge`, one at a time, except in a repo with a conflict open: merge its sha
+   into the run branch (`git merge --no-ff`), then `merged <run> <id>`. On a conflict, `git merge --abort`, `ask`
+   (no `--item`) naming the item, and leave it out of `merge` until a worker (brief: the item, the conflict, its
+   check) or the user resolves it on the run branch; run the item's check there, then `merged`.
 4. `go_on.py next <run>` again. A worker listed `overdue`: one request for its STATUS line; still silent at the
    next check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`:
-   - `final`: `check <run> --final --cwd <where the final check runs>`.
-   - `finished`: send the report (a failed final check goes in it as a question), delete the check-in, then Stop.
-   - `budget`, `breaker`, `stopped`: claim nothing, but keep handling reports. Once nothing runs or waits for a
-     verdict, send the report so far and ask whether to resume; for `budget`, also how many minutes to add.
+   - `final`: `check <run> --final --cwd <a worktree on the run branch>`.
+   - `finished`: no item failed or held, and the final check passed or absent: push each run branch and open its
+     PR, if `allow` has them. Send the report (a failed final check as a question), delete the check-in, Stop.
+   - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict,
+     send the report so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
 5. Claim up to `slots` of `ready`, in order: `claim <run> <id> --from <run branch tip>` (no `--from` outside git).
    A retry passes `--change` with what differs (the receipt's failure in the brief, a stronger model, a narrower
    brief), and `--from` its last sha when it keeps that work. Never a repeat of the same dispatch.
 6. Write the brief to `briefs/<attempt>.md` in the run's `dir` (from `next`), as pointers: the goal and
    done-when; spec, files, and the user's decisions by path or quote; the check command; class, model, effort,
-   worktree, and branch; `allow`; the boundaries (no tracker, chat, or mail; no push unless allowed; commit before
-   reporting done, never caches or build output); the report shape with the reply address. For code: `implement`.
+   worktree, and branch; the boundaries (no tracker, chat, mail, push, or PR; commit before reporting done, never
+   caches or build output); the report shape with the reply address. For code: `implement`.
 7. Open the worker and `attach <run> <attempt> --worker <name> --worktree <its worktree>`. Send the turn's new
    asks in one message (below), then end the turn.
 
@@ -96,8 +96,8 @@ Run `go_on.py status <run>`. Print the item table (id, state, attempts, worker, 
 1. After a crash, a compaction, or in a new session: `go_on.py list`, then `status <run>`; cite `answered`.
 2. Each `running` attempt with no worker: look for a worker with that brief before anything (rule 5). Attach it
    if found; otherwise `release --reason "lost before attach"`.
-3. Each attached worker: ask for its STATUS line. One you cannot reach (a subagent of an ended session): `check`
-   its attempt if its worktree has new commits, else `release --reason "worker lost"`. Set the check-in again.
+3. Each attached worker: ask for its STATUS line. One you cannot reach (a subagent of an ended session): `release
+   --reason "worker lost"`; its retry claims `--from` its last commit, if any. Set the check-in again.
 4. `go_on.py resume <run> --ack [--minutes N]` clears a stop, the breaker, or a budget stop with the minutes the
    user chose; run it only on the user's yes. Then run the loop.
 
@@ -108,8 +108,8 @@ judging attempts, `release` the rest, close the workers, keep the worktrees, del
 
 ## Report
 
-Per item: state, sha, receipt path, branch, and PR link if one was allowed. Then the failed and held items with
-their reasons, open asks, the run branches and the final check, busy minutes against the budget.
+Per item: state, sha, receipt path, and branch. Then the failed and held items with their reasons, open asks,
+the run branches with their PR links when allowed, the final check, busy minutes against the budget.
 
 ## Stop when
 

@@ -12,8 +12,9 @@ and conflicts, each fact with its source and the time it was read. Run as `/jsmd
    - A screenshot or photo of the item counts as pasted: transcribe verbatim the text that carries the ask,
      decisions, and people, and cite the image's path, or `screenshot pasted <HH:MM>` without one. Mask personal
      data and secrets in it as shared rule 8 says. Write text you cannot read as `[illegible]`; never fill it in.
-   - A pasted image with a path lives in a temp folder: copy it next to the task's notes before citing it, unless
-     it shows personal data or secrets; then keep only the masked transcription and say so. Put what the frame
+   - A pasted image with a path lives in a temp folder: copy it into the item's `evidence/` when the taskdocs mod
+     gives the item a folder, else cite the temp path and say it may vanish. An image with personal data or
+     secrets is never copied: keep only the masked transcription and say so. Put what the frame
      cuts off (more replies than it shows, collapsed text, the part below) under Not read, and ask for it only
      when it could change the reading.
 2. Start one subagent (the Agent tool or the harness's equivalent) with the gatherer brief from `templates/brief.md`,
@@ -22,8 +23,8 @@ and conflicts, each fact with its source and the time it was read. Run as `/jsmd
      then gathered here.
    - Without subagents, follow the same brief yourself.
 3. Keep the limits in the brief: two hops from the item, ten documents, no code.
-4. Add the item's personal state: run `scripts/todo.py status <id>`. A refusal means it has no events: write
-   `todo none`.
+4. Add the item's personal state: run `scripts/todo.py status <id>`. The refusal `no events for <id>` means it has
+   no events: write `todo none`. Any other refusal (settings invalid or missing) goes under Not read.
 5. Check the screen before showing it:
    - Every fact has a source and a read time as `HH:MM` (today) or `YYYY-MM-DD HH:MM`.
    - Every person has a source, or is `(to confirm: owner)` (shared rule 10).

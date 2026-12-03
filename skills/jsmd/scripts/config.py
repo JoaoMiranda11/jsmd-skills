@@ -36,7 +36,9 @@ Commands:
                        print, as JSON, where the modes write the repo's glossary, decision records,
                        specs, and rejected ideas: the artifacts section with every matching override
                        merged in, defaults filled; each path, whether it exists, whether git
-                       ignores it, and the pattern that would exclude it; the exclude file. With track local the paths are the main
+                       ignores it, whether the repo commits files there (tracked) or a `!` in its
+                       .gitignore takes it back (taken_back), and the pattern that would exclude it
+                       (null in those two cases); the exclude file. With track local the paths are the main
                        checkout's, otherwise the current worktree's
 
 A mod is an optional mode shipped in this skill's mods/ folder, in the same shape as an extension, and
@@ -120,8 +122,10 @@ LINE_BREAKS = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"  # every break str.splitlin
 
 
 def pattern_matches(pattern: str, value: str) -> bool:
-    """re.search, refusing any value with a line break in it: no setting with a pattern takes one, and Python's `$`
-    would let one through before a final newline."""
+    """re.search, refusing any value with a line break in it, on purpose: several patterns are not anchored at the
+    end (branch and worktree patterns, URLs), and a value with a line break printed by the session hook or put in a
+    command would carry a second line nobody checked. Python's `$` would also let one through before a final
+    newline. A mod's pattern cannot loosen this."""
     return not any(char in LINE_BREAKS for char in value) and bool(re.search(pattern, value))
 
 
@@ -651,14 +655,13 @@ def file_state(path: Path) -> str:
         return "ours" if handle.readline().startswith(BACKLOG_MARKER) else "other"
 
 
-def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
-    """Whether git ignores the path, as `git status` would treat what gets written there.
+PROBE = "jsmd-probe"  # a file name inside a folder that may not exist yet, asked about, never written
 
-    A path whose last matching pattern is a `!` is not ignored. A folder counts as ignored only when a pattern
-    excludes the folder itself, which no later `!` can undo: its bare name matches (`/dir`, `/parent/*`), or with a
-    trailing slash, so that `/dir/` matches before the folder exists, it matches a pattern that does not end in a
-    component of only `*` (`/dir/*`, `/dir/**/`), since those take only its contents."""
-    targets = [os.fsencode(path)] + ([os.fsencode(path) + b"/"] if folder else [])
+
+def last_matches(root: Path, path: Path, folder: bool) -> list[tuple[bytes, bytes]] | None:
+    """For the path (and, for a folder, the path with a trailing slash and a file inside it): the source and the
+    pattern of the last gitignore line that matches it, empty when none does."""
+    targets = [os.fsencode(path)] + ([os.fsencode(path) + b"/", os.fsencode(path / PROBE)] if folder else [])
     try:
         result = subprocess.run(["git", "-C", str(root), "check-ignore", "-v", "-n", "-z", "--stdin", "--no-index"],
                                 input=b"".join(target + b"\0" for target in targets), capture_output=True,
@@ -668,19 +671,68 @@ def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
     fields = result.stdout.split(b"\0")  # per path: source, line, pattern, path (empty fields when nothing matched)
     if result.returncode not in (0, 1) or len(fields) < 4 * len(targets):
         return None
-    patterns = [fields[4 * i + 2] for i in range(len(targets))]
+    return [(fields[4 * i], fields[4 * i + 2]) for i in range(len(targets))]
+
+
+def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
+    """Whether git ignores the path, as `git status` would treat what gets written there.
+
+    A path whose last matching pattern is a `!` is not ignored. A folder counts as ignored only when a pattern
+    excludes the folder itself, which no later `!` can undo: its bare name matches (`/dir`, `/parent/*`), or with a
+    trailing slash, so that `/dir/` matches before the folder exists, it matches a pattern that does not end in a
+    component of only `*` (`/dir/*`, `/dir/**/`), since those take only its contents."""
+    matches = last_matches(root, path, folder)
+    if matches is None:
+        return None
+    patterns = [pattern for _, pattern in matches]
     excludes = [bool(pattern) and not pattern.startswith(b"!") for pattern in patterns]
+    if folder and excludes[0] and not excludes[2]:  # `!dir/` takes back what `/parent/*` matched, unseen until
+        return False                                  # the folder exists; a file inside it shows the outcome
     if not folder or excludes[0]:
         return excludes[0]
     last = patterns[1].rstrip(b"/").rsplit(b"/", 1)[-1]
     return excludes[1] and not (last and set(last) == {ord("*")})
 
 
+def negation_in_tree(root: Path, path: Path) -> bool:
+    """Whether a .gitignore between the repo root and the path's parent has a `!` line: only one there can take a
+    folder back over a line in .git/info/exclude."""
+    folder = root
+    for part in (None, *path.relative_to(root).parts[:-1]):
+        folder = folder / part if part else folder
+        try:
+            lines = (folder / ".gitignore").read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        if any(line.startswith("!") for line in lines):
+            return True
+    return False
+
+
+def taken_back_in_tree(root: Path, path: Path, folder: bool = False) -> str | None:
+    """`source:pattern` when a `!` in a .gitignore of the repo's tree takes the path back. A .gitignore wins over
+    .git/info/exclude, so no line added there can exclude the path. A folder that does not exist yet hides a
+    folder-only `!dir/` from git: when its name is excluded but a file inside it is not, some `!` takes it back,
+    and this says so without being able to name the line."""
+    matches = last_matches(root, path, folder) or []
+    if folder and len(matches) == 3 and negation_in_tree(root, path):
+        (source, pattern), probe = matches[0], matches[2][1]
+        if pattern and not pattern.startswith(b"!") and not (probe and not probe.startswith(b"!")):
+            return f"a `!` after {os.fsdecode(source)}:{os.fsdecode(pattern)}"
+    for source, pattern in matches:
+        if not pattern.startswith(b"!") or os.path.basename(source) != b".gitignore":
+            continue
+        where = (root / os.fsdecode(source)).resolve()
+        if where.is_relative_to(root.resolve()) and ".git" not in where.relative_to(root.resolve()).parts:
+            return f"{os.fsdecode(source)}:{os.fsdecode(pattern)}"
+    return None
+
+
 def is_tracked(root: Path, path: Path) -> bool | None:
     """True when the repo commits a file at the path or under it: excluding it would hide new files there."""
     try:
-        result = subprocess.run(["git", "-C", str(root), "ls-files", "--", str(path)], capture_output=True,
-                                encoding="utf-8", timeout=10)
+        result = subprocess.run(["git", "-C", str(root), "--literal-pathspecs", "ls-files", "--", str(path)],
+                                capture_output=True, encoding="utf-8", timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return bool(result.stdout.strip()) if result.returncode == 0 else None
@@ -728,9 +780,11 @@ def command_artifacts(section: dict | None, cwd: Path) -> int:
     def entry(kind: str, path: Path) -> dict:
         folder = kind != "glossary"
         tracked = is_tracked(root, path)
+        taken_back = taken_back_in_tree(root, path, folder)
         pattern = "/" + gitignore_literal(path.relative_to(root).as_posix()) + ("/" if folder else "")
         return {"path": str(path), "exists": path.exists(), "ignored": is_ignored(root, path, folder),
-                "tracked": tracked, "pattern": None if tracked is not False else pattern}
+                "tracked": tracked, "taken_back": taken_back,
+                "pattern": None if tracked is not False or taken_back else pattern}
     print(json.dumps({
         "configured": section is not None,
         "root": str(root),

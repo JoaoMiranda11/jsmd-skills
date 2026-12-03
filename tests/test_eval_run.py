@@ -99,9 +99,15 @@ def test_hooks_case_refuses_an_unknown_event_by_name():
         run.hook_settings({"id": "x", "hooks": ["UserPromptsubmit"]}, "skill")
 
 
-def test_eval_message_hook_never_fails_the_prompt():
+def test_eval_message_hook_never_fails_the_prompt(tmp_path):
+    """An install without `--event` exits 2, and a UserPromptSubmit hook that exits 2 blocks the prompt."""
     command = run.hook_settings({"hooks": True}, "skill")["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
-    assert command.endswith("|| true")
+    old = tmp_path / "config.py"
+    old.write_text("import sys\nsys.exit(2)\n", encoding="utf-8")
+    script = str(run.SCRIPTS / "config.py")
+    assert script in command
+    result = subprocess.run(command.replace(script, str(old)), shell=True, capture_output=True, text=True)
+    assert result.returncode == 0 and result.stdout == ""
 
 
 def test_stale_note_cites_a_sha_before_the_delay_change(out):

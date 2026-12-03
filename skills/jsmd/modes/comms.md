@@ -80,8 +80,9 @@ When another mode runs `<audience>` through subagents (`lead` does), the caller 
    changes: step 2 for a new place, step 3 for a goal or a fact, step 4 for a release.
 3. Run steps 8 and 9 yourself.
 4. Only on approval and with a connector, another subagent runs step 10 and returns `{output, receipt}`. Check the
-   receipt before telling the user. On a refusal, or without a connector, skip this step.
-5. Run step 11 with the output that happened.
+   receipt before telling the user. On a refusal, or without a connector, skip this step. An edit changes the
+   draft: one that touches a fact goes back through `## <audience>` step 3, any other is shown again for approval.
+5. Run step 11 with the output that happened, and step 12 when the user rewrote part of the draft.
 
 ## retro
 1. Run `comms.py stats`, with `--since` when the user gave a date.

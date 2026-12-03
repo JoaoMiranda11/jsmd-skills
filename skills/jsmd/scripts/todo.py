@@ -308,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     limit = commands.add_parser("limits", help="check todo.md against routine.limits")
     limit.add_argument("--p1", nargs="*", default=[], help="tracker ids that are P1")
     view = commands.add_parser("overview", help="rows for the overview table, with what needs the user")
-    view.add_argument("--due", nargs="*", default=[], metavar="ID=DATE",
+    view.add_argument("--due", nargs="*", action="extend", default=[], metavar="ID=DATE",
                       help="a tracker item's live due date, which wins over todo.md")
     args = parser.parse_args(argv)
 

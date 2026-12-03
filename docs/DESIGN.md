@@ -46,7 +46,8 @@ Workplace-specific modes and rules sit in folders outside this repo, listed unde
 - **Modes are never overridden; document templates may be.** A mode name has one owner: `check` refuses a name
   already taken by a built-in or an earlier extension. To adjust a built-in mode, an extension writes a rule in
   `rules.md`, and a shared rule wins over it. A team's own format for a spec, ticket, ADR, handoff, PR body,
-  guide, or week plan goes in `overrides/`: those skeletons carry layout, not behaviour. The rest stay fixed,
+  guide, or week plan goes in `overrides/`: those skeletons carry layout, not behaviour. So does a security-review
+  checklist, which holds the team's own stack and issues under the same section letters. The rest stay fixed,
   because a script parses them (`todo.md`, `backlog.md`) or they hold a guard (the reviewer card's JSON, the brief
   gatherer's limits, the investigator's lock). Each template has at most one replacement, so the result never
   depends on load order.

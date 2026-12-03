@@ -42,16 +42,19 @@ and exits 1):
   check RUN ATTEMPT [--cwd DIR]          run the item's check in the attached work tree and keep a receipt (see
                                          Checks); a --cwd that is not that work tree is refused
   check RUN --final --cwd DIR            run final_check once every item is done or skipped, every done item
-                                         merged, and no question open; it may run again, the last result counts
+                                         merged, and no question open; when items are in git, DIR is a work tree
+                                         on go-on/RUN/run holding every merged item; it may run again, the last
+                                         result counts
   verdict RUN ATTEMPT (--pass | --fail) --by NAME [--note TEXT]
                                          a reviewer decides a judged attempt; the attempt needs an attached worker
                                          and NAME must differ from it (ignoring case and outer spaces)
   fail RUN ATTEMPT --reason TEXT         give up on a running or judging attempt
   release RUN ATTEMPT --reason TEXT      end a running or judging attempt without failing it: the worker was lost
                                          before attach, the user stopped the run, or the manager closed the worker
-  merged RUN ITEM --into REF             record that a done item's sha is in REF (the run branch) of its repo;
-                                         until then its dependents wait and the run neither reaches final nor
-                                         finishes (`next` lists such items under `merge`)
+  merged RUN ITEM [--into REF]           record that a done item's sha is in the run branch go-on/RUN/run of its
+                                         repo (REF: a commit on that branch, default its tip); until then its
+                                         dependents wait and the run neither reaches final nor finishes (`next`
+                                         lists such items under `merge`)
   ask RUN [--item ID] --text TEXT        record a question for the user (an item's only while it is open)
   answer RUN Q --text TEXT               record the user's answer
   skip RUN ITEM [--reason TEXT]          drop an item; its dependents become held
@@ -65,9 +68,11 @@ with no uncommitted changes to tracked files, and its HEAD must be a commit buil
 descendant, never the base itself); the receipt keeps that sha and the worker. Untracked files anywhere in the work
 tree are refused, by name, unless --untracked-ok says they are caches or build output; the receipt lists them. A dir
 below the top of its repository runs the check at the same place in the work tree. When the item's dir is outside
-git, the check runs in that dir and sha is null. The final check runs in any DIR; uncommitted tracked changes are
-refused there too, and sha is kept when DIR is in git. While a check runs, a second check of the same attempt (or of
-final) is refused. Nothing is written unless the attempt is still running when its check ends.
+git, the check runs in that dir and sha is null. The final check runs in DIR: on the run branch when items are in
+git, in any dir when none is; uncommitted tracked changes are refused there too, and sha is kept when DIR is in git.
+While a check runs, a second check of the same attempt (or of final) is refused. The check runs in its own process
+group, killed when it ends or times out. Nothing is written when HEAD moved or the tree changed while the check ran,
+when the attempt stopped running, or when the final check is no longer due (a question opened meanwhile).
 
 Attempts: a failed attempt counts toward limits.attempts and adds one to the breaker; a passed one resets the
 breaker unless it already tripped (only resume clears a tripped breaker); a released one does neither, and a retry
@@ -93,8 +98,11 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 try:
@@ -695,16 +703,32 @@ def as_text(output) -> str:
     return output or ""
 
 
-def execute(cmd: str, cwd: Path, timeout: int) -> tuple:
-    """Run a check command; return its exit code (or "timeout"), its output, and the seconds it took."""
-    begun = time.monotonic()
+def end_group(process: subprocess.Popen) -> None:
+    """Kill what the check left running: on POSIX its whole process group, elsewhere the shell."""
     try:
-        done = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, errors="replace",
-                              timeout=timeout)
-        code, output = done.returncode, as_text(done.stdout) + as_text(done.stderr)
-    except subprocess.TimeoutExpired as error:
-        code, output = "timeout", as_text(error.stdout) + as_text(error.stderr)
-    return code, output, time.monotonic() - begun
+        if os.name == "posix":
+            os.killpg(process.pid, signal.SIGKILL)
+        else:
+            process.kill()
+    except OSError:
+        pass  # already gone
+
+
+def execute(cmd: str, cwd: Path, timeout: int) -> tuple:
+    """Run a check command; return its exit code (or "timeout"), its output, and the seconds it took. The check
+    runs in its own process group, killed when it ends or times out, so no test server outlives it."""
+    begun = time.monotonic()
+    process = subprocess.Popen(cmd, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, errors="replace", start_new_session=os.name == "posix")
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+        code = process.returncode
+    except subprocess.TimeoutExpired:
+        end_group(process)
+        stdout, stderr = process.communicate()
+        code = "timeout"
+    end_group(process)
+    return code, as_text(stdout) + as_text(stderr), time.monotonic() - begun
 
 
 @contextmanager
@@ -737,6 +761,33 @@ def final_ready(state: State) -> None:
         raise Refused(f"the final check waits for the open questions: {', '.join(asks)}")
 
 
+def run_branch(name: str) -> str:
+    return f"go-on/{name}/run"
+
+
+def final_place(name: str, state: State, cwd: Path) -> None:
+    """Refuse a final check away from the integrated result: when the plan has items in git, DIR must be a work
+    tree on the run branch of one of their repositories, holding every item merged there."""
+    homes = [(iid, home) for iid, (home, in_git) in ((i, item_dir(item)) for i, item in state.items.items())
+             if in_git]
+    if not homes:
+        return
+    branch = run_branch(name)
+    if not in_work_tree(cwd):
+        raise Refused(f"--cwd {cwd} is outside git; the final check runs in a work tree on {branch}")
+    current = git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD")
+    if current is None or current.returncode != 0 or current.stdout.strip() != branch:
+        raise Refused(f"--cwd {cwd} is not on {branch}; the final check runs on the run branch")
+    mine = common_dir(cwd)
+    here = [iid for iid, home in homes if common_dir(home) == mine]
+    if not here:
+        raise Refused(f"--cwd {cwd} is not a work tree of any item's repository")
+    head = head_of(cwd)
+    missing = [iid for iid in here if iid in state.merged and not builds_on(cwd, state.merged[iid], head)]
+    if missing:
+        raise Refused(f"HEAD of {cwd} does not hold the merged work of {', '.join(missing)}")
+
+
 def check(run: Run, plan: dict, attempt: str | None, final: bool, cwd: Path | None, now: datetime,
           untracked_ok: bool = False, clock: bool = False) -> dict:
     if final == bool(attempt):
@@ -767,7 +818,14 @@ def check(run: Run, plan: dict, attempt: str | None, final: bool, cwd: Path | No
     cwd = cwd.expanduser().resolve()
     if not cwd.is_dir():
         raise Refused(f"--cwd {cwd} is not a directory")
-    sha = head_sha(cwd) if final else attempt_sha(item, found, cwd)
+    if final:
+        final_place(run.name, state, cwd)
+    top = cwd
+
+    def tested() -> str | None:
+        return head_sha(top) if final else attempt_sha(item, found, top)
+
+    sha = tested()
     loose = untracked(cwd)
     if not final:
         cwd = place_in(item, cwd)
@@ -781,10 +839,24 @@ def check(run: Run, plan: dict, attempt: str | None, final: bool, cwd: Path | No
         with run.lock():
             still_allowed(run.state(plan, now))
         code, output, seconds = execute(cmd, cwd, timeout)
+        try:
+            after = tested()
+        except Refused as error:
+            raise Refused(f"the work tree changed while the check ran ({error}); the result was not recorded") \
+                from None
+        if after != sha:
+            raise Refused(f"HEAD moved from {str(sha)[:12]} to {str(after)[:12]} while the check ran; the result "
+                          "was not recorded")
         with run.lock():
             state = run.state(plan, now)
             if not final and state.attempts[attempt]["state"] != "running":
                 raise Refused(f"attempt {attempt} stopped running while its check ran; the result was not recorded")
+            if final:
+                try:
+                    final_ready(state)
+                except Refused as error:
+                    raise Refused(f"{error}, which changed while the check ran; the result was not recorded") \
+                        from None
             ended = now + timedelta(seconds=seconds)
             at = ended if clock else now  # a fixed --now (tests) stays as given
             at = max(at, state.last) if state.last else at
@@ -807,8 +879,13 @@ def check(run: Run, plan: dict, attempt: str | None, final: bool, cwd: Path | No
     return {**receipt, "item_state": state.states[item["id"]][0]}
 
 
+def started(run: Run) -> bool:
+    """A run exists once start wrote its plan or an event; an empty dir is what a crash during start leaves."""
+    return run.dir.exists() and (not run.dir.is_dir() or any(run.dir.iterdir()))
+
+
 def start(run: Run, plan_file: Path, now: datetime) -> dict:
-    if run.dir.exists():
+    if started(run):
         raise Refused(f"run {run.name!r} already exists; use status, or pick another name")
     try:
         plan = json.loads(plan_file.read_text(encoding="utf-8"))
@@ -818,13 +895,20 @@ def start(run: Run, plan_file: Path, now: datetime) -> dict:
     if errors:
         raise Refused("invalid plan: " + "; ".join(errors))
     plan = normalize(plan)
+    # Write the run aside and rename it into place: a crash leaves at most a hidden temp dir, and of two starts
+    # racing for one name, the second rename meets a non-empty dir and fails.
+    run.dir.parent.mkdir(parents=True, exist_ok=True)
+    aside = Run(run.dir.parent, run.name)
+    aside.dir = Path(tempfile.mkdtemp(prefix=f".{run.name}.", dir=run.dir.parent))
     try:
-        run.dir.mkdir(parents=True)
-    except FileExistsError:
+        (aside.dir / "plan.json").write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n",
+                                             encoding="utf-8")
+        aside.append(now, "start", {"run": run.name})
+        os.rename(aside.dir, run.dir)  # replaces an empty dir left by a crash, never a started run
+    except OSError:
+        shutil.rmtree(aside.dir, ignore_errors=True)
         raise Refused(f"run {run.name!r} already exists; use status, or pick another name") from None
     with run.lock():
-        (run.dir / "plan.json").write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        run.append(now, "start", {"run": run.name})
         return run.state(plan, now).next(run.name)
 
 
@@ -917,11 +1001,18 @@ def change(run: Run, plan: dict, args, now: datetime) -> dict:
             if not attempt["sha"]:
                 raise Refused(f"item {args.item} is outside git: nothing to merge")
             home = item_dir(item)[0]
-            into = commit_of(home, args.into)
+            branch = run_branch(run.name)
+            tip = commit_of(home, f"refs/heads/{branch}")
+            if tip is None:
+                raise Refused(f"no branch {branch} in the repository at {home}: create the run branch first")
+            ref = args.into or branch
+            into = commit_of(home, ref)
             if into is None:
-                raise Refused(f"{args.into!r} is not a commit of the repository at {home}")
+                raise Refused(f"{ref!r} is not a commit of the repository at {home}")
+            if not builds_on(home, into, tip):
+                raise Refused(f"{ref} ({into[:12]}) is not on {branch}: done items merge into the run branch")
             if not builds_on(home, attempt["sha"], into):
-                raise Refused(f"{attempt['sha'][:12]} of {args.item} is not in {args.into} ({into[:12]})")
+                raise Refused(f"{attempt['sha'][:12]} of {args.item} is not in {ref} ({into[:12]})")
             run.append(now, "merged", {"item": args.item, "into": into})
             return {"item": args.item, "into": into}
         elif verb == "skip":
@@ -1002,7 +1093,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = commands.add_parser("merged", help="record that a done item is in the run branch")
     sub.add_argument("run")
     sub.add_argument("item")
-    sub.add_argument("--into", required=True, help="the run branch (or its sha) in the item's repository")
+    sub.add_argument("--into", help="a commit on the run branch that holds the item (default: the run branch)")
     sub = commands.add_parser("ask", help="record a question for the user")
     sub.add_argument("run")
     sub.add_argument("--item")
