@@ -2,3 +2,4 @@ refs/src/
 __pycache__/
 .pytest_cache/
 *.pyc
+/.jsmd/

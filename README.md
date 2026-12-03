@@ -53,7 +53,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `git` | `implement` | base branch, worktrees (`always`, `parallel`, `never`), branch name pattern, commit style; per-folder overrides |
 | `estimate` | `estimate` | where the team's delivery history comes from: a file or a command |
 | `metrics` | `metrics`, `routine end` | idle gap, item id pattern, projects counted, prices per model |
-| `routine` | `routine`, `todo`, `lead` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo table |
+| `routine` | `routine`, `todo`, `overview`, `lead` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo and overview tables |
 | `lead` | `lead` | the name that calls the lead, session names, the commands that open, message, list, and close sessions, how sessions report back, nudges before escalating, minutes between check-ins |
 | `go_on` | `go-on` | what runs each task (a background subagent or a `lead` session), minutes between check-ins, the limits proposed for a run |
 | `backlog` | `backlog`, `implement`, `tickets` | where a repo's task files live (default `.jsmd/`), their names, whether they are committed; per-folder overrides |
@@ -134,6 +134,7 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd drift          docs that this week's production changes may have made stale, with proposed edits
 /jsmd todo           priorities as a table: ID, priority, epic, name, description, next action, complexity, due, %
 /jsmd todo wait L-003 qa   the ball is with QA; todo.py counts working days and proposes when to nudge
+/jsmd overview       the board in one table: ID, state, next step, due, and ✓ where it needs you, those first
 /jsmd backlog        this repo's work: what only I can do, what agents can pick up, tracker work, ideas
 /jsmd backlog add <text>   files it as ready work, tracker work, an action for me, or an idea
 ```
@@ -143,7 +144,7 @@ Name a mode, or describe the task and let the agent pick one:
 | Plan | `grill`, `wayfind`, `spec`, `tickets`, `estimate` |
 | Build and ship | `implement`, `review`, `pr`, `validate`, `triage` |
 | Improve | `retro`, `write`, `metrics`, `drift` |
-| Move and remember | `handoff`, `memory`, `routine` (start and end the day), `lead` (run the day's agent sessions), `go-on` (work through a task list without you), `todo` (personal priorities and item state), `backlog` (a repo's task files), `minutes` |
+| Move and remember | `handoff`, `memory`, `routine` (start and end the day), `lead` (run the day's agent sessions), `go-on` (work through a task list without you), `todo` (personal priorities and item state), `overview` (the board in one table), `backlog` (a repo's task files), `minutes` |
 | Learn and read | `teach`, `guide`, `explain` |
 | Talk | `focus`, `comms`, `help` |
 | Set up | `config` |

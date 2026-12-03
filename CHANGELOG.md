@@ -54,6 +54,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `conduct.questions`: `rounds` makes `grill` and `config` ask every question that can be asked now in one
   message, numbered, each with its recommended answer; a bare yes accepts them all. `one`, the default, keeps one
   question per message.
+- `overview` mode: the board (`todo.md`) in one table, by default ID with the item's short name, state, next step,
+  due date, and a ✓ when the item needs the user, those rows first and then by due date. An item needs the user
+  when it is active or idle, blocked, waiting with a nudge due, late, or due within two working days.
+  `todo.py overview` decides each row and its order. `routine.overview` in the settings changes the columns, the
+  sections covered (Later is left out by default), the mark, and how many working days count as due soon.
 
 ### Changed
 

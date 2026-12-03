@@ -5,7 +5,7 @@ is not measured here: metrics.py reads it from session transcripts. start and st
 Events are appended to <routine dir>/events.jsonl, one JSON object per line:
   {"ts": "2026-11-30T10:00:00-03:00", "item": "L-001", "event": "start", "by": "...", "note": "..."}
 The file is append-only: a mistake is corrected by a new event, never by editing a line. This script never
-edits todo.md; it only reads it for `limits`.
+edits todo.md; it only reads it for `limits` and `overview`.
 
 Commands (all print JSON):
   start ITEM               open a work period; refuses if one is already open
@@ -19,9 +19,16 @@ Commands (all print JSON):
   status [ITEM]            state, and for waiting items the nudge step to propose
   workdays FROM [TO]       working days after FROM up to and including TO (default: today)
   limits [--p1 ID ...]     count todo.md against routine.limits; --p1 names tracker items that are P1
+  overview [--due ID=DATE ...]
+                           one row per item in the sections routine.overview names, with whether it needs the
+                           user and why, sorted for the overview table; --due gives a tracker item's live due date
 
 Working days come from routine.calendar (workdays and a holidays file, one YYYY-MM-DD per line, '#' for
 comments). Nudge steps come from routine.nudge, working days since the wait began (default 2, 4, 6).
+
+An overview row needs the user (action: true) when any of these holds, each named in `why`: the item is active or
+idle (`your-turn`), blocked (`blocked`), waiting with a nudge step due (the step's name), past its due date
+(`late`), or due within routine.overview.due_soon working days (`due-soon`, default 2).
 """
 
 import argparse
@@ -38,6 +45,7 @@ VERBS = ["start", "stop", "wait", "back", "block", "unblock", "nudge", "done"]
 CLOSES_PERIOD = {"wait", "block", "done"}
 SECTIONS = ["Now", "Next", "Waiting", "Later"]
 DEFAULT_LIMITS = {"now": 3, "p1": 1, "from": {"other-team": 3}}
+DEFAULT_OVERVIEW = {"sections": ["now", "next", "waiting"], "due_soon": 2}
 
 
 class Refused(Exception):
@@ -186,9 +194,12 @@ def parse_todo(path: Path) -> dict[str, list[dict]]:
             current = heading.group(1) if heading.group(1) in sections else None
         elif current and line.startswith("- "):
             parts = [part.strip() for part in line[2:].split(" · ")]
-            link = re.match(r"^\[([^\]]+)\]", parts[0])
+            link = re.match(r"^\[([^\]]+)\](?:\(([^)]*)\))?", parts[0])
             fields = dict(part.split(": ", 1) for part in parts[1:] if ": " in part)
-            sections[current].append({"id": link.group(1) if link else parts[0], "fields": fields})
+            entry = {"id": link.group(1) if link else parts[0], "fields": fields}
+            if link and link.group(2):
+                entry["url"] = link.group(2)
+            sections[current].append(entry)
     return sections
 
 
@@ -216,6 +227,62 @@ def limits(path: Path, settings: dict, p1_ids: list[str]) -> dict:
     return result
 
 
+def parse_due(item_id: str, text: str) -> date:
+    found = re.match(r"^\d{4}-\d{2}-\d{2}", text.strip())
+    try:
+        return date.fromisoformat(found.group(0)) if found else date.fromisoformat(text)
+    except ValueError:
+        raise Refused(f"{item_id}: due is not a YYYY-MM-DD date: {text!r}") from None
+
+
+def overview(path: Path, settings: dict, items: dict, now: datetime, calendar: Calendar, steps: list[int],
+             dues: dict[str, str]) -> dict:
+    """One row per listed item: state, next, due, and whether it needs the user, in the table's order."""
+    if not path.is_file():
+        raise Refused(f"todo file not found: {path}")
+    rules = {**DEFAULT_OVERVIEW, **settings.get("overview", {})}
+    today, sections = now.date(), parse_todo(path)
+    rows, done_but_listed = [], []
+    for section in SECTIONS:
+        if section.lower() not in rules["sections"]:
+            continue
+        for position, entry in enumerate(sections[section]):
+            item_id = entry["id"]
+            state = (describe(item_id, items[item_id], now, calendar, steps) if item_id in items
+                     else {"item": item_id, "state": "idle"})
+            if state["state"] == "done":
+                done_but_listed.append(item_id)
+                continue
+            row = {**state, "section": section.lower(), "next": entry["fields"].get("next")}
+            if "url" in entry:
+                row["url"] = entry["url"]
+            why = []
+            if state["state"] in ("active", "idle"):
+                why.append("your-turn")
+            elif state["state"] == "blocked":
+                why.append("blocked")
+            elif state.get("waiting", {}).get("propose", "none") != "none":
+                why.append(state["waiting"]["propose"])
+            due_text = dues.get(item_id) or entry["fields"].get("due")
+            due = parse_due(item_id, due_text) if due_text else None
+            if due:
+                left = calendar.between(today, due) if due >= today else -calendar.between(due, today)
+                row.update(due=due.isoformat(), due_workdays=left, late=due < today)
+                if due < today:
+                    why.append("late")
+                elif left <= rules["due_soon"]:
+                    why.append("due-soon")
+            row.update(action=bool(why), why=why)
+            rows.append((not why, due is None, due or today, SECTIONS.index(section), position, row))
+    rows.sort(key=lambda key: key[:5])
+    result = {"rows": [key[5] for key in rows],
+              "count": {"rows": len(rows), "action": sum(not key[0] for key in rows),
+                        "late": sum(key[5].get("late", False) for key in rows)}}
+    if done_but_listed:
+        result["done_but_listed"] = done_but_listed
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
@@ -240,6 +307,9 @@ def main(argv: list[str] | None = None) -> int:
     workdays.add_argument("end", type=date.fromisoformat, nargs="?")
     limit = commands.add_parser("limits", help="check todo.md against routine.limits")
     limit.add_argument("--p1", nargs="*", default=[], help="tracker ids that are P1")
+    view = commands.add_parser("overview", help="rows for the overview table, with what needs the user")
+    view.add_argument("--due", nargs="*", default=[], metavar="ID=DATE",
+                      help="a tracker item's live due date, which wins over todo.md")
     args = parser.parse_args(argv)
 
     try:
@@ -260,6 +330,16 @@ def main(argv: list[str] | None = None) -> int:
         path = root / "events.jsonl"
         items = replay(read_events(path))
         steps = settings.get("nudge", [2, 4, 6])
+        if args.command == "overview":
+            dues = {}
+            for pair in args.due:
+                item_id, sep, value = pair.partition("=")
+                if not (sep and item_id and value):
+                    raise Refused(f"--due takes ID=YYYY-MM-DD: {pair!r}")
+                dues[item_id] = parse_due(item_id, value).isoformat()
+            print(json.dumps(overview(root / "todo.md", settings, items, now, calendar, steps, dues),
+                             indent=2, ensure_ascii=False))
+            return 0
         if args.command in VERBS:
             targets = [args.item] if args.item else [i for i, item in items.items() if item["open_since"]]
             records = []
