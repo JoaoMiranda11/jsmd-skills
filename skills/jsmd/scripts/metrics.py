@@ -68,6 +68,19 @@ def first_text(message: dict) -> str:
     return ""
 
 
+COMMAND = re.compile(r"<command-name>(.*?)</command-name>.*?<command-args>(.*?)</command-args>", re.DOTALL)
+
+
+def typed(text: str) -> str:
+    """What the user typed in a first message. A slash command arrives wrapped in tags: its arguments are the
+    typed text (`/skill start ABC-12` is how a lead opens a session for an item). A command with no arguments,
+    such as one that clears the screen, and any other tagged block say nothing about the item."""
+    command = COMMAND.search(text)
+    if command:
+        return f"{command.group(1).strip()} {command.group(2).strip()}" if command.group(2).strip() else ""
+    return "" if text.startswith("<") else text
+
+
 class Session:
     def __init__(self, sid: str):
         self.id, self.cwd, self.branches, self.prompt = sid, None, [], None
@@ -94,8 +107,8 @@ class Session:
                         self.branches.append(branch)
                     if (self.prompt is None and entry["type"] == "user" and not entry.get("isMeta")
                             and not entry.get("toolUseResult")):
-                        text = first_text(entry.get("message") or {})
-                        if text and not text.startswith("<"):
+                        text = typed(first_text(entry.get("message") or {}))
+                        if text:
                             self.prompt = text[:500]
                 self.all_stamps.append(stamp)
                 if (start and stamp < start) or (end and stamp >= end):

@@ -59,6 +59,29 @@ def test_show_reads_the_deployed_file_with_citations(deployed, repo):
     assert result.stdout.strip() == f"app/retry.py:1@{short}: DELAY = 5"
 
 
+def test_grep_takes_the_flags_git_grep_users_reach_for(deployed, repo):
+    """`-e`, `-l`, and `-n` used to exit 2 with "unrecognized arguments", and the session fell back to raw git."""
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    hit = f"app/retry.py:1@{short}: DELAY = 5"
+    both = deployed("grep", "api", "-e", "DELAY = 5", "-e", "def backoff").stdout.splitlines()
+    assert both == [hit, f"app/retry.py:3@{short}: def backoff(n):"]
+    assert deployed("grep", "api", "-e", "DELAY = 5", "app/").stdout.strip() == hit, "with -e, the rest are paths"
+    assert deployed("grep", "api", "-e", "DELAY = 5", "docs/").stdout.strip() == f"not found at {short}"
+    assert deployed("grep", "api", "-n", "DELAY = 5").stdout.strip() == hit
+    assert deployed("grep", "api", "-l", "DELAY").stdout.strip() == f"app/retry.py@{short}"
+    assert deployed("grep", "api", "-l", "DELAY = 99").stdout.strip() == f"not found at {short}"
+    assert deployed("grep", "api", "--", "-e").stdout.strip() == f"not found at {short}", "after --, a pattern"
+
+
+def test_grep_still_refuses_what_it_does_not_know(deployed):
+    unknown = deployed("grep", "api", "DELAY", "--untracked")
+    assert unknown.returncode == 2 and "unrecognized arguments: --untracked" in unknown.stderr
+    empty = deployed("grep", "api")
+    assert empty.returncode == 1 and "grep needs a pattern" in empty.stderr
+    stray = deployed("ref", "api", "extra")
+    assert stray.returncode == 2 and "unrecognized arguments: extra" in stray.stderr
+
+
 def test_show_refuses_a_missing_path(deployed):
     result = deployed("show", "api", "app/nope.py")
     assert result.returncode == 1 and "is not a file" in result.stderr

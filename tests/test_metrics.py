@@ -151,3 +151,28 @@ def test_local_ids_are_items(world, tmp_path):
         line("user", 0, cwd="/w/loc", branch="feat/L-007-work"), line("assistant", 4, cwd="/w/loc", branch="feat/L-007-work")])
     out = world("item", "L-007")
     assert out["item"] == "L-007" and [s["session"] for s in out["sessions"]] == ["lll"]
+
+
+def slash(command, args):
+    return (f"<command-message>{command}</command-message>\n<command-name>/{command}</command-name>\n"
+            f"<command-args>{args}</command-args>")
+
+
+def test_a_session_opened_with_a_slash_command_gets_the_item_in_its_arguments(world, tmp_path):
+    """A lead opens each item's session as `/skill <mode> <id>`; that first message arrives wrapped in tags and
+    was skipped, so every such session counted as unassigned."""
+    here = dict(cwd="/w/ops", branch="HEAD")
+    write(tmp_path / "projects" / "w-ops" / "ddd.jsonl", [
+        line("user", 0, hour=13, text=slash("skill", "todo start ABC-77\nThen: brief it."), **here),
+        line("assistant", 4, hour=13, msg_id="d1", **here),
+        line("user", 6, hour=13, text="check the risk in the code", **here),
+    ])
+    write(tmp_path / "projects" / "w-ops" / "eee.jsonl", [
+        line("user", 0, hour=14, text=slash("clear", ""), **here),
+        line("user", 1, hour=14, text="<local-command-stdout></local-command-stdout>", **here),
+        line("user", 2, hour=14, text="look at abc-78 again", **here),
+        line("assistant", 5, hour=14, msg_id="e1", **here),
+    ])
+    items = {row["item"]: row["sessions"] for row in world("day", DAY)["items"]}
+    assert items["ABC-77"] == 1, "the id is in the command's arguments"
+    assert items["ABC-78"] == 1, "a command with no arguments is skipped, and the next typed text is read"

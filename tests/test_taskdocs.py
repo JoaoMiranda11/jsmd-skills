@@ -30,12 +30,23 @@ def test_init_builds_the_epic_and_item_folders(td):
     assert result.returncode == 0, result.stderr
     folder = td.root / "ABC-1-checkout-rework" / "ABC-12-acao-de-pagar"
     assert json.loads(result.stdout)["dir"] == str(folder)
-    assert sorted(p.name for p in folder.iterdir()) == ["resume.md", "scope.md", "timeline.md"]
+    assert sorted(p.name for p in folder.iterdir() if p.is_file()) == ["resume.md", "scope.md", "timeline.md"]
+    assert sorted(p.name for p in folder.iterdir() if p.is_dir()) == ["drafts", "evidence"], "a write there works"
     assert "https://tracker.example/ABC-12" in (folder / "scope.md").read_text(encoding="utf-8")
     assert "folder created" in (folder / "timeline.md").read_text(encoding="utf-8")
     epic = (folder.parent / "epic.md").read_text(encoding="utf-8")
     assert epic.startswith("# ABC-1: Checkout rework")
     assert "| [ABC-12](ABC-12-acao-de-pagar/resume.md) | Ação de pagar à vista | started |" in epic
+
+
+def test_where_gives_an_older_folder_its_evidence_and_drafts(td):
+    """A folder made before init created them: `where` prints both paths, so a write to one must not fail."""
+    made = json.loads(td("init", "ABC-12", "--title", "One").stdout)
+    for name in ("evidence", "drafts"):
+        Path(made[name]).rmdir()
+    found = json.loads(td("where", "ABC-12").stdout)
+    assert Path(found["evidence"]).is_dir() and Path(found["drafts"]).is_dir()
+    assert json.loads(td("where", "ABC-99").stdout)["dir"] is None and not list(td.root.glob("*/ABC-99*"))
 
 
 def test_a_second_item_joins_the_existing_epic_and_init_never_overwrites(td):
