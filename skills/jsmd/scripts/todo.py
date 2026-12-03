@@ -232,38 +232,20 @@ def split_lines(text: str) -> list[str]:
     return re.findall(r"[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+", text)
 
 
-FENCE = "fence"
-
-
-def headings(lines: list[str]) -> list[int | str | None]:
-    """What each line is: a heading's level, FENCE for a line of a fenced code block (``` or ~~~, the fence lines
-    included), else None. A heading is ATX: one to six `#`, a space or tab, then text. A line inside a fence is
-    never one, so a shell comment in a fence (`# setup`) does not end a section, and neither does a bare `#`."""
-    levels, fence = [], None
-    for raw in lines:
-        line = raw.rstrip("\r\n")
-        mark = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
-        if fence:
-            if mark and mark.group(1)[0] == fence[0] and len(mark.group(1)) >= len(fence) \
-                    and not line.strip().lstrip(fence[0]):
-                fence = None
-            levels.append(FENCE)
-            continue
-        if mark and not (mark.group(1)[0] == "`" and "`" in line.strip()[len(mark.group(1)):]):
-            fence = mark.group(1)
-            levels.append(FENCE)
-            continue
-        heading = re.match(r"^(#{1,6})[ \t]+\S", line)
-        levels.append(len(heading.group(1)) if heading else None)
-    return levels
+def headings(lines: list[str]) -> list[int | None]:
+    """Each line's heading level, else None. A heading is ATX at the start of the line: one to six `#`, a space or
+    tab, then text. A bare `#`, or `#` followed only by spaces, is no heading. Code fences are not tracked: a fence
+    that never closes would swallow the rest of the board. A line such as `# setup` at the start of a line inside
+    a fence is read as a heading; indent it, as notes are."""
+    return [len(m.group(1)) if (m := re.match(r"^(#{1,6})[ \t]+\S", raw.rstrip("\r\n"))) else None
+            for raw in lines]
 
 
 def blocks_of(lines: list[str]) -> dict[str, dict]:
     """Where each section sits: its heading's index and its items as [start, end) line ranges, in file order.
     - A section is one of the four `## Name` headings. It ends at the next `#` or `##` heading, whatever its
       text, so a line under `## Next (this week)` or `# Archive` belongs to no section; a deeper heading
-      (`### Group`) is inside the section. Headings are read as `headings` says: not inside a code fence.
-    - Inside a code fence, a line starts no item: the fence belongs to the item it follows, whole.
+      (`### Group`) is inside the section. Headings are read as `headings` says.
     - An item is its `- ` line and what belongs to it: the lines right under it that start no new item or
       heading, and after a blank line, the indented ones (a paragraph or list of notes)."""
     found, current, block, gap = {}, None, None, False
@@ -271,13 +253,6 @@ def blocks_of(lines: list[str]) -> dict[str, dict]:
     for index, raw in enumerate(lines):
         line = raw.rstrip("\r\n")
         level = levels[index]
-        if level == FENCE:
-            inside = index > 0 and levels[index - 1] == FENCE and block is not None and block[1] == index
-            if block is not None and (inside or line[:1] in (" ", "\t") or not gap):
-                block[1], gap = index + 1, False
-            else:
-                block = None
-            continue
         if level is not None and level <= 2:
             named = re.match(r"^## (\w+)\s*$", line)
             current = named.group(1) if named and named.group(1) in SECTIONS else None
@@ -584,15 +559,18 @@ def finish(path: Path, item_id: str, day_file: Path, day: date) -> dict:
         del lines[start:end]
         return {"section": section.lower(), "block": block}
 
+    first: dict = {}  # the day file as it was before this run wrote it: a redo starts again from there
+
     def commit(result: dict) -> None:
         for stale in day_file.resolve().parent.glob(".day.*.tmp"):  # only a holder of the board's lock writes these
             with contextlib.suppress(OSError):
                 stale.unlink()
-        try:
-            current = read_board(day_file) if day_file.exists() else ""
-        except Refused as error:
-            raise Refused(f"{error}; neither file was changed") from None
-        write_whole(day_file, with_done(current, day, result["block"]), path.resolve())
+        if "text" not in first:
+            try:
+                first["text"] = read_board(day_file) if day_file.exists() else ""
+            except Refused as error:
+                raise Refused(f"{error}; neither file was changed") from None
+        write_whole(day_file, with_done(first["text"], day, result["block"]), path.resolve())
 
     result = edit(path, change, commit)
     return {"moved": True, "from": result["section"], "to": str(day_file)}
@@ -626,7 +604,7 @@ def done_day(items: dict, item_id: str, now: datetime) -> date:
     """The day of the recorded `done`: a `done` run again after midnight, to move a line the board could not
     take, files it under the day the item was done, not the day of the retry."""
     done_at = (items.get(item_id) or {}).get("done_at")
-    return done_at.astimezone(now.tzinfo).date() if done_at else now.date()
+    return done_at.date() if done_at else now.date()  # the event's own offset: the day where it was done
 
 
 def file_done(path: Path, item_id: str, day_file: Path, day: date) -> dict:

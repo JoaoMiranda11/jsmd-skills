@@ -37,8 +37,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `todo.md` is read the same way by the edits and by `limits`, `overview`, and `metrics`. A section ends at the next
   `#` or `##` heading, whatever its text, so items under `## Next (this week)` or `# Archive` are in no section and
   are no longer counted; a `###` group stays inside its section. A heading is `#` to `######`, a space or tab, and
-  text, outside a code fence: a shell comment in a fenced block under an item (`# setup`) or a bare `#` ends
-  nothing, and the fence travels with its item. A line ends at a line feed or a carriage return only: a form feed or
+  text, at the start of the line: a bare `#` ends nothing, and neither does an indented note such as `  # setup`.
+  Code fences are not tracked, so a fence left open cannot swallow the sections after it; a `# comment` at the
+  start of a line inside a fence does end the section, so indent code under an item. A line ends at a line feed or a carriage return only: a form feed or
   a Unicode line separator typed inside one no longer cuts the item in two.
 
 ### Fixed

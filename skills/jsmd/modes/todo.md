@@ -16,6 +16,7 @@ trackers. Run as `/jsmd todo [verb] [args]`; `/jsmd routine todo ...` is the sam
    - An item is its `- ` line plus its notes: the lines right under it, and indented lines after a blank one. A
      section runs to the next `#` or `##` heading; `###` groups stay inside it. Keep the four headings as
      `## Now`, `## Next`, `## Waiting`, `## Later`, with nothing after the name.
+     Indent code under an item: a `# comment` at the start of a line ends the section, even inside a fence.
 3. Take every age, working-day count, nudge step, and limit from `todo.py` output, and time worked from
    `scripts/metrics.py`. Never compute one yourself. `start` and `stop` only mark which item is active.
 4. Map the user's words in any language to a verb by meaning, never by a fixed word list: "kicking off" →

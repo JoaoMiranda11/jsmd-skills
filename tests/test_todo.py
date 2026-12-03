@@ -211,6 +211,7 @@ def test_overview_keeps_every_repeated_due(board):
     assert rows["ABC-1"]["due"] == "2026-12-03"
     assert rows["L-002"]["due"] == "2026-11-28" and "late" in rows["L-002"]["why"]
 
+
 def section_ids(todo, name):
     text = (todo.dir / "todo.md").read_text(encoding="utf-8")
     body = text.split(f"## {name}\n", 1)[1].split("\n## ", 1)[0]
@@ -838,31 +839,29 @@ FENCED = """# todo
 
 ## Now
 - L-1 · next: run it
-```
-# setup
-#
-#\tnot a heading
-make
-```
+  ```
+  # setup
+  make
 - L-2 · prio: P1 · next: after
+  ```bash was missing from the README
 
 ## Next
 - L-3 · next: later
 """
 
 
-def test_a_fenced_block_under_an_item_ends_no_section_and_travels_whole(todo):
-    """A shell comment in a fence, or a bare `#`, used to end Now: L-2 fell out of limits and could not be moved,
-    and done took half the fence."""
+def test_a_fence_is_not_tracked_and_an_indented_comment_ends_no_section(todo):
+    """An indented `# setup` is a note, and a fence that never closes swallows nothing: an earlier version tracked
+    fences, and one left open under an item took every section after it into the day file."""
     write_board(todo, FENCED)
     code, out, _ = todo("limits")
     assert code == 0 and (out["now"]["count"], out["p1"]["count"]) == (2, 1)
-    assert todo("move", "L-2", "next", "--top")[0] == 0
-    assert todo("done", "L-1", at="2026-11-30T18:00:00")[1][0]["board"]["moved"] is True
-    fence = "- L-1 · next: run it\n```\n# setup\n#\n#\tnot a heading\nmake\n```\n"
-    assert (todo.dir / "days" / "2026-11-30.md").read_text(encoding="utf-8") == f"# 2026-11-30\n\n## Done\n{fence}"
+    assert todo("move", "L-3", "now", "--top")[0] == 0
+    assert todo("done", "L-2", at="2026-11-30T18:00:00")[1][0]["board"]["moved"] is True
+    assert (todo.dir / "days" / "2026-11-30.md").read_text(encoding="utf-8") == (
+        "# 2026-11-30\n\n## Done\n- L-2 · prio: P1 · next: after\n  ```bash was missing from the README\n")
     assert (todo.dir / "todo.md").read_text(encoding="utf-8") == (
-        "# todo\n\n## Now\n\n## Next\n- L-2 · prio: P1 · next: after\n- L-3 · next: later\n")
+        "# todo\n\n## Now\n- L-3 · next: later\n- L-1 · next: run it\n  ```\n  # setup\n  make\n\n## Next\n")
 
 
 def test_a_heading_needs_text_after_its_marks(todo):
@@ -888,6 +887,25 @@ def test_a_hand_edit_while_the_day_file_is_written_is_not_lost(plain, monkeypatc
     assert day.read_text(encoding="utf-8").count("L-001") == 1
 
 
+def test_a_note_changed_by_hand_while_the_day_file_is_written_is_filed_once(plain, monkeypatch):
+    """The redo starts again from the day file as it was, so the item is filed once, with the note it has now."""
+    module, board = load_todo(), plain.dir / "todo.md"
+    board.write_text("## Now\n- L-001 · next: a\n  - old note\n- L-002 · next: b\n", encoding="utf-8")
+    real, done = module.write_whole, []
+
+    def write_whole(path, text, mode_from):
+        result = real(path, text, mode_from)
+        if not done:
+            done.append(board.write_text(board.read_text(encoding="utf-8").replace("old note", "new note"), "utf-8"))
+        return result
+
+    monkeypatch.setattr(module, "write_whole", write_whole)
+    day = plain.dir / "days" / "2026-11-30.md"
+    assert module.finish(board, "L-001", day, module.date(2026, 11, 30))["moved"] is True
+    assert day.read_text(encoding="utf-8") == "# 2026-11-30\n\n## Done\n- L-001 · next: a\n  - new note\n"
+    assert board.read_text(encoding="utf-8") == "## Now\n- L-002 · next: b\n"
+
+
 def test_done_run_again_after_midnight_files_the_item_under_the_day_it_was_done(plain):
     import fcntl
     with (plain.dir / ".todo.lock").open("a") as handle:
@@ -897,3 +915,8 @@ def test_done_run_again_after_midnight_files_the_item_under_the_day_it_was_done(
     assert code == 0 and out[0]["board"]["moved"] is True
     assert out[0]["board"]["to"].endswith("2026-11-30.md")
     assert not (plain.dir / "days" / "2026-12-01.md").exists()
+    with (plain.dir / ".todo.lock").open("a") as handle:  # a retry from another offset keeps the event's day
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        assert plain("--now", "2026-12-01T22:30:00-03:00", "done", "L-002")[1][0]["board"]["moved"] is False
+    out = plain("--now", "2026-12-02T10:00:00+00:00", "done", "L-002")[1]
+    assert out[0]["board"]["to"].endswith("2026-12-01.md")
