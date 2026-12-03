@@ -86,6 +86,13 @@ def test_groups_use_todo_origin_then_project_and_report_overlap(world):
     assert out["agent_minutes"] == 13 + 10 + 5
 
 
+def test_an_item_done_keeps_its_origin_from_the_day_file(world, tmp_path):
+    """`todo.py done` moves the line to the day file's Done: its hours keep the group it had on the board."""
+    write(tmp_path / "routine" / "days" / f"{DAY}.md",
+          [f"# {DAY}", "## Done", "- XYZ-7 · next: y · from: client", "  - a note", "## End", "- ABC-12 · from: x"])
+    assert world("day", DAY)["groups"] == {"team": 13, "client": 10, "project:hobby": 5}
+
+
 def test_tokens_dedupe_message_lines_and_include_subagents(world):
     out = world("day", DAY)
     items = {row["item"]: row for row in out["items"]}

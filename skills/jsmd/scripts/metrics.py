@@ -26,6 +26,7 @@ after `done`, and sessions on an item after its `done`.
 """
 
 import argparse
+import contextlib
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 import importlib.util
@@ -250,13 +251,19 @@ def read_events(routine_dir: Path | None) -> list[dict]:
 
 
 def origins(routine_dir: Path | None) -> dict[str, str]:
-    path = routine_dir / "todo.md" if routine_dir else None
-    if not path or not path.is_file():
+    """Each item's `from`: in the day files' `## Done`, where `todo.py done` moves an item, then in todo.md, which
+    wins for an item reopened since. A file that cannot be read gives nothing."""
+    if not routine_dir:
         return {}
     todo = load_sibling("todo")
-    sections = todo.parse_todo(path)
-    return {item["id"].upper(): item["fields"].get("from", "to-confirm")
-            for items in sections.values() for item in items}
+    days = routine_dir / "days"
+    entries = []
+    for day in sorted(days.glob("*.md")) if days.is_dir() else []:
+        with contextlib.suppress(todo.Refused, OSError):
+            entries += todo.parse_done(day)
+    if (routine_dir / "todo.md").is_file():
+        entries += [item for items in todo.parse_todo(routine_dir / "todo.md").values() for item in items]
+    return {item["id"].upper(): item["fields"].get("from", "to-confirm") for item in entries}
 
 
 def rework(events: list[dict], by_item: dict[str, list[Session]]) -> list[dict]:

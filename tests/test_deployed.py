@@ -91,6 +91,8 @@ def test_grep_refuses_a_spaced_pattern_before_the_first_e_and_context_flags(depl
     short = git(repo, "rev-parse", "origin/main")[:9]
     spaced = deployed("grep", "api", "- name", "-e", "DELAY")
     assert spaced.returncode == 1 and "'- name' comes before the first -e" in spaced.stderr
+    long = deployed("grep", "api", "--header=x y", "-e", "DELAY")
+    assert long.returncode == 1 and "'--header=x y' comes before the first -e" in long.stderr, "a word, not --sha="
     for flag in ("-n5", "-l5", "-i5", "-in5"):
         result = deployed("grep", "api", flag, "DELAY")
         assert result.returncode == 2 and f"unrecognized arguments: {flag}" in result.stderr, flag
@@ -370,6 +372,8 @@ def test_lock_reads_through_an_equals_sign_in_a_short_cluster(run_script, tmp_pa
     """Before Python 3.11.9 and 3.12.3, argparse read `-i=h` as `-i` then `-h`."""
     assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api pat --sha 123abcd -i=h") == "deny"
     assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api --sha 123abcd -e=hash") == "allow"
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api --sha 123abcd -F -e '-=h example'") == "allow"
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api pat --sha 123abcd '-i=h x'") == "deny"
 
 
 def test_grep_takes_a_config_value_with_a_space_before_the_first_e(run_script, repo, tmp_path):

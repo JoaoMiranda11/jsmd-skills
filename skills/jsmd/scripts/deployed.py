@@ -215,8 +215,10 @@ def lock_decision(event: dict) -> tuple[str, str] | None:
         if "--" in args:
             args = args[:args.index("--")]
         # in a short cluster, what follows `e` is grep's pattern (`-ehash`, `-ie hash`), not more flags
-        # `=` is read through: before Python 3.11.9 and 3.12.3, argparse took `-i=h` for `-i` then `-h`
-        if any(arg.startswith("--h") or "h" in short_flags(arg.replace("=", "")) for arg in args):
+        # `=` after short flags is read through: before Python 3.11.9 and 3.12.3, argparse took `-i=h` for `-i`
+        # then `-h`; `-=h x` starts with no flag and is a word
+        if any(arg.startswith("--h") or "h" in short_flags(arg.replace("=", "") if re.fullmatch(
+                f"-[{''.join(SHORT_FLAGS)}]+", arg.split("=", 1)[0]) else arg) for arg in args):
             return "deny", "--help is not a read; the commands are in the brief"
         if not any(
             (arg == "--sha" and i + 1 < len(args) and args[i + 1] and not args[i + 1].startswith("-"))
@@ -302,7 +304,7 @@ def grep_arguments(parser: argparse.ArgumentParser, argv: list[str]) -> argparse
                 break  # -e, -eVALUE, or -e inside a cluster such as -ie; `- name` is a word, not a cluster
             elif takes_value(arg):
                 skip = True
-            elif arg.startswith("--") and "=" in arg:
+            elif "=" in arg and takes_value(arg.split("=", 1)[0]):
                 continue  # `--config=/a b.json`: an option with its value, even with a space in it
             elif not option_like(arg):
                 words.append(arg)

@@ -151,9 +151,8 @@ another path instead. A name in a mode file, such as
   todo, day, week, lead ledger, backlog, brief, security-review checklist) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
 - `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
 - `scripts/todo.py`: records todo events, moves an item or sets its next step in `todo.md` under a lock (a done
-  item to the day file), and
-  prints states, working days, nudge steps, limits, and the overview rows, with which items need the user and
-  why, as JSON.
+  item to the day file), and prints states, working days, nudge steps, limits, and the overview rows, with which
+  items need the user and why, as JSON.
 - `scripts/deployed.py`: reads code at the deployed sha only (`ref`, `show`, `grep`, `log`), cited as
   `path:line@sha`; `lock` is the hook in `templates/agents/investigator.md` that holds that subagent to it.
 - `scripts/metrics.py`: the user's clock, time and tokens per item, and rework, read from session transcripts.
@@ -163,8 +162,8 @@ another path instead. A name in a mode file, such as
   becomes done without a receipt from a check it ran.
 - `scripts/watch.py`: a rollout watch's plan, round colours from thresholds, the next round's time, and the close
   check.
-- `scripts/comms.py`: circles of places, the review sample, the decision log, and `guard`, a PreToolUse hook on
-  the tools that send or draft messages.
+- `scripts/comms.py`: circles of places, the review sample, the decision log, `approved`, which notes a call the
+  user approved, and `guard`, a PreToolUse hook on the tools that send or draft messages.
 - `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
   (`get routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here
   and the branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`) and where

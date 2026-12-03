@@ -17,24 +17,15 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
      `routine.repos` or the current repo.
    - `gh`: the user's PR bodies and review comments, through `gh search prs --author=@me` and `gh pr view`.
    - `files <paths>`: documents the user wrote.
-2. Keep only text the user wrote by hand. Skip:
-   - quoted replies and templates;
-   - bot output;
-   - text with an agent attribution line ("Generated with", "Co-Authored-By" an AI).
+2. Keep only text the user wrote by hand. Skip quoted replies, templates, bot output, and text with an agent
+   attribution line ("Generated with", "Co-Authored-By" an AI).
 3. Collect at least ten samples or about 1,500 words. With fewer, build the profile and mark it thin.
-4. Extract observable traits, each seen in three samples or more:
-   - language per channel;
-   - sentence length;
-   - how messages open and close;
-   - formality;
-   - lists versus prose;
-   - how the user asks, disagrees, and reports bad news.
+4. Extract observable traits, each seen in three samples or more: language per channel, sentence length, how
+   messages open and close, formality, lists versus prose, and how the user asks, disagrees, and reports bad news.
 5. Record generic phrasings in `prefer` and `avoid`. Keep names, ids, hosts, and data out of every field
    (shared rule 8). `learned_from` records kinds and counts only, such as "40 commit bodies via git".
-6. Merge with the existing profile:
-   - keep the traits the new samples confirm;
-   - add the new ones;
-   - list the traits the samples contradict, for the user to settle.
+6. Merge with the existing profile: keep the traits the new samples confirm, add the new ones, and list the
+   traits the samples contradict, for the user to settle.
 7. Show the new `voice` object as a diff. After the user's yes, write it with today's date in `updated`, then
    run `scripts/config.py check`.
 
@@ -74,9 +65,9 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
       {"<field>": "<value>", ...}
       JSMD_APPROVED_ARGS
       ```
-      The object is one line of valid JSON (a line break in the text is `\n`), so no line of it can end the heredoc.
-      Never write the arguments to a file: they hold the text and its recipients. Then make the call with exactly
-      those arguments. `<tool>` is the tool's full name, as the hook sees it (`mcp__<server>__<tool>` for a
+      The object is one line of valid JSON (a line break in the text is `\n`), so no line of it can end the
+      heredoc. Never write the arguments to a file: they hold the text and its recipients. Then make the call with
+      exactly those arguments. `<tool>` is the tool's full name, as the hook sees it (`mcp__<server>__<tool>` for a
       connector). It notes for the send guard that the user approved this call: run it only for the text approved
       in step 9, never to get past the guard. `noted: false` needs nothing. On `refused`, fix what it names and run
       it again; when that is not possible, deliver anyway and tell the user the guard will ask.

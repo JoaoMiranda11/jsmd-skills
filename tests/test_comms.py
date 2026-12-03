@@ -310,6 +310,13 @@ def test_the_note_covers_that_text_in_that_place_and_nothing_else(strict, change
     assert decision == "ask" and NO_NOTE in reason
 
 
+def test_the_note_covers_the_tool_it_was_made_for_only(strict):
+    call = dict(channel_id="#team-payments", text="on it, back in an hour")
+    approved(strict, "chat_draft", **call)
+    assert NO_NOTE in guard(strict, "chat_send", **call)[1], "another tool with the same arguments is another call"
+    assert guard(strict, "chat_draft", **call) == (None, "")
+
+
 def test_the_same_call_matches_whatever_its_field_order_or_trailing_space(strict):
     approved(strict, "mail_draft", body="Hello Ana,\nthe release moves to next week.\n \n", to=["ana@client.example"],
              subject="Release date")
@@ -498,6 +505,18 @@ def test_a_new_note_keeps_the_earlier_ones_of_the_day(strict):
     kept = notes(strict)
     assert len(kept) == 2 and kept[0]["key"] == key, "three hours old stays; thirty hours old and the future go"
     assert guard(strict, "chat_draft", **first) == (None, "") and guard(strict, "chat_draft", **second) == (None, "")
+
+
+def test_a_note_written_while_approved_waited_for_the_lock_is_kept(strict):
+    """`approved` takes its time before the lock: a note another process wrote meanwhile is a little ahead of it."""
+    from datetime import datetime, timedelta
+    first, second = dict(channel_id="#team-core", text="one"), dict(channel_id="#team-core", text="two")
+    approved(strict, "chat_draft", **first)
+    key, now = notes(strict)[0]["key"], datetime.now().astimezone()
+    strict.notes.write_text(json.dumps({"ts": (now + timedelta(seconds=3)).isoformat(), "key": key}) + "\n", "utf-8")
+    approved(strict, "chat_draft", **second)
+    assert [note["key"] for note in notes(strict)][0] == key and len(notes(strict)) == 2
+    assert guard(strict, "chat_draft", **second) == (None, "")
 
 
 def test_approvals_made_at_the_same_time_are_all_noted(strict):
