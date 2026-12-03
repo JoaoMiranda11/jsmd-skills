@@ -10,7 +10,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 - `deployed.py grep` takes `-e PATTERN`, repeated to match any of several (every other argument is then a path
   and comes after the patterns), `-l` to print only the files that match, and `-n`, which it ignores because
-  line numbers are always printed. Each of the three used to exit with "unrecognized arguments".
+  line numbers are always printed. Each of the three used to exit with "unrecognized arguments". The
+  investigator's lock reads a pattern joined to `-e` (`-ehash`) as the pattern, not as `-h`.
 - `taskdocs.py init` creates the item's `evidence/` and `drafts/` folders, and `where` creates them in a folder
   made before this. `where` printed both paths, and a write to one failed with "No such file or directory".
 

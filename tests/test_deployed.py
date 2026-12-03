@@ -337,3 +337,10 @@ def test_grep_keeps_a_colon_in_the_path(run_script, tmp_path):
 def test_lock_denies_help(run_script, tmp_path, args):
     assert lock(run_script, tmp_path, f"python3 {SCRIPT} {args}") == "deny"
     assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api --sha 123abcd -F -- -h") == "allow"
+
+
+@pytest.mark.parametrize("args", ["grep api -ehash --sha 123abcd", "grep api -iehash --sha 123abcd",
+                                  "grep api -e hash -l -n --sha 123abcd"])
+def test_lock_reads_a_pattern_joined_to_e_as_the_pattern(run_script, tmp_path, args):
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} {args}") == "allow"
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api -he x --sha 123abcd") == "deny"

@@ -214,7 +214,9 @@ def lock_decision(event: dict) -> tuple[str, str] | None:
                 else ("deny", guidance)
         if "--" in args:
             args = args[:args.index("--")]
-        if any(arg.startswith("--h") or (arg.startswith("-") and not arg.startswith("--") and "h" in arg)
+        # in a short cluster, what follows `e` is grep's pattern (`-ehash`, `-ie hash`), not more flags
+        if any(arg.startswith("--h") or (arg.startswith("-") and not arg.startswith("--")
+                                         and "h" in arg[1:].split("e", 1)[0])
                for arg in args):
             return "deny", "--help is not a read; the commands are in the brief"
         if not any(
