@@ -364,3 +364,18 @@ def test_lock_reads_a_pattern_joined_to_e_as_the_pattern(run_script, tmp_path, a
 def test_lock_allows_a_spaced_pattern_with_an_h(run_script, tmp_path, args):
     """A dash-led pattern with a space is a word to argparse, so its `h` is no help flag."""
     assert lock(run_script, tmp_path, f"python3 {SCRIPT} {args}") == "allow"
+
+
+def test_lock_reads_through_an_equals_sign_in_a_short_cluster(run_script, tmp_path):
+    """Before Python 3.11.9 and 3.12.3, argparse read `-i=h` as `-i` then `-h`."""
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api pat --sha 123abcd -i=h") == "deny"
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api --sha 123abcd -e=hash") == "allow"
+
+
+def test_grep_takes_a_config_value_with_a_space_before_the_first_e(run_script, repo, tmp_path):
+    folder = tmp_path / "a b"
+    folder.mkdir()
+    config = folder / "config.json"
+    config.write_text(json.dumps({"version": 1, "deployed": {"repos": [{"path": str(repo), "ref": "origin/main"}]}}))
+    result = run_script("deployed.py", f"--config={config}", "grep", repo.name, "-e", "DELAY = 5")
+    assert result.returncode == 0 and "comes before the first -e" not in result.stderr, result.stderr
