@@ -80,8 +80,8 @@ def split_places(entry: str) -> list[str]:
 def one_circle(place: str, settings: dict) -> dict:
     """The first rule matching the recipient: for `Name <address>`, the address alone, since the display name is
     free text that a channel glob such as `D*` could match."""
-    bare = re.fullmatch(r".*<([^<>]+)>\s*", place)
-    candidate = bare.group(1).strip() if bare else place
+    addresses = re.findall(r"<([^<>]+)>", place)  # the last one: a quoted name may hold `<…>`, a comment may follow
+    candidate = addresses[-1].strip() if addresses else place
     for rule in settings.get("places", []):
         if fnmatchcase(candidate, rule["match"]):
             return {"place": place, "circle": rule["circle"], "match": rule["match"]}

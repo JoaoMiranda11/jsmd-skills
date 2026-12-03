@@ -47,12 +47,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   that line in `taken_back`: a `.gitignore` wins over `.git/info/exclude`, so the pattern did not hide the file, and
   the router now asks for another path. `tracked` reads the path literally, so `[g]lossary.md` no longer matches a
   committed `glossary.md`. A folder that does not exist yet and that a `!dir/` takes back after a `/parent/*` is
-  no longer reported as ignored: `taken_back` says a `!` re-includes it, and no pattern is given.
+  no longer reported as ignored: when a `.gitignore` holds a `!`, `taken_back` says one re-includes it, and no
+  pattern is given.
 - `comms.py circle` and `check --dest` split a place holding several recipients, as the guard does, and take the
   most open circle, or none while one is unclassified: `#team-x, someone@client.example` was classified by its
   first glob as `team`, so facts meant for the team passed for a draft that also went to a client. A comma inside a
   quoted display name (`"Silva, Ana" <ana@example.test>`, escaped quotes included) no longer splits the recipient,
-  and `Name <address>` is classified by the address alone: a display name such as `Daniel` matched a `D*` rule
+  and `Name <address>` is classified by its last `<address>` alone, whatever follows it: a display name such as `Daniel` matched a `D*` rule
   meant for direct messages, and the guard let a client draft through as `me`.
 - The investigator's lock denies `--help` and `-h` in a read, as `templates/agents/investigator.md` says.
 - `taskdocs.py where` finds older notes saved under the id as written (`owner/repo#12`) as well as its slug, never

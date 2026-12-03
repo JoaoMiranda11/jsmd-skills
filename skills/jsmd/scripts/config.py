@@ -655,7 +655,7 @@ def file_state(path: Path) -> str:
         return "ours" if handle.readline().startswith(BACKLOG_MARKER) else "other"
 
 
-PROBE = ".jsmd-probe"  # a file name inside a folder that may not exist yet, asked about, never written
+PROBE = "jsmd-probe"  # a file name inside a folder that may not exist yet, asked about, never written
 
 
 def last_matches(root: Path, path: Path, folder: bool) -> list[tuple[bytes, bytes]] | None:
@@ -694,13 +694,28 @@ def is_ignored(root: Path, path: Path, folder: bool = False) -> bool | None:
     return excludes[1] and not (last and set(last) == {ord("*")})
 
 
+def negation_in_tree(root: Path, path: Path) -> bool:
+    """Whether a .gitignore between the repo root and the path's parent has a `!` line: only one there can take a
+    folder back over a line in .git/info/exclude."""
+    folder = root
+    for part in (None, *path.relative_to(root).parts[:-1]):
+        folder = folder / part if part else folder
+        try:
+            lines = (folder / ".gitignore").read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        if any(line.startswith("!") for line in lines):
+            return True
+    return False
+
+
 def taken_back_in_tree(root: Path, path: Path, folder: bool = False) -> str | None:
     """`source:pattern` when a `!` in a .gitignore of the repo's tree takes the path back. A .gitignore wins over
     .git/info/exclude, so no line added there can exclude the path. A folder that does not exist yet hides a
     folder-only `!dir/` from git: when its name is excluded but a file inside it is not, some `!` takes it back,
     and this says so without being able to name the line."""
     matches = last_matches(root, path, folder) or []
-    if folder and len(matches) == 3:
+    if folder and len(matches) == 3 and negation_in_tree(root, path):
         (source, pattern), probe = matches[0], matches[2][1]
         if pattern and not pattern.startswith(b"!") and not (probe and not probe.startswith(b"!")):
             return f"a `!` after {os.fsdecode(source)}:{os.fsdecode(pattern)}"

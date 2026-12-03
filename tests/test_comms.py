@@ -278,3 +278,9 @@ def test_a_display_name_never_decides_the_circle(comms):
     assert comms("circle", "Daniel <daniel@client.example>")[1]["circle"] == "external"  # not `D*` (me)
     assert comms("circle", "Daniel <daniel@unknown.example>")[1]["circle"] is None
     assert guard(comms, "mail_draft", to='"O\\"Brien, Ana" <ana@client.example>') == (None, "")
+
+
+@pytest.mark.parametrize("to", ["Daniel <daniel@client.example> (Sales)", '"Dan\nny" <daniel@client.example>',
+                                '"D <x>" <daniel@client.example>'])
+def test_the_last_address_decides_the_circle(comms, to):
+    assert comms("circle", to)[1]["circle"] == "external"

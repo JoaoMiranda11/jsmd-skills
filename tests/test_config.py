@@ -933,3 +933,17 @@ def test_artifacts_folder_taken_back_before_it_exists_is_not_ignored(run_script,
     path = write(tmp_path, {"version": 1, "artifacts": {"track": "local", "specs": "docs/specs"}})
     specs = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)["paths"]["specs"]
     assert (specs["ignored"], specs["taken_back"], specs["pattern"]) == (False, "a `!` after .gitignore:docs/*", None)
+
+
+@pytest.mark.parametrize(("gitignore", "exclude", "ignored", "taken_back", "pattern"), [
+    ("", "docs/*\n!docs/specs/\n", False, None, "/docs/specs/"),  # a later exclude line wins over that `!`
+    (".*\ndocs/*\n!docs/specs/\n", "", False, "a `!` after .gitignore:docs/*", None),
+])
+def test_artifacts_folder_take_back_only_counts_from_a_gitignore(run_script, tmp_path, gitignore, exclude, ignored,
+                                                                 taken_back, pattern):
+    repo = git_repo(tmp_path)
+    (repo / ".gitignore").write_text(gitignore, encoding="utf-8")
+    (repo / ".git" / "info" / "exclude").write_text(exclude, encoding="utf-8")
+    path = write(tmp_path, {"version": 1, "artifacts": {"track": "local", "specs": "docs/specs"}})
+    specs = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)["paths"]["specs"]
+    assert (specs["ignored"], specs["taken_back"], specs["pattern"]) == (ignored, taken_back, pattern)
