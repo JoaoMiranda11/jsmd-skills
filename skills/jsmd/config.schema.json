@@ -139,12 +139,12 @@
           "items": {"type": "string", "minLength": 1}
         },
         "guard": {
-          "description": "What the PreToolUse hook `comms.py guard` checks: `tools`, keyed by exact tool name, and how recent a `comms.py check` must be.",
+          "description": "What the PreToolUse hook `comms.py guard` checks: `tools`, keyed by exact tool name, and whether a message needs a noted approval.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "checked_within": {
-              "description": "Minutes. The guard asks about a draft or send to a place that no `comms.py check` allowed within this time: the text did not come through the comms mode. `check` then notes each place it allows, with the time and nothing else, beside the log; the note is per machine, not per session. Absent: no such question, and nothing is noted.",
+            "approved_within": {
+              "description": "Minutes, up to 1440 (a larger value is read as 1440). The guard asks about a draft or send whose text and destination no `comms.py approved` call noted within this time: a message written outside the comms mode, or changed after the user approved it. The comms mode runs `approved` right before it delivers. A note is a time and a digest, never the text or the recipients, kept a day beside the log. Absent: no such question, and nothing is noted.",
               "type": "integer",
               "minimum": 1
             },

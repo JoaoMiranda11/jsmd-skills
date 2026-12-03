@@ -259,70 +259,190 @@ def test_guard_reads_nested_fields_named_like_the_destination(comms):
     assert decision == "ask" and "e-mail address" in reason
 
 
+# ---- guard.approved_within: a message needs the note the comms mode leaves when the user approves it
+
+NO_NOTE = "no approval is noted for this text"
+
+
 @pytest.fixture
 def strict(comms, tmp_path):
-    """The same settings with guard.checked_within on, and the log (so the checks file) in a throwaway folder."""
+    """The same settings with guard.approved_within on, a reply tool with hidden recipients, and the log (so the
+    approvals file beside it) in a throwaway folder."""
     settings = json.loads(json.dumps(SETTINGS))
-    settings["comms"]["guard"]["checked_within"] = 30
+    settings["comms"]["guard"]["approved_within"] = 30
+    settings["comms"]["guard"]["tools"]["mail_reply"] = {
+        "kind": "draft", "place": ["to", "cc"], "hidden": ["messageId"]}
     settings["comms"]["log"] = str(tmp_path / "state" / "comms.jsonl")
     comms.config.write_text(json.dumps(settings), encoding="utf-8")
-    comms.checks = tmp_path / "state" / "comms-checks.jsonl"
+    comms.notes = tmp_path / "state" / "comms-approved.jsonl"
     return comms
 
 
-def test_guard_asks_about_a_draft_no_check_allowed(strict):
-    """A draft written outside the comms mode has no card, circle check, or review: the guard is where it shows."""
-    decision, reason = guard(strict, "chat_draft", channel_id="#team-payments", thread_ts="1.2", text="on it")
-    assert decision == "ask" and "no `comms.py check` allowed #team-payments in the last 30 minutes" in reason
-    assert strict("check", "--dest", "#team-payments", "--fact", "team")[1]["allowed"] is True
-    assert guard(strict, "chat_draft", channel_id="#team-payments", thread_ts="1.2", text="on it") == (None, "")
-    decision, reason = guard(strict, "chat_draft", channel_id="#general", thread_ts="1.2", text="on it")
-    assert decision == "ask" and "#general" in reason, "a check of one place says nothing about another"
+def approved(comms, tool, **tool_input):
+    return comms("approved", "--tool", tool, stdin=json.dumps(tool_input))
 
 
-def test_a_check_that_refuses_a_fact_is_not_noted(strict):
-    assert strict("check", "--dest", "C-EXT1", "--fact", "team")[1]["allowed"] is False
-    assert not strict.checks.exists()
-    decision, reason = guard(strict, "chat_draft", channel_id="C-EXT1", thread_ts="1.2", text="hello")
-    assert decision == "ask" and "no `comms.py check` allowed C-EXT1" in reason
+def notes(comms):
+    return [json.loads(line) for line in comms.notes.read_text(encoding="utf-8").splitlines()]
 
 
-def test_a_check_of_a_thread_covers_its_channel_and_an_old_check_does_not_count(strict):
+def test_a_message_the_user_did_not_approve_is_asked_about(strict):
+    """A draft written outside the comms mode has no card, check, or review: with the setting on, it has no note."""
+    call = dict(channel_id="#team-payments", thread_ts="1.2", text="on it, back in an hour")
+    decision, reason = guard(strict, "chat_draft", **call)
+    assert decision == "ask" and f"{NO_NOTE} to #team-payments in the last 30 minutes" in reason
+    code, out, _ = approved(strict, "chat_draft", **call)
+    assert code == 0 and out == {"noted": True, "places": ["#team-payments"], "minutes": 30}
+    assert guard(strict, "chat_draft", **call) == (None, "")
+
+
+@pytest.mark.parametrize("change", [
+    {"text": "on it, back in two hours"},      # another wording
+    {"channel_id": "#team-core"},              # another place
+    {"thread_ts": "9.9"},                      # another thread of the same place
+    {"text": "on it, back in an hour", "note": "p.s. also this"},  # a field that was not there
+])
+def test_the_note_covers_that_text_in_that_place_and_nothing_else(strict, change):
+    call = dict(channel_id="#team-payments", thread_ts="1.2", text="on it, back in an hour")
+    approved(strict, "chat_draft", **call)
+    decision, reason = guard(strict, "chat_draft", **{**call, **change})
+    assert decision == "ask" and NO_NOTE in reason
+
+
+def test_the_same_call_matches_whatever_its_field_order_or_outer_space(strict):
+    approved(strict, "mail_draft", body="  Hello Ana,\nthe release moves to next week.\n", to=["ana@client.example"],
+             subject="Release date")
+    assert guard(strict, "mail_draft", subject="Release date", to="ana@client.example",
+                 body="Hello Ana,\nthe release moves to next week.")[1].count(NO_NOTE) == 0
+    decision, reason = guard(strict, "mail_draft", subject="Release date", to="ana@client.example",
+                             body="Hello Ana,\nthe release moves to next  week.")
+    assert NO_NOTE in reason, "space inside the text is part of the text"
+
+
+def test_every_recipient_and_a_hidden_one_are_part_of_the_message(strict):
+    call = dict(to=["ana@client.example", "bo@client.example"], body="hi")
+    approved(strict, "mail_draft", **call)
+    assert NO_NOTE not in guard(strict, "mail_draft", to="bo@client.example; ana@client.example", body="hi")[1]
+    assert NO_NOTE in guard(strict, "mail_draft", to="ana@client.example", body="hi")[1]
+    reply = dict(to=["#team-core"], messageId="m-1", body="thanks")
+    assert approved(strict, "mail_reply", **reply)[1]["noted"] is True
+    decision, reason = guard(strict, "mail_reply", **reply)
+    assert decision == "ask" and "'messageId'" in reason and NO_NOTE not in reason, "the hidden-field question stays"
+    assert NO_NOTE in guard(strict, "mail_reply", **{**reply, "messageId": "m-2"})[1]
+
+
+def test_a_send_keeps_its_own_question_with_or_without_the_note(strict):
+    call = dict(channel_id="D123", text="hi")
+    decision, reason = guard(strict, "chat_send", **call)
+    assert decision == "ask" and "this sends now" in reason and NO_NOTE in reason
+    approved(strict, "chat_send", **call)
+    decision, reason = guard(strict, "chat_send", **call)
+    assert decision == "ask" and "this sends now" in reason and NO_NOTE not in reason
+
+
+def test_only_a_note_inside_the_window_counts(strict):
     from datetime import datetime, timedelta
-    strict.checks.parent.mkdir(parents=True)
-    now = datetime.now().astimezone()
-    lines = [{"ts": (now - timedelta(minutes=5)).isoformat(), "dest": "#team-payments/171.5"},
-             {"ts": (now - timedelta(minutes=31)).isoformat(), "dest": "#general"}]
-    strict.checks.write_text("not json\n" + "".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
-    assert guard(strict, "chat_draft", channel_id="#team-payments", thread_ts="171.5", text="ok") == (None, "")
-    decision, reason = guard(strict, "chat_draft", channel_id="#general", thread_ts="1.2", text="ok")
-    assert decision == "ask" and "#general" in reason
-    strict.checks.write_text("not json\n", encoding="utf-8")
-    assert guard(strict, "chat_draft", channel_id="#team-payments", thread_ts="1.2", text="ok")[0] == "ask"
+    call = dict(channel_id="#team-payments", thread_ts="1.2", text="ok")
+    approved(strict, "chat_draft", **call)
+    key, now = notes(strict)[0]["key"], datetime.now().astimezone()
+
+    def with_note(stamp):
+        strict.notes.write_text(json.dumps({"ts": stamp, "key": key}) + "\n", encoding="utf-8")
+        return guard(strict, "chat_draft", **call)[1]
+
+    assert NO_NOTE not in with_note((now - timedelta(minutes=29)).isoformat())
+    assert NO_NOTE in with_note((now - timedelta(minutes=31)).isoformat())
+    assert NO_NOTE in with_note((now + timedelta(minutes=5)).isoformat()), "a note from the future is no approval"
+    assert NO_NOTE not in with_note((now - timedelta(minutes=5)).replace(tzinfo=None).isoformat()), (
+        "a time with no zone is local time")
+    assert NO_NOTE not in with_note((now - timedelta(minutes=5)).astimezone(__import__("datetime").timezone.utc)
+                                    .isoformat())
 
 
-def test_every_recipient_needs_its_check_and_a_send_still_asks(strict):
-    strict("check", "--dest", "ana@client.example", "--fact", "external")
-    decision, reason = guard(strict, "mail_draft", to=["ana@client.example", "bo@client.example"], body="hi")
-    assert decision == "ask" and "allowed bo@client.example in" in reason and "ana@" not in reason.split("the text")[0]
-    strict("check", "--dest", "D123", "--fact", "me")
-    decision, reason = guard(strict, "chat_send", channel_id="D123", text="hi")
-    assert decision == "ask" and "this sends now" in reason and "comms.py check" not in reason
+def test_a_damaged_or_huge_notes_file_makes_the_guard_ask_with_its_reasons(strict):
+    import time
+    call = dict(channel_id="C-EXT1", thread_ts="1", text="orion-core card 4111 1111 1111 1111")
+    strict.notes.parent.mkdir(parents=True)
+    strict.notes.write_bytes(b"\xff\xfe not text\n" + b"[" * 100000 + b"\n{\"ts\": 5}\nnot json\n")
+    decision, reason = guard(strict, "chat_draft", **call)
+    assert decision == "ask" and "card checksum" in reason and "internal term" in reason and NO_NOTE in reason
+    assert "guard error" not in reason
+    with strict.notes.open("wb") as handle:
+        handle.write(b'{"ts": "2020-01-01T00:00:00+00:00", "key": "0"}\n' * 600000)  # about 28 MB
+    started = time.monotonic()
+    decision, reason = guard(strict, "chat_draft", **call)
+    assert decision == "ask" and NO_NOTE in reason and time.monotonic() - started < 3
+    assert approved(strict, "chat_draft", **call)[0] == 0
+    assert strict.notes.stat().st_size < 1000, "the next note drops what is older than a day"
+    assert NO_NOTE not in guard(strict, "chat_draft", **call)[1]
 
 
-def test_without_the_setting_the_guard_and_check_are_as_before(comms, tmp_path):
+def test_the_notes_hold_no_text_or_recipient_and_only_the_user_can_read_them(strict):
+    import os
+    import stat
+    approved(strict, "mail_draft", to="ana@client.example", body="the contract value is 12345")
+    raw = strict.notes.read_text(encoding="utf-8")
+    assert set(notes(strict)[0]) == {"ts", "key"} and "ana" not in raw and "12345" not in raw
+    if os.name == "posix":
+        assert stat.S_IMODE(strict.notes.stat().st_mode) == 0o600
+    beside = sorted(p.name for p in strict.notes.parent.iterdir())
+    assert beside == ["comms-approved.jsonl", "comms-approved.jsonl.lock"], "no draft is left"
+
+
+@pytest.mark.parametrize(("tool", "stdin", "reason"), [
+    ("chat_draft", '{"channel_id": "stranger", "text": "x"}', "is not classified in comms.places"),
+    ("chat_draft", '{"text": "x"}', "no destination in field"),
+    ("chat_draft", '{"channel_id": 7, "text": "x"}', "expected a string or list of strings"),
+    ("chat_draft", '["#team-core"]', "one JSON object"),
+    ("chat_draft", "not json", "stdin is not JSON"),
+    ("unknown_tool", '{"channel_id": "#team-core"}', "is not under comms.guard.tools"),
+])
+def test_approved_refuses_a_call_it_cannot_stand_for(strict, tool, stdin, reason):
+    code, out, err = strict("approved", "--tool", tool, stdin=stdin)
+    assert code == 1 and out is None and reason in err and not strict.notes.exists()
+
+
+def test_approved_says_so_when_it_cannot_write_and_check_is_untouched(strict):
+    import os
+    if os.name != "posix" or os.geteuid() == 0:
+        pytest.skip("needs a folder the user cannot write to")
+    strict.notes.parent.mkdir(parents=True)
+    os.chmod(strict.notes.parent, 0o555)
+    try:
+        code, out, err = approved(strict, "chat_draft", channel_id="#team-core", text="x")
+        check = strict("check", "--dest", "#team-core", "--fact", "team")
+    finally:
+        os.chmod(strict.notes.parent, 0o755)
+    assert code == 1 and err.startswith("refused: cannot note the approval") and "Traceback" not in err
+    assert check[0] == 0 and check[1]["allowed"] is True, "check writes nothing, so it still answers"
+
+
+def test_without_the_setting_nothing_is_asked_and_nothing_is_noted(comms, tmp_path):
     settings = json.loads(json.dumps(SETTINGS))
     settings["comms"]["log"] = str(tmp_path / "state" / "comms.jsonl")
     comms.config.write_text(json.dumps(settings), encoding="utf-8")
+    code, out, _ = approved(comms, "chat_draft", channel_id="#team-payments", text="on it")
+    assert code == 0 and out["noted"] is False and "approved_within is not set" in out["why"]
     assert comms("check", "--dest", "#team-payments", "--fact", "team")[1]["allowed"] is True
-    assert not (tmp_path / "state").exists(), "nothing is noted when the setting is off"
+    assert not (tmp_path / "state").exists()
     assert guard(comms, "chat_draft", channel_id="#team-payments", thread_ts="1.2", text="on it") == (None, "")
 
 
 @pytest.mark.parametrize("value", [0, -5, "30", 1.5])
-def test_checked_within_takes_whole_minutes_from_one_up(comms, run_script, value):
+def test_approved_within_takes_whole_minutes_from_one_up(comms, run_script, value):
     settings = json.loads(json.dumps(SETTINGS))
-    settings["comms"]["guard"]["checked_within"] = value
+    settings["comms"]["guard"]["approved_within"] = value
     comms.config.write_text(json.dumps(settings), encoding="utf-8")
     result = run_script("config.py", "--file", comms.config, "check")
-    assert result.returncode == 1 and "/comms/guard/checked_within" in result.stderr
+    assert result.returncode == 1 and "/comms/guard/approved_within" in result.stderr
+
+
+def test_a_window_longer_than_a_day_is_read_as_a_day(strict):
+    settings = json.loads(strict.config.read_text(encoding="utf-8"))
+    settings["comms"]["guard"]["approved_within"] = 2000000000000
+    strict.config.write_text(json.dumps(settings), encoding="utf-8")
+    call = dict(channel_id="#team-payments", thread_ts="1.2", text="ok")
+    decision, reason = guard(strict, "chat_draft", **call)
+    assert decision == "ask" and "in the last 1440 minutes" in reason and "guard error" not in reason
+    assert approved(strict, "chat_draft", **call)[1]["minutes"] == 1440
+    assert guard(strict, "chat_draft", **call) == (None, "")

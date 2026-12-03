@@ -67,9 +67,10 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
     - By default, as a draft through the connector, for the user to send. Never send.
     - Send directly only when the audience has `send: true` and the user said yes naming the place.
     - Without a connector, the code block is the delivery.
+    - Right before the connector call, run `comms.py approved --tool <the tool's name>` with the call's arguments
+      as JSON on stdin, then make the call with those same arguments. It notes for the send guard that the user
+      approved this text for this place: run it only for the text approved in step 9, never to get past the guard.
     - If the send guard denies the call, follow its reason (usually: classify the place), then retry once.
-    - A guard question about a place with no recent `comms.py check` means step 4 did not run for that place, or
-      ran too long ago: go back to step 4, never around it.
 11. Run `comms.py log` with the audience, place, circle, verdict (`skipped` when no review ran), decision,
     reason, and output (`draft`, `sent`, or `none`). Never put the text in the log.
 12. When the user rewrites part of the draft, compare their version with yours. If it shows a trait missing from
