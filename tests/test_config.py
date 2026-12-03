@@ -823,6 +823,55 @@ def test_artifacts_pattern_matches_a_path_with_glob_characters_only_by_its_name(
     assert (ignored("docs[old]/a*/x"), ignored("docso/ab/x"), ignored("docs[old]/ab/x")) == (0, 1, 1)
 
 
+def test_artifacts_folder_ignored_only_by_its_contents_is_not_ignored(run_script, tmp_path):
+    """`/work/*` ignores what is in the folder, and `!/work/item/` takes a subfolder back: a spec written there
+    would show up for commit, so the folder needs its own pattern, which no `!` can undo."""
+    import subprocess
+    repo = git_repo(tmp_path)
+    exclude = repo / ".git" / "info" / "exclude"
+    exclude.write_text("/work/*\n!/work/item/\n", encoding="utf-8")
+    path = write(tmp_path, {"version": 1, "artifacts": {"track": "local", "specs": "work"}})
+    specs = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)["paths"]["specs"]
+    assert (specs["ignored"], specs["tracked"], specs["pattern"]) == (False, False, "/work/")
+    with exclude.open("a", encoding="utf-8") as handle:
+        handle.write(specs["pattern"] + "\n")
+    (repo / "work" / "item").mkdir(parents=True)
+    (repo / "work" / "item" / "spec.md").write_text("# spec\n", encoding="utf-8")
+    status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=repo,
+                            capture_output=True, text=True, check=True).stdout
+    assert status == ""
+
+
+def test_artifacts_path_taken_back_by_a_negation_is_not_ignored(run_script, tmp_path):
+    repo = git_repo(tmp_path)
+    (repo / ".git" / "info" / "exclude").write_text("*.md\n!GLOSSARY.md\n/notes/\n!/notes/\n", encoding="utf-8")
+    path = write(tmp_path, {"version": 1, "artifacts": {"track": "local", "specs": "notes"}})
+    paths = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)["paths"]
+    assert (paths["glossary"]["ignored"], paths["specs"]["ignored"]) == (False, False)
+
+
+@pytest.mark.parametrize(("exclude", "folder", "ignored"), [
+    ("/work/***\n!/work/item/\n", "work", False),  # `***` is still only the folder's contents
+    ("/work/*\n", "work/specs", True),  # the folder itself is an entry `/work/*` excludes
+    ("/work\n", "work", True),
+    ("work/\n", "work/specs", True),
+])
+def test_artifacts_folder_counts_as_ignored_only_when_the_folder_itself_is(run_script, tmp_path, exclude, folder,
+                                                                           ignored):
+    repo = git_repo(tmp_path)
+    (repo / ".git" / "info" / "exclude").write_text(exclude, encoding="utf-8")
+    path = write(tmp_path, {"version": 1, "artifacts": {"track": "local", "specs": folder}})
+    specs = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)["paths"]["specs"]
+    assert specs["ignored"] is ignored
+
+
+def test_is_ignored_takes_a_name_that_is_not_utf8(tmp_path):
+    import os
+    repo = git_repo(tmp_path)
+    (repo / ".git" / "info" / "exclude").write_bytes(b"/todo\xff.md\n")
+    assert config.is_ignored(repo, repo / os.fsdecode(b"todo\xff.md")) is True
+
+
 def test_artifacts_refuse_outside_a_repo(run_script, tmp_path):
     result = run_script("config.py", "--file", tmp_path / "none.json", "artifacts", "--cwd", tmp_path)
     assert result.returncode == 1 and "not inside a git repo" in result.stderr

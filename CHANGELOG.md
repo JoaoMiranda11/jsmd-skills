@@ -49,7 +49,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   whether they are committed or kept local (listed in `.git/info/exclude`, in the main checkout), with
   per-folder overrides. A location the repo's AGENTS.md or CLAUDE.md names still wins. `config.py artifacts`
   prints the paths in effect, with no exclude pattern for a path the repo already commits; `/jsmd config artifacts`
-  sets them.
+  sets them. A folder that git ignores only through its contents (`/dir/*`), which a later `!` can take back, or
+  a path a `!` takes back, counts as not ignored, so it gets its own pattern.
 - `conduct.questions`: `rounds` makes `grill` and `config` ask every question that can be asked now in one
   message, numbered, each with its recommended answer; a bare yes accepts them all. `one`, the default, keeps one
   question per message.
