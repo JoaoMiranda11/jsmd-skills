@@ -59,6 +59,79 @@ def test_show_reads_the_deployed_file_with_citations(deployed, repo):
     assert result.stdout.strip() == f"app/retry.py:1@{short}: DELAY = 5"
 
 
+def test_grep_takes_the_flags_git_grep_users_reach_for(deployed, repo):
+    """`-e`, `-l`, and `-n` used to exit 2 with "unrecognized arguments", and the session fell back to raw git."""
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    hit = f"app/retry.py:1@{short}: DELAY = 5"
+    both = deployed("grep", "api", "-e", "DELAY = 5", "-e", "def backoff").stdout.splitlines()
+    assert both == [hit, f"app/retry.py:3@{short}: def backoff(n):"]
+    assert deployed("grep", "api", "-e", "DELAY = 5", "app/").stdout.strip() == hit, "with -e, the rest are paths"
+    assert deployed("grep", "api", "-e", "DELAY = 5", "docs/").stdout.strip() == f"not found at {short}"
+    assert deployed("grep", "api", "-n", "DELAY = 5").stdout.strip() == hit
+    assert deployed("grep", "api", "-l", "DELAY").stdout.strip() == f"app/retry.py@{short}"
+    assert deployed("grep", "api", "-l", "DELAY = 99").stdout.strip() == f"not found at {short}"
+    assert deployed("grep", "api", "--", "-e").stdout.strip() == f"not found at {short}", "after --, a pattern"
+
+
+def test_grep_refuses_a_pattern_written_before_the_first_e(deployed, repo):
+    """Taken as a path, that pattern answered "not found" for text the commit has."""
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    mixed = deployed("grep", "api", "backoff", "-e", "nomatch")
+    assert mixed.returncode == 1 and "'backoff' comes before the first -e" in mixed.stderr
+    assert deployed("grep", "api", "--sha", short, "-i", "-e", "delay", "app/").returncode == 0, "a value is no path"
+    assert deployed("grep", "api", "-eDELAY", "app/").stdout.count("@") == 2
+    for cluster in ("-ie", "-le", "-Fe", "-ne"):
+        assert deployed("grep", "api", cluster, "DELAY").returncode == 0, f"{cluster}: its value is no stray word"
+    assert deployed("grep", "api", "-ie", "delay").stdout.count("@") == 2
+
+
+def test_grep_refuses_a_spaced_pattern_before_the_first_e_and_context_flags(deployed, repo):
+    """`- name` is a word, not a flag cluster, so it is a misplaced pattern; `-n5` asks for context lines grep
+    does not take, and argparse would read its `5` as the pattern."""
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    spaced = deployed("grep", "api", "- name", "-e", "DELAY")
+    assert spaced.returncode == 1 and "'- name' comes before the first -e" in spaced.stderr
+    for flag in ("-n5", "-l5", "-i5", "-in5"):
+        result = deployed("grep", "api", flag, "DELAY")
+        assert result.returncode == 2 and f"unrecognized arguments: {flag}" in result.stderr, flag
+    assert deployed("grep", "api", "-ie5").stdout.strip() == f"app/retry.py:1@{short}: DELAY = 5", "after e, 5 is the pattern"
+    assert deployed("grep", "api", "-e", "- x", "app/").stdout.strip() == f"not found at {short}"
+
+
+def test_grep_takes_a_pattern_argparse_reads_as_a_word(deployed, repo):
+    """A leftover that starts with a dash is an unknown option only when argparse would call it one."""
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    for pattern in ("- item", "-1", "-0.5", "-"):
+        result = deployed("grep", "api", pattern)
+        assert (result.returncode, result.stdout.strip()) == (0, f"not found at {short}"), pattern
+    assert deployed("grep", "api", "-F", "= 5 ").returncode == 0
+    assert deployed("grep", "api", "-x").returncode == 2
+
+
+def test_grep_keeps_the_forms_it_had_and_the_paths_stay_paths(deployed, run_script, repo, tmp_path):
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    hit = f"app/retry.py:4@{short}:     return DELAY * n"
+    assert hit in deployed("grep", "-i", "--", "api", "delay").stdout, "`--` before the repo, as before"
+    assert deployed("grep", "api", "-l", "DELAY", "--", "-x").stdout.strip() == f"not found at {short}", (
+        "a path that looks like an option reaches git after its own `--`")
+    assert deployed("grep", "api", "-l", "DELAY", "app/").stdout.strip() == f"app/retry.py@{short}"
+    config = tmp_path / "config.json"
+    for spelling in (f"--config={config}", "--conf"):
+        flags = [spelling] if "=" in spelling else [spelling, config]
+        result = run_script("deployed.py", *flags, "grep", "api", "-e", "DELAY = 5", "app/")
+        assert result.stdout.strip() == f"app/retry.py:1@{short}: DELAY = 5", spelling
+    assert deployed("grep").returncode == 2 and "grep needs a repo" in deployed("grep").stderr
+
+
+def test_grep_still_refuses_what_it_does_not_know(deployed):
+    unknown = deployed("grep", "api", "DELAY", "--untracked")
+    assert unknown.returncode == 2 and "unrecognized arguments: --untracked" in unknown.stderr
+    empty = deployed("grep", "api")
+    assert empty.returncode == 1 and "grep needs a pattern" in empty.stderr
+    stray = deployed("ref", "api", "extra")
+    assert stray.returncode == 2 and "unrecognized arguments: extra" in stray.stderr
+
+
 def test_show_refuses_a_missing_path(deployed):
     result = deployed("show", "api", "app/nope.py")
     assert result.returncode == 1 and "is not a file" in result.stderr
@@ -277,3 +350,32 @@ def test_grep_keeps_a_colon_in_the_path(run_script, tmp_path):
 def test_lock_denies_help(run_script, tmp_path, args):
     assert lock(run_script, tmp_path, f"python3 {SCRIPT} {args}") == "deny"
     assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api --sha 123abcd -F -- -h") == "allow"
+
+
+@pytest.mark.parametrize("args", ["grep api -ehash --sha 123abcd", "grep api -iehash --sha 123abcd",
+                                  "grep api -e hash -l -n --sha 123abcd"])
+def test_lock_reads_a_pattern_joined_to_e_as_the_pattern(run_script, tmp_path, args):
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} {args}") == "allow"
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api -he x --sha 123abcd") == "deny"
+
+
+@pytest.mark.parametrize("args", ["grep api --sha 123abcd -e '- hash'", "grep api --sha 123abcd -e '- the'",
+                                  "log api -n5 --sha 123abcd"])
+def test_lock_allows_a_spaced_pattern_with_an_h(run_script, tmp_path, args):
+    """A dash-led pattern with a space is a word to argparse, so its `h` is no help flag."""
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} {args}") == "allow"
+
+
+def test_lock_reads_through_an_equals_sign_in_a_short_cluster(run_script, tmp_path):
+    """Before Python 3.11.9 and 3.12.3, argparse read `-i=h` as `-i` then `-h`."""
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api pat --sha 123abcd -i=h") == "deny"
+    assert lock(run_script, tmp_path, f"python3 {SCRIPT} grep api --sha 123abcd -e=hash") == "allow"
+
+
+def test_grep_takes_a_config_value_with_a_space_before_the_first_e(run_script, repo, tmp_path):
+    folder = tmp_path / "a b"
+    folder.mkdir()
+    config = folder / "config.json"
+    config.write_text(json.dumps({"version": 1, "deployed": {"repos": [{"path": str(repo), "ref": "origin/main"}]}}))
+    result = run_script("deployed.py", f"--config={config}", "grep", repo.name, "-e", "DELAY = 5")
+    assert result.returncode == 0 and "comes before the first -e" not in result.stderr, result.stderr

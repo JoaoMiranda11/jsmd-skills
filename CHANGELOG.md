@@ -23,6 +23,55 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `comms` writes out the `comms.py log` command with its flags in step 11, and the exact `approved` call in step
   10, so a session no longer runs `--help` to find them.
 
+- `todo.py move <item> <section>` moves an item in `todo.md`, with its notes, to the end of the section or to
+  `--top`, `--before <id>`, or `--after <id>`; `todo.py next <item> <text>` sets its `next:` field. Each edit
+  holds a lock and replaces the file with one rename, so sessions that share a board through the script no longer
+  write over each other. It keeps every line's own ending, a missing final newline, the file's permissions, and a
+  board that is a symbolic link; it refuses a board that is read-only, not UTF-8, or hard-linked, and a lock held
+  for more than five seconds.
+
+### Changed
+
+- `todo.py overview` asks for the user only where there is something to do: `your-turn` is now for items in Now,
+  and an item still active from an earlier day gets `still-open`. `status` marks it `stale: true`, and `routine
+  start` offers to stop it. On a real board of 23 items, 22 needed the user, every idle item in Next among them,
+  and eight items were active from earlier days because no end of day had stopped them.
+- `todo.py wait` moves the item to Waiting, and `todo.py back` returns it to the end of the section the wait took it
+  from. Both print, under `board`, whether the line moved, or why not. The event is recorded first: a board that
+  cannot follow it is reported with `moved: false`, never as a failed command.
+- `todo.py done` moves the item, with its notes, from `todo.md` to the `## Done` section of the day file
+  (`days/YYYY-MM-DD.md`), creating the file or the section when missing, under the same lock and with the same
+  guarantees. Sessions used to move the line with a script of their own, outside the lock. Like `wait`, it
+  records first and reports a board that cannot follow; run again on a done item still in `todo.md`, it moves the
+  line and records nothing, into the day file of the day it was done; an item whose lines are all already in that
+  day's Done is not added twice, and one with other notes is added again. `templates/day.md` has the
+  `## Done` section, `routine start` drops an accepted item with `done`, and `routine end` reads that section.
+- `todo.py start` of an item that is already active records nothing, says so in `note`, and exits 0. It used to be
+  refused with exit 1, so a session opened with a `start` for an item still active from the day before showed
+  its first command as failed.
+- `todo.py status <item>` prints an item with no event as idle, with `recorded: false`, and `todo.py stop` on an
+  item with no open period records nothing and says so. Both used to exit 1, which a session that was only asked
+  for its state, or asked to stop after a `wait`, showed as a failed command. `brief` reads `recorded: false`
+  where it read the refusal.
+- `todo.md` is read the same way by the edits and by `limits`, `overview`, and `metrics`. A section ends at the next
+  `#` or `##` heading, whatever its text, so items under `## Next (this week)` or `# Archive` are in no section and
+  are no longer counted; a `###` group stays inside its section. A heading is `#` to `######`, a space or tab, and
+  text, at the start of the line: a bare `#` ends nothing, and neither does an indented note such as `  # setup`.
+  Code fences are not tracked, so a fence left open cannot swallow the sections after it; a `# comment` at the
+  start of a line inside a fence does end the section, so indent code under an item. A line ends at a line feed or a carriage return only: a form feed or
+  a Unicode line separator typed inside one no longer cuts the item in two.
+
+### Changed
+
+- `deployed.py grep` takes `-e PATTERN`, repeated to match any of several (every other argument is then a path
+  and comes after the patterns), `-l` to print only the files that match, and `-n`, which it ignores because
+  line numbers are always printed. Each of the three used to exit with "unrecognized arguments". The
+  investigator's lock reads a pattern joined to `-e` (`-ehash`) as the pattern, not as `-h`, and a pattern
+  with a space (`-e '- hash'`) as a word. A spaced pattern before the first `-e` is refused like any other, and
+  `-n5` (context lines) is refused instead of searching for `-5`.
+- `taskdocs.py init` creates the item's `evidence/` and `drafts/` folders, and `where` creates them in a folder
+  made before this. `where` printed both paths, and a write to one failed with "No such file or directory".
+
 ### Fixed
 
 - `go-on`: a `judging` attempt left by a background check or a resume now gets its reviewer from the loop; it
@@ -49,7 +98,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `pr`: with a blocker, it stops and writes the body only on the user's go, with the open blockers above it; a
   body file goes in the system temp dir, and `need` runs only when the backlog is the repo's own.
 - `brief` copies a pasted image into the item's `evidence/` only when the taskdocs mod gives it a folder, and
-  writes only `no events for <id>` as `todo none`; any other `todo.py` refusal goes under Not read.
+  writes `todo none` only for an item with no events; a `todo.py` refusal goes under Not read.
 - `lead end` removes a worktree with `git worktree remove`.
 - `todo.py overview` keeps every `--due` when the option is repeated, as `overview` passes one per item; only the
   last one was kept, so the other items lost their due dates and a late one left the count.
@@ -77,6 +126,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   through a `..` in the id, and lists `handoff.md`. A scope that cites `` `…/ABC-1.md backup` `` in backticks no
   longer counts as citing `…/ABC-1.md`; `start` now writes the older notes' paths in backticks, and `resume` keeps
   the link to `handoff.md`.
+- `metrics` reads the item id from a first message that is a slash command starting a skill, such as the
+  `/jsmd <mode> <id>` a lead opens each item's session with. That message arrives wrapped in tags and was
+  skipped, so those sessions counted as unassigned even with the id in their first line. A command the harness
+  runs itself (one that sets the model, say) is still skipped, whatever its arguments.
 
 ## 0.3.0 (2026-12-02)
 

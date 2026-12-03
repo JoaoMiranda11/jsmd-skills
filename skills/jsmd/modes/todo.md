@@ -9,6 +9,14 @@ trackers. Run as `/jsmd todo [verb] [args]`; `/jsmd routine todo ...` is the sam
    first.
 2. Both files sit in the routine directory. `todo.md` follows `templates/todo.md`. `events.jsonl` is written only
    by `scripts/todo.py`.
+   - Change `todo.md` through `todo.py move` and `todo.py next` (and `done`, which takes the item to the day
+     file): each changes one item under a lock, so sessions
+     that share the board keep each other's edits. Edit the file yourself only for what they do not cover: a new
+     item, a removed one, a field other than `next`.
+   - An item is its `- ` line plus its notes: the lines right under it, and indented lines after a blank one. A
+     section runs to the next `#` or `##` heading; `###` groups stay inside it. Keep the four headings as
+     `## Now`, `## Next`, `## Waiting`, `## Later`, with nothing after the name.
+     Indent code under an item: a `# comment` at the start of a line ends the section, even inside a fence.
 3. Take every age, working-day count, nudge step, and limit from `todo.py` output, and time worked from
    `scripts/metrics.py`. Never compute one yourself. `start` and `stop` only mark which item is active.
 4. Map the user's words in any language to a verb by meaning, never by a fixed word list: "kicking off" →
@@ -25,19 +33,21 @@ trackers. Run as `/jsmd todo [verb] [args]`; `/jsmd routine todo ...` is the sam
 
 ## Verbs
 
-Each verb runs `todo.py <verb>`. When it prints `refused:`, relay the reason and do not retry. A refused `start`
-means the item is already active, not that the call failed.
+Each verb runs `todo.py <verb>`. When it prints `refused:`, relay the reason and do not retry. A `start` of an
+item that is already active records nothing and says so in `note`: the item stays active since its `open_since`.
 
 | Verb | Runs | Then |
 |---|---|---|
-| `start <item>` | `todo.py start` | Move the item to Now if it is elsewhere; check limits |
+| `start <item>` | `todo.py start` | `todo.py move <item> now` if it is elsewhere; check limits |
 | `stop [item]` | `todo.py stop`, every active item without an item | Nothing else: time comes from `metrics` |
-| `wait <item> <who>` | `todo.py wait --by` | Move it to Waiting |
-| `back <item>` | `todo.py back` | Move it back to Now or Next; ask which |
+| `wait <item> <who>` | `todo.py wait --by` | Nothing else: it moves the item to Waiting. Relay a `board` with `moved: false` and its `why`; the event is recorded either way, so never run it again |
+| `back <item>` | `todo.py back` | It returns the item to the end of the section the wait took it from (not to its old place: use `move` for that); check limits when that is Now. On `moved: false`, ask Now or Next, then `todo.py move` |
+| `move <item> <section>` | `todo.py move`, with `--top`, `--before <id>`, or `--after <id>` for a place | Check limits when the section is Now |
+| `next <item> <text>` | `todo.py next` | Nothing else |
 | `block <item> <why>` | `todo.py block --note` | Leave it in place, marked blocked in the table |
 | `unblock <item>` | `todo.py unblock` | Nothing else |
 | `nudge <item>` | `todo.py nudge`, only after the user says the nudge went out | Nothing else |
-| `done <item>` | `todo.py done` | Move it out of `todo.md` into today's day file; for a tracker item, remind the user to close it there |
+| `done <item>` | `todo.py done` | Nothing else: it moves the item, with its notes, to the Done section of the day file of the day it was done. Relay a `board` with `moved: false` and its `why`. For a tracker item, remind the user to close it there |
 
 ## Show (no verb)
 
@@ -73,7 +83,15 @@ The verb's event is written and `todo.md` matches it, or the user has seen the t
 
 ## Pitfalls
 
-- An item missing from `events.jsonl` is idle, not an error. `status <item>` refuses it.
+- An item missing from `events.jsonl` is idle, not an error: `status <item>` prints it as idle with
+  `recorded: false`, and `stop` on an item with no open period records nothing and says so.
+- `todo.py` refuses a board it cannot read as UTF-8, one that is read-only or has a hard link, and a lock held
+  for more than a few seconds. Relay the reason; never fall back to editing the file yourself.
+- A `done` that could not move the line says why under `board`. Once the cause is fixed, run `done` again: on a
+  done item still in `todo.md` it moves the line, to the day it was done, and records nothing. Never move it by
+  hand.
+- The lock binds only `todo.py`. Edit `todo.md` by hand only for what the verbs do not cover, and not while a
+  verb runs: a hand edit made in the instant before its rename is lost.
 - The script records what happened; it does not send anything. Record `nudge` only after the message went out.
 - A wrong event is fixed by a new event, such as `back` after a mistaken `wait`. Never edit `events.jsonl`.
 
