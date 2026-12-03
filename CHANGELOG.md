@@ -17,14 +17,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Changed
 
-- `todo.py wait` moves the item to Waiting, and `todo.py back` returns it to the section the wait took it from.
-  Both print, under `board`, whether the line moved, or why not. The event is recorded first: a board that cannot
-  follow it is reported with `moved: false`, never as a failed command.
+- `todo.py wait` moves the item to Waiting, and `todo.py back` returns it to the end of the section the wait took it
+  from. Both print, under `board`, whether the line moved, or why not. The event is recorded first: a board that
+  cannot follow it is reported with `moved: false`, never as a failed command.
 - `todo.py done` moves the item, with its notes, from `todo.md` to the `## Done` section of the day file
   (`days/YYYY-MM-DD.md`), creating the file or the section when missing, under the same lock and with the same
   guarantees. Sessions used to move the line with a script of their own, outside the lock. Like `wait`, it
   records first and reports a board that cannot follow; run again on a done item still in `todo.md`, it moves the
-  line and records nothing, and a line already in the day's Done is not added twice. `templates/day.md` has the
+  line and records nothing, into the day file of the day it was done; an item whose lines are all already in that
+  day's Done is not added twice, and one with other notes is added again. `templates/day.md` has the
   `## Done` section, `routine start` drops an accepted item with `done`, and `routine end` reads that section.
 - `todo.py start` of an item that is already active records nothing, says so in `note`, and exits 0. It used to be
   refused with exit 1, so a session opened with a `start` for an item still active from the day before showed
@@ -33,10 +34,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   item with no open period records nothing and says so. Both used to exit 1, which a session that was only asked
   for its state, or asked to stop after a `wait`, showed as a failed command. `brief` reads `recorded: false`
   where it read the refusal.
-- `todo.md` is read the same way by the edits and by `limits`, `overview`, and `metrics`. A section ends at the
-  next `#` or `##` heading, whatever its text, so items under `## Next (this week)` or `# Archive` are in no
-  section and are no longer counted; a `###` group stays inside its section. A line ends at a line feed or a
-  carriage return only: a form feed or a Unicode line separator typed inside one no longer cuts the item in two.
+- `todo.md` is read the same way by the edits and by `limits`, `overview`, and `metrics`. A section ends at the next
+  `#` or `##` heading, whatever its text, so items under `## Next (this week)` or `# Archive` are in no section and
+  are no longer counted; a `###` group stays inside its section. A heading is `#` to `######`, a space or tab, and
+  text, outside a code fence: a shell comment in a fenced block under an item (`# setup`) or a bare `#` ends
+  nothing, and the fence travels with its item. A line ends at a line feed or a carriage return only: a form feed or
+  a Unicode line separator typed inside one no longer cuts the item in two.
 
 ### Fixed
 

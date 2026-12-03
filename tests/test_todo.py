@@ -816,3 +816,84 @@ def test_done_under_a_held_lock_is_recorded_once_and_changes_no_file(plain):
     assert code == 0 and out[0]["board"]["moved"] is False and "lock" in out[0]["board"]["why"]
     assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD and not (plain.dir / "days").exists()
     assert [event["event"] for event in events(plain)] == ["done"]
+
+
+def test_done_again_with_other_notes_keeps_them_in_the_day_file(plain):
+    """An item done, put back with the same first line and a new note, and done again: the note was in neither
+    file, as only the first line was compared."""
+    line = BOARD.splitlines()[4]
+    assert plain("done", "L-001", at="2026-11-30T10:00:00")[0] == 0
+    board = plain.dir / "todo.md"
+    board.write_text(board.read_text(encoding="utf-8").replace(
+        "## Next\n", "## Next\n" + line + "\n  - reopened: the rollback missed a step\n"), encoding="utf-8")
+    assert plain("start", "L-001", at="2026-11-30T11:00:00")[0] == 0
+    code, out, _ = plain("done", "L-001", at="2026-11-30T12:00:00")
+    assert code == 0 and out[0]["board"]["moved"] is True
+    day = (plain.dir / "days" / "2026-11-30.md").read_text(encoding="utf-8")
+    assert day == f"# 2026-11-30\n\n## Done\n{line}\n{line}\n  - reopened: the rollback missed a step\n"
+    assert "L-001" not in board.read_text(encoding="utf-8")
+
+
+FENCED = """# todo
+
+## Now
+- L-1 · next: run it
+```
+# setup
+#
+#\tnot a heading
+make
+```
+- L-2 · prio: P1 · next: after
+
+## Next
+- L-3 · next: later
+"""
+
+
+def test_a_fenced_block_under_an_item_ends_no_section_and_travels_whole(todo):
+    """A shell comment in a fence, or a bare `#`, used to end Now: L-2 fell out of limits and could not be moved,
+    and done took half the fence."""
+    write_board(todo, FENCED)
+    code, out, _ = todo("limits")
+    assert code == 0 and (out["now"]["count"], out["p1"]["count"]) == (2, 1)
+    assert todo("move", "L-2", "next", "--top")[0] == 0
+    assert todo("done", "L-1", at="2026-11-30T18:00:00")[1][0]["board"]["moved"] is True
+    fence = "- L-1 · next: run it\n```\n# setup\n#\n#\tnot a heading\nmake\n```\n"
+    assert (todo.dir / "days" / "2026-11-30.md").read_text(encoding="utf-8") == f"# 2026-11-30\n\n## Done\n{fence}"
+    assert (todo.dir / "todo.md").read_text(encoding="utf-8") == (
+        "# todo\n\n## Now\n\n## Next\n- L-2 · prio: P1 · next: after\n- L-3 · next: later\n")
+
+
+def test_a_heading_needs_text_after_its_marks(todo):
+    module = load_todo()
+    lines = module.split_lines("## Now\n- L-1\n#\n#\t\n- L-2\n##Next\n- L-3\n# Archive\n- L-4\n")
+    assert [line_[0] for line_ in module.blocks_of(lines)["Now"]["items"]] == [1, 4, 6]
+
+
+def test_a_hand_edit_while_the_day_file_is_written_is_not_lost(plain, monkeypatch):
+    module, board = load_todo(), plain.dir / "todo.md"
+    real, done = module.write_whole, []
+
+    def write_whole(path, text, mode_from):
+        if not done:  # a writer that takes no lock adds an item while done writes the day file
+            done.append(board.write_text(board.read_text(encoding="utf-8") + "- L-099 · name: by hand\n", "utf-8"))
+        return real(path, text, mode_from)
+
+    monkeypatch.setattr(module, "write_whole", write_whole)
+    day = plain.dir / "days" / "2026-11-30.md"
+    assert module.finish(board, "L-001", day, module.date(2026, 11, 30))["moved"] is True
+    text = board.read_text(encoding="utf-8")
+    assert "- L-099 · name: by hand\n" in text and "L-001" not in text
+    assert day.read_text(encoding="utf-8").count("L-001") == 1
+
+
+def test_done_run_again_after_midnight_files_the_item_under_the_day_it_was_done(plain):
+    import fcntl
+    with (plain.dir / ".todo.lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        assert plain("done", "L-001", at="2026-11-30T23:50:00")[1][0]["board"]["moved"] is False
+    code, out, _ = plain("done", "L-001", at="2026-12-01T00:10:00")
+    assert code == 0 and out[0]["board"]["moved"] is True
+    assert out[0]["board"]["to"].endswith("2026-11-30.md")
+    assert not (plain.dir / "days" / "2026-12-01.md").exists()

@@ -40,13 +40,13 @@ item that is already active records nothing and says so in `note`: the item stay
 | `start <item>` | `todo.py start` | `todo.py move <item> now` if it is elsewhere; check limits |
 | `stop [item]` | `todo.py stop`, every active item without an item | Nothing else: time comes from `metrics` |
 | `wait <item> <who>` | `todo.py wait --by` | Nothing else: it moves the item to Waiting. Relay a `board` with `moved: false` and its `why`; the event is recorded either way, so never run it again |
-| `back <item>` | `todo.py back` | It returns the item to the section the wait took it from; check limits when that is Now. On `moved: false`, ask Now or Next, then `todo.py move` |
+| `back <item>` | `todo.py back` | It returns the item to the end of the section the wait took it from (not to its old place: use `move` for that); check limits when that is Now. On `moved: false`, ask Now or Next, then `todo.py move` |
 | `move <item> <section>` | `todo.py move`, with `--top`, `--before <id>`, or `--after <id>` for a place | Check limits when the section is Now |
 | `next <item> <text>` | `todo.py next` | Nothing else |
 | `block <item> <why>` | `todo.py block --note` | Leave it in place, marked blocked in the table |
 | `unblock <item>` | `todo.py unblock` | Nothing else |
 | `nudge <item>` | `todo.py nudge`, only after the user says the nudge went out | Nothing else |
-| `done <item>` | `todo.py done` | Nothing else: it moves the item, with its notes, to the Done section of today's day file. Relay a `board` with `moved: false` and its `why`. For a tracker item, remind the user to close it there |
+| `done <item>` | `todo.py done` | Nothing else: it moves the item, with its notes, to the Done section of the day file of the day it was done. Relay a `board` with `moved: false` and its `why`. For a tracker item, remind the user to close it there |
 
 ## Show (no verb)
 
@@ -87,7 +87,10 @@ The verb's event is written and `todo.md` matches it, or the user has seen the t
 - `todo.py` refuses a board it cannot read as UTF-8, one that is read-only or has a hard link, and a lock held
   for more than a few seconds. Relay the reason; never fall back to editing the file yourself.
 - A `done` that could not move the line says why under `board`. Once the cause is fixed, run `done` again: on a
-  done item still in `todo.md` it moves the line and records nothing. Never move it by hand.
+  done item still in `todo.md` it moves the line, to the day it was done, and records nothing. Never move it by
+  hand.
+- The lock binds only `todo.py`. Edit `todo.md` by hand only for what the verbs do not cover, and not while a
+  verb runs: a hand edit made in the instant before its rename is lost.
 - The script records what happened; it does not send anything. Record `nudge` only after the message went out.
 - A wrong event is fixed by a new event, such as `back` after a mistaken `wait`. Never edit `events.jsonl`.
 

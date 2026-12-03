@@ -165,7 +165,7 @@ def replay(events: list[dict]) -> dict:
         elif kind == "nudge" and item["wait"]:
             item["wait"]["nudges"] += 1
         elif kind == "done":
-            item.update(state="done", wait=None, block=None)
+            item.update(state="done", wait=None, block=None, done_at=ts)
     return items
 
 
@@ -232,24 +232,59 @@ def split_lines(text: str) -> list[str]:
     return re.findall(r"[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+", text)
 
 
+FENCE = "fence"
+
+
+def headings(lines: list[str]) -> list[int | str | None]:
+    """What each line is: a heading's level, FENCE for a line of a fenced code block (``` or ~~~, the fence lines
+    included), else None. A heading is ATX: one to six `#`, a space or tab, then text. A line inside a fence is
+    never one, so a shell comment in a fence (`# setup`) does not end a section, and neither does a bare `#`."""
+    levels, fence = [], None
+    for raw in lines:
+        line = raw.rstrip("\r\n")
+        mark = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if fence:
+            if mark and mark.group(1)[0] == fence[0] and len(mark.group(1)) >= len(fence) \
+                    and not line.strip().lstrip(fence[0]):
+                fence = None
+            levels.append(FENCE)
+            continue
+        if mark and not (mark.group(1)[0] == "`" and "`" in line.strip()[len(mark.group(1)):]):
+            fence = mark.group(1)
+            levels.append(FENCE)
+            continue
+        heading = re.match(r"^(#{1,6})[ \t]+\S", line)
+        levels.append(len(heading.group(1)) if heading else None)
+    return levels
+
+
 def blocks_of(lines: list[str]) -> dict[str, dict]:
     """Where each section sits: its heading's index and its items as [start, end) line ranges, in file order.
     - A section is one of the four `## Name` headings. It ends at the next `#` or `##` heading, whatever its
       text, so a line under `## Next (this week)` or `# Archive` belongs to no section; a deeper heading
-      (`### Group`) is inside the section.
+      (`### Group`) is inside the section. Headings are read as `headings` says: not inside a code fence.
+    - Inside a code fence, a line starts no item: the fence belongs to the item it follows, whole.
     - An item is its `- ` line and what belongs to it: the lines right under it that start no new item or
       heading, and after a blank line, the indented ones (a paragraph or list of notes)."""
     found, current, block, gap = {}, None, None, False
+    levels = headings(lines)
     for index, raw in enumerate(lines):
         line = raw.rstrip("\r\n")
-        heading = re.match(r"^(#{1,6})(\s|$)", line)
-        if heading and len(heading.group(1)) <= 2:
+        level = levels[index]
+        if level == FENCE:
+            inside = index > 0 and levels[index - 1] == FENCE and block is not None and block[1] == index
+            if block is not None and (inside or line[:1] in (" ", "\t") or not gap):
+                block[1], gap = index + 1, False
+            else:
+                block = None
+            continue
+        if level is not None and level <= 2:
             named = re.match(r"^## (\w+)\s*$", line)
             current = named.group(1) if named and named.group(1) in SECTIONS else None
             if current:
                 found.setdefault(current, {"heading": index, "items": []})
             block = None
-        elif heading:
+        elif level is not None:
             block = None
         elif current and line.startswith("- "):
             block, gap = [index, index + 1], False
@@ -332,11 +367,12 @@ def edit(path: Path, change, commit=None):
       permissions. Refused: a board the user cannot write to, and one with a hard link, which a rename would
       leave pointing at the old text.
     - Bytes outside the changed lines are kept: each line's own ending, a missing final newline, every other line.
-    - A write by something that does not take the lock (an edit by hand) between the read and the rename is
-      seen and the change is made again on the new text; after three such tries it is refused.
+    - A write by something that does not take the lock (an edit by hand) before the last check is seen and the
+      change is made again on the new text; after three such tries it is refused. The last check is right before
+      the rename: a write in the instant between the two is lost, as no lock can stop a writer that takes none.
     - An edit that changes nothing writes nothing. A draft left by an edit that was killed is removed.
-    - `commit(result)`, when given, runs once, under the lock, right before the rename: after the last check that
-      nobody wrote the board meanwhile. When it refuses, the board is not changed."""
+    - `commit(result)`, when given, runs under the lock right before the rename, and again on each try made
+      again, so it must be safe to repeat. When it refuses, the board is not changed."""
     if not path.is_file():
         raise Refused(f"todo file not found: {path}")
     target = path.resolve()
@@ -377,6 +413,8 @@ def edit(path: Path, change, commit=None):
                     continue
                 if commit is not None:
                     commit(result)
+                    if read_board(target) != before:  # written by hand while the commit ran: redo it all
+                        continue
                 os.replace(draft, target)
                 return result
             except OSError as error:
@@ -499,7 +537,9 @@ def with_done(day_text: str, day: date, block: list[str]) -> str:
       when there is one (the template's order), else at the end.
     - The lines take the day file's own line ending. A missing final newline stays missing, unless the lines go
       after the last line.
-    - An item whose line is already in the section is not added again."""
+    - An item whose lines are all already in the section, in a row, is not added again: that is `done` run once
+      more after a board that could not follow, or the same edit tried again. The same first line with other
+      notes (an item done, put back, and done again) is added again, so no note is lost."""
     lines = split_lines(day_text)
     endings = [line[len(line.rstrip("\r\n")):] for line in lines if line.endswith(("\n", "\r"))]
     eol = max(set(endings), key=endings.count) if endings else "\n"
@@ -510,7 +550,7 @@ def with_done(day_text: str, day: date, block: list[str]) -> str:
     if open_end:
         lines[-1] += eol
     bare = [line.rstrip("\r\n") for line in lines]
-    heads = [n for n, line in enumerate(bare) if re.match(r"^#{1,2}(\s|$)", line)]
+    heads = [n for n, level in enumerate(headings(lines)) if level in (1, 2)]
     done = next((n for n in heads if re.match(r"^## Done\s*$", bare[n])), None)
     if done is None:
         end = next((n for n in heads if re.match(r"^## End\s*$", bare[n])), None)
@@ -520,7 +560,8 @@ def with_done(day_text: str, day: date, block: list[str]) -> str:
         lines[end:end] = [f"## Done{eol}", *block, eol]
     else:
         stop = next((n for n in heads if n > done), len(lines))
-        if block and block[0].rstrip("\r\n") in bare[done + 1:stop]:  # done run again after a failed rename
+        wanted, section = [line.rstrip("\r\n") for line in block], bare[done + 1:stop]
+        if wanted and any(section[n:n + len(wanted)] == wanted for n in range(len(section) - len(wanted) + 1)):
             return day_text
         last = stop
         while last > done + 1 and not bare[last - 1].strip():
@@ -579,6 +620,13 @@ def follow(path: Path, item_id: str, section: str | None) -> dict:
     except Exception as error:  # the record is written; the board is the lesser half
         return {"moved": False, "why": f"{error.__class__.__name__}: {error}. {recorded}"}
     return {"moved": moved["moved"], "section": moved["section"], "from": moved["from"]}
+
+
+def done_day(items: dict, item_id: str, now: datetime) -> date:
+    """The day of the recorded `done`: a `done` run again after midnight, to move a line the board could not
+    take, files it under the day the item was done, not the day of the retry."""
+    done_at = (items.get(item_id) or {}).get("done_at")
+    return done_at.astimezone(now.tzinfo).date() if done_at else now.date()
 
 
 def file_done(path: Path, item_id: str, day_file: Path, day: date) -> dict:
@@ -785,10 +833,9 @@ def main(argv: list[str] | None = None) -> int:
                                              if section_on_board(todo_file, item_id) == "waiting" else
                                              follow(todo_file, item_id, "Waiting"))} for item_id in targets}
             elif args.command == "done":
-                day_file = root / "days" / f"{now.date().isoformat()}.md"
-                notes = {item_id: {**notes.get(item_id, {}), "board": file_done(todo_file, item_id, day_file,
-                                                                                 now.date())}
-                         for item_id in targets}
+                notes = {item_id: {**notes.get(item_id, {}), "board": file_done(
+                    todo_file, item_id, root / "days" / f"{done_day(items, item_id, now).isoformat()}.md",
+                    done_day(items, item_id, now))} for item_id in targets}
             elif args.command == "back":
                 notes = {item_id: {"board": (follow(todo_file, item_id, items[item_id].get("came_from"))
                                              if section_on_board(todo_file, item_id) == "waiting" else
