@@ -20,6 +20,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `todo.py wait` moves the item to Waiting, and `todo.py back` returns it to the section the wait took it from.
   Both print, under `board`, whether the line moved, or why not. The event is recorded first: a board that cannot
   follow it is reported with `moved: false`, never as a failed command.
+- `todo.py done` moves the item, with its notes, from `todo.md` to the `## Done` section of the day file
+  (`days/YYYY-MM-DD.md`), creating the file or the section when missing, under the same lock and with the same
+  guarantees. Sessions used to move the line with a script of their own, outside the lock. Like `wait`, it
+  records first and reports a board that cannot follow; run again on a done item still in `todo.md`, it moves the
+  line and records nothing, and a line already in the day's Done is not added twice. `templates/day.md` has the
+  `## Done` section, `routine start` drops an accepted item with `done`, and `routine end` reads that section.
+- `todo.py start` of an item that is already active records nothing, says so in `note`, and exits 0. It used to be
+  refused with exit 1, so a session opened with a `start` for an item still active from the day before showed
+  its first command as failed.
 - `todo.py status <item>` prints an item with no event as idle, with `recorded: false`, and `todo.py stop` on an
   item with no open period records nothing and says so. Both used to exit 1, which a session that was only asked
   for its state, or asked to stop after a `wait`, showed as a failed command. `brief` reads `recorded: false`
@@ -55,7 +64,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `pr`: with a blocker, it stops and writes the body only on the user's go, with the open blockers above it; a
   body file goes in the system temp dir, and `need` runs only when the backlog is the repo's own.
 - `brief` copies a pasted image into the item's `evidence/` only when the taskdocs mod gives it a folder, and
-  writes only `no events for <id>` as `todo none`; any other `todo.py` refusal goes under Not read.
+  writes `todo none` only for an item with no events; a `todo.py` refusal goes under Not read.
 - `lead end` removes a worktree with `git worktree remove`.
 - `todo.py overview` keeps every `--due` when the option is repeated, as `overview` passes one per item; only the
   last one was kept, so the other items lost their due dates and a late one left the count.

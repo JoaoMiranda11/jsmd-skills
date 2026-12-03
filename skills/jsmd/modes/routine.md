@@ -44,7 +44,8 @@ here.
    settings, the class rated as `implement` step 1 does, and always ask. Dispatch only what the user approves, with
    the model and effort the user picked.
 5. Wait for the user to confirm or reorder, and to accept the proposed drops. Then write the start section of
-   today's day file and update `todo.md`, dropping only the items the user accepted.
+   today's day file (above its `## Done` when a `done` already made the file) and update `todo.md`, dropping only
+   the items the user accepted: run `todo.py done` for each, so the line moves to the day file.
 6. End with the first action, doable in under two minutes.
 
 ## end
@@ -55,7 +56,8 @@ here.
    `git log --since=midnight --author="$(git config user.email)" --oneline`, plus PRs opened, merged, or reviewed
    today (`gh search prs --author=@me --updated=">=$(date +%F)"`), tracker transitions where a source exposes them, and the
    results of agents dispatched in `start`.
-3. Compare with the plan: each Now item `done` (link the evidence), `partial`, or `not started` (blocked,
+3. Compare with the plan, with the day file's `## Done` (what `todo.py done` moved there) for what finished: each
+   Now item `done` (link the evidence), `partial`, or `not started` (blocked,
    interrupted, or reprioritized, and by what).
 4. List tracker fixes the user should make (the tracker rule). Apply none.
 5. Update `todo.md`: carry-over into Now or Next. For anything now waiting or blocked, run the `todo` verb.

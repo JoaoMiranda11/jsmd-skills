@@ -7,6 +7,9 @@ Now:
 Meetings: <times, or none>
 First action: <under two minutes>
 
+## Done
+<the lines `todo.py done` moved here from todo.md, one item each, with their notes>
+
 ## End
 Clock: <h:mm from metrics.py> · <group: h:mm, ...>
 Done: <item · evidence link>

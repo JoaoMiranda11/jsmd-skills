@@ -33,10 +33,12 @@ def test_workdays_skip_weekends_and_holidays(todo):
     assert todo("workdays", "2026-12-24", "2026-12-28")[1] == {"workdays": 1}  # Christmas, weekend
 
 
-def test_start_stop_and_a_second_start_is_refused(todo):
+def test_start_stop_and_a_second_start_records_nothing(todo):
     assert todo("start", "L-001", at="2026-11-30T09:00:00")[0] == 0
-    code, _, err = todo("start", "L-001", at="2026-11-30T09:05:00")
-    assert code == 1 and "already started" in err
+    code, out, err = todo("start", "L-001", at="2026-11-30T09:05:00")
+    assert (code, err) == (0, "") and out == [{"item": "L-001", "state": "active",
+                                              "open_since": "2026-11-30T09:00:00-03:00",
+                                              "note": "already active; nothing recorded"}]
     code, out, _ = todo("stop", "L-001", at="2026-11-30T10:30:00")
     assert (code, out[0]["state"]) == (0, "idle") and "minutes" not in out[0]
     lines = (todo.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
@@ -190,6 +192,7 @@ def test_overview_reads_sections_and_due_soon_from_settings(board, tmp_path):
 
 def test_overview_lists_done_items_still_in_the_file(board):
     board("done", "L-001", at="2026-12-01T09:00:00")
+    (board.dir / "todo.md").write_text(BOARD, encoding="utf-8")  # put back by hand after done moved it out
     out = board("overview", at="2026-12-01T10:00:00")[1]
     assert out["done_but_listed"] == ["L-001"]
     assert "L-001" not in [row["item"] for row in out["rows"]]
@@ -700,3 +703,116 @@ def test_an_edit_that_cannot_write_beside_the_board_is_refused_with_a_reason(tod
     os.chmod(real / "todo.md", 0o444)
     code, _, err = todo("next", "L-001", "x")
     assert code == 1 and "is read-only" in err, "the file behind the link is the one checked"
+
+
+# ---- done moves the item to the day file; a second start records nothing
+
+DAY_WITH_START = """# 2026-11-30
+
+## Start
+Now:
+1. L-001 · you · due today
+
+## End
+Clock: 0:00
+"""
+
+
+def test_done_moves_the_item_and_its_notes_to_the_day_file(todo):
+    write_board(todo, NOTES)
+    code, out, err = todo("done", "L-1", at="2026-11-30T18:00:00")
+    assert (code, err) == (0, "") and out[0]["state"] == "done"
+    day = todo.dir / "days" / "2026-11-30.md"
+    assert out[0]["board"] == {"moved": True, "from": "now", "to": str(day)}
+    assert (todo.dir / "todo.md").read_text(encoding="utf-8") == NOTES.replace(
+        "- L-1 · name: deploy · next: ship\n  - the staging key rotates on Friday\n\t- ask the owner first\n", "")
+    assert day.read_text(encoding="utf-8") == ("# 2026-11-30\n\n## Done\n- L-1 · name: deploy · next: ship\n"
+                                               "  - the staging key rotates on Friday\n\t- ask the owner first\n")
+    assert [event["event"] for event in events(todo)] == ["done"]
+
+
+def test_done_puts_the_section_where_the_day_file_has_room_for_it(todo):
+    write_board(todo, BOARD)
+    day = todo.dir / "days" / "2026-11-30.md"
+    day.parent.mkdir(parents=True)
+    day.write_text(DAY_WITH_START, encoding="utf-8")
+    assert todo("done", "L-001", at="2026-11-30T18:00:00")[0] == 0
+    assert todo("done", "L-003", at="2026-11-30T18:05:00")[0] == 0
+    text = day.read_text(encoding="utf-8")
+    assert text == DAY_WITH_START.replace("\n## End", "\n## Done\n" + BOARD.splitlines()[4] + "\n"
+                                          + BOARD.splitlines()[8] + "\n\n## End")
+    crlf = todo.dir / "days" / "2026-12-01.md"
+    crlf.write_bytes(b"# 2026-12-01\r\n\r\n## Done\r\n- L-9 \xc2\xb7 name: z\r\n\r\n## End")
+    assert todo("done", "L-002", at="2026-12-01T18:00:00")[0] == 0
+    assert crlf.read_bytes() == ("# 2026-12-01\r\n\r\n## Done\r\n- L-9 · name: z\r\n"
+                                 + BOARD.splitlines()[7] + "\r\n\r\n## End").encode("utf-8")
+    loose = todo.dir / "days" / "2026-12-02.md"
+    loose.write_text("# 2026-12-02\n\nnotes with no end", encoding="utf-8")
+    assert todo("done", "L-004", at="2026-12-02T18:00:00")[0] == 0
+    assert loose.read_text(encoding="utf-8") == ("# 2026-12-02\n\nnotes with no end\n\n## Done\n"
+                                                 + BOARD.splitlines()[11] + "\n")
+
+
+def test_done_for_an_item_off_the_board_is_recorded_and_moves_nothing(plain):
+    code, out, _ = plain("done", "L-404", at="2026-11-30T18:00:00")
+    assert code == 0 and out[0]["state"] == "done"
+    assert out[0]["board"] == {"moved": False, "why": "L-404 is not listed in todo.md; nothing to move"}
+    assert not (plain.dir / "days").exists() and (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD
+    code, _, err = plain("done", "L-404", at="2026-11-30T18:01:00")
+    assert code == 1 and "already done" in err
+
+
+def test_done_that_cannot_write_the_day_file_leaves_the_board_and_runs_again_without_a_second_event(plain):
+    import os
+    if os.geteuid() == 0:
+        pytest.skip("root writes anywhere")
+    days = plain.dir / "days"
+    days.mkdir()
+    os.chmod(days, 0o555)
+    try:
+        code, out, err = plain("done", "L-001", at="2026-11-30T18:00:00")
+        assert (code, err) == (0, "") and out[0]["state"] == "done"
+        assert out[0]["board"]["moved"] is False and "run done again" in out[0]["board"]["why"]
+        assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD, "neither file changed"
+    finally:
+        os.chmod(days, 0o755)
+    code, out, _ = plain("done", "L-001", at="2026-11-30T18:05:00")
+    assert code == 0 and out[0]["note"] == "already done; nothing recorded" and out[0]["board"]["moved"] is True
+    assert "L-001" not in (plain.dir / "todo.md").read_text(encoding="utf-8")
+    assert (days / "2026-11-30.md").read_text(encoding="utf-8").count("L-001") == 1
+    assert [event["event"] for event in events(plain)] == ["done"]
+
+
+def test_done_does_not_add_a_line_the_day_file_already_has(plain):
+    day = plain.dir / "days" / "2026-11-30.md"
+    day.parent.mkdir()
+    day.write_text("# 2026-11-30\n\n## Done\n" + BOARD.splitlines()[4] + "\n", encoding="utf-8")
+    assert plain("done", "L-001", at="2026-11-30T18:00:00")[1][0]["board"]["moved"] is True
+    assert day.read_text(encoding="utf-8").count("L-001") == 1
+    assert "L-001" not in (plain.dir / "todo.md").read_text(encoding="utf-8")
+
+
+def test_done_keeps_a_linked_day_file_a_link_and_its_permissions(plain, tmp_path):
+    import os
+    import stat
+    real = tmp_path / "synced" / "2026-11-30.md"
+    real.parent.mkdir()
+    real.write_text("# 2026-11-30\n", encoding="utf-8")
+    os.chmod(real, 0o640)
+    (plain.dir / "days").mkdir()
+    (plain.dir / "days" / "2026-11-30.md").symlink_to(real)
+    assert plain("done", "L-001", at="2026-11-30T18:00:00")[1][0]["board"]["moved"] is True
+    assert (plain.dir / "days" / "2026-11-30.md").is_symlink()
+    assert real.read_text(encoding="utf-8") == "# 2026-11-30\n\n## Done\n" + BOARD.splitlines()[4] + "\n"
+    assert stat.S_IMODE(real.stat().st_mode) == 0o640
+    assert sorted(p.name for p in real.parent.iterdir()) == ["2026-11-30.md"], "no draft left"
+
+
+def test_done_under_a_held_lock_is_recorded_once_and_changes_no_file(plain):
+    import fcntl
+    with (plain.dir / ".todo.lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        code, out, _ = plain("done", "L-001", at="2026-11-30T18:00:00")
+    assert code == 0 and out[0]["board"]["moved"] is False and "lock" in out[0]["board"]["why"]
+    assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD and not (plain.dir / "days").exists()
+    assert [event["event"] for event in events(plain)] == ["done"]
