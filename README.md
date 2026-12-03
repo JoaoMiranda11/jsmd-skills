@@ -150,6 +150,10 @@ Name a mode, or describe the task and let the agent pick one:
 | Set up | `config` |
 | Evidence | `cite`, `investigate`, `quiet`, `brief`, `watch` |
 
+Every mode runs as `/jsmd <mode>`. A bare `/<name>` runs whatever skill holds that name: with mattpocock/skills
+installed beside this one, `/retro` is its retrospective skill, which this skill's `retro` mode drew from, not the
+mode (see `refs/notes/mattpocock-skills.md`).
+
 The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`: an item closes
 when its requester accepts it, not when it merges. A mode ends on its result and stops; it names the next mode only
 when you ask what comes next or the goal needs it, and you start it.
