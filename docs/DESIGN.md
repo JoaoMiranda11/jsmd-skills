@@ -150,13 +150,15 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
   (reply-all, an existing draft); the settings list those fields as `hidden`, and when one is set the guard asks
   and judges the content as external. On its own error, or with no guarded tool in the settings, it asks; it never
   lets a call through silently. The guard sees only the call, so a message written with no card, check, or review
-  looked the same to it as one that had them. With `comms.guard.approved_within` set, the mode runs
-  `comms.py approved` on the call's arguments after the user's approval, and the guard asks about a call with no
-  matching note. The note is a digest of the destinations and the text: a note per place would cover every later
-  message to that place, and one made at the circle check would miss a fact the user released. Notes hold no text
-  and no recipient, live a day, and only their tail is read, so a damaged or huge file can only make the guard
-  ask. It is a setting because it adds a question to every message written outside the mode. A session can still
-  run `approved` on its own text: the note says the mode's last step ran, not that the user saw the text.
+  looked the same to it as one that had them. The mode runs `comms.py approved` on the call's arguments after the
+  user's approval, before every delivery; with `comms.guard.approved_within` set it leaves a note, and the guard
+  asks about a call with no matching note. The note is a digest of the whole call, recipients field by field and
+  every other argument as it is: a note per place would cover every later message to that place, one made at the
+  circle check would miss a fact the user released, and one of the text alone would pass the same text with
+  another switch set. Notes hold no text and no recipient, a new one drops those older than a day, and only the
+  file's tail is read, so a damaged or huge file can only make the guard ask. It is a setting because it adds a
+  question to every message written outside the mode. A session can still run `approved` on its own text: the
+  note says the mode's last step ran, not that the user saw the text.
 - `deployed.py` makes shared rule 3 mechanical: it reads only at the sha of each repo's deployed ref and prints
   every line as `path:line@sha`. Its `lock` command is a hook declared inside the investigator subagent's own
   definition, so it applies only while that subagent runs: with Bash as its only tool and every command but

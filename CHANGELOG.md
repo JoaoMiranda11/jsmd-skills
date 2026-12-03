@@ -8,14 +8,14 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Added
 
-- `comms.guard.approved_within`, in minutes: the send guard asks about a draft or send whose text and destination
-  were not noted as approved within that time, so a message written outside the `comms` mode, or changed after you
-  approved it, no longer passes like one that went through it. The mode leaves the note with the new
+- `comms.guard.approved_within`, in minutes: the send guard asks about a draft or send whose text and destination were
+  not noted as approved within that time, so a message written outside the `comms` mode, or changed after you approved
+  it, no longer passes like one that went through it. The mode leaves the note with the new
   `comms.py approved --tool <tool>`, run on the call's arguments right before it delivers. A note is a time and a
-  digest, never the text or the recipients, kept a day in `comms-approved.jsonl` beside the log. Without the
-  setting nothing is asked and nothing is noted. An install older than this release refuses a settings file that
-  holds the key: update every install that reads the file before setting it, and remove the key before going
-  back to an older version.
+  digest of the whole call, never the text or the recipients, in `comms-approved.jsonl` beside the log; each new
+  note drops the ones older than a day. Without the setting nothing is asked and nothing is noted. An install
+  older than this release refuses a settings file that holds the key: update every install that reads the file
+  before setting it, and remove the key before going back to an older version.
 
 ## 0.3.0 (2026-12-02)
 

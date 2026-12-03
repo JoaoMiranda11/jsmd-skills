@@ -17,10 +17,11 @@ Commands (all print JSON except guard, which prints hook output or nothing):
 
 The log is comms.log from the settings, else ${XDG_STATE_HOME:-~/.local/state}/jsmd/comms.jsonl.
 
-With comms.guard.approved_within (minutes) set, the guard also asks about a draft or send whose text and
-destination no `approved` call noted within that time: a message written outside the comms mode, or changed
-after the user approved it. A note is a time and a digest of the destinations and the text, never the text or
-who it goes to; notes live a day in comms-approved.jsonl beside the log, readable by the user only.
+With comms.guard.approved_within (minutes) set, the guard also asks about a draft or send that no `approved`
+call noted within that time: a message written outside the comms mode, or changed after the user approved it.
+A note is a time and a digest of the whole call, never its text or who it goes to. Notes are in
+comms-approved.jsonl beside the log (in the default folder when comms.log is relative), readable by the user
+only; each new note drops the ones older than a day, and one older than the window is never honoured.
 """
 
 import argparse
@@ -174,29 +175,32 @@ def routing_fields(spec: dict) -> set[str]:
     return {*place_fields(spec), *spec.get("hidden", []), spec.get("thread", "")}
 
 
-def message_key(spec: dict, tool_input: dict, places: list[str]) -> str:
-    """A digest of one message: where it goes (places, thread, hidden recipients) and every string of its text.
-    The same call always gives the same key, whatever the order of its fields or the space around a string; a
-    different destination, thread, or wording gives another."""
-    def leaves(value, path=""):
-        if isinstance(value, str):
-            if value.strip():
-                yield [path, value.strip()]
-        elif isinstance(value, dict):
-            for name in sorted(value):
-                yield from leaves(value[name], f"{path}/{name}")
-        elif isinstance(value, list):
-            for item in value:
-                yield from leaves(item, f"{path}[]")
+def message_key(spec: dict, tool_input: dict) -> str:
+    """A digest of one call: who it goes to, field by field, its thread and hidden recipients, and every other
+    argument as it is, text, numbers, and switches alike, lists in their order. The same call gives the same key
+    whatever the order of its fields, the order or spelling (list or `a, b`) of the recipients in a field, or
+    the space around a top-level string; any other difference gives another key. Built with one `json.dumps`,
+    so a huge call costs what it cost before, and escaped to ASCII, so no character can fail to encode."""
+    def recipients(value) -> list[str]:
+        entries = value if isinstance(value, list) else [] if value is None else [value]
+        return sorted({place for entry in entries if isinstance(entry, str)
+                       for part in re.split(r"[,;\r\n]", entry) if (place := part.strip())})
     routing = routing_fields(spec)
-    route = {name: tool_input[name] for name in sorted(routing - set(place_fields(spec))) if tool_input.get(name)}
-    text = sorted(leaves({name: value for name, value in tool_input.items() if name not in routing}))
-    whole = json.dumps([sorted(set(places)), route, text], ensure_ascii=False, sort_keys=True, default=str)
-    return hashlib.sha256(whole.encode("utf-8")).hexdigest()
+    to = {field: found for field in place_fields(spec) if (found := recipients(tool_input.get(field)))}
+    route = {name: tool_input[name] for name in routing - set(place_fields(spec)) if tool_input.get(name)}
+    rest = {name: value.strip() if isinstance(value, str) else value for name, value in tool_input.items()
+            if name not in routing and value is not None and value != ""}
+    whole = json.dumps({"to": to, "route": route, "rest": rest}, ensure_ascii=True, sort_keys=True, default=str)
+    return hashlib.sha256(whole.encode("ascii")).hexdigest()
 
 
 def approvals_path(settings: dict) -> Path:
-    return log_path(settings, None).with_name("comms-approved.jsonl")
+    """comms-approved.jsonl beside the log. A relative comms.log would put it wherever the command happens to
+    run, and the guard, run from another folder, would read another file: then it goes to the default folder."""
+    path = log_path(settings, None)
+    if not path.is_absolute():
+        path = log_path({}, None)
+    return path.with_name("comms-approved.jsonl")
 
 
 def window_of(settings: dict) -> int | None:
@@ -259,9 +263,18 @@ def note_approval(settings: dict, key: str, now: datetime) -> Path:
 
 
 def approve(settings: dict, tool: str, tool_input, now: datetime) -> dict:
+    """Note the call for the guard. Where there is nothing to note, say so with `noted: false` and exit 0, so
+    the comms mode can run this before every delivery: the setting is off, or the guard does not check the tool.
+    Refuse only a call the guard would check and this cannot stand for."""
+    minutes = window_of(settings)
+    if minutes is None:
+        with contextlib.suppress(OSError):  # the setting was turned off: its notes go with it
+            approvals_path(settings).unlink()
+        return {"noted": False, "why": "comms.guard.approved_within is not set: the guard asks for no approval"}
     spec = settings.get("guard", {}).get("tools", {}).get(tool)
     if not spec:
-        raise Refused(f"tool {tool!r} is not under comms.guard.tools: the guard does not check its calls")
+        return {"noted": False, "why": f"tool {tool!r} is not under comms.guard.tools: the guard does not check "
+                                       "its calls. Use the tool's exact name, as the hook sees it"}
     if not isinstance(tool_input, dict):
         raise Refused("stdin must hold the call's arguments as one JSON object")
     places, unreadable, hidden = destinations(spec, tool_input)
@@ -272,10 +285,7 @@ def approve(settings: dict, tool: str, tool_input, now: datetime) -> dict:
     unknown = [place for place in places if circle_of(place, settings)["circle"] is None]
     if unknown:
         raise Refused(f"place {', '.join(map(repr, unknown))} is not classified in comms.places")
-    minutes = window_of(settings)
-    if minutes is None:
-        return {"noted": False, "why": "comms.guard.approved_within is not set: the guard asks for no approval"}
-    note_approval(settings, message_key(spec, tool_input, places), now)
+    note_approval(settings, message_key(spec, tool_input), now)
     return {"noted": True, "places": places, "minutes": minutes}
 
 
@@ -312,7 +322,7 @@ def guard(event: dict, settings: dict, now: datetime | None = None) -> tuple[str
     text = "\n".join(strings({k: v for k, v in tool_input.items() if k not in routing}))
     reasons += content_warnings(text, circle, settings.get("internal_terms", []))
     minutes = window_of(settings)
-    if minutes and not is_approved(settings, message_key(spec, tool_input, places), minutes,
+    if minutes and not is_approved(settings, message_key(spec, tool_input), minutes,
                                    now or datetime.now().astimezone()):
         reasons.append(f"no approval is noted for this text to {place} in the last {minutes} minutes: it may not "
                        "have come through the comms mode, or it changed after the user approved it; run /jsmd "
@@ -332,7 +342,7 @@ def command_guard(config_file: Path | None) -> int:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": decision,
             "permissionDecisionReason": f"jsmd comms guard: {reason}",
-        }}, ensure_ascii=False))
+        }}))
     return 0
 
 
