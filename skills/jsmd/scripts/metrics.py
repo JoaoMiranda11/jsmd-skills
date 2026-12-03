@@ -9,8 +9,10 @@ metrics.idle_minutes apart (default 10) form an active period; longer gaps are i
   per item   each session's periods summed into its item: agent time, parallel sessions each counted
 
 A session's item is the first metrics.id_pattern match (default [A-Z][A-Z0-9]*-\\d+, case-insensitive) in its git
-branch, else in the user's first message; otherwise it is unassigned and grouped by project. Clock groups are the
-item's `from` in the routine's todo.md, else `unknown` for an item, else `project:<dir name>`.
+branch, else in what the user typed to open the session: the arguments of up to five opening slash commands that
+start a skill (`/skill start ABC-12`), then the first plain message; otherwise it is unassigned and grouped by
+project. Clock groups are the item's `from` in the routine's todo.md, else `unknown` for an item, else
+`project:<dir name>`.
 
 Commands (all print JSON):
   day [YYYY-MM-DD]       one day (default today)
@@ -68,9 +70,29 @@ def first_text(message: dict) -> str:
     return ""
 
 
+OPENING_COMMANDS = 5  # skill commands read before the first plain message; more than that is not an opening
+
+
+def command_args(text: str) -> str | None:
+    """The arguments of a slash command, which arrives wrapped in tags; None for any other message. Only a
+    message that opens with the tags is a command: one that quotes them further in is typed text. Found by
+    position, never by a pattern that could backtrack over a long message."""
+    head = text.lstrip()
+    if not head.startswith(("<command-name>", "<command-message>")):
+        return None
+    start = head.find("<command-args>")
+    if start < 0:
+        return ""
+    end = head.find("</command-args>", start)
+    return head[start + len("<command-args>"):end if end >= 0 else len(head)].strip()
+
+
 class Session:
     def __init__(self, sid: str):
-        self.id, self.cwd, self.branches, self.prompt = sid, None, [], None
+        self.id, self.cwd, self.branches = sid, None, []
+        self.said: list[str] = []  # what the user typed to open the session; see first_message
+        self.opened = False  # True once a plain typed message was read: nothing after it is the opening
+        self.command: str | None = None  # a slash command's arguments, until the next entry says what it was
         self.stamps: list[datetime] = []  # inside the window asked for
         self.all_stamps: list[datetime] = []  # every stamp, so a period that crosses the window edge is not lost
         self.window: tuple[datetime | None, datetime | None] = (None, None)
@@ -84,6 +106,9 @@ class Session:
                     entry = json.loads(line)
                 except json.JSONDecodeError:
                     continue
+                if (main and entry.get("type") == "system" and entry.get("subtype") == "local_command"
+                        and str(entry.get("content", "")).lstrip().startswith("<local-command-")):
+                    self.command = None  # the harness answered that command itself, in an entry of its own
                 if entry.get("type") not in ("user", "assistant") or not entry.get("timestamp"):
                     continue
                 stamp = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).astimezone()
@@ -92,11 +117,8 @@ class Session:
                     branch = entry.get("gitBranch")
                     if branch and branch not in self.branches:
                         self.branches.append(branch)
-                    if (self.prompt is None and entry["type"] == "user" and not entry.get("isMeta")
-                            and not entry.get("toolUseResult")):
-                        text = first_text(entry.get("message") or {})
-                        if text and not text.startswith("<"):
-                            self.prompt = text[:500]
+                    if not self.opened:
+                        self.first_message(entry)
                 self.all_stamps.append(stamp)
                 if (start and stamp < start) or (end and stamp >= end):
                     continue
@@ -107,8 +129,31 @@ class Session:
                     tokens = {name: message["usage"].get(raw) or 0 for raw, name in TOKEN_KEYS.items()}
                     self.usage[key] = {"model": message.get("model", "unknown"), **tokens}
 
+    def first_message(self, entry: dict) -> None:
+        """Collect in `said` what the user typed to open the session: the arguments of each slash command that
+        starts a skill (`/skill start ABC-12` is how a lead opens a session for an item), up to and including the
+        first plain message. A command's name is never kept: only its arguments are the user's words.
+        A command the harness runs itself, such as one that sets the model, is answered by an output block right
+        after it and says nothing about the item, whatever its arguments look like; a command with no arguments
+        says nothing either."""
+        text = first_text(entry.get("message") or {})
+        if self.command is not None:
+            if not text.lstrip().startswith("<local-command-"):
+                self.said.append(self.command[:500])
+            self.command = None
+        if entry["type"] != "user" or entry.get("isMeta") or entry.get("toolUseResult"):
+            return
+        args = command_args(text)
+        if args is None:
+            if text and not text.startswith("<"):
+                self.said.append(text[:500])
+                self.opened = True
+        elif args and len(self.said) < OPENING_COMMANDS:
+            self.command = args
+
     def item(self, pattern: re.Pattern) -> str | None:
-        for text in [*self.branches, self.prompt or ""]:
+        ending = [self.command[:500]] if self.command and not self.opened else []  # it ended at the command
+        for text in [*self.branches, *self.said, *ending]:
             match = pattern.search(text)
             if match:
                 return match.group().upper()

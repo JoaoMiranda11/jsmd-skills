@@ -6,6 +6,17 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Changed
+
+- `deployed.py grep` takes `-e PATTERN`, repeated to match any of several (every other argument is then a path
+  and comes after the patterns), `-l` to print only the files that match, and `-n`, which it ignores because
+  line numbers are always printed. Each of the three used to exit with "unrecognized arguments". The
+  investigator's lock reads a pattern joined to `-e` (`-ehash`) as the pattern, not as `-h`, and a pattern
+  with a space (`-e '- hash'`) as a word. A spaced pattern before the first `-e` is refused like any other, and
+  `-n5` (context lines) is refused instead of searching for `-5`.
+- `taskdocs.py init` creates the item's `evidence/` and `drafts/` folders, and `where` creates them in a folder
+  made before this. `where` printed both paths, and a write to one failed with "No such file or directory".
+
 ### Fixed
 
 - `go-on`: a `judging` attempt left by a background check or a resume now gets its reviewer from the loop; it
@@ -60,6 +71,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   through a `..` in the id, and lists `handoff.md`. A scope that cites `` `…/ABC-1.md backup` `` in backticks no
   longer counts as citing `…/ABC-1.md`; `start` now writes the older notes' paths in backticks, and `resume` keeps
   the link to `handoff.md`.
+- `metrics` reads the item id from a first message that is a slash command starting a skill, such as the
+  `/jsmd <mode> <id>` a lead opens each item's session with. That message arrives wrapped in tags and was
+  skipped, so those sessions counted as unassigned even with the id in their first line. A command the harness
+  runs itself (one that sets the model, say) is still skipped, whatever its arguments.
 
 ## 0.3.0 (2026-12-02)
 
