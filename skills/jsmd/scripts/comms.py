@@ -7,18 +7,23 @@ as the fact's or more closed. Places are classified in comms.places of the setti
 
 Commands (all print JSON except guard, which prints hook output or nothing):
   circle PLACE                      the circle of PLACE, or null when no rule in comms.places matches
-  check --dest PLACE --fact CIRCLE  whether facts of these circles may go to PLACE (repeat --fact)
+  check --dest PLACE --fact CIRCLE  whether facts of these circles may go to PLACE (repeat --fact); with
+                                    comms.guard.checked_within set, a check that allows is noted for the guard
   sample                            whether this message falls in the 1-in-N review sample (comms.review_every)
   log --audience A --place P ...    append the outcome of one message to the decision log (never its text)
   stats [--since YYYY-MM-DD]        decisions, reasons, and reviewer misses from the log, for `comms retro`
   guard                             read a PreToolUse hook event on stdin and deny, ask, or stay silent
 
 The log is comms.log from the settings, else ${XDG_STATE_HOME:-~/.local/state}/jsmd/comms.jsonl.
+
+With comms.guard.checked_within (minutes) set, the guard also asks about a draft or send to a place that no
+`check` allowed within that time: the text did not come through the comms mode. The checks are noted, place and
+time only, in comms-checks.jsonl beside the log. The note is per machine, not per session.
 """
 
 import argparse
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from fnmatch import fnmatchcase
 import importlib.util
 import json
@@ -65,6 +70,42 @@ def log_path(settings: dict, override: Path | None) -> Path:
         return Path(settings["log"]).expanduser()
     base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
     return Path(base) / "jsmd" / "comms.jsonl"
+
+
+def checks_path(settings: dict) -> Path:
+    return log_path(settings, None).with_name("comms-checks.jsonl")
+
+
+def note_check(settings: dict, place: str, now: datetime) -> None:
+    """Remember that `check` allowed this place, for the guard. Only with guard.checked_within set."""
+    if not settings.get("guard", {}).get("checked_within"):
+        return
+    path = checks_path(settings)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"ts": now.isoformat(timespec="seconds"), "dest": place}, ensure_ascii=False) + "\n")
+
+
+def same_place(checked: str, place: str) -> bool:
+    """A check of a thread (`<channel>/<thread>`) covers a call that names the channel, and the other way round."""
+    return checked == place or checked.split("/")[0] == place or place.split("/")[0] == checked
+
+
+def unchecked(settings: dict, places: list[str], now: datetime) -> list[str]:
+    """The places no `check` allowed within guard.checked_within minutes. A line that cannot be read counts for
+    nothing, so a damaged file makes the guard ask, never stay silent."""
+    window = timedelta(minutes=settings["guard"]["checked_within"])
+    recent = []
+    path = checks_path(settings)
+    for line in path.read_text(encoding="utf-8").split("\n") if path.exists() else []:
+        try:
+            record = json.loads(line)
+            stamp = datetime.fromisoformat(record["ts"])
+            if timedelta(0) <= now - (stamp if stamp.tzinfo else stamp.astimezone()) <= window:
+                recent.append(str(record["dest"]))
+        except (ValueError, KeyError, TypeError):
+            continue
+    return [place for place in places if not any(same_place(checked, place) for checked in recent)]
 
 
 def read_log(path: Path) -> list[dict]:
@@ -139,7 +180,7 @@ def content_warnings(text: str, circle: str, terms: list[str]) -> list[str]:
     return warnings
 
 
-def guard(event: dict, settings: dict) -> tuple[str, str] | None:
+def guard(event: dict, settings: dict, now: datetime | None = None) -> tuple[str, str] | None:
     """Return (decision, reason) for a guarded tool, or None to leave the call to the normal permission flow."""
     tools = settings.get("guard", {}).get("tools", {})
     if not tools:
@@ -177,6 +218,14 @@ def guard(event: dict, settings: dict) -> tuple[str, str] | None:
         reasons.append(f"this sends now, in the user's name, to {place} ({circle})")
     elif circle == "external" and spec.get("thread") and not tool_input.get(spec["thread"]):
         reasons.append(f"draft at the root of external place {place}, not in a thread")
+    minutes = settings.get("guard", {}).get("checked_within")
+    if minutes:
+        missed = unchecked(settings, places, now or datetime.now().astimezone())
+        if missed or hidden:
+            where = ", ".join(missed) or "recipients the call does not list"
+            reasons.append(f"no `comms.py check` allowed {where} in the last {minutes} minutes, so this text did not "
+                           "come through the comms mode (card, circles, self-check, review): run /jsmd comms for it, "
+                           "or confirm it by hand")
     routing = {*fields, *spec.get("hidden", []), spec.get("thread", "")}
     text = "\n".join(strings({k: v for k, v in tool_input.items() if k not in routing}))
     reasons += content_warnings(text, circle, settings.get("internal_terms", []))
@@ -242,6 +291,8 @@ def main(argv: list[str] | None = None) -> int:
             limit = CIRCLES.index(dest["circle"])
             above = sorted({fact for fact in args.fact if CIRCLES.index(fact) < limit}, key=CIRCLES.index)
             result = {"dest": dest, "allowed": not above, "too_closed": above}
+            if not above:
+                note_check(settings, args.dest, datetime.now().astimezone())
         elif args.command == "sample":
             every = settings.get("review_every", 5)
             result = {"review": every <= 1 or random.Random(args.seed).randrange(every) == 0, "every": every}

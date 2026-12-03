@@ -149,7 +149,11 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
   and one it cannot read is asked about, never dropped. A tool can also send to people the call does not name
   (reply-all, an existing draft); the settings list those fields as `hidden`, and when one is set the guard asks
   and judges the content as external. On its own error, or with no guarded tool in the settings, it asks; it never
-  lets a call through silently.
+  lets a call through silently. The guard sees only the call, so a message written with no card, circle check, or
+  review looked the same to it as one that had them. With `comms.guard.checked_within` set, `check` notes each
+  place it allows (place and time, nothing else) and the guard asks about a place with no recent note. It is a
+  setting because it adds a question to every message written outside the mode, and the note is per machine: a
+  check in one session also covers another session's call to that place.
 - `deployed.py` makes shared rule 3 mechanical: it reads only at the sha of each repo's deployed ref and prints
   every line as `path:line@sha`. Its `lock` command is a hook declared inside the investigator subagent's own
   definition, so it applies only while that subagent runs: with Bash as its only tool and every command but

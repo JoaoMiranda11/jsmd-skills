@@ -68,6 +68,8 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
     - Send directly only when the audience has `send: true` and the user said yes naming the place.
     - Without a connector, the code block is the delivery.
     - If the send guard denies the call, follow its reason (usually: classify the place), then retry once.
+    - A guard question about a place with no recent `comms.py check` means step 4 did not run for that place, or
+      ran too long ago: go back to step 4, never around it.
 11. Run `comms.py log` with the audience, place, circle, verdict (`skipped` when no review ran), decision,
     reason, and output (`draft`, `sent`, or `none`). Never put the text in the log.
 12. When the user rewrites part of the draft, compare their version with yours. If it shows a trait missing from

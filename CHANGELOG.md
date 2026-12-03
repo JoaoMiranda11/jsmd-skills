@@ -6,6 +6,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Added
+
+- `comms.guard.checked_within`, in minutes: the send guard asks about a draft or send to a place that no
+  `comms.py check` allowed within that time, so a message written outside the `comms` mode, with no card, circle
+  check, or review, no longer passes as one that had them. `check` then notes each place it allows, with the time
+  and nothing else, in `comms-checks.jsonl` beside the log. Without the setting nothing changes and nothing is
+  noted. An install older than this release refuses a settings file that holds the key: update every install
+  that reads the file before setting it, and remove the key before going back to an older version.
+
 ## 0.3.0 (2026-12-02)
 
 The `go-on` and `overview` modes, and changes from daily use. `go-on` works through a fixed task list without

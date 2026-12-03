@@ -257,3 +257,72 @@ def test_guard_reads_nested_fields_named_like_the_destination(comms):
     decision, reason = guard(comms, "chat_draft", channel_id="#team-core",
                              payload={"channel_id": "write to someone@example.com"})
     assert decision == "ask" and "e-mail address" in reason
+
+
+@pytest.fixture
+def strict(comms, tmp_path):
+    """The same settings with guard.checked_within on, and the log (so the checks file) in a throwaway folder."""
+    settings = json.loads(json.dumps(SETTINGS))
+    settings["comms"]["guard"]["checked_within"] = 30
+    settings["comms"]["log"] = str(tmp_path / "state" / "comms.jsonl")
+    comms.config.write_text(json.dumps(settings), encoding="utf-8")
+    comms.checks = tmp_path / "state" / "comms-checks.jsonl"
+    return comms
+
+
+def test_guard_asks_about_a_draft_no_check_allowed(strict):
+    """A draft written outside the comms mode has no card, circle check, or review: the guard is where it shows."""
+    decision, reason = guard(strict, "chat_draft", channel_id="#team-payments", thread_ts="1.2", text="on it")
+    assert decision == "ask" and "no `comms.py check` allowed #team-payments in the last 30 minutes" in reason
+    assert strict("check", "--dest", "#team-payments", "--fact", "team")[1]["allowed"] is True
+    assert guard(strict, "chat_draft", channel_id="#team-payments", thread_ts="1.2", text="on it") == (None, "")
+    decision, reason = guard(strict, "chat_draft", channel_id="#general", thread_ts="1.2", text="on it")
+    assert decision == "ask" and "#general" in reason, "a check of one place says nothing about another"
+
+
+def test_a_check_that_refuses_a_fact_is_not_noted(strict):
+    assert strict("check", "--dest", "C-EXT1", "--fact", "team")[1]["allowed"] is False
+    assert not strict.checks.exists()
+    decision, reason = guard(strict, "chat_draft", channel_id="C-EXT1", thread_ts="1.2", text="hello")
+    assert decision == "ask" and "no `comms.py check` allowed C-EXT1" in reason
+
+
+def test_a_check_of_a_thread_covers_its_channel_and_an_old_check_does_not_count(strict):
+    from datetime import datetime, timedelta
+    strict.checks.parent.mkdir(parents=True)
+    now = datetime.now().astimezone()
+    lines = [{"ts": (now - timedelta(minutes=5)).isoformat(), "dest": "#team-payments/171.5"},
+             {"ts": (now - timedelta(minutes=31)).isoformat(), "dest": "#general"}]
+    strict.checks.write_text("not json\n" + "".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    assert guard(strict, "chat_draft", channel_id="#team-payments", thread_ts="171.5", text="ok") == (None, "")
+    decision, reason = guard(strict, "chat_draft", channel_id="#general", thread_ts="1.2", text="ok")
+    assert decision == "ask" and "#general" in reason
+    strict.checks.write_text("not json\n", encoding="utf-8")
+    assert guard(strict, "chat_draft", channel_id="#team-payments", thread_ts="1.2", text="ok")[0] == "ask"
+
+
+def test_every_recipient_needs_its_check_and_a_send_still_asks(strict):
+    strict("check", "--dest", "ana@client.example", "--fact", "external")
+    decision, reason = guard(strict, "mail_draft", to=["ana@client.example", "bo@client.example"], body="hi")
+    assert decision == "ask" and "allowed bo@client.example in" in reason and "ana@" not in reason.split("the text")[0]
+    strict("check", "--dest", "D123", "--fact", "me")
+    decision, reason = guard(strict, "chat_send", channel_id="D123", text="hi")
+    assert decision == "ask" and "this sends now" in reason and "comms.py check" not in reason
+
+
+def test_without_the_setting_the_guard_and_check_are_as_before(comms, tmp_path):
+    settings = json.loads(json.dumps(SETTINGS))
+    settings["comms"]["log"] = str(tmp_path / "state" / "comms.jsonl")
+    comms.config.write_text(json.dumps(settings), encoding="utf-8")
+    assert comms("check", "--dest", "#team-payments", "--fact", "team")[1]["allowed"] is True
+    assert not (tmp_path / "state").exists(), "nothing is noted when the setting is off"
+    assert guard(comms, "chat_draft", channel_id="#team-payments", thread_ts="1.2", text="on it") == (None, "")
+
+
+@pytest.mark.parametrize("value", [0, -5, "30", 1.5])
+def test_checked_within_takes_whole_minutes_from_one_up(comms, run_script, value):
+    settings = json.loads(json.dumps(SETTINGS))
+    settings["comms"]["guard"]["checked_within"] = value
+    comms.config.write_text(json.dumps(settings), encoding="utf-8")
+    result = run_script("config.py", "--file", comms.config, "check")
+    assert result.returncode == 1 and "/comms/guard/checked_within" in result.stderr

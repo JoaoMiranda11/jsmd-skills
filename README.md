@@ -87,7 +87,9 @@ In Claude Code, to stop messages going out unchecked, add the send guard for the
 `comms.guard.tools`. It denies a draft or send to a place with no circle, asks before any direct send, and asks
 when the text holds an e-mail address, a long number, or an internal term bound for an external place. List under
 `hidden` the fields that send to recipients the call does not name (a reply to a thread, an existing draft): when
-one is set, it asks and judges the text as external. While no tool is listed there (settings missing or empty), it
+one is set, it asks and judges the text as external. With `comms.guard.checked_within` set to a number of minutes,
+it also asks about a draft or send to a place that no `comms.py check` allowed within that time, which is how a
+message written outside the `comms` mode shows up. While no tool is listed there (settings missing or empty), it
 asks on every call the matcher sends it:
 
 ```json

@@ -139,10 +139,15 @@
           "items": {"type": "string", "minLength": 1}
         },
         "guard": {
-          "description": "Tools the PreToolUse hook `comms.py guard` checks, keyed by exact tool name.",
+          "description": "What the PreToolUse hook `comms.py guard` checks: `tools`, keyed by exact tool name, and how recent a `comms.py check` must be.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "checked_within": {
+              "description": "Minutes. The guard asks about a draft or send to a place that no `comms.py check` allowed within this time: the text did not come through the comms mode. `check` then notes each place it allows, with the time and nothing else, beside the log; the note is per machine, not per session. Absent: no such question, and nothing is noted.",
+              "type": "integer",
+              "minimum": 1
+            },
             "tools": {
               "type": "object",
               "additionalProperties": {
