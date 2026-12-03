@@ -17,6 +17,22 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   check-in. A subagent worker is reached with `SendMessage`.
 - `implement` inside a `go-on` worker writes nothing to the backlog and runs `review` without a second agent or
   an install; the worker brief counts as the `brief` a `standard` item needs.
+- `overview` reads `todo.md` for the tracker ids before it reads the tracker, and has a `section` column.
+- `comms` "Through subagents": an edited draft goes back through the card when the edit touches a fact, and is
+  shown again otherwise; the voice step runs when the user rewrote part of it.
+- `config`: an existing `routine` (such as `routine.overview`) is changed in `/jsmd config routine`, and only a
+  missing one goes to `/jsmd routine start`. For `reply`, it looks for the hooks in the harness settings instead
+  of in `config.py session`'s output, which never showed whether they were installed. `mods` settings follow
+  `conduct.questions`.
+- `taskdocs`: `handoff` writes `handoff.md` in the item's folder (or the path its caller names, as `lead end`
+  does) and links it from `resume.md`; it wrote `resume.md`, which the next `resume` rewrote whole.
+- `drift` fetches each deployed repo before reading it, and `review` compares with the remote's base after its
+  fetch, never a local branch, as `pr` does.
+- `pr`: with a blocker, it stops and writes the body only on the user's go, with the open blockers above it; a
+  body file goes in the system temp dir, and `need` runs only when the backlog is the repo's own.
+- `brief` copies a pasted image into the item's `evidence/` only when the taskdocs mod gives it a folder, and
+  writes only `no events for <id>` as `todo none`; any other `todo.py` refusal goes under Not read.
+- `lead end` removes a worktree with `git worktree remove`.
 - `todo.py overview` keeps every `--due` when the option is repeated, as `overview` passes one per item; only the
   last one was kept, so the other items lost their due dates and a late one left the count.
 - `go-on` run branches are `go-on/<run>/run` and worker branches `go-on/<run>/<id>-<n>`: a run `cache-1` with an

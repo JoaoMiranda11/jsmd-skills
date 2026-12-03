@@ -14,7 +14,8 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - Take the sections from `config.schema.json`, in its order.
    - Recommend one: the section the user's words point to, otherwise `git` or `reply` when not set.
 3. Send a section filled by another mode to that mode, in one line, and stop.
-   - `voice`: `/jsmd comms learn`. `routine`: `/jsmd routine start` builds it on first use.
+   - `voice`: `/jsmd comms learn`. `routine`, only when it is missing: `/jsmd routine start` builds it; an
+     existing one (such as `routine.overview`) is changed here like any other section.
 4. Gather evidence before asking, for `git`, from the current repo.
    - Base: `git symbolic-ref --short refs/remotes/origin/HEAD`, and whether a `develop` or similar branch exists.
    - Branch names: `git branch -a --format='%(refname:short)'`; find the shape most of them share.
@@ -55,7 +56,7 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - Scope: everywhere, or per folder through `overrides` with `only_in`, as for `git`.
 9. For `mods`, list each folder in `mods/` with the rows of its `modes.md`, and mark which are on.
    - Turning one on writes `{}` for it; ask for its settings only when the user wants other values than the
-     defaults its `settings.schema.json` describes, one question at a time as in step 5.
+     defaults its `settings.schema.json` describes, asked as step 5 says.
    - Scope: everywhere, or only under some folders with `only_in`, as for `git`.
 10. For `artifacts`, run `scripts/config.py artifacts` first; a path that `exists` is already in use here.
    - A location the repo's AGENTS.md or CLAUDE.md names wins: say so, and set only what it leaves out.
@@ -82,8 +83,9 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
     - For `mods`, run `scripts/config.py modes` and show the rows it prints.
     - For `artifacts`, run `scripts/config.py artifacts` and show the four paths, `exists`, `ignored`, `tracked`, and
       `taken_back`.
-    - For `reply`, check `scripts/config.py session`; when it prints nothing for a section that is set, point to the
-      session-start hook in the README; for `reply.language`, also to the message hook beside it.
+    - For `reply`, look for the hooks in the harness settings (Claude Code: `~/.claude/settings.json` and the
+      repo's `.claude/settings.json`): a `SessionStart` hook running `config.py session`, and for `reply.language`
+      a `UserPromptSubmit` one with `--event prompt`. Point to the README for each one missing.
 
 ## Stop when
 

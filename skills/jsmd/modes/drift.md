@@ -5,7 +5,8 @@ commits touched what a doc depends on, the stale passage, and the new text. Run 
 
 ## Steps
 
-1. Run `scripts/drift.py`, with `--since` when the user gave a date.
+1. Run `scripts/deployed.py ref <repo> --fetch` for each repo under `deployed.repos` (shared rule 3), then
+   `scripts/drift.py`, with `--since` when the user gave a date.
    - On `refused:`, relay it. Missing `drift.docs` or `deployed.repos`: ask for the folders or repos and offer to
      add them to the settings.
    - Docs that live on a branch of another repo (a site): use a `{repo, ref, dir}` entry, not a worktree. Run

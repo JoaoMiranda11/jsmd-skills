@@ -16,7 +16,8 @@ Produces the body of a pull request. Does not create branches, push, or open the
      two files with one number inside the branch.
    - PRs merged into the base since the merge base that touch the same item or files: is this branch still needed,
      whole or in part?
-   - Report each problem above the body as a blocker, and write the body only when the user says to go on.
+   - With a problem, report the blockers and stop; write the body once the user says to go on, with the
+     blockers still open listed above it.
    - Run this step again before each push to a branch with an open PR, and whenever its base moves.
 2. Check whether the branch was reviewed (a `review` in this conversation or a review on its PR). If not, write the
    body anyway and open Evidence with `Not reviewed yet.`
@@ -40,8 +41,9 @@ Produces the body of a pull request. Does not create branches, push, or open the
    or harness requires, such as an attribution line. When the branch moves past that sha, the body is stale: write
    it again and say what changed. Keep the body to about one screen; move detail into a `<details>` block.
 10. When the user opens PRs in a browser, give the host's compare URL with the title filled in, and the body as a
-    file: a long body in the URL gets cut. With a backlog, record pasting an updated body into an open PR with
-    `need` (`modes/backlog.md`).
+    file in the system temp dir, never in the repo: a long body in the URL gets cut. When `scripts/config.py
+    backlog` shows a file as `ours`, record pasting an updated body into an open PR with `need`
+    (`modes/backlog.md`).
 
 ## Stop when
 
