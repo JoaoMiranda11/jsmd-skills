@@ -16,6 +16,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   note drops the ones older than a day. Without the setting nothing is asked and nothing is noted. An install
   older than this release refuses a settings file that holds the key: update every install that reads the file
   before setting it, and remove the key before going back to an older version.
+- `comms` writes out the `comms.py log` command with its flags in step 11, and the exact `approved` call in step
+  10, so a session no longer runs `--help` to find them.
 
 ### Fixed
 

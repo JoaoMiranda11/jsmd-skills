@@ -67,14 +67,21 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
     - By default, as a draft through the connector, for the user to send. Never send.
     - Send directly only when the audience has `send: true` and the user said yes naming the place.
     - Without a connector, the code block is the delivery.
-    - Right before the connector call, run `comms.py approved --tool <tool>` with the call's arguments as JSON on
-      stdin, then make the call with exactly those arguments. `<tool>` is the tool's full name, as the hook sees it.
+    - Right before the connector call, write the call's arguments as one JSON object and run
+      `comms.py approved --tool <tool> < <args.json>`, then make the call with exactly those arguments. `<tool>` is
+      the tool's full name, as the hook sees it (`mcp__<server>__<tool>` for a connector).
       It notes for the send guard that the user approved this call: run it only for the text approved in step 9,
       never to get past the guard. `noted: false` needs nothing. On `refused`, fix what it names and run it again;
       when that is not possible, deliver anyway and tell the user the guard will ask.
     - If the send guard denies the call, follow its reason (usually: classify the place), then retry once.
-11. Run `comms.py log` with the audience, place, circle, verdict (`skipped` when no review ran), decision,
-    reason, and output (`draft`, `sent`, or `none`). Never put the text in the log.
+11. Log the outcome; never put the text in the log:
+    ```
+    comms.py log --audience <audience> --place <place> --circle <me|team|org|external> \
+      --reviewer <skipped|approved|approved-with-notes|blocked> --decision <approved|edited|refused> \
+      [--reason "<why>"] --output <draft|sent|none>
+    ```
+    `--reviewer` is the step 8 verdict, `skipped` when no review ran. `--reason` is required when the decision is
+    `edited` or `refused`.
 12. When the user rewrites part of the draft, compare their version with yours. If it shows a trait missing from
     the profile, offer to add it in one line.
 
@@ -85,8 +92,9 @@ When another mode runs `<audience>` through subagents (`lead` does), the caller 
    changes: step 2 for a new place, step 3 for a goal or a fact, step 4 for a release.
 3. Run steps 8 and 9 yourself.
 4. Only on approval and with a connector, another subagent runs step 10 and returns `{output, receipt}`. Check the
-   receipt before telling the user. On a refusal, or without a connector, skip this step.
-5. Run step 11 with the output that happened.
+   receipt before telling the user. On a refusal, or without a connector, skip this step. An edit changes the
+   draft: one that touches a fact goes back through `## <audience>` step 3, any other is shown again for approval.
+5. Run step 11 with the output that happened, and step 12 when the user rewrote part of the draft.
 
 ## retro
 1. Run `comms.py stats`, with `--since` when the user gave a date.
