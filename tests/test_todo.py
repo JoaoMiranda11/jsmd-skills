@@ -638,20 +638,28 @@ def test_a_lock_held_too_long_is_refused_and_a_wait_is_still_recorded_once(plain
 
 @pytest.mark.skipif(__import__("os").name != "posix", reason="needs flock")
 def test_a_back_recorded_while_a_wait_waits_for_the_lock_keeps_the_line_out_of_waiting(plain, script_command):
+    """Both record, then wait for the lock; whichever moves first, the line ends where the last event puts it."""
     import fcntl
     import subprocess
     import time
+
+    def start(*args):
+        return subprocess.Popen(script_command("todo.py", "--config", plain.config, *args), stdout=subprocess.PIPE,
+                                encoding="utf-8")
+
+    def recorded(count):
+        deadline = time.monotonic() + 4
+        while len(events(plain)) < count and time.monotonic() < deadline:
+            time.sleep(0.05)
+
     with (plain.dir / ".todo.lock").open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
-        waiting = subprocess.Popen(script_command("todo.py", "--config", plain.config, "wait", "L-001", "--by", "qa"),
-                                   stdout=subprocess.PIPE, encoding="utf-8")
-        deadline = time.monotonic() + 8
-        while not events(plain) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        code, out, _ = plain("back", "L-001")
-        assert code == 0 and out[0]["board"]["moved"] is False
-    out = json.loads(waiting.communicate(timeout=10)[0])
-    assert out[0]["board"]["moved"] is False and "a later event left L-001 idle" in out[0]["board"]["why"]
+        waiting = start("wait", "L-001", "--by", "qa")
+        recorded(1)
+        back = start("back", "L-001")
+        recorded(2)
+    boards = [json.loads(process.communicate(timeout=10)[0])[0]["board"] for process in (waiting, back)]
+    assert [board["moved"] for board in boards] == [False, False], boards
     assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD
 
 
@@ -979,6 +987,27 @@ def test_a_hand_edit_to_the_day_file_while_done_writes_it_is_kept(plain, monkeyp
     assert module.finish(board, "L-001", day, module.date(2026, 11, 30))["moved"] is True
     text = day.read_text(encoding="utf-8")
     assert "## End\nClock: 6:10\n" in text and text.count("L-001") == 1 and text.index("## Done") < text.index("## End")
+
+
+def test_done_stops_when_both_files_change_after_it_wrote_the_day_file(plain, monkeypatch):
+    """A redo would have to guess which lines of the edited day file are its own: it stops with the item in both."""
+    module, board = load_todo(), plain.dir / "todo.md"
+    board.write_text("## Now\n- L-001 · next: a\n  - old note\n", encoding="utf-8")
+    day = plain.dir / "days" / "2026-11-30.md"
+    real, done = module.os.replace, []
+
+    def replace(source, target):
+        result = real(source, target)
+        if str(target) == str(day.resolve()) and not done:
+            done.append(board.write_text(board.read_text(encoding="utf-8").replace("old", "new"), "utf-8"))
+            day.write_text(day.read_text(encoding="utf-8") + "\n## End\nClock: 6:10\n", "utf-8")
+        return result
+
+    monkeypatch.setattr(module.os, "replace", replace)
+    with pytest.raises(module.Refused, match="L-001 is in both files"):
+        module.finish(board, "L-001", day, module.date(2026, 11, 30))
+    assert "new note" in board.read_text(encoding="utf-8")
+    assert day.read_text(encoding="utf-8").endswith("- L-001 · next: a\n  - old note\n\n## End\nClock: 6:10\n")
 
 
 def test_a_note_changed_by_hand_while_the_day_file_is_written_is_filed_once(plain, monkeypatch):

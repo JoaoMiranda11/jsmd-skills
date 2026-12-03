@@ -31,6 +31,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from fnmatch import fnmatchcase
 import contextlib
+import errno
 import hashlib
 import importlib.util
 import json
@@ -48,7 +49,7 @@ DECISIONS = ["approved", "edited", "refused"]
 OUTPUTS = ["draft", "sent", "none"]
 NOTES_TAIL = 65536  # bytes of the approvals file the guard reads: a day of notes is far smaller
 NOTES_KEPT = timedelta(days=1)
-NOTES_AHEAD = timedelta(minutes=1)  # a note up to this far ahead was written by another `approved` while one waited
+LOCK_UNSUPPORTED = {errno.ENOSYS, errno.EOPNOTSUPP, errno.EINVAL}  # flock is missing here, not failing now
 LONGEST_WINDOW = 1440  # minutes; a larger approved_within is read as this
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 NUMBER = re.compile(r"\d(?:[ .-]?\d){10,}")
@@ -358,12 +359,16 @@ def note_approval(settings: dict, key: str, now: datetime) -> Path:
                         break
                     except BlockingIOError:
                         time.sleep(0.1)
-                    except OSError:  # a filesystem without flock: write unlocked, as without fcntl
-                        break
+                    except OSError as error:
+                        if error.errno not in LOCK_UNSUPPORTED:
+                            raise
+                        break  # this filesystem has no flock: write unlocked, as without fcntl
                 else:
                     raise OSError(f"{path.name}.lock is held by another process")
-            kept = [(stamp, noted) for stamp, noted in read_notes(path) if -NOTES_AHEAD <= now - stamp <= NOTES_KEPT]
-            kept.append((now, key))
+            # a note ahead of `now` was written by another `approved` while this one waited: the guard ignores it
+            # until its time, so it is kept unless a clock that jumped put it more than a day away
+            kept = [(stamp, noted) for stamp, noted in read_notes(path) if abs(now - stamp) <= NOTES_KEPT]
+            kept.append((now.replace(microsecond=0), key))
             draft = path.with_name(f".{path.name}.{os.getpid()}.tmp")
             try:
                 with contextlib.suppress(FileNotFoundError):
@@ -371,7 +376,7 @@ def note_approval(settings: dict, key: str, now: datetime) -> Path:
                 flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
                 with open(os.open(draft, flags, 0o600), "w", encoding="utf-8") as out:
                     for stamp, noted in kept:
-                        out.write(json.dumps({"ts": stamp.isoformat(timespec="seconds"), "key": noted}) + "\n")
+                        out.write(json.dumps({"ts": stamp.isoformat(), "key": noted}) + "\n")
                 os.replace(draft, path)
             finally:
                 with contextlib.suppress(OSError):

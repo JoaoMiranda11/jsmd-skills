@@ -498,7 +498,7 @@ def test_a_new_note_keeps_the_earlier_ones_of_the_day(strict):
     first, second = dict(channel_id="#team-core", text="one"), dict(channel_id="#team-core", text="two")
     approved(strict, "chat_draft", **first)
     key, now = notes(strict)[0]["key"], datetime.now().astimezone()
-    stamps = [now - timedelta(hours=3), now - timedelta(hours=30), now + timedelta(hours=1)]
+    stamps = [now - timedelta(hours=3), now - timedelta(hours=30), now + timedelta(hours=30)]
     lines = [json.dumps({"ts": stamp.isoformat(), "key": key}) + "\n" for stamp in stamps]
     strict.notes.write_text("".join(lines), "utf-8")
     approved(strict, "chat_draft", **second)
@@ -685,3 +685,31 @@ def test_approved_gives_up_on_a_lock_another_process_holds(strict):
         assert code != 0 and "held by another process" in err and time.monotonic() - started < 15
         assert guard(strict, "chat_draft", **call)[0] == "ask"
     assert approved(strict, "chat_draft", **call)[1]["noted"] is True
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="needs fcntl")
+@pytest.mark.parametrize("code, noted", [("ENOSYS", True), ("ENOLCK", False)])
+def test_a_filesystem_without_flock_writes_unlocked_and_a_failing_lock_refuses(tmp_path, monkeypatch, code, noted):
+    """No flock at all cannot let two writers mix; a lock that fails now might, so that one refuses."""
+    import errno
+    import fcntl
+    import importlib.util
+    from datetime import datetime
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "comms_script", Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "scripts" / "comms.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    settings = {"log": str(tmp_path / "comms.jsonl"), "places": [{"match": "#team-*", "circle": "team"}],
+                "guard": {"approved_within": 30, "tools": {"chat_draft": {"kind": "draft", "place": "channel_id"}}}}
+
+    def flock(*_):
+        raise OSError(getattr(errno, code), code)
+
+    monkeypatch.setattr(fcntl, "flock", flock)
+    call, now = {"channel_id": "#team-core", "text": "x"}, datetime.now().astimezone()
+    if noted:
+        assert module.approve(settings, "chat_draft", call, now)["noted"] is True
+    else:
+        with pytest.raises(module.Refused, match="No locks available|ENOLCK"):
+            module.approve(settings, "chat_draft", call, now)

@@ -30,9 +30,9 @@ about a message the `comms` mode did not approve. Still 35 modes.
   `10`), recipients in any field, hidden ones included, match in any order or spelling, and only space at the end
   of a text is ignored. The guard reads the notes only from a regular file of the user that no one else can
   write, never through a link at the file itself, a pipe, or a device, and its question names the file it read.
-  Without the setting nothing is asked and nothing is noted. An install older than this release refuses a
-  settings file that holds the key: update every install that reads the file before setting it, and remove the
-  key before going back to an older version.
+  Without the setting, the guard asks for no approval and nothing is noted; its other questions stay. An
+  install older than this release refuses a settings file that holds the key: update every install that reads
+  the file before setting it, and remove the key before going back to an older version.
 - `comms` writes out the `comms.py log` command with its flags in step 11, and the exact `approved` call in step
   10, so a session no longer runs `--help` to find them.
 
@@ -49,9 +49,11 @@ about a message the `comms` mode did not approve. Still 35 modes.
   records first and reports a board that cannot follow; run again on a done item still in `todo.md`, it moves the
   line and records nothing, into the day file of the day it was done; an item whose lines are all already in that
   day's Done is not added twice, and one with other notes is added again. The day file is read again right before
-  its rename, so an edit made there meanwhile, such as `routine end` writing its section, is kept.
-  `templates/day.md` has the `## Done` section, `routine start` drops an accepted item with `done`, `routine end`
-  reads that section, and `metrics` reads an item's `from` there too, so its hours keep their group.
+  its rename, so an edit made there meanwhile, such as `routine end` writing its section, is kept; when both files
+  change by hand during one `done`, it stops with the item in both and says so. `templates/day.md` has the
+  `## Done` section, `routine start` drops an accepted item with `done`, `routine end` reads that section, and
+  `metrics` reads an item's `from` there too, from the first day file on or after the day worked, so its hours
+  keep the group they had that day.
 - `todo.py overview` asks for the user only where there is something to do: `your-turn` is now for items in Now,
   or under Waiting with no wait running, and an item still active from an earlier day gets `still-open`. `status`
   marks it `stale: true`, and `routine start` offers to stop it, one item per call. The day is earlier both on the
