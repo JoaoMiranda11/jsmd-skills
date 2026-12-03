@@ -40,6 +40,7 @@ import random
 import re
 import stat
 import sys
+import time
 
 CIRCLES = ["me", "team", "org", "external"]
 VERDICTS = ["skipped", "approved", "approved-with-notes", "blocked"]
@@ -297,8 +298,9 @@ def owned_file(fd: int) -> bool:
 def read_notes(path: Path) -> list[tuple[datetime, str]]:
     """The notes at the end of the approvals file. Only the last NOTES_TAIL bytes are read, and a line that
     cannot be read (cut, not JSON, not UTF-8, absurdly nested) counts for nothing: a damaged or huge file can
-    only make the guard ask, never fail or run long. A path that is a link, a pipe, a device, or a file the user
-    does not own alone holds no notes: it is never followed, waited on, or read."""
+    only make the guard ask, never fail or run long. A file that is a link, a pipe, a device, or one the user
+    does not own alone holds no notes: it is never followed, waited on, or read. Links in the folders above it
+    are followed, as for any other path."""
     try:
         fd = os.open(path, os.O_RDONLY | SAFE_OPEN)
     except OSError:
@@ -347,9 +349,16 @@ def note_approval(settings: dict, key: str, now: datetime) -> Path:
             os.close(lock_fd)
             raise OSError(f"{path.name}.lock is not a regular file")
         with os.fdopen(lock_fd, "w") as lock:
-            with contextlib.suppress(ImportError, OSError):
+            with contextlib.suppress(ImportError):
                 import fcntl
-                fcntl.flock(lock, fcntl.LOCK_EX)
+                for _ in range(50):  # five seconds, then refuse: never wait for ever on another holder
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        time.sleep(0.1)
+                else:
+                    raise OSError(f"{path.name}.lock is held by another process")
             kept = [(stamp, noted) for stamp, noted in read_notes(path) if timedelta(0) <= now - stamp <= NOTES_KEPT]
             kept.append((now, key))
             draft = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -477,9 +486,9 @@ def main(argv: list[str] | None = None) -> int:
     log.add_argument("--decision", required=True, choices=DECISIONS)
     log.add_argument("--reason", help="required when the decision is edited or refused")
     log.add_argument("--output", required=True, choices=OUTPUTS)
-    stat = commands.add_parser("stats", help="summarise the log for comms retro")
-    stat.add_argument("--log", type=Path, help="log file (default: comms.log, else the XDG state dir)")
-    stat.add_argument("--since", type=date.fromisoformat)
+    stats_cmd = commands.add_parser("stats", help="summarise the log for comms retro")
+    stats_cmd.add_argument("--log", type=Path, help="log file (default: comms.log, else the XDG state dir)")
+    stats_cmd.add_argument("--since", type=date.fromisoformat)
     approved = commands.add_parser("approved", help="note that the user approved the message of a call")
     approved.add_argument("--tool", required=True, help="the tool's exact name, as under comms.guard.tools")
     commands.add_parser("guard", help="PreToolUse hook: read the event on stdin")

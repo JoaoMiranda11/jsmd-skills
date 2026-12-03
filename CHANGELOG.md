@@ -16,7 +16,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   note drops the ones older than a day. Numbers are read as the hook receives them (`10.0` is `10`), recipients
   in any field, hidden ones included, match in any order or spelling, and only space at the end of a text is
   ignored. The guard reads the notes only from a regular file of the user that no one else can write, never
-  through a link, a pipe, or a device, and its question names the file it read. Without the setting nothing is
+  through a link at the file itself, a pipe, or a device, and its question names the file it read. Without the setting nothing is
   asked and nothing is noted. An install
   older than this release refuses a settings file that holds the key: update every install that reads the file
   before setting it, and remove the key before going back to an older version.

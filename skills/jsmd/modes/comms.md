@@ -70,10 +70,11 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
     - Right before the connector call, pass the call's arguments as one JSON object on stdin, through a heredoc
       whose delimiter is quoted, so the shell expands nothing in the text (`$1` in `R$10` would vanish):
       ```
-      comms.py approved --tool <tool> <<'JSON'
+      comms.py approved --tool <tool> <<'JSMD_APPROVED_ARGS'
       {"<field>": "<value>", ...}
-      JSON
+      JSMD_APPROVED_ARGS
       ```
+      The object is one line of valid JSON (a line break in the text is `\n`), so no line of it can end the heredoc.
       Never write the arguments to a file: they hold the text and its recipients. Then make the call with exactly
       those arguments. `<tool>` is the tool's full name, as the hook sees it (`mcp__<server>__<tool>` for a
       connector). It notes for the send guard that the user approved this call: run it only for the text approved
