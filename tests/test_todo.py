@@ -167,7 +167,7 @@ def test_overview_flags_what_needs_the_user_and_puts_it_first(board):
     code, out, _ = board("overview", "--due", "ABC-1=2026-12-03", at="2026-12-01T10:00:00")
     assert code == 0
     rows = {row["item"]: row for row in out["rows"]}
-    assert rows["ABC-1"]["why"] == ["your-turn", "due-soon"] and rows["ABC-1"]["due_workdays"] == 2
+    assert rows["ABC-1"]["why"] == ["your-turn", "still-open", "due-soon"] and rows["ABC-1"]["due_workdays"] == 2
     assert rows["ABC-1"]["url"] == "https://tracker.example/ABC-1"
     assert rows["L-001"]["why"] == ["your-turn", "late"] and rows["L-001"]["due_workdays"] == -2
     assert rows["L-003"]["why"] == ["nudge"]
@@ -176,6 +176,26 @@ def test_overview_flags_what_needs_the_user_and_puts_it_first(board):
     assert "L-005" not in rows
     assert [row["item"] for row in out["rows"]] == ["L-001", "ABC-1", "L-004", "L-003", "L-002"]
     assert out["count"] == {"rows": 5, "action": 4, "late": 1}
+
+
+def test_overview_asks_only_for_now_and_for_a_period_left_open(todo):
+    """On a real board of 23 items, 22 needed the user: every idle item in Next was `your-turn`, and eight items
+    were still active from earlier days because no end of day had stopped them."""
+    todo.dir.mkdir(parents=True, exist_ok=True)
+    (todo.dir / "todo.md").write_text(
+        "## Now\n- L-1 · next: a\n\n## Next\n- L-2 · next: b\n- L-3 · next: c\n- L-4 · next: d\n", encoding="utf-8")
+    todo("start", "L-3", at="2026-11-30T09:00:00")
+    todo("start", "L-4", at="2026-12-01T08:00:00")
+    out = todo("overview", at="2026-12-01T10:00:00")[1]
+    rows = {row["item"]: row for row in out["rows"]}
+    assert rows["L-1"]["why"] == ["your-turn"]
+    assert rows["L-2"]["action"] is False, "idle outside Now: nothing to do yet"
+    assert rows["L-3"]["why"] == ["still-open"] and rows["L-3"]["stale"] is True
+    assert rows["L-4"]["action"] is False and "stale" not in rows["L-4"], "opened today"
+    status = {row["item"]: row for row in todo("status", at="2026-12-01T10:00:00")[1]}
+    assert status["L-3"]["stale"] is True and "stale" not in status["L-4"]
+    todo("stop", "L-3", at="2026-12-01T10:05:00")
+    assert todo("overview", at="2026-12-01T10:10:00")[1]["count"]["action"] == 1
 
 
 def test_overview_reads_sections_and_due_soon_from_settings(board, tmp_path):

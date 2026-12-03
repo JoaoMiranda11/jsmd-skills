@@ -29,6 +29,8 @@ here.
 1. Read the last file in `days/`: its carry-over and its first action for today. With no file there yet (the
    first run), start from `todo.md` alone and say there is no carry-over. Read `todo.md` and run
    `scripts/todo.py status`.
+   An item with `stale: true` is still active from an earlier day: that day's `end` did not run. List those in one
+   line and offer `todo.py stop` for them; stop them only on the user's yes.
 2. Read every source (Setup step 3). List as proposed drops, for step 5, the `todo.md` items whose tracker says
    done and those whose change is already on its base branch (a merged PR or commit that names the id, even one
    a bot or a colleague made); remove none yet. For each of the user's open PRs in a repo cloned here, fetch its

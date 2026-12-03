@@ -34,6 +34,7 @@ The user has seen the table and the count line.
 ## Pitfalls
 
 - A `why` such as `nudge` or `blocked` is a reason, not an instruction: do not send or record anything here.
+- `still-open` means the item is active since an earlier day: the fix is a `todo stop`, offered by `routine start`.
 - Never change `todo.md` or `events.jsonl` here. Changes go through the `todo` verbs.
 
 Next: none.

@@ -17,6 +17,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Changed
 
+- `todo.py overview` asks for the user only where there is something to do: `your-turn` is now for items in Now,
+  and an item still active from an earlier day gets `still-open`. `status` marks it `stale: true`, and `routine
+  start` offers to stop it. On a real board of 23 items, 22 needed the user, every idle item in Next among them,
+  and eight items were active from earlier days because no end of day had stopped them.
 - `todo.py wait` moves the item to Waiting, and `todo.py back` returns it to the end of the section the wait took it
   from. Both print, under `board`, whether the line moved, or why not. The event is recorded first: a board that
   cannot follow it is reported with `moved: false`, never as a failed command.
