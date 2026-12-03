@@ -5,25 +5,27 @@ is not measured here: metrics.py reads it from session transcripts. start and st
 Events are appended to <routine dir>/events.jsonl, one JSON object per line:
   {"ts": "2026-11-30T10:00:00-03:00", "item": "L-001", "event": "start", "by": "...", "note": "..."}
 The file is append-only: a mistake is corrected by a new event, never by editing a line. In todo.md this script
-changes one line at a time and nothing else: `move` and `next`, and `wait`, which moves the item to Waiting. Each
-edit holds a lock and replaces the file in one step, so sessions that share a board do not lose each other's.
+changes one item at a time and nothing else: `move` and `next`, `wait`, which moves the item to Waiting, and
+`back`, which returns it to the section the wait took it from. Each edit holds a lock and replaces the file in
+one step, so sessions that share a board do not lose each other's; see `edit` for what it keeps and refuses.
 
 Commands (all print JSON):
   start ITEM               open a work period; refuses if one is already open
-  stop [ITEM]              close the open period of ITEM, or of every item without ITEM; with none open it
-                           records nothing and says so
-  wait ITEM --by WHO       the ball is with someone else (closes an open period first); moves the item's line
-                           in todo.md to Waiting, and prints under `board` whether it did
-  back ITEM                the ball is back with the user
+  stop [ITEM]              close the open period of ITEM, or of every item without ITEM; for an ITEM with
+                           none open it records nothing and says so
+  wait ITEM --by WHO       the ball is with someone else (closes an open period first); moves the item in
+                           todo.md to Waiting, and prints under `board` whether it did, or why not
+  back ITEM                the ball is back with the user; returns the item from Waiting to the section the
+                           wait took it from, and prints `board` the same way
   block ITEM --note WHY    blocked by something that is not a person (closes an open period first)
   unblock ITEM             no longer blocked
   nudge ITEM               the user sent a nudge to whoever the item waits on
   done ITEM                finished (closes an open period first)
-  status [ITEM]            state, and for waiting items the nudge step to propose; an item with no event
-                           is idle
+  status [ITEM]            state, and for waiting items the nudge step to propose; an ITEM with no event
+                           is idle, with `recorded: false`
   move ITEM SECTION [--top | --before ID | --after ID]
-                           move the item's line in todo.md to now, next, waiting, or later; at the end of the
-                           section unless a place is given
+                           move the item in todo.md, with the notes indented under it, to now, next, waiting,
+                           or later; at the end of the section unless a place is given
   next ITEM TEXT           set the `next:` field of the item's line in todo.md
   workdays FROM [TO]       working days after FROM up to and including TO (default: today)
   limits [--p1 ID ...]     count todo.md against routine.limits; --p1 names tracker items that are P1
@@ -47,7 +49,9 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
+import time
 
 try:
     import fcntl
@@ -61,6 +65,7 @@ CLOSES_PERIOD = {"wait", "block", "done"}
 SECTIONS = ["Now", "Next", "Waiting", "Later"]
 DEFAULT_LIMITS = {"now": 3, "p1": 1, "from": {"other-team": 3}}
 DEFAULT_OVERVIEW = {"sections": ["now", "next", "waiting"], "due_soon": 2}
+LOCK_WAIT = 5  # seconds an edit waits for another todo.py before it refuses
 
 
 class Refused(Exception):
@@ -145,7 +150,8 @@ def replay(events: list[dict]) -> dict:
             if item["state"] == "active":
                 item["state"] = "idle"
         elif kind == "wait":
-            item.update(state="waiting", wait={"by": event.get("by"), "since": ts, "nudges": 0})
+            item.update(state="waiting", wait={"by": event.get("by"), "since": ts, "nudges": 0},
+                        came_from=event.get("from"))
         elif kind == "back":
             item.update(state="idle", wait=None)
         elif kind == "block":
@@ -199,77 +205,152 @@ def describe(item_id: str, item: dict, now: datetime, calendar: Calendar, steps:
 
 
 def state_of(item_id: str, items: dict, now: datetime, calendar: Calendar, steps: list[int]) -> dict:
-    """An item with no event yet is idle: it is on the board and nobody has recorded anything about it."""
+    """An item with no event is idle, and `recorded: false` says nothing was ever recorded for that id (which may
+    also be an id that is on no board)."""
     if item_id not in items:
-        return {"item": item_id, "state": "idle"}
+        return {"item": item_id, "state": "idle", "recorded": False}
     return describe(item_id, items[item_id], now, calendar, steps)
+
+
+def read_board(path: Path) -> str:
+    """todo.md's text exactly as stored: no newline translation, so an edit can write the same bytes back."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise Refused(f"{path} is not valid UTF-8 (byte {error.start}); fix the file first") from None
+    except OSError as error:
+        raise Refused(f"cannot read {path}: {error.strerror}") from None
+
+
+def blocks_of(lines: list[str]) -> dict[str, dict]:
+    """Where each section sits: its heading's index and its items as [start, end) line ranges, in file order.
+    - A section is one of the four `## Name` headings; any other heading ends it, so a line under `## Next (this
+      week)` or `# Archive` belongs to no section.
+    - An item is its `- ` line plus the indented, non-blank lines right under it: notes travel with their item.
+    - Lines are split at `\n` only and keep a trailing `\r`."""
+    found, current, block = {}, None, None
+    for index, raw in enumerate(lines):
+        line = raw.rstrip("\r")
+        if re.match(r"^#{1,6}(\s|$)", line):
+            named = re.match(r"^## (\w+)\s*$", line)
+            current = named.group(1) if named and named.group(1) in SECTIONS else None
+            if current:
+                found.setdefault(current, {"heading": index, "items": []})
+            block = None
+        elif current and line.startswith("- "):
+            block = [index, index + 1]
+            found[current]["items"].append(block)
+        elif block is not None and line[:1] in (" ", "\t") and line.strip():
+            block[1] = index + 1
+        else:
+            block = None
+    return found
 
 
 def parse_todo(path: Path) -> dict[str, list[dict]]:
     """Return each section's items as {id, fields} from todo.md's ' · '-separated lines."""
-    sections, current = {name: [] for name in SECTIONS}, None
-    for line in path.read_text(encoding="utf-8").splitlines():
-        heading = re.match(r"^## (\w+)\s*$", line)
-        if heading:
-            current = heading.group(1) if heading.group(1) in sections else None
-        elif current and line.startswith("- "):
-            parts = [part.strip() for part in line[2:].split(" · ")]
+    sections = {name: [] for name in SECTIONS}
+    lines = read_board(path).split("\n")
+    for name, part in blocks_of(lines).items():
+        for start, _ in part["items"]:
+            parts = [piece.strip() for piece in lines[start].rstrip("\r")[2:].split(" · ")]
             link = re.match(r"^\[([^\]]+)\](?:\(([^)]*)\))?", parts[0])
-            fields = dict(part.split(": ", 1) for part in parts[1:] if ": " in part)
+            fields = dict(piece.split(": ", 1) for piece in parts[1:] if ": " in piece)
             entry = {"id": link.group(1) if link else parts[0], "fields": fields}
             if link and link.group(2):
                 entry["url"] = link.group(2)
-            sections[current].append(entry)
+            sections[name].append(entry)
     return sections
 
 
 def line_id(line: str) -> str:
-    first = line[2:].split(" · ")[0].strip()
+    first = line.rstrip("\r")[2:].split(" · ")[0].strip()
     link = re.match(r"^\[([^\]]+)\]", first)
     return link.group(1) if link else first
 
 
-def board(lines: list[str]) -> dict[str, dict]:
-    """Where each section sits in todo.md: its heading's index and the indexes of its item lines."""
-    found, current = {}, None
-    for index, line in enumerate(lines):
-        heading = re.match(r"^## (\w+)\s*$", line)
-        if heading:
-            current = heading.group(1) if heading.group(1) in SECTIONS else None
-            if current:
-                found[current] = {"heading": index, "items": []}
-        elif current and line.startswith("- "):
-            found[current]["items"].append(index)
-    return found
-
-
-def find_line(lines: list[str], item_id: str) -> int:
-    hits = [index for part in board(lines).values() for index in part["items"] if line_id(lines[index]) == item_id]
+def find_block(lines: list[str], item_id: str) -> tuple[str, list[int]]:
+    """The section and [start, end) range of an item listed exactly once."""
+    hits = [(name, block) for name, part in blocks_of(lines).items() for block in part["items"]
+            if line_id(lines[block[0]]) == item_id]
     if not hits:
         raise Refused(f"{item_id} is not listed in todo.md")
     if len(hits) > 1:
         raise Refused(f"{item_id} is listed {len(hits)} times in todo.md (lines "
-                      f"{', '.join(str(index + 1) for index in hits)}); fix that by hand first")
+                      f"{', '.join(str(block[0] + 1) for _, block in hits)}); fix that by hand first")
     return hits[0]
 
 
 @contextlib.contextmanager
-def editing(path: Path):
-    """Read todo.md, let the caller change its lines, and write it back, all under one lock. The new text lands
-    with one rename, so a reader never sees half a file and two sessions never write over each other."""
+def board_lock(path: Path):
+    """Hold `.todo.lock` beside the board. Waits LOCK_WAIT seconds for another todo.py, then refuses: a process
+    stuck with the lock must not hang every other session."""
+    try:
+        handle = path.with_name(".todo.lock").open("a")
+    except OSError as error:
+        raise Refused(f"cannot lock the board in {path.parent}: {error.strerror}") from None
+    with handle:
+        if fcntl is not None:
+            deadline = time.monotonic() + LOCK_WAIT
+            while True:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise Refused(f"another todo.py has held the board's lock for {LOCK_WAIT} s; nothing "
+                                      "was written, run the command again") from None
+                    time.sleep(0.05)
+        yield
+
+
+def edit(path: Path, change):
+    """Run change(lines) on todo.md's lines and write the result back; return what change returned.
+    - Under the lock, and replaced with one rename, so a reader never sees half a file.
+    - A board that is a symbolic link stays one: the file it points to is the one replaced. The file keeps its
+      permissions, and one the user cannot write to is refused. (A hard link to the board stops following it.)
+    - Bytes outside the changed lines are kept: line endings, a missing final newline, every other line.
+    - A write by something that does not take the lock (an edit by hand) between the read and the rename is
+      seen and the change is made again on the new text; after three such tries it is refused.
+    - An edit that changes nothing writes nothing."""
     if not path.is_file():
         raise Refused(f"todo file not found: {path}")
-    with path.with_name(".todo.lock").open("a") as handle:
-        if fcntl is not None:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-        before = path.read_text(encoding="utf-8")
-        lines = before.split("\n")
-        yield lines
-        after = "\n".join(lines)
-        if after != before:
-            draft = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-            draft.write_text(after, encoding="utf-8")
-            os.replace(draft, path)
+    target = path.resolve()
+    if not os.access(target, os.W_OK):
+        raise Refused(f"{path} is read-only; nothing was written")
+    with board_lock(path):
+        for _ in range(3):
+            before = read_board(target)
+            lines = before.split("\n")
+            open_end = lines[-1] != ""  # no final newline: close the last line while editing, reopen it after
+            crlf = sum(line.endswith("\r") for line in lines[:-1]) * 2 > len(lines) - 1
+            if open_end:
+                lines[-1] += "\r" if crlf else ""
+                lines.append("")
+            result = change(lines)
+            if open_end and lines[-1] == "":
+                lines.pop()
+                lines[-1] = lines[-1].removesuffix("\r") if crlf else lines[-1]
+            after = "\n".join(lines)
+            if after == before:
+                return result
+            draft = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+            try:
+                with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as handle:
+                    handle.write(after.encode("utf-8"))
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                shutil.copymode(target, draft)
+                if read_board(target) != before:
+                    continue
+                os.replace(draft, target)
+                return result
+            except OSError as error:
+                raise Refused(f"cannot write {path}: {error.strerror}") from None
+            finally:
+                with contextlib.suppress(OSError):
+                    draft.unlink()
+        raise Refused("todo.md kept changing while it was being edited; nothing was written, run the command again")
 
 
 def section_named(name: str) -> str:
@@ -281,63 +362,92 @@ def section_named(name: str) -> str:
 
 def move(path: Path, item_id: str, section: str, top: bool = False, before: str | None = None,
          after: str | None = None) -> dict:
-    """Move one item's line to a section of todo.md; every other line stays as it was."""
-    section = section_named(section)
-    with editing(path) as lines:
-        if section not in board(lines):
+    """Move one item, with the notes indented under it, to a section of todo.md; nothing else changes."""
+    section, anchor = section_named(section), before or after
+    if anchor == item_id:
+        raise Refused(f"{item_id} cannot be placed before or after itself")
+
+    def change(lines: list[str]) -> dict:
+        parts = blocks_of(lines)
+        if section not in parts:
             raise Refused(f"todo.md has no `## {section}` section")
-        source = find_line(lines, item_id)
-        came_from = next(name for name, part in board(lines).items() if source in part["items"])
-        anchor = before or after
-        if anchor == item_id:
-            raise Refused(f"{item_id} cannot be placed before or after itself")
-        line = lines.pop(source)
-        part = board(lines)[section]
+        came_from, (start, end) = find_block(lines, item_id)
+        blocks = parts[section]["items"]
+        here = next((n for n, block in enumerate(blocks) if block[0] == start), None)
+        others = [block for block in blocks if block[0] != start]
         if anchor:
-            spot = find_line(lines, anchor)
-            if spot not in part["items"]:
-                lines.insert(source, line)
+            place, spot = find_block(lines, anchor)
+            if place != section:
                 raise Refused(f"{anchor} is not in {section.lower()}")
-            target = spot if before else spot + 1
-        elif top or not part["items"]:
-            target = part["items"][0] if part["items"] else part["heading"] + 1
+            at = blocks.index(spot)
+            settled = here is not None and here == (at - 1 if before else at + 1)
+            dest = spot[0] if before else spot[1]
+        elif top:
+            settled, dest = here == 0, others[0][0] if others else parts[section]["heading"] + 1
         else:
-            target = part["items"][-1] + 1
-        lines.insert(target, line)
-        order = [line_id(lines[index]) for index in board(lines)[section]["items"]]
-    return {"item": item_id, "from": came_from.lower(), "section": section.lower(),
-            "position": order.index(item_id) + 1, "moved": came_from != section or target != source}
+            settled = here is not None and here == len(blocks) - 1
+            dest = others[-1][1] if others else parts[section]["heading"] + 1
+        if not settled:
+            block = lines[start:end]
+            if dest >= end:
+                lines[dest:dest] = block
+                del lines[start:end]
+            else:
+                del lines[start:end]
+                lines[dest:dest] = block
+        order = [line_id(lines[block[0]]) for block in blocks_of(lines)[section]["items"]]
+        return {"item": item_id, "from": came_from.lower(), "section": section.lower(),
+                "position": order.index(item_id) + 1, "moved": not settled}
+
+    return edit(path, change)
 
 
 def set_next(path: Path, item_id: str, text: str) -> dict:
     text = text.strip()
-    if not text or "\n" in text or "\r" in text:
+    if len(text.splitlines()) != 1:  # splitlines also breaks at form feeds and the Unicode line separators
         raise Refused("next takes one line of text")
-    if " · " in text:
-        raise Refused("the text cannot hold ' · ': it separates the fields of the line")
-    with editing(path) as lines:
-        index = find_line(lines, item_id)
-        parts = lines[index].split(" · ")
+    if " · " in text or text.startswith("·") or text.endswith("·"):
+        raise Refused("the text cannot hold ' · ', or start or end with '·': it separates the fields of the line")
+
+    def change(lines: list[str]) -> dict:
+        _, (start, _) = find_block(lines, item_id)
+        ending = "\r" if lines[start].endswith("\r") else ""
+        parts = lines[start].removesuffix("\r").split(" · ")
         was = None
         for position, field in enumerate(parts):
-            if position and field.strip().startswith("next: "):
-                was, parts[position] = field.strip()[len("next: "):], f"next: {text}"
+            if position and (field.strip() == "next:" or field.strip().startswith("next: ")):
+                was, parts[position] = field.strip()[len("next:"):].strip(), f"next: {text}"
                 break
         else:
             origin = [position for position, field in enumerate(parts)
                       if position and field.strip().startswith("from: ")]
             parts.insert(origin[0] if origin else len(parts), f"next: {text}")
-        lines[index] = " · ".join(parts)
-    return {"item": item_id, "next": text, "was": was, "changed": was != text}
+        lines[start] = " · ".join(parts) + ending
+        return {"item": item_id, "next": text, "was": was, "changed": was != text}
+
+    return edit(path, change)
 
 
-def to_waiting(path: Path, item_id: str) -> dict:
-    """After a `wait` event: the line goes to Waiting. The event is already recorded, so a board that cannot
-    follow it is reported, never refused."""
+def section_on_board(path: Path, item_id: str) -> str | None:
+    """The section the item's line is in now, lower case; None when the board cannot say."""
     try:
-        moved = move(path, item_id, "Waiting")
+        return find_block(read_board(path).split("\n"), item_id)[0].lower()
+    except Refused:
+        return None
+
+
+def follow(path: Path, item_id: str, section: str | None) -> dict:
+    """After a `wait` or `back` event: move the line to where the event puts it. The event is already recorded,
+    so a board that cannot follow it is reported under `why`, never raised: a failure here must not look like a
+    failed command, or the retry records the event twice."""
+    if section is None:
+        return {"moved": False, "why": "no section is recorded for this wait; place it with `move`"}
+    try:
+        moved = move(path, item_id, section)
     except Refused as error:
         return {"moved": False, "why": str(error)}
+    except Exception as error:  # the record is written; the board is the lesser half
+        return {"moved": False, "why": f"{error.__class__.__name__}: {error}"}
     return {"moved": moved["moved"], "section": moved["section"], "from": moved["from"]}
 
 
@@ -497,7 +607,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command in VERBS:
             targets = [args.item] if args.item else [i for i, item in items.items() if item["open_since"]]
-            records, notes = [], {}
+            records, notes, todo_file = [], {}, root / "todo.md"
             for item_id in targets:
                 if not item_id or any(c.isspace() for c in item_id):
                     raise Refused(f"item id must be non-empty and have no spaces: {item_id!r}")
@@ -509,11 +619,18 @@ def main(argv: list[str] | None = None) -> int:
                 for key in ("by", "note"):
                     if getattr(args, key, None):
                         record[key] = getattr(args, key)
+                if args.command == "wait" and section_on_board(todo_file, item_id) not in (None, "waiting"):
+                    record["from"] = section_on_board(todo_file, item_id)
                 records.append(record)
             append(path, records)
             items = replay(read_events(path))
-            if args.command == "wait" and (root / "todo.md").is_file():
-                notes = {item_id: {"board": to_waiting(root / "todo.md", item_id)} for item_id in targets}
+            if args.command == "wait":
+                notes = {item_id: {"board": follow(todo_file, item_id, "Waiting")} for item_id in targets}
+            elif args.command == "back":
+                notes = {item_id: {"board": (follow(todo_file, item_id, items[item_id].get("came_from"))
+                                             if section_on_board(todo_file, item_id) == "waiting" else
+                                             {"moved": False, "why": "the line is not under Waiting"})}
+                         for item_id in targets}
             print(json.dumps([{**state_of(i, items, now, calendar, steps), **notes.get(i, {})} for i in targets],
                              indent=2, ensure_ascii=False))
             return 0

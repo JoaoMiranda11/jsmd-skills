@@ -141,7 +141,12 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
 - `todo.py` keeps item state as append-only events and computes every number the `todo`, `overview`, and `routine` modes show:
   working days (weekdays and a holidays file kept outside the repo), the nudge step to propose
   (one step at a time, never skipping), limits, and which overview rows need the user and in what order. It refuses an event that contradicts the state, such as a
-  second `start`, so a repeated command does not double-count.
+  second `start`, so a repeated command does not double-count. It is also the one writer of single items in
+  `todo.md` (`move`, `next`, and the line that follows a `wait` or a `back`): several sessions share one board
+  that has no history, so an edit holds a lock, replaces the file with one rename, keeps every byte outside the
+  item it moves, and refuses a board it cannot read or write whole. The event is written before the board is
+  touched and a board that cannot follow is reported, not raised: a failed command would be run again and
+  record the event twice.
 - `comms.py` holds what `comms` must not judge by eye: the circle of a place (first matching glob in the settings,
   never a guess), whether a fact may go there, the 1-in-N review sample, and a log of decisions without message
   text. Its `guard` command is a PreToolUse hook: it denies unclassified places, asks before any direct send, and

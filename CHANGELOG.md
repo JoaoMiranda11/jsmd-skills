@@ -8,18 +8,26 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Added
 
-- `todo.py move <item> <section>` moves an item's line in `todo.md`, to the end of the section or to `--top`,
-  `--before <id>`, or `--after <id>`; `todo.py next <item> <text>` sets its `next:` field. Each changes one line
-  under a lock and replaces the file in one step, so sessions that share a board no longer write over each other
-  with edits made by hand.
+- `todo.py move <item> <section>` moves an item in `todo.md`, with the notes indented under it, to the end of the
+  section or to `--top`, `--before <id>`, or `--after <id>`; `todo.py next <item> <text>` sets its `next:` field.
+  Each edit holds a lock and replaces the file with one rename, so sessions that share a board through the script
+  no longer write over each other. It keeps line endings, a missing final newline, the file's permissions, and a
+  board that is a symbolic link; it refuses a board that is read-only or not UTF-8, and a lock held for more
+  than five seconds.
 
 ### Changed
 
-- `todo.py wait` moves the item's line to Waiting and prints, under `board`, whether it did. The event is
-  recorded first: an item that is not on the board is reported with `moved: false`, not refused.
-- `todo.py status <item>` prints an item with no event as idle, and `todo.py stop` on an item with no open period
-  records nothing and says so. Both used to exit 1, which a session that was only asked for its state, or asked
-  to stop after a `wait`, showed as a failed command.
+- `todo.py wait` moves the item to Waiting, and `todo.py back` returns it to the section the wait took it from.
+  Both print, under `board`, whether the line moved, or why not. The event is recorded first: a board that cannot
+  follow it is reported with `moved: false`, never as a failed command.
+- `todo.py status <item>` prints an item with no event as idle, with `recorded: false`, and `todo.py stop` on an
+  item with no open period records nothing and says so. Both used to exit 1, which a session that was only asked
+  for its state, or asked to stop after a `wait`, showed as a failed command. `brief` reads `recorded: false`
+  where it read the refusal.
+- In `todo.md`, a section now ends at the next heading of any level, so items under a heading that is not one of
+  the four (`## Next (this week)`, `# Archive`) are in no section: `limits` and `overview` no longer count them.
+  A line is split only at a line feed: a form feed or a Unicode line separator typed inside one no longer cuts
+  the item in two.
 
 ### Fixed
 

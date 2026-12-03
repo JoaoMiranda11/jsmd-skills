@@ -288,21 +288,24 @@ def test_wait_for_an_item_off_the_board_is_recorded_and_reported(plain):
     assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD
 
 
-def test_wait_without_a_board_still_records(todo):
+def test_wait_without_a_board_still_records_and_says_why_nothing_moved(todo):
     code, out, _ = todo("wait", "L-001", "--by", "qa", at="2026-11-30T09:00:00")
-    assert code == 0 and "board" not in out[0]
+    assert code == 0 and out[0]["state"] == "waiting"
+    assert out[0]["board"]["moved"] is False and "todo file not found" in out[0]["board"]["why"]
 
 
 def test_status_and_stop_take_an_item_nothing_was_recorded_for(todo):
     """A session that never ran `start` is asked to stop, or asked for its state: neither is an error."""
-    assert todo("status", "L-777") == (0, [{"item": "L-777", "state": "idle"}], "")
+    assert todo("status", "L-777") == (0, [{"item": "L-777", "state": "idle", "recorded": False}], "")
     code, out, _ = todo("stop", "L-777", at="2026-11-30T09:00:00")
-    assert code == 0 and out == [{"item": "L-777", "state": "idle", "note": "no open work period; nothing recorded"}]
+    assert code == 0 and out == [{"item": "L-777", "state": "idle", "recorded": False,
+                                  "note": "no open work period; nothing recorded"}]
     assert not (todo.dir / "events.jsonl").exists() or (todo.dir / "events.jsonl").read_text() == ""
     todo("start", "L-001", at="2026-11-30T09:00:00")
     todo("wait", "L-001", "--by", "qa", at="2026-11-30T09:10:00")
     code, out, _ = todo("stop", "L-001", at="2026-11-30T09:20:00")
     assert code == 0 and out[0]["state"] == "waiting" and "nothing recorded" in out[0]["note"]
+    assert "recorded" not in todo("status", "L-001")[1][0], "only an id with no event at all says recorded: false"
     events = [json.loads(line)["event"] for line in (todo.dir / "events.jsonl").read_text().splitlines()]
     assert events == ["start", "wait"], "a stop after a wait adds no event"
 
@@ -328,3 +331,242 @@ def test_edits_made_at_the_same_time_all_land(plain, run_script, tmp_path):
         assert all(f"next: step {n} for {item}" in text for n, (_, item, _) in enumerate(jobs[:5]))
         assert "L-004" in section_ids(plain, "Now") and "L-005" in section_ids(plain, "Next")
         assert len([line for line in text.splitlines() if line.startswith("- ")]) == 6
+
+
+# ---- what the level 5 review broke: every case below lost or misplaced a line, or failed after recording
+
+def write_board(todo, text):
+    todo.dir.mkdir(parents=True, exist_ok=True)
+    data = text if isinstance(text, bytes) else text.encode("utf-8")
+    (todo.dir / "todo.md").write_bytes(data)
+    return todo.dir / "todo.md"
+
+
+def events(todo):
+    path = todo.dir / "events.jsonl"
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+NOTES = """# todo
+
+## Now
+- L-1 · name: deploy · next: ship
+  - the staging key rotates on Friday
+\t- ask the owner first
+- L-2 · name: cache
+
+## Next
+
+## Waiting
+- L-3 · name: export · next: ask infra
+  - ticket opened last week
+
+## Later
+"""
+
+
+def test_notes_indented_under_an_item_travel_with_it(todo):
+    path = write_board(todo, NOTES)
+    assert todo("wait", "L-1", "--by", "qa", at="2026-11-30T09:00:00")[1][0]["board"]["moved"] is True
+    text = path.read_text(encoding="utf-8")
+    assert "## Now\n- L-2 · name: cache\n" in text, "nothing of L-1 stays behind"
+    assert ("- L-3 · name: export · next: ask infra\n  - ticket opened last week\n"
+            "- L-1 · name: deploy · next: ship\n  - the staging key rotates on Friday\n"
+            "\t- ask the owner first\n") in text
+    assert todo("move", "L-3", "now", "--before", "L-2")[0] == 0
+    moved = "## Now\n- L-3 · name: export · next: ask infra\n  - ticket opened last week\n- L-2"
+    assert moved in path.read_text("utf-8")
+    assert sorted(path.read_text("utf-8").splitlines()) == sorted(NOTES.splitlines())
+
+
+def test_a_heading_that_is_not_one_of_the_four_ends_the_section(todo):
+    path = write_board(todo, "## Now\n- L-1 · name: a\n\n## Next (this week)\n- L-2 · name: b\n\n## Waiting\n\n"
+                             "## Later\n- L-3 · name: c\n\n# Archive\n- L-9 · name: old\n\n### Notes\n- a note\n")
+    code, _, err = todo("move", "L-1", "next")
+    assert code == 1 and "todo.md has no `## Next` section" in err
+    assert todo("move", "L-2", "now")[0] == 1, "a line under a heading that is no section is on no section"
+    assert todo("move", "L-9", "now")[0] == 1
+    assert todo("move", "L-1", "later")[1] == {"item": "L-1", "from": "now", "section": "later", "position": 2,
+                                               "moved": True}
+    assert "## Later\n- L-3 · name: c\n- L-1 · name: a\n\n# Archive\n- L-9 · name: old\n" in path.read_text("utf-8")
+    assert todo("limits")[1]["now"]["count"] == 0
+    assert todo("overview")[1]["rows"] == [], "Later is not shown, and the archive is no section"
+
+
+def test_a_board_that_is_a_link_stays_one_and_the_real_file_gets_the_edit(todo, tmp_path):
+    real = tmp_path / "synced" / "todo.md"
+    real.parent.mkdir()
+    real.write_text(BOARD, encoding="utf-8")
+    todo.dir.mkdir(parents=True)
+    (todo.dir / "todo.md").symlink_to(real)
+    assert todo("move", "L-002", "now")[0] == 0 and todo("next", "L-001", "review it")[0] == 0
+    assert (todo.dir / "todo.md").is_symlink()
+    assert "next: review it" in real.read_text(encoding="utf-8")
+    assert section_ids(todo, "Now") == ["ABC-1", "L-001", "L-002"]
+    assert [p.name for p in real.parent.iterdir()] == ["todo.md"], "no draft is left beside the real file"
+
+
+def test_the_board_keeps_its_permissions_and_a_read_only_one_is_refused(todo):
+    import os
+    import stat
+    path = write_board(todo, BOARD)
+    os.chmod(path, 0o600)
+    assert todo("next", "L-001", "x")[0] == 0
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.geteuid() != 0:
+        os.chmod(path, 0o444)
+        before = path.read_bytes()
+        code, _, err = todo("next", "L-001", "y")
+        assert code == 1 and "is read-only; nothing was written" in err and path.read_bytes() == before
+        assert stat.S_IMODE(path.stat().st_mode) == 0o444
+
+
+def test_line_endings_and_a_missing_final_newline_are_kept(todo):
+    crlf = BOARD.replace("\n", "\r\n").encode("utf-8")
+    path = write_board(todo, crlf)
+    assert todo("move", "L-002", "now")[0] == 0 and todo("next", "L-003", "ping")[0] == 0
+    after = path.read_bytes()
+    assert after.count(b"\r\n") == crlf.count(b"\r\n") and after.count(b"\n") == crlf.count(b"\n")
+    assert b"next: ping \xc2\xb7 from: team\r\n" in after
+    lone = ("## Now\n- L-1 · desc: a\rb · next: x\n- L-2 · name: b\n## Next\n## Waiting\n## Later\n"
+            "- L-3 · name: last")
+    path = write_board(todo, lone)
+    assert todo("move", "L-2", "next")[0] == 0
+    assert "- L-1 · desc: a\rb · next: x\n" in path.read_bytes().decode("utf-8"), "a lone CR is not a line break"
+    assert path.read_bytes().endswith(b"- L-3 \xc2\xb7 name: last"), "the file still has no final newline"
+    assert todo("move", "L-3", "now")[0] == 0 and todo("move", "L-1", "later")[0] == 0
+    text = path.read_bytes().decode("utf-8")
+    assert text.endswith("## Later\n- L-1 · desc: a\rb · next: x") and "## Now\n- L-3 · name: last\n## Next" in text
+    crlf_open = b"## Now\r\n- L-1 \xc2\xb7 name: a\r\n## Next\r\n## Waiting\r\n## Later\r\n- L-2 \xc2\xb7 name: b"
+    path = write_board(todo, crlf_open)
+    assert todo("move", "L-2", "now")[0] == 0
+    assert path.read_bytes() == (b"## Now\r\n- L-1 \xc2\xb7 name: a\r\n- L-2 \xc2\xb7 name: b\r\n## Next\r\n"
+                                 b"## Waiting\r\n## Later")
+
+
+@pytest.mark.parametrize("text", ["call Ana - GHOST-1", "one\x0ctwo", "first\nsecond", "ship ·", "· ship", "a\rb"])
+def test_next_refuses_a_text_that_would_break_the_line(plain, text):
+    code, _, err = plain("next", "L-001", text)
+    assert code == 1 and ("one line of text" in err or "separates the fields" in err)
+    assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD
+
+
+def test_next_fills_an_empty_next_field_instead_of_adding_a_second(todo):
+    path = write_board(todo, "## Now\n- L-2 · name: b · next: · from: team\n## Next\n## Waiting\n## Later\n")
+    assert todo("next", "L-2", "go")[1] == {"item": "L-2", "next": "go", "was": "", "changed": True}
+    assert "- L-2 · name: b · next: go · from: team\n" in path.read_text(encoding="utf-8")
+
+
+def test_a_separator_typed_by_hand_inside_a_line_is_not_a_line_break_for_the_readers(todo):
+    write_board(todo, "## Now\n- L-1 · name: a · next: call - GHOST-1 · due: 2026-12-03\n## Next\n## Waiting\n"
+                      "## Later\n")
+    rows = todo("overview", at="2026-12-10T10:00:00")[1]["rows"]
+    assert [row["item"] for row in rows] == ["L-1"] and rows[0]["late"] is True
+
+
+def test_wait_reports_a_board_it_cannot_follow_and_records_once(todo):
+    """The event is written first. A board step that fails must not look like a failed command: the retry would
+    record a second wait and restart the nudge clock."""
+    write_board(todo, b"## Now\n- L-1 \xc2\xb7 name: caf\xe9 \xc2\xb7 next: x\n## Next\n## Waiting\n## Later\n")
+    code, out, err = todo("wait", "L-1", "--by", "qa", at="2026-11-30T09:00:00")
+    assert code == 0 and err == "" and out[0]["state"] == "waiting"
+    assert out[0]["board"]["moved"] is False and "is not valid UTF-8" in out[0]["board"]["why"]
+    assert [event["event"] for event in events(todo)] == ["wait"]
+    code, _, err = todo("move", "L-1", "next")
+    assert code == 1 and err.startswith("refused:") and "is not valid UTF-8" in err, "no traceback from an edit"
+
+
+def test_back_returns_the_line_to_the_section_the_wait_took_it_from(plain):
+    plain("wait", "L-002", "--by", "qa", at="2026-11-30T09:00:00")
+    plain("wait", "ABC-1", "--by", "reviewer", at="2026-11-30T09:00:00")
+    assert [event.get("from") for event in events(plain)] == ["next", "now"]
+    code, out, _ = plain("back", "L-002", at="2026-12-01T09:00:00")
+    assert code == 0 and out[0]["board"] == {"moved": True, "section": "next", "from": "waiting"}
+    assert plain("back", "ABC-1", at="2026-12-01T09:00:00")[1][0]["board"]["section"] == "now"
+    assert section_ids(plain, "Now") == ["L-001", "ABC-1"] and section_ids(plain, "Next") == ["L-003", "L-002"]
+    assert section_ids(plain, "Waiting") == ["L-004"]
+
+
+def test_back_leaves_a_line_it_has_no_place_for_and_says_why(plain):
+    plain("wait", "L-004", "--by", "infra", at="2026-11-30T09:00:00")  # already under Waiting: no place recorded
+    out = plain("back", "L-004", at="2026-12-01T09:00:00")[1][0]
+    assert out["state"] == "idle" and out["board"]["moved"] is False and "no section is recorded" in out["board"]["why"]
+    plain("wait", "L-001", "--by", "qa", at="2026-11-30T09:00:00")
+    plain("move", "L-001", "later")
+    out = plain("back", "L-001", at="2026-12-01T09:00:00")[1][0]
+    assert out["board"] == {"moved": False, "why": "the line is not under Waiting"}
+    assert section_ids(plain, "Later") == ["L-005", "L-001"]
+
+
+def test_an_item_already_in_place_is_not_moved_and_the_file_is_not_rewritten(todo):
+    path = write_board(todo, "## Now\n\n## Next\n\n## Waiting\n\n- L-1 · name: a\n\n## Later\n- L-2 · name: b\n")
+    before, inode = path.read_bytes(), path.stat().st_ino
+    out = todo("wait", "L-1", "--by", "qa", at="2026-11-30T09:00:00")[1][0]
+    assert out["board"] == {"moved": False, "section": "waiting", "from": "waiting"}
+    assert todo("move", "L-2", "later")[1]["moved"] is False
+    assert todo("move", "L-2", "later", "--top")[1]["moved"] is False
+    assert todo("next", "L-2", "x")[0] == 0 and todo("next", "L-2", "x")[1]["changed"] is False
+    assert path.read_bytes() == before.replace(b"name: b", b"name: b \xc2\xb7 next: x")
+    inode = path.stat().st_ino
+    todo("next", "L-2", "x")
+    assert path.stat().st_ino == inode, "an edit that changes nothing writes nothing"
+
+
+def load_todo():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "todo_script", Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "scripts" / "todo.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_an_edit_by_hand_between_the_read_and_the_rename_is_not_lost(todo, monkeypatch):
+    module, path = load_todo(), write_board(todo, BOARD)
+    real, done = module.shutil.copymode, []
+
+    def copymode(source, target):
+        if not done:  # another writer, which takes no lock, adds an item after this edit read the file
+            done.append(path.write_text(path.read_text(encoding="utf-8") + "- L-900 · name: added by hand\n", "utf-8"))
+        return real(source, target)
+
+    monkeypatch.setattr(module.shutil, "copymode", copymode)
+    assert module.set_next(path, "L-001", "y")["changed"] is True
+    text = path.read_text(encoding="utf-8")
+    assert "- L-900 · name: added by hand\n" in text and "next: y" in text
+
+    monkeypatch.setattr(module.shutil, "copymode", lambda source, target: path.write_text(
+        path.read_text(encoding="utf-8") + "- again\n", "utf-8"))
+    with pytest.raises(module.Refused, match="kept changing"):
+        module.set_next(path, "L-001", "z")
+    assert "next: z" not in path.read_text(encoding="utf-8")
+    assert sorted(p.name for p in todo.dir.iterdir()) == [".todo.lock", "todo.md"], "no draft is left"
+
+
+def test_an_interrupted_edit_leaves_the_board_whole_and_no_draft(todo, monkeypatch):
+    module, path = load_todo(), write_board(todo, BOARD)
+
+    def interrupted(source, target):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(module.os, "replace", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        module.move(path, "L-001", "later")
+    assert path.read_text(encoding="utf-8") == BOARD
+    assert sorted(p.name for p in todo.dir.iterdir()) == [".todo.lock", "todo.md"]
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="needs flock")
+def test_a_lock_held_too_long_is_refused_and_a_wait_is_still_recorded_once(plain):
+    import fcntl
+    import time
+    with (plain.dir / ".todo.lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        started = time.monotonic()
+        code, _, err = plain("move", "L-001", "later")
+        assert code == 1 and "has held the board's lock" in err and time.monotonic() - started < 9
+        code, out, _ = plain("wait", "L-001", "--by", "qa", at="2026-11-30T09:00:00")
+        assert code == 0 and out[0]["board"]["moved"] is False and "lock" in out[0]["board"]["why"]
+    assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD
+    assert [event["event"] for event in events(plain)] == ["wait"]
