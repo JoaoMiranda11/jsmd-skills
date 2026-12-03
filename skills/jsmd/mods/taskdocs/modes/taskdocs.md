@@ -1,7 +1,7 @@
 # taskdocs
 
 Keeps one folder per tracker item, inside one folder per epic: `scope.md`, `timeline.md`, `plan-vX.Y.Z.md`,
-`resume.md`, `evidence/`, and `drafts/`. Run as `/jsmd taskdocs [verb] [id]`.
+`resume.md`, `handoff.md` (from `handoff`), `evidence/`, and `drafts/`. Run as `/jsmd taskdocs [verb] [id]`.
 
 ## Setup
 
