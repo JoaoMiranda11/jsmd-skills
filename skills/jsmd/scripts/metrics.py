@@ -68,22 +68,24 @@ def first_text(message: dict) -> str:
     return ""
 
 
-COMMAND = re.compile(r"<command-name>(.*?)</command-name>.*?<command-args>(.*?)</command-args>", re.DOTALL)
-
-
-def typed(text: str) -> str:
-    """What the user typed in a first message. A slash command arrives wrapped in tags: its arguments are the
-    typed text (`/skill start ABC-12` is how a lead opens a session for an item). A command with no arguments,
-    such as one that clears the screen, and any other tagged block say nothing about the item."""
-    command = COMMAND.search(text)
-    if command:
-        return f"{command.group(1).strip()} {command.group(2).strip()}" if command.group(2).strip() else ""
-    return "" if text.startswith("<") else text
+def command_args(text: str) -> str | None:
+    """The arguments of a slash command, which arrives wrapped in tags; None for any other message. Only a
+    message that opens with the tags is a command: one that quotes them further in is typed text. Found by
+    position, never by a pattern that could backtrack over a long message."""
+    head = text.lstrip()
+    if not head.startswith(("<command-name>", "<command-message>")):
+        return None
+    start = head.find("<command-args>")
+    if start < 0:
+        return ""
+    end = head.find("</command-args>", start)
+    return head[start + len("<command-args>"):end if end >= 0 else len(head)].strip()
 
 
 class Session:
     def __init__(self, sid: str):
         self.id, self.cwd, self.branches, self.prompt = sid, None, [], None
+        self.command: str | None = None  # a slash command's arguments, until the next entry says what it was
         self.stamps: list[datetime] = []  # inside the window asked for
         self.all_stamps: list[datetime] = []  # every stamp, so a period that crosses the window edge is not lost
         self.window: tuple[datetime | None, datetime | None] = (None, None)
@@ -105,11 +107,8 @@ class Session:
                     branch = entry.get("gitBranch")
                     if branch and branch not in self.branches:
                         self.branches.append(branch)
-                    if (self.prompt is None and entry["type"] == "user" and not entry.get("isMeta")
-                            and not entry.get("toolUseResult")):
-                        text = typed(first_text(entry.get("message") or {}))
-                        if text:
-                            self.prompt = text[:500]
+                    if self.prompt is None:
+                        self.first_message(entry)
                 self.all_stamps.append(stamp)
                 if (start and stamp < start) or (end and stamp >= end):
                     continue
@@ -120,7 +119,29 @@ class Session:
                     tokens = {name: message["usage"].get(raw) or 0 for raw, name in TOKEN_KEYS.items()}
                     self.usage[key] = {"model": message.get("model", "unknown"), **tokens}
 
+    def first_message(self, entry: dict) -> None:
+        """Set `prompt` to the first text the user typed for the model. That is a plain message, or the arguments
+        of a slash command that starts a skill (`/skill start ABC-12` is how a lead opens a session for an item).
+        A command the harness runs itself, such as one that sets the model, is followed by its own output block
+        and says nothing about the item, whatever its arguments look like; one with no arguments says nothing
+        either."""
+        text = first_text(entry.get("message") or {})
+        if self.command is not None:
+            if not text.lstrip().startswith("<local-command-"):
+                self.prompt = self.command[:500]
+            self.command = None
+        if self.prompt is not None or entry["type"] != "user" or entry.get("isMeta") or entry.get("toolUseResult"):
+            return
+        args = command_args(text)
+        if args is None:
+            if text and not text.startswith("<"):
+                self.prompt = text[:500]
+        elif args:
+            self.command = args
+
     def item(self, pattern: re.Pattern) -> str | None:
+        if self.prompt is None and self.command:  # the transcript ended right after the command
+            self.prompt, self.command = self.command[:500], None
         for text in [*self.branches, self.prompt or ""]:
             match = pattern.search(text)
             if match:

@@ -153,26 +153,65 @@ def test_local_ids_are_items(world, tmp_path):
     assert out["item"] == "L-007" and [s["session"] for s in out["sessions"]] == ["lll"]
 
 
-def slash(command, args):
-    return (f"<command-message>{command}</command-message>\n<command-name>/{command}</command-name>\n"
-            f"<command-args>{args}</command-args>")
+def slash(command, args, name_first=False):
+    tags = [f"<command-message>{command}</command-message>", f"<command-name>/{command}</command-name>"]
+    return "\n".join([*(reversed(tags) if name_first else tags), f"<command-args>{args}</command-args>"])
+
+
+def session(tmp_path, name, *entries):
+    """One transcript in the /w/ops project: each entry is (kind, text) or (kind, text, extra fields)."""
+    here = dict(cwd="/w/ops", branch="HEAD")
+    lines = []
+    for minute, (kind, text, *extra) in enumerate(entries):
+        entry = json.loads(line(kind, minute, hour=13, text=text, msg_id=f"{name}{minute}", **here))
+        entry.update(extra[0] if extra else {})
+        lines.append(json.dumps(entry))
+    write(tmp_path / "projects" / "w-ops" / f"{name}.jsonl", lines)
+
+
+LOCAL = ("user", "<local-command-stdout>Set to high</local-command-stdout>")
+SKILL_TEXT = ("user", "Base directory for this skill: /x", {"isMeta": True})
 
 
 def test_a_session_opened_with_a_slash_command_gets_the_item_in_its_arguments(world, tmp_path):
     """A lead opens each item's session as `/skill <mode> <id>`; that first message arrives wrapped in tags and
     was skipped, so every such session counted as unassigned."""
-    here = dict(cwd="/w/ops", branch="HEAD")
-    write(tmp_path / "projects" / "w-ops" / "ddd.jsonl", [
-        line("user", 0, hour=13, text=slash("skill", "todo start ABC-77\nThen: brief it."), **here),
-        line("assistant", 4, hour=13, msg_id="d1", **here),
-        line("user", 6, hour=13, text="check the risk in the code", **here),
-    ])
-    write(tmp_path / "projects" / "w-ops" / "eee.jsonl", [
-        line("user", 0, hour=14, text=slash("clear", ""), **here),
-        line("user", 1, hour=14, text="<local-command-stdout></local-command-stdout>", **here),
-        line("user", 2, hour=14, text="look at abc-78 again", **here),
-        line("assistant", 5, hour=14, msg_id="e1", **here),
-    ])
+    session(tmp_path, "ddd", ("user", slash("skill", "todo start ABC-77\nThen: brief it.")), SKILL_TEXT,
+            ("assistant", None), ("user", "check the risk in the code"))
+    session(tmp_path, "eee", ("user", slash("clear", "", name_first=True)),
+            ("user", "<local-command-stdout></local-command-stdout>"), ("user", "look at abc-78 again"),
+            ("assistant", None))
+    session(tmp_path, "fff", ("user", slash("skill", "help ABC-79")))
     items = {row["item"]: row["sessions"] for row in world("day", DAY)["items"]}
     assert items["ABC-77"] == 1, "the id is in the command's arguments"
     assert items["ABC-78"] == 1, "a command with no arguments is skipped, and the next typed text is read"
+    assert items["ABC-79"] == 1, "a transcript that ends at the command still counts it"
+
+
+def test_a_command_the_harness_runs_itself_does_not_hide_the_first_message(world, tmp_path):
+    """`/effort high` has arguments too, but it is followed by its own output block and is not the user's ask.
+    Read as the first message, it ended the search: sessions that had an item lost it."""
+    effort = ("user", slash("effort", "high", name_first=True))
+    session(tmp_path, "ggg", effort, LOCAL, ("user", "fix the retry for ABC-80"), ("assistant", None))
+    session(tmp_path, "hhh", effort, LOCAL, ("user", slash("skill", "todo start ABC-81")), SKILL_TEXT,
+            ("assistant", None))
+    session(tmp_path, "iii", ("user", slash("model", "name-opus-4-5", name_first=True)), LOCAL,
+            ("user", "tidy the readme"), ("assistant", None))
+    session(tmp_path, "jjj", ("user", "ABC-82: why does the log show <command-name>/clear</command-name> "
+                                      "<command-args></command-args> twice?"), ("assistant", None))
+    out = world("day", DAY)
+    items = {row["item"]: row["sessions"] for row in out["items"]}
+    assert items["ABC-80"] == 1 and items["ABC-81"] == 1
+    assert "OPUS-4" not in items, "an argument of the harness's own command is never an item"
+    assert items["ABC-82"] == 1, "a typed message that quotes the tags is typed text"
+
+
+def test_a_long_message_full_of_command_tags_is_read_in_no_time(world, tmp_path):
+    session(tmp_path, "kkk", ("user", "see this log\n" + "<command-name>/clear</command-name>" * 20000),
+            ("assistant", None))
+    session(tmp_path, "lll", ("user", "<command-name>/x</command-name>" + "<command-args>" * 20000),
+            ("assistant", None))
+    import time
+    started = time.monotonic()
+    world("day", DAY)
+    assert time.monotonic() - started < 5, "the tags are found by position, not by a pattern that backtracks"

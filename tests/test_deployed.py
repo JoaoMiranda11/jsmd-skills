@@ -73,6 +73,30 @@ def test_grep_takes_the_flags_git_grep_users_reach_for(deployed, repo):
     assert deployed("grep", "api", "--", "-e").stdout.strip() == f"not found at {short}", "after --, a pattern"
 
 
+def test_grep_refuses_a_pattern_written_before_the_first_e(deployed, repo):
+    """Taken as a path, that pattern answered "not found" for text the commit has."""
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    mixed = deployed("grep", "api", "backoff", "-e", "nomatch")
+    assert mixed.returncode == 1 and "'backoff' comes before the first -e" in mixed.stderr
+    assert deployed("grep", "api", "--sha", short, "-i", "-e", "delay", "app/").returncode == 0, "a value is no path"
+    assert deployed("grep", "api", "-eDELAY", "app/").stdout.count("@") == 2
+
+
+def test_grep_keeps_the_forms_it_had_and_the_paths_stay_paths(deployed, run_script, repo, tmp_path):
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    hit = f"app/retry.py:4@{short}:     return DELAY * n"
+    assert hit in deployed("grep", "-i", "--", "api", "delay").stdout, "`--` before the repo, as before"
+    assert deployed("grep", "api", "-l", "DELAY", "--", "-x").stdout.strip() == f"not found at {short}", (
+        "a path that looks like an option reaches git after its own `--`")
+    assert deployed("grep", "api", "-l", "DELAY", "app/").stdout.strip() == f"app/retry.py@{short}"
+    config = tmp_path / "config.json"
+    for spelling in (f"--config={config}", "--conf"):
+        flags = [spelling] if "=" in spelling else [spelling, config]
+        result = run_script("deployed.py", *flags, "grep", "api", "-e", "DELAY = 5", "app/")
+        assert result.stdout.strip() == f"app/retry.py:1@{short}: DELAY = 5", spelling
+    assert deployed("grep").returncode == 2 and "grep needs a repo" in deployed("grep").stderr
+
+
 def test_grep_still_refuses_what_it_does_not_know(deployed):
     unknown = deployed("grep", "api", "DELAY", "--untracked")
     assert unknown.returncode == 2 and "unrecognized arguments: --untracked" in unknown.stderr

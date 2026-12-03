@@ -49,6 +49,20 @@ def test_where_gives_an_older_folder_its_evidence_and_drafts(td):
     assert json.loads(td("where", "ABC-99").stdout)["dir"] is None and not list(td.root.glob("*/ABC-99*"))
 
 
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a folder the user cannot write to")
+def test_where_still_answers_for_a_folder_it_cannot_write_to(td):
+    made = json.loads(td("init", "ABC-12", "--title", "One").stdout)
+    for name in ("evidence", "drafts"):
+        Path(made[name]).rmdir()
+    os.chmod(made["dir"], 0o555)
+    try:
+        result = td("where", "ABC-12")
+    finally:
+        os.chmod(made["dir"], 0o755)
+    assert result.returncode == 0 and json.loads(result.stdout)["dir"] == made["dir"]
+    assert not Path(made["evidence"]).exists()
+
+
 def test_a_second_item_joins_the_existing_epic_and_init_never_overwrites(td):
     td("init", "ABC-12", "--title", "One", "--epic", "ABC-1", "--epic-title", "Rework")
     assert td("init", "ABC-13", "--title", "Two", "--epic", "ABC-1").returncode == 0

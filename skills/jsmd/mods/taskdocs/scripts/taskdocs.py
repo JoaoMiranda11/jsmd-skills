@@ -13,7 +13,8 @@ Layout under the root (mods.taskdocs.settings.dir, default ~/.local/share/jsmd/t
 An item without an epic goes under the `no_epic` folder (default _no-epic).
 
 Commands:
-  where ID             print, as JSON, the item's folder, its files, and its plan versions. Without a
+  where ID             print, as JSON, the item's folder, its files, and its plan versions; in a folder
+                       that lacks them it also creates the empty `evidence/` and `drafts/`. Without a
                        folder `dir` is null and `create` says whether the `auto` setting asks a mode to
                        create it. Either way `older` lists the notes kept before this layout that exist,
                        each with a `state`: `new` (scope.md does not cite the path, or there is no scope),
@@ -297,7 +298,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--dir", help="root folder, instead of the settings")
     commands = parser.add_subparsers(dest="command", required=True)
-    where = commands.add_parser("where", help="print the item's folder, files, and plan versions")
+    where = commands.add_parser("where", help="print the item's folder, files, and plan versions; create its "
+                                              "evidence/ and drafts/ when they are missing")
     where.add_argument("id")
     listing = commands.add_parser("list", help="print every item with its last timeline line")
     listing.add_argument("--epic")
