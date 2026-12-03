@@ -6,6 +6,18 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Fixed
+
+- `todo.py overview` keeps every `--due` when the option is repeated, as `overview` passes one per item; only the
+  last one was kept, so the other items lost their due dates and a late one left the count.
+- `go-on` run branches are `go-on/<run>/run` and worker branches `go-on/<run>/<id>-<n>`: a run `cache-1` with an
+  item `cache` gave both `go-on/cache-1`, and a second run in the same repo met the first run's worker branches.
+  `go_on.py merged` takes the run branch by default and refuses a commit off it, and `check --final` refuses a
+  directory that is not a work tree on the run branch holding every merged item, when the plan has items in git.
+- `go_on.py check` records nothing when HEAD moves or the tree changes while the check runs, or when a question
+  opens during the final check. A check now runs in its own process group, killed when it ends or times out: a
+  test server it started no longer outlives it. A `start` cut short by a crash no longer blocks the run's name.
+
 ## 0.3.0 (2026-12-02)
 
 The `go-on` and `overview` modes, and changes from daily use. `go-on` works through a fixed task list without

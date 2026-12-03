@@ -588,12 +588,13 @@ def test_the_final_check_runs_once_everything_is_done(go, repo):
     assert "every item done or skipped" in go("check", "r1", "--final", "--cwd", repo)[2]
     go("claim", "r1", "T1")
     go("attach", "r1", "T1@1", "--worker", "w-T1@1", "--worktree", repo)
+    git(repo, "switch", "-q", "-c", "go-on/r1/run")
     commit(repo, "work")
     go("check", "r1", "T1@1", "--cwd", repo)
     out = go("next", "r1")[1]
     assert out["stop"] is None and out["merge"] == [{"item": "T1", "sha": head(repo), "dir": str(repo)}]
     assert "every done item merged into the run branch; not yet: T1" in go("check", "r1", "--final", "--cwd", repo)[2]
-    assert go("merged", "r1", "T1", "--into", "HEAD")[0] == 0
+    assert go("merged", "r1", "T1")[0] == 0
     out = go("next", "r1")[1]
     assert out["stop"] == "final" and out["final"] == "pending" and out["merge"] == []
     assert "needs --cwd" in go("check", "r1", "--final")[2]
@@ -608,9 +609,10 @@ def test_a_failing_final_check_finishes_the_run_and_can_run_again(go, repo):
     go.start(plan(item("T1", dir=str(repo), check="test -f ok"), final_check="test -f missing"))
     go("claim", "r1", "T1")
     go("attach", "r1", "T1@1", "--worker", "w-T1@1", "--worktree", repo)
+    git(repo, "switch", "-q", "-c", "go-on/r1/run")
     commit(repo, "work")
     go("check", "r1", "T1@1", "--cwd", repo)
-    go("merged", "r1", "T1", "--into", "HEAD")
+    go("merged", "r1", "T1")
     code, out, _ = go("check", "r1", "--final", "--cwd", repo)
     assert code == 0 and out["pass"] is False and out["final"] == "failed" and out["stop"] == "finished"
     out = go("next", "r1")[1]
@@ -761,9 +763,10 @@ def test_untracked_files_are_found_from_the_top_of_the_worktree(go, repo):
     go.start(plan(item("T1", dir=str(repo)), final_check="true"))
     go("claim", "r1", "T1")
     go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
+    git(repo, "switch", "-q", "-c", "go-on/r1/run")
     commit(repo, "work")
     go("check", "r1", "T1@1", "--cwd", repo)
-    go("merged", "r1", "T1", "--into", "HEAD")
+    go("merged", "r1", "T1")
     (repo / "new_module.py").write_text("x = 1\n", encoding="utf-8")
     code, _, err = go("check", "r1", "--final", "--cwd", repo / "tests")
     assert code == 1 and "new_module.py" in err
@@ -845,21 +848,22 @@ def test_a_check_on_the_clock_is_dated_when_it_ends(run_script, tmp_path):
 
 def test_dependents_wait_until_a_done_item_is_merged(go, repo, tmp_path):
     go.start(plan(item("T1", dir=str(repo)), item("T2", dir=str(repo), after=["T1"])))
-    git(repo, "branch", "go-on/r1")
-    go("claim", "r1", "T1", "--from", "go-on/r1")
+    git(repo, "branch", "go-on/r1/run")
+    go("claim", "r1", "T1", "--from", "go-on/r1/run")
     side = tmp_path / "side"
-    git(repo, "worktree", "add", "-q", "-b", "go-on/T1-1", str(side), "go-on/r1")
+    git(repo, "worktree", "add", "-q", "-b", "go-on/r1/T1-1", str(side), "go-on/r1/run")
     go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
     commit(side, "work")
     go("check", "r1", "T1@1")
     status = go("status", "r1")[1]
     assert {row["id"]: (row["state"], row["reason"]) for row in status["items"]}["T2"] == (
         "waiting", "waiting for T1 to be merged into the run branch")
-    assert "is not in go-on/r1" in go("merged", "r1", "T1", "--into", "go-on/r1")[2]
+    assert "is not in go-on/r1/run" in go("merged", "r1", "T1")[2]
     assert "not a commit" in go("merged", "r1", "T1", "--into", "no-such-branch")[2]
-    assert "T2 is waiting, not done" in go("merged", "r1", "T2", "--into", "go-on/r1")[2]
-    git(repo, "branch", "-f", "go-on/r1", "go-on/T1-1")
-    assert go("merged", "r1", "T1", "--into", "go-on/r1")[0] == 0
+    assert "is not on go-on/r1/run" in go("merged", "r1", "T1", "--into", "go-on/r1/T1-1")[2]
+    assert "T2 is waiting, not done" in go("merged", "r1", "T2")[2]
+    git(repo, "branch", "-f", "go-on/r1/run", "go-on/r1/T1-1")
+    assert go("merged", "r1", "T1")[0] == 0
     assert go.states() == {"T1": "done", "T2": "ready"}
 
 
@@ -951,3 +955,73 @@ def test_the_default_dir_follows_xdg_state_home(run_script, tmp_path, monkeypatc
     path.write_text(json.dumps(plan(item("T1", dir=str(tmp_path)))), encoding="utf-8")
     assert run_script("go_on.py", "start", "r1", "--plan", path).returncode == 0
     assert (tmp_path / "xdg" / "jsmd" / "go-on" / "r1" / "events.jsonl").exists()
+
+
+def done_on_run_branch(go, repo, final_check="true"):
+    go.start(plan(item("T1", dir=str(repo)), final_check=final_check))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
+    git(repo, "switch", "-q", "-c", "go-on/r1/run")
+    commit(repo, "work")
+    go("check", "r1", "T1@1", "--cwd", repo)
+    assert go("merged", "r1", "T1")[0] == 0
+
+
+def test_the_final_check_runs_only_on_the_run_branch(go, repo, plain):
+    done_on_run_branch(go, repo, final_check="pwd")
+    assert "outside git" in go("check", "r1", "--final", "--cwd", plain)[2]
+    git(repo, "switch", "-q", "-c", "elsewhere")
+    assert "is not on go-on/r1/run" in go("check", "r1", "--final", "--cwd", repo)[2]
+    git(repo, "switch", "-q", "go-on/r1/run")
+    git(repo, "reset", "-q", "--hard", "HEAD~1")
+    assert "does not hold the merged work of T1" in go("check", "r1", "--final", "--cwd", repo)[2]
+    assert not (repo.parent / "state" / "r1" / "receipts" / "final.json").exists()
+
+
+def test_a_check_is_not_recorded_when_head_moves_while_it_runs(go, repo):
+    go.start(plan(item("T1", dir=str(repo), check="git commit -q --allow-empty -m sneak")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
+    commit(repo, "work")
+    code, _, err = go("check", "r1", "T1@1", "--cwd", repo)
+    assert code == 1 and "while the check ran" in err and "not recorded" in err
+    assert go.states() == {"T1": "running"}
+
+
+def test_a_question_opened_during_the_final_check_voids_it(go, repo, script_command, tmp_path):
+    ask = shlex.join(script_command("go_on.py", "--dir", tmp_path / "state", "--now",
+                                    (T0 + timedelta(minutes=1)).isoformat(), "ask", "r1", "--text", "which?"))
+    done_on_run_branch(go, repo, final_check=ask)
+    code, _, err = go("check", "r1", "--final", "--cwd", repo, m=2)
+    assert code == 1 and "Q1" in err and "not recorded" in err
+    assert go("next", "r1", m=2)[1]["final"] == "pending"
+
+
+def test_a_timed_out_check_takes_its_children_with_it(tmp_path, script_command):
+    import importlib.util, os, time
+    spec = importlib.util.spec_from_file_location("go_on_mod", script_command("go_on.py")[1])
+    go_on = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(go_on)
+    pid_file = tmp_path / "child.pid"
+    code, _, seconds = go_on.execute(f"sleep 30 & echo $! > {pid_file}; wait", tmp_path, 1)
+    assert code == "timeout" and seconds < 10
+    pid = int(pid_file.read_text())
+    time.sleep(0.2)
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_start_reuses_the_empty_dir_a_crash_left(go, tmp_path):
+    (tmp_path / "state" / "r1").mkdir(parents=True)
+    code, out, _ = go.start(plan())
+    assert code == 0 and out["ready"] == ["T1"]
+    assert not [p for p in (tmp_path / "state").iterdir() if p.name.startswith(".")]
+
+
+def test_merged_needs_the_run_branch(go, repo):
+    go.start(plan(item("T1", dir=str(repo))))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
+    commit(repo, "work")
+    go("check", "r1", "T1@1", "--cwd", repo)
+    assert "create the run branch first" in go("merged", "r1", "T1", "--into", "HEAD")[2]
