@@ -8,12 +8,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Added
 
-- `todo.py move <item> <section>` moves an item in `todo.md`, with the notes indented under it, to the end of the
-  section or to `--top`, `--before <id>`, or `--after <id>`; `todo.py next <item> <text>` sets its `next:` field.
-  Each edit holds a lock and replaces the file with one rename, so sessions that share a board through the script
-  no longer write over each other. It keeps line endings, a missing final newline, the file's permissions, and a
-  board that is a symbolic link; it refuses a board that is read-only or not UTF-8, and a lock held for more
-  than five seconds.
+- `todo.py move <item> <section>` moves an item in `todo.md`, with its notes, to the end of the section or to
+  `--top`, `--before <id>`, or `--after <id>`; `todo.py next <item> <text>` sets its `next:` field. Each edit
+  holds a lock and replaces the file with one rename, so sessions that share a board through the script no longer
+  write over each other. It keeps every line's own ending, a missing final newline, the file's permissions, and a
+  board that is a symbolic link; it refuses a board that is read-only, not UTF-8, or hard-linked, and a lock held
+  for more than five seconds.
 
 ### Changed
 
@@ -24,10 +24,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   item with no open period records nothing and says so. Both used to exit 1, which a session that was only asked
   for its state, or asked to stop after a `wait`, showed as a failed command. `brief` reads `recorded: false`
   where it read the refusal.
-- In `todo.md`, a section now ends at the next heading of any level, so items under a heading that is not one of
-  the four (`## Next (this week)`, `# Archive`) are in no section: `limits` and `overview` no longer count them.
-  A line is split only at a line feed: a form feed or a Unicode line separator typed inside one no longer cuts
-  the item in two.
+- `todo.md` is read the same way by the edits and by `limits`, `overview`, and `metrics`. A section ends at the
+  next `#` or `##` heading, whatever its text, so items under `## Next (this week)` or `# Archive` are in no
+  section and are no longer counted; a `###` group stays inside its section. A line ends at a line feed or a
+  carriage return only: a form feed or a Unicode line separator typed inside one no longer cuts the item in two.
 
 ### Fixed
 

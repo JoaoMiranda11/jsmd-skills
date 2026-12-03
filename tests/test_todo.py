@@ -284,7 +284,8 @@ def test_wait_moves_the_line_to_waiting_and_says_so(plain):
 def test_wait_for_an_item_off_the_board_is_recorded_and_reported(plain):
     code, out, _ = plain("wait", "L-404", "--by", "qa", at="2026-11-30T09:00:00")
     assert code == 0 and out[0]["state"] == "waiting", "the event is the record; the board only follows it"
-    assert out[0]["board"] == {"moved": False, "why": "L-404 is not listed in todo.md"}
+    assert out[0]["board"]["moved"] is False
+    assert out[0]["board"]["why"].startswith("L-404 is not listed in todo.md. The event is recorded: do not run")
     assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD
 
 
@@ -403,21 +404,24 @@ def test_a_board_that_is_a_link_stays_one_and_the_real_file_gets_the_edit(todo, 
     assert (todo.dir / "todo.md").is_symlink()
     assert "next: review it" in real.read_text(encoding="utf-8")
     assert section_ids(todo, "Now") == ["ABC-1", "L-001", "L-002"]
-    assert [p.name for p in real.parent.iterdir()] == ["todo.md"], "no draft is left beside the real file"
+    assert sorted(p.name for p in real.parent.iterdir()) == [".todo.lock", "todo.md"], (
+        "the lock sits beside the real file, and no draft is left there")
+    assert [p.name for p in todo.dir.iterdir()] == ["todo.md"]
 
 
 def test_the_board_keeps_its_permissions_and_a_read_only_one_is_refused(todo):
     import os
     import stat
     path = write_board(todo, BOARD)
-    os.chmod(path, 0o600)
-    assert todo("next", "L-001", "x")[0] == 0
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    for mode in (0o640, 0o600):  # neither is what a new file gets by default
+        os.chmod(path, mode)
+        assert todo("next", "L-001", f"x{mode}")[0] == 0
+        assert stat.S_IMODE(path.stat().st_mode) == mode
     if os.geteuid() != 0:
         os.chmod(path, 0o444)
         before = path.read_bytes()
         code, _, err = todo("next", "L-001", "y")
-        assert code == 1 and "is read-only; nothing was written" in err and path.read_bytes() == before
+        assert code == 1 and "is read-only; the board was not changed" in err and path.read_bytes() == before
         assert stat.S_IMODE(path.stat().st_mode) == 0o444
 
 
@@ -432,7 +436,7 @@ def test_line_endings_and_a_missing_final_newline_are_kept(todo):
             "- L-3 · name: last")
     path = write_board(todo, lone)
     assert todo("move", "L-2", "next")[0] == 0
-    assert "- L-1 · desc: a\rb · next: x\n" in path.read_bytes().decode("utf-8"), "a lone CR is not a line break"
+    assert "- L-1 · desc: a\rb · next: x\n" in path.read_bytes().decode("utf-8"), "a lone CR stays a lone CR"
     assert path.read_bytes().endswith(b"- L-3 \xc2\xb7 name: last"), "the file still has no final newline"
     assert todo("move", "L-3", "now")[0] == 0 and todo("move", "L-1", "later")[0] == 0
     text = path.read_bytes().decode("utf-8")
@@ -570,3 +574,129 @@ def test_a_lock_held_too_long_is_refused_and_a_wait_is_still_recorded_once(plain
         assert code == 0 and out[0]["board"]["moved"] is False and "lock" in out[0]["board"]["why"]
     assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD
     assert [event["event"] for event in events(plain)] == ["wait"]
+
+
+# ---- second review
+
+def test_a_note_paragraph_after_a_blank_line_and_an_unindented_line_belong_to_the_item(todo):
+    path = write_board(todo, "## Now\n- L-1 · name: a\n  steps:\n\n  1. rotate the key\n  2. run the job\n"
+                             "- L-2 · name: b\ncontinues on the next line\n\n## Next\n- L-3 · name: c\n"
+                             "  owner said:\n\n  wait for the audit\n\nloose text of the section\n"
+                             "## Waiting\n## Later\n")
+    assert todo("move", "L-1", "next")[0] == 0
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("## Now\n- L-2 · name: b\ncontinues on the next line\n\n## Next\n")
+    assert ("- L-3 · name: c\n  owner said:\n\n  wait for the audit\n"
+            "- L-1 · name: a\n  steps:\n\n  1. rotate the key\n  2. run the job\n\n"
+            "loose text of the section\n") in text
+    assert todo("move", "L-2", "later")[0] == 0
+    assert path.read_text("utf-8").endswith("## Later\n- L-2 · name: b\ncontinues on the next line\n")
+
+
+def test_a_deeper_heading_stays_inside_its_section(todo):
+    """Groups under `###` are part of Now; the first fix ended the section there and the readers lost the items."""
+    path = write_board(todo, "## Now\n### Payments\n- L-1 · name: a · prio: P1\n- L-2 · name: b\n### Tooling\n"
+                             "- L-3 · name: c\n\n## Now\n- L-4 · name: again under a repeated heading\n\n## Next\n"
+                             "## Waiting\n## Later\n")
+    assert todo("limits")[1]["now"]["count"] == 4
+    assert todo("move", "L-2", "next")[0] == 0 and todo("move", "L-2", "now")[1]["position"] == 4
+    moved = "### Tooling\n- L-3 · name: c\n\n## Now\n- L-4 · name: again under a repeated heading\n- L-2"
+    assert moved in path.read_text("utf-8")
+
+
+def test_a_board_with_old_style_line_ends_is_still_read_and_kept(todo):
+    board = b"## Now\r- L-1 \xc2\xb7 name: a\r- L-2 \xc2\xb7 name: b\r## Next\r## Waiting\r## Later\r"
+    path = write_board(todo, board)
+    assert todo("limits")[1]["now"]["count"] == 2
+    assert todo("move", "L-1", "later")[0] == 0
+    assert path.read_bytes() == (b"## Now\r- L-2 \xc2\xb7 name: b\r## Next\r## Waiting\r## Later\r"
+                                 b"- L-1 \xc2\xb7 name: a\r")
+
+
+def test_a_second_wait_keeps_the_place_to_go_back_to_and_the_order_under_waiting(plain):
+    plain("wait", "ABC-1", "--by", "qa", at="2026-11-30T09:00:00")
+    plain("wait", "L-002", "--by", "qa", at="2026-11-30T09:01:00")
+    assert section_ids(plain, "Waiting") == ["L-004", "ABC-1", "L-002"]
+    out = plain("wait", "ABC-1", "--by", "infra", at="2026-11-30T10:00:00")[1][0]
+    assert out["board"] == {"moved": False, "section": "waiting", "from": "waiting"} and out["waiting"]["by"] == "infra"
+    assert section_ids(plain, "Waiting") == ["L-004", "ABC-1", "L-002"], "the line keeps its place in the section"
+    assert plain("back", "ABC-1", at="2026-12-01T09:00:00")[1][0]["board"]["section"] == "now"
+    assert section_ids(plain, "Now") == ["L-001", "ABC-1"]
+
+
+def test_a_board_with_a_hard_link_is_refused(todo, tmp_path):
+    import os
+    path = write_board(todo, BOARD)
+    os.link(path, tmp_path / "other-name.md")
+    code, _, err = todo("next", "L-001", "x")
+    assert code == 1 and "has a hard link" in err and "the board was not changed" in err
+    assert (tmp_path / "other-name.md").read_text(encoding="utf-8") == BOARD == path.read_text(encoding="utf-8")
+
+
+def test_a_draft_left_by_a_killed_edit_is_removed_by_the_next_one(plain):
+    left = plain.dir / ".todo.x1y2z3.tmp"
+    left.write_text("half a board", encoding="utf-8")
+    assert plain("next", "L-001", "x")[0] == 0
+    assert sorted(p.name for p in plain.dir.iterdir()) == [".todo.lock", "todo.md"]
+
+
+def test_every_path_to_one_board_takes_the_same_lock(todo, tmp_path):
+    """A link and the file it points to are one board: edits through both must not write over each other."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "scripts" / "todo.py"
+    real = tmp_path / "real"
+    real.mkdir()
+    items = [f"L-{n:03d}" for n in range(24)]
+    todo.dir.mkdir(parents=True)
+    (todo.dir / "todo.md").symlink_to(real / "todo.md")
+    for round_number in range(4):
+        (real / "todo.md").write_text("## Now\n" + "".join(f"- {item} · name: n\n" for item in items)
+                                      + "## Next\n## Waiting\n## Later\n", encoding="utf-8")
+        running = [subprocess.Popen([sys.executable, str(script), "--config", str(tmp_path / "config.json"), "--dir",
+                                     str(real if number % 2 else todo.dir), "next", item, f"r{round_number}-{item}"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                   for number, item in enumerate(items)]
+        failed = [process.stderr.read().decode() for process in running if process.wait(timeout=60) != 0]
+        for process in running:
+            process.stderr.close()
+        text = (real / "todo.md").read_text(encoding="utf-8")
+        missing = [item for item in items if f"- {item} · name: n · next: r{round_number}-{item}\n" not in text]
+        assert not failed and not missing, (failed[:1], missing)
+
+
+def test_wait_with_a_lock_file_it_cannot_open_is_still_one_recorded_event(plain):
+    import os
+    if os.geteuid() == 0:
+        pytest.skip("needs a file the user cannot open")
+    (plain.dir / ".todo.lock").touch()
+    os.chmod(plain.dir / ".todo.lock", 0)
+    code, out, err = plain("wait", "L-001", "--by", "qa", at="2026-11-30T09:00:00")
+    assert code == 0 and err == "" and out[0]["board"]["moved"] is False
+    why = out[0]["board"]["why"]
+    assert "cannot lock the board" in why and "do not run the command again" in why
+    assert [event["event"] for event in events(plain)] == ["wait"]
+    code, _, err = plain("move", "L-001", "later")
+    assert code == 1 and err.startswith("refused: cannot lock the board")
+
+
+def test_an_edit_that_cannot_write_beside_the_board_is_refused_with_a_reason(todo, tmp_path):
+    import os
+    if os.geteuid() == 0:
+        pytest.skip("needs a folder the user cannot write to")
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "todo.md").write_text(BOARD, encoding="utf-8")
+    (real / ".todo.lock").touch()
+    todo.dir.mkdir(parents=True)
+    (todo.dir / "todo.md").symlink_to(real / "todo.md")
+    os.chmod(real, 0o555)
+    try:
+        code, _, err = todo("next", "L-001", "x")
+    finally:
+        os.chmod(real, 0o755)
+    assert code == 1 and err.startswith("refused: cannot write beside") and "Traceback" not in err
+    os.chmod(real / "todo.md", 0o444)
+    code, _, err = todo("next", "L-001", "x")
+    assert code == 1 and "is read-only" in err, "the file behind the link is the one checked"
