@@ -50,10 +50,9 @@ about a message the `comms` mode did not approve. Still 35 modes.
   line and records nothing, into the day file of the day it was done; an item whose lines are all already in that
   day's Done is not added twice, and one with other notes is added again. The day file is read again right before
   its rename, so an edit made there meanwhile, such as `routine end` writing its section, is kept; when both files
-  change by hand during one `done`, it stops with the item in both and says so. `templates/day.md` has the
-  `## Done` section, `routine start` drops an accepted item with `done`, `routine end` reads that section, and
-  `metrics` reads an item's `from` there too, from the first day file on or after the day worked, so its hours
-  keep the group they had that day.
+  change by hand during one `done`, it stops, leaves the item on the board, and says so. `templates/day.md` has
+  the `## Done` section, `routine start` drops an accepted item with `done`, `routine end` reads that section, and
+  `metrics` reads an item's `from` there too, so its hours keep their group once it leaves `todo.md`.
 - `todo.py overview` asks for the user only where there is something to do: `your-turn` is now for items in Now,
   or under Waiting with no wait running, and an item still active from an earlier day gets `still-open`. `status`
   marks it `stale: true`, and `routine start` offers to stop it, one item per call. The day is earlier both on the

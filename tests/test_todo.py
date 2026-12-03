@@ -1004,7 +1004,7 @@ def test_done_stops_when_both_files_change_after_it_wrote_the_day_file(plain, mo
         return result
 
     monkeypatch.setattr(module.os, "replace", replace)
-    with pytest.raises(module.Refused, match="L-001 is in both files"):
+    with pytest.raises(module.Refused, match="L-001 is still on the board"):
         module.finish(board, "L-001", day, module.date(2026, 11, 30))
     assert "new note" in board.read_text(encoding="utf-8")
     assert day.read_text(encoding="utf-8").endswith("- L-001 · next: a\n  - old note\n\n## End\nClock: 6:10\n")

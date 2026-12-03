@@ -49,6 +49,7 @@ DECISIONS = ["approved", "edited", "refused"]
 OUTPUTS = ["draft", "sent", "none"]
 NOTES_TAIL = 65536  # bytes of the approvals file the guard reads: a day of notes is far smaller
 NOTES_KEPT = timedelta(days=1)
+NOTES_AHEAD = timedelta(minutes=5)  # how far ahead a note written while `approved` waited for the lock can be
 LOCK_UNSUPPORTED = {errno.ENOSYS, errno.EOPNOTSUPP, errno.EINVAL}  # flock is missing here, not failing now
 LONGEST_WINDOW = 1440  # minutes; a larger approved_within is read as this
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
@@ -365,9 +366,9 @@ def note_approval(settings: dict, key: str, now: datetime) -> Path:
                         break  # this filesystem has no flock: write unlocked, as without fcntl
                 else:
                     raise OSError(f"{path.name}.lock is held by another process")
-            # a note ahead of `now` was written by another `approved` while this one waited: the guard ignores it
-            # until its time, so it is kept unless a clock that jumped put it more than a day away
-            kept = [(stamp, noted) for stamp, noted in read_notes(path) if abs(now - stamp) <= NOTES_KEPT]
+            # a note a little ahead of `now` was written by another `approved` while this one waited: the guard
+            # ignores it until its time; one further ahead came from a clock that jumped, and goes
+            kept = [(stamp, noted) for stamp, noted in read_notes(path) if -NOTES_AHEAD <= now - stamp <= NOTES_KEPT]
             kept.append((now.replace(microsecond=0), key))
             draft = path.with_name(f".{path.name}.{os.getpid()}.tmp")
             try:

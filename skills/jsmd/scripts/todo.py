@@ -449,12 +449,12 @@ def move(path: Path, item_id: str, section: str, top: bool = False, before: str 
         if reason:
             raise Refused(reason)
         parts = blocks_of(lines)
-        if section not in parts:
-            raise Refused(f"todo.md has no `## {section}` section")
         came_from, (start, end) = find_block(lines, item_id)
-        if only_from and came_from != only_from:
+        if only_from and came_from != only_from:  # nothing to move: say so before any other check
             return {"item": item_id, "from": came_from.lower(), "section": came_from.lower(), "moved": False,
                     "why": f"the line is not under {only_from}"}
+        if section not in parts:
+            raise Refused(f"todo.md has no `## {section}` section")
         blocks = parts[section]["items"]
         here = next((n for n, block in enumerate(blocks) if block[0] == start), None)
         others = [block for block in blocks if block[0] != start]
@@ -608,8 +608,8 @@ def finish(path: Path, item_id: str, day_file: Path, day: date) -> dict:
         """Write the day file, safe to repeat. A redo after this run already wrote it starts again from the file
         as it was, so a note changed on the board since is filed once. An edit by hand to the day file before
         this run wrote it is kept: the file is read again right before the rename, and the text is built again
-        on a change. One made after it, with a redo to come, is refused rather than guessed at: the item is then
-        in both files, and the reason says so."""
+        on a change. One made after it, with a redo to come, is refused rather than guessed at: the item stays
+        on the board, and the reason says to check the day file."""
         for stale in day_file.resolve().parent.glob(".day.*.tmp"):  # only a holder of the board's lock writes these
             with contextlib.suppress(OSError):
                 stale.unlink()
@@ -621,8 +621,9 @@ def finish(path: Path, item_id: str, day_file: Path, day: date) -> dict:
             if current == first.get("wrote"):
                 base = first["text"]
             elif "wrote" in first:
-                raise Refused(f"{day_file} was edited while done wrote it, and todo.md changed too: {item_id} is in "
-                              "both files. Check its lines in the day file, then run done again")
+                raise Refused(f"{day_file} was edited while done wrote it, and todo.md changed too: {item_id} is "
+                              "still on the board and may also be in the day file. Check its Done, then run done "
+                              "again")
             else:
                 base = current
             text = with_done(base, day, result["block"])

@@ -250,40 +250,25 @@ def read_events(routine_dir: Path | None) -> list[dict]:
     return events
 
 
-def origins(routine_dir: Path | None):
-    """Each item's `from`, as a function of the item and the day worked on it. `todo.py done` moves an item to
-    `## Done` in that day's file, so the first file on or after the day that lists it gives its group then; an
-    item not done since that day takes todo.md's. A file that is not a regular one, or cannot be read, gives
-    nothing."""
+def origins(routine_dir: Path | None) -> dict[str, str]:
+    """Each item's `from`: in todo.md, else in the last day file whose `## Done` lists it, where `todo.py done`
+    moves an item. It is the item's group now: an item whose `from` changed moves all its hours, past ones too.
+    A day file that is not a regular one, or cannot be read, gives nothing."""
     if not routine_dir:
-        return lambda item, day: "unknown"
+        return {}
     todo = load_sibling("todo")
-    done = defaultdict(list)
+    found = {}
     days = routine_dir / "days"
     for path in sorted(days.glob("*.md")) if days.is_dir() else []:
-        try:
-            filed = date.fromisoformat(path.stem)
-        except ValueError:
-            continue
         if not path.is_file():  # a pipe or a device would block the read
             continue
         with contextlib.suppress(todo.Refused, OSError):
-            for entry in todo.parse_done(path):
-                done[entry["id"].upper()].append((filed, entry["fields"].get("from", "to-confirm")))
-    board = {}
+            found.update({entry["id"].upper(): entry["fields"].get("from", "to-confirm")
+                          for entry in todo.parse_done(path)})
     if (routine_dir / "todo.md").is_file():
-        board = {item["id"].upper(): item["fields"].get("from", "to-confirm")
-                 for items in todo.parse_todo(routine_dir / "todo.md").values() for item in items}
-
-    def origin(item: str, day: date) -> str:
-        later = [group for filed, group in done.get(item, []) if filed >= day]
-        if later:
-            return later[0]
-        if item in board:
-            return board[item]
-        return done[item][-1][1] if done.get(item) else "unknown"
-
-    return origin
+        found.update({item["id"].upper(): item["fields"].get("from", "to-confirm")
+                      for items in todo.parse_todo(routine_dir / "todo.md").values() for item in items})
+    return found
 
 
 def rework(events: list[dict], by_item: dict[str, list[Session]]) -> list[dict]:
@@ -316,7 +301,7 @@ def report(sessions: list[Session], cfg: dict, routine_dir: Path | None) -> dict
         item = session.item(pattern)
         if item:
             by_item[item].append(session)
-            group_spans[origin(item, min(session.stamps).date())] += spans
+            group_spans[origin.get(item, "unknown")] += spans
         else:
             project = Path(session.cwd).name
             unassigned[project].append(session)

@@ -92,10 +92,10 @@ def test_an_item_done_keeps_its_origin_from_the_day_file(world, tmp_path):
           [f"# {DAY}", "## Done", "- XYZ-7 · next: y · from: client", "  - a note", "## End", "- ABC-12 · from: x"])
     assert world("day", DAY)["groups"] == {"team": 13, "client": 10, "project:hobby": 5}
     write(tmp_path / "routine" / "days" / "2026-12-02.md", ["# 2026-12-02", "## Done", "- XYZ-7 · from: other"])
-    assert world("day", DAY)["groups"]["client"] == 10, "a later day's entry does not regroup earlier work"
+    assert world("day", DAY)["groups"]["other"] == 10, "the item's group is its last from"
     if hasattr(os, "mkfifo"):
         os.mkfifo(tmp_path / "routine" / "days" / "2026-12-01.md")
-        assert world("day", DAY)["groups"]["client"] == 10, "a pipe among the day files is skipped, not waited on"
+        assert world("day", DAY)["groups"]["other"] == 10, "a pipe among the day files is skipped, not waited on"
 
 
 def test_tokens_dedupe_message_lines_and_include_subagents(world):
