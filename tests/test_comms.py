@@ -257,3 +257,18 @@ def test_guard_reads_nested_fields_named_like_the_destination(comms):
     decision, reason = guard(comms, "chat_draft", channel_id="#team-core",
                              payload={"channel_id": "write to someone@example.com"})
     assert decision == "ask" and "e-mail address" in reason
+
+
+def test_circle_and_check_take_the_most_open_of_several_recipients(comms):
+    out = comms("circle", "#team-core, ana@client.example")[1]
+    assert out["circle"] == "external" and [p["circle"] for p in out["parts"]] == ["team", "external"]
+    assert comms("circle", "#team-core; stranger")[1]["circle"] is None
+    code, out, _ = comms("check", "--dest", "#team-core, ana@client.example", "--fact", "team")
+    assert code == 0 and out["allowed"] is False and out["too_closed"] == ["team"]
+    code, _, err = comms("check", "--dest", "#team-core, stranger", "--fact", "org")
+    assert code == 1 and "'stranger'" in err and "#team-core" not in err
+
+
+def test_a_comma_inside_a_quoted_display_name_keeps_one_recipient(comms):
+    assert comms("circle", '"Silva, Ana" <ana@client.example>')[1]["circle"] == "external"
+    assert guard(comms, "mail_draft", to='"Silva, Ana" <ana@client.example>, #team-core') == (None, "")

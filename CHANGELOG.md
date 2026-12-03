@@ -21,6 +21,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   that line in `taken_back`: a `.gitignore` wins over `.git/info/exclude`, so the pattern did not hide the file, and
   the router now asks for another path. `tracked` reads the path literally, so `[g]lossary.md` no longer matches a
   committed `glossary.md`.
+- `comms.py circle` and `check --dest` split a place holding several recipients, as the guard does, and take the
+  most open circle, or none while one is unclassified: `#team-x, someone@client.example` was classified by its
+  first glob as `team`, so facts meant for the team passed for a draft that also went to a client. A comma inside a
+  quoted display name (`"Silva, Ana" <ana@example.test>`) no longer splits the recipient, and `Name <address>` is
+  classified by the address when no rule matches it as written.
 
 ## 0.3.0 (2026-12-02)
 
