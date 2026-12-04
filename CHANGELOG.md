@@ -42,6 +42,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   checks, and the PR template's empty sections. A failing check is not a finding; the defect it revealed is.
 - `review` also reads `.claude/docs/` and the target repo's own review skill or guide, and asks a new boundary
   question: a setting written by a replace call drops the fields it does not send.
+- Security checklist: G6–G9 (a `cond && a || b` pipeline value falling to another environment's secret, actions
+  pinned by sha, an automation token that cannot approve, events from the pipeline's token starting no workflow)
+  and K3 (runtime and framework lines past or near end of life).
 
 ## 0.4.0 (2026-12-03)
 

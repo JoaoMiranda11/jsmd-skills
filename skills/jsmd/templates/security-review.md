@@ -108,6 +108,13 @@ audit.
 - **G4.** The origin refuses traffic that skips the CDN or WAF in front of it.
 - **G5.** Production deploys are manual and gated, apply the reviewed plan, never run from any branch's push;
   automation tokens cannot write to the repo.
+- **G6.** A pipeline value picked as `cond && a || b` falls to `b` whenever `a` is empty or unset, so a missing
+  per-environment secret becomes another environment's. Scope the secret to its environment, or fail on empty.
+- **G7.** Third-party actions and reusable workflows are pinned to a full commit sha, not a branch or a movable tag.
+- **G8.** The automation token cannot approve or merge pull requests; each workflow declares the least
+  permissions its jobs need.
+- **G9.** No step counts on a run that an event made by the pipeline's own token would start (its push, tag, or
+  PR starts no other workflow); the step calls the follow-up workflow itself.
 
 ## H. Browser pages `[PCI 6.4.3] [PCI 11.6.1]`
 
@@ -144,6 +151,8 @@ audit.
 - **K1.** New or updated libraries carry no known critical CVE; the runtime version is pinned. The scan covers the
   whole lockfile: a library that parses user files is flagged even when the diff did not touch it.
 - **K2.** The dependency and image scan actually runs in the pipeline; unused repos and services are archived.
+- **K3.** The runtime and framework lines in use still get security fixes: check their end-of-life dates, and
+  report one already past it or a few months from it, with the date.
 
 ## L. Flags and per-tenant configuration
 
