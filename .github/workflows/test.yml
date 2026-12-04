@@ -1,0 +1,27 @@
+# Runs the test suite, including tests/test_repo_rules.py, which checks the AGENTS.md rules for mode files and the
+# router. Python 3.10 is the minimum AGENTS.md allows for scripts. Actions are pinned to commit shas.
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.13']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install pytest
+        run: python -m pip install --disable-pip-version-check pytest
+      - name: Run the tests
+        run: python -m pytest -q
