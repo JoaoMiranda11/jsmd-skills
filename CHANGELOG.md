@@ -52,6 +52,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `assumed (not asked)`) and lists the pinned ones at the end for the user to reread. It takes constraints with the
   topic (pins, boundaries, conditions), never lets one widen scope, and raises a conflict at once. A vague answer
   gets one more push before the questions move on.
+- `comms` keeps the user's own draft as the starting text: a sentence changes only to fix a failed check, a change
+  with none is undone, and the user sees a table of the changed lines with the reason for each. The reviewer brief
+  gets the original draft, and each note says who would be misled or harmed; a wording preference is not a note.
 
 ## 0.4.0 (2026-12-03)
 
