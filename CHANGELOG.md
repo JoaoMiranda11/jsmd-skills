@@ -18,6 +18,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   apply the plan a dry run wrote, skip targets that already match, ask only before an irreversible step or an
   overwrite, restore what was loosened even after a failure, try one target before a batch, and stop on a selector
   that matches more than one target.
+- `write`: a skill that generates files or settings carries an inputs table (where to discover each input, its
+  default, whether to ask), and a pitfall: steps do not share shell variables across tool calls.
+- Spec template: the Rollout section names the environment order and the gate to the next environment.
 
 ### Changed
 

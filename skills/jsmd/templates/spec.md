@@ -22,3 +22,5 @@
 
 ## Rollout
 - <feature flag, migration, env var per environment, or backfill>
+- <environment order and the gate to the next: a dry run in every environment, then one at a time with a real
+  deploy observed before moving on; production in a change of its own>

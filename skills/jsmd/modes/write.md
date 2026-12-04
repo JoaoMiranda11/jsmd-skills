@@ -28,7 +28,10 @@ Produce or review an agent-facing document: skill, AGENTS.md, CLAUDE.md, spec, t
    - Name the exact lines to delete.
    - State why each line does not change behaviour.
 9. Put mechanical rules in checks: lint, hooks, CI, not prose.
-10. Before editing, show the diff and one reason per change.
+10. For a skill that generates files or settings, write an inputs table: each input, where to discover it, its
+    default, and whether to ask when it is missing.
+    - The skill asks only for what it cannot discover, and marks each inferred value in its output for review.
+11. Before editing, show the diff and one reason per change.
     - Wait for user approval before applying.
 
 ## Stop when
@@ -37,5 +40,7 @@ Produce or review an agent-facing document: skill, AGENTS.md, CLAUDE.md, spec, t
 ## Pitfalls
 - Do not recast a mechanical rule as prose an agent must remember.
 - Do not replace a broad rule with examples from one run.
+- Steps of a skill do not share shell variables across tool calls: a value a later step needs goes to a file, or
+  the steps go into one script.
 
 Next: none.
