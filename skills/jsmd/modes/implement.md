@@ -41,6 +41,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
 6. Before committing in any variant, confirm the branch.
    - Never commit on the default branch without asking.
    - Create a branch if the user's rules require it.
+   - Before creating a branch that will be pushed, run `git ls-remote --heads <remote> <branch>`; if it exists,
+     ask. A rejected push stops the run: never open a PR for that branch afterwards, it shows other commits.
    - Name it with `scripts/config.py branch --type <type> --id <ticket id> --title "<ticket title>"`: it prints
      the branch, the base to start from, and the worktree path. When it prints `worktree_use: always`, work in
      that worktree.
@@ -90,6 +92,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
 - Tests that pass from cache: force a rerun.
 - A test server from another branch on the same port can give a false green: stop it or use another port.
 - Generated code edited by hand: edit the source and regenerate.
+- `<command> | tail` exits with the status of `tail`: read the command's own, with `set -o pipefail` or
+  `scripts/quiet_run.py` as `quiet` does.
 - Env vars that make a test hit a real external service: override or disconnect them.
 - A class picked from the ticket's wording alone: read the files the change touches before rating Criticality.
 

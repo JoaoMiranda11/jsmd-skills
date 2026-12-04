@@ -58,6 +58,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - A blocker can wait on a deploy, not only a merge: `tickets` writes `<NN> deployed to <environment>, checked by
   <command>`, a ticket is ready only when that check passes, and `implement graph` runs it before a ticket joins the
   frontier. `pr`'s Merge danger names the PR's place in a sequence and what must be live before it merges.
+- `implement` checks the remote for the branch name before creating a branch it will push, and stops on a
+  rejected push instead of opening a PR for that branch. New pitfall: `<command> | tail` exits with `tail`'s status.
 
 ## 0.4.0 (2026-12-03)
 
