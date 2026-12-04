@@ -26,6 +26,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   five lines above the question, anchors comments only on lines of the diff's new side, opens each with a line
   saying an AI agent wrote it, and checks afterwards that every comment landed. Steps in
   `templates/review-report.md`.
+- `grill challenge <files>`: tests an idea against the user's reference files, such as principles, goals, or ADRs.
+  Each question names one item from a file, gives no recommended answer, and rotates its angle; it covers every
+  file and closes with a map of how the idea serves or strains each item.
 
 ### Changed
 
@@ -45,6 +48,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - Security checklist: G6–G9 (a `cond && a || b` pipeline value falling to another environment's secret, actions
   pinned by sha, an automation token that cannot approve, events from the pipeline's token starting no workflow)
   and K3 (runtime and framework lines past or near end of life).
+- `grill` tags each decision with its origin (`asked`, `pinned "<the user's words>"`, `found <path:line@sha>`, or
+  `assumed (not asked)`) and lists the pinned ones at the end for the user to reread. It takes constraints with the
+  topic (pins, boundaries, conditions), never lets one widen scope, and raises a conflict at once. A vague answer
+  gets one more push before the questions move on.
 
 ## 0.4.0 (2026-12-03)
 
