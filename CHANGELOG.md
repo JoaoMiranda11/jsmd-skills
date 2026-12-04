@@ -55,6 +55,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `comms` keeps the user's own draft as the starting text: a sentence changes only to fix a failed check, a change
   with none is undone, and the user sees a table of the changed lines with the reason for each. The reviewer brief
   gets the original draft, and each note says who would be misled or harmed; a wording preference is not a note.
+- A blocker can wait on a deploy, not only a merge: `tickets` writes `<NN> deployed to <environment>, checked by
+  <command>`, a ticket is ready only when that check passes, and `implement graph` runs it before a ticket joins the
+  frontier. `pr`'s Merge danger names the PR's place in a sequence and what must be live before it merges.
 
 ## 0.4.0 (2026-12-03)
 

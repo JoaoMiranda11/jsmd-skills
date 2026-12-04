@@ -60,7 +60,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - When a step needs something only the user can do and the repo has a backlog (`scripts/config.py backlog`
      shows a file as `ours`), record it with the `need` steps of `modes/backlog.md`.
 8. For `implement graph`:
-   - Compute the frontier from the blocking edges: tickets whose blockers are all merged.
+   - Compute the frontier from the blocking edges: tickets whose blockers are all merged, and deployed where an
+     edge says so. Run the edge's check; one you cannot run keeps the ticket out of the frontier.
    - Classify each frontier ticket (step 1). Ask once for the whole frontier, one line per ticket with its class
      and the recommended model and effort (step 2). Start each worker with the answer when the harness allows it.
    - Run one worker per frontier ticket in its own git worktree, at the path `config.py branch` prints.
@@ -68,7 +69,7 @@ Run `review` alone, with no second agent and no install: the run's own check and
      When it prints `worktree_use: never`, ask before creating any worktree, or run the tickets one at a time.
    - Pass pointers to the worker: spec path, ticket path, notes. Do not paste summaries.
    - Each worker merges the integration branch tip before reporting so the merge fast-forwards.
-   - Recompute the frontier after each merge.
+   - Recompute the frontier after each merge and each deploy an edge waits on.
    - Review once, at the end, on the integration branch, at the highest class among the tickets. Do not review
      mid-run; it flags unbuilt tickets as failures and loops.
 9. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
