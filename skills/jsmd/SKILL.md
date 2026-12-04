@@ -168,10 +168,11 @@ another path instead. A name in a mode file, such as
   (`get routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here
   and the branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`) and where
   its glossary, decision records, specs, and rejected ideas go (`artifacts`), prints the always-on reply settings
-  and the lead's call name for the session-start hook, and with `--event prompt` only the reply language for a hook
-  on every message (`session`), and prints the mod and extension modes, rules, and template replacements active here
+  and the lead's call name for the session-start hook, with the `remote` mod's rules in a session opened from
+  outside the machine, and with `--event prompt` only the reply language for a hook on every message (`session`), and prints the mod and extension modes, rules, and template replacements active here
   (`modes`).
 - `mods/<name>/`: optional modes, each in the shape of an extension, turned on under `mods` in the settings.
+  `mods/remote/` holds only rules, on only in a session opened through Remote Control.
 - `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
 - `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.
 

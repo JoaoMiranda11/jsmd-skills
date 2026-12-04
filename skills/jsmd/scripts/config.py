@@ -22,7 +22,9 @@ Commands:
                        the same for a name chosen elsewhere: base and worktree path for NAME
   session [--json] [--event start|prompt]
                        print the always-on reply settings and the lead's call name for a session-start
-                       hook; prints nothing when the file is missing, and never fails the session.
+                       hook, and the rules of the `remote` mod when it is on and the session was opened
+                       from outside the machine; prints nothing when the file is missing, and never
+                       fails the session.
                        --event prompt prints only the reply language, for a hook on every user message
   backlog [--cwd DIR]  print, as JSON, where the repo's backlog files are: the backlog section with
                        every matching override merged in, defaults filled; each file's path and
@@ -42,7 +44,8 @@ Commands:
                        checkout's, otherwise the current worktree's
 
 A mod is an optional mode shipped in this skill's mods/ folder, in the same shape as an extension, and
-turned on by naming it under `mods` in the settings. `check` also checks every mod and extension: its
+turned on by naming it under `mods` in the settings. The `remote` mod holds only rules and is on only in a
+session opened through Claude Code's Remote Control (or with JSMD_REMOTE=1). `check` also checks every mod and extension: its
 modes.md routing table, one modes/<mode>.md per row, no mode name taken by a built-in mode or another
 mod or extension, each mod's settings against its settings.schema.json, and overrides/: a file there
 replaces the skill's template of the same name, only for spec, ticket, adr, handoff, pr, guide, week,
@@ -226,17 +229,53 @@ def builtin_modes() -> set[str]:
     return {mode.stem for mode in (SKILL_DIR / "modes").glob("*.md")}
 
 
-def mod_entries(data: dict) -> tuple[list[dict], list[str]]:
-    """Turn the `mods` section into extension entries; a name with no folder in mods/ is an error."""
+def remote_session(env=None) -> bool:
+    """True in a session opened from outside the machine through Claude Code's Remote Control: a phone, the web
+    app, or an agent app that hands work to this computer. Measured on Claude Code 2.1.332: such a session has
+    CLAUDE_CODE_ENTRYPOINT=sdk-cli and CLAUDE_CODE_BRIDGE_* variables, and a terminal session has neither.
+    JSMD_REMOTE=1 forces it, for a server that sets it and for tests."""
+    env = os.environ if env is None else env
+    if env.get("JSMD_REMOTE") == "1":
+        return True
+    return env.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli" and any(key.startswith("CLAUDE_CODE_BRIDGE_") for key in env)
+
+
+# A mod named here is on only while its test holds, and `session` prints its rules.md when the session starts, so
+# they apply before the skill is loaded.
+SESSION_MODS = {"remote": remote_session}
+
+
+def is_mod(root: Path) -> bool:
+    return (root / "modes.md").is_file() or (root / "rules.md").is_file()
+
+
+def mod_entries(data: dict, every: bool = False) -> tuple[list[dict], list[str]]:
+    """Turn the `mods` section into extension entries; a name with no folder in mods/ is an error. A mod in
+    SESSION_MODS is left out while its test fails, unless `every` (for `check`)."""
     entries, errors = [], []
     for name, entry in data.get("mods", {}).items():
         root = MODS_DIR / name
-        if not (root / "modes.md").is_file():
-            known = ", ".join(sorted(p.name for p in MODS_DIR.iterdir() if (p / "modes.md").is_file()))
+        if not is_mod(root):
+            known = ", ".join(sorted(p.name for p in MODS_DIR.iterdir() if is_mod(p)))
             errors.append(f"mods/{name}: no such mod (available: {known or 'none'})")
+            continue
+        if not every and name in SESSION_MODS and not SESSION_MODS[name]():
             continue
         entries.append({"dir": str(root), **({"only_in": entry["only_in"]} if "only_in" in entry else {})})
     return entries, errors
+
+
+def session_mod_rules(data: dict, cwd: Path) -> list[str]:
+    """The rules.md of each SESSION_MODS mod that is on, active in cwd, and whose test holds."""
+    lines = []
+    for name in SESSION_MODS:
+        entry = data.get("mods", {}).get(name)
+        rules = MODS_DIR / name / "rules.md"
+        if entry is None or not SESSION_MODS[name]() or not is_active(entry, cwd) or not rules.is_file():
+            continue
+        lines += ["", f"Rules of the jsmd {name} mod ({rules}), on top of the shared rules, in every reply:", "",
+                  rules.read_text(encoding="utf-8").strip()]
+    return lines
 
 
 def table_rows(text: str) -> list[list[str]]:
@@ -465,7 +504,7 @@ def language_line(data: dict) -> str:
             "others (a drafted message, a commit, a PR body, a file) keeps the language its mode or repo sets.")
 
 
-def session_text(data: dict, path: Path) -> str:
+def session_text(data: dict, path: Path, cwd: Path | None = None) -> str:
     reply = data.get("reply", {})
     lines = [f"jsmd settings, always on (source: {path}):"]
     if language_line(data):
@@ -484,6 +523,7 @@ def session_text(data: dict, path: Path) -> str:
             "",
             focus_rules(),
         ]
+    lines += session_mod_rules(data, cwd or Path.cwd())
     return "\n".join(lines) if len(lines) > 1 else ""
 
 
@@ -944,7 +984,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(errors), file=sys.stderr)
         return 1
     if args.command == "check":
-        mods, problems = mod_entries(data)
+        mods, problems = mod_entries(data, every=True)
         problems += load_extensions(mods + data.get("extensions", []))[1]
         if problems:
             print("\n".join(problems), file=sys.stderr)

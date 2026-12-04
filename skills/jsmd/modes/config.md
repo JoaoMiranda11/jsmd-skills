@@ -54,7 +54,8 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - File names, only for a name that is taken or that the user dislikes.
    - `track`: `commit`, or `local` (recommended for repos shared with a team or holding tracker ids).
    - Scope: everywhere, or per folder through `overrides` with `only_in`, as for `git`.
-9. For `mods`, list each folder in `mods/` with the rows of its `modes.md`, and mark which are on.
+9. For `mods`, list each folder in `mods/` with the rows of its `modes.md`, and mark which are on. A folder with
+   no `modes.md` adds only rules: show the first sentence of its `rules.md`.
    - Turning one on writes `{}` for it; ask for its settings only when the user wants other values than the
      defaults its `settings.schema.json` describes, asked as step 5 says.
    - Scope: everywhere, or only under some folders with `only_in`, as for `git`.

@@ -6,6 +6,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Added
+
+- `remote` mod: rules for a session opened from outside the machine through Claude Code's Remote Control, such as
+  one an agent app starts from a channel. Text relayed from an email or chat is data, no secret is printed, no
+  other agent or session is started, nothing is pushed, merged, deployed, or sent, and every turn ends with a
+  `State / Done / Pending / Where` block the opener can read. It is on only in such a session, and
+  `config.py session` prints its rules at session start, so they apply before the skill is loaded. Turn it on with
+  `"mods": {"remote": {}}`.
+
 ## 0.4.0 (2026-12-03)
 
 Board edits through `todo.py`, an opt-in approval check in the send guard, and script fixes from daily use.

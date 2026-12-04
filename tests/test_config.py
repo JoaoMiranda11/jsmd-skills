@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -610,7 +611,7 @@ def test_mod_honours_only_in(run_script, tmp_path):
 
 def test_unknown_mod_fails_check_and_is_skipped_by_modes(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "mods": {"nope": {}}, "conduct": {"asks": "thread"}})
-    error = "mods/nope: no such mod (available: taskdocs)"
+    error = "mods/nope: no such mod (available: remote, taskdocs)"
     result = run_script("config.py", "--file", path, "check")
     assert result.returncode == 1 and error in result.stderr
     out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)
@@ -947,3 +948,48 @@ def test_artifacts_folder_take_back_only_counts_from_a_gitignore(run_script, tmp
     path = write(tmp_path, {"version": 1, "artifacts": {"track": "local", "specs": "docs/specs"}})
     specs = json.loads(run_script("config.py", "--file", path, "artifacts", "--cwd", repo).stdout)["paths"]["specs"]
     assert (specs["ignored"], specs["taken_back"], specs["pattern"]) == (ignored, taken_back, pattern)
+
+
+REMOTE_ENV = {"CLAUDE_CODE_ENTRYPOINT": "sdk-cli", "CLAUDE_CODE_BRIDGE_OWNER_ACCOUNT_UUID": "x"}
+
+
+def local_env(monkeypatch):
+    for key in [k for k in os.environ if k.startswith("CLAUDE_CODE_") or k == "JSMD_REMOTE"]:
+        monkeypatch.delenv(key)
+
+
+@pytest.mark.parametrize("env, remote", [
+    (REMOTE_ENV, True),
+    ({"JSMD_REMOTE": "1"}, True),
+    ({"CLAUDE_CODE_ENTRYPOINT": "cli"}, False),
+    ({"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}, False),          # headless run with no bridge
+    ({"CLAUDE_CODE_BRIDGE_OWNER_ACCOUNT_UUID": "x"}, False),
+    ({}, False),
+])
+def test_remote_session_is_read_from_the_environment(env, remote):
+    assert config.remote_session(env) is remote
+
+
+def test_remote_mod_rules_reach_only_a_remote_session(run_script, tmp_path, monkeypatch):
+    path = write(tmp_path, {"version": 1, "mods": {"remote": {}}})
+    local_env(monkeypatch)
+    assert run_script("config.py", "--file", path, "session").stdout == ""
+    assert run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout == ""
+    assert run_script("config.py", "--file", path, "check").returncode == 0
+    for key, value in REMOTE_ENV.items():
+        monkeypatch.setenv(key, value)
+    hook = json.loads(run_script("config.py", "--file", path, "session", "--json").stdout)["hookSpecificOutput"]
+    assert hook["hookEventName"] == "SessionStart" and "Pending:" in hook["additionalContext"]
+    assert "Pending:" in run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+
+
+def test_remote_mod_stays_off_until_named_and_keeps_only_in(run_script, tmp_path, monkeypatch):
+    monkeypatch.setenv("JSMD_REMOTE", "1")
+    off = write(tmp_path, {"version": 1, "reply": {"language": "pt-BR"}})
+    assert "Pending:" not in run_script("config.py", "--file", off, "session").stdout
+    scoped = write(tmp_path, {"version": 1, "mods": {"remote": {"only_in": [str(tmp_path / "work")]}}})
+    (tmp_path / "work").mkdir()
+    monkeypatch.chdir(tmp_path)
+    assert run_script("config.py", "--file", scoped, "session").stdout == ""
+    monkeypatch.chdir(tmp_path / "work")
+    assert "Pending:" in run_script("config.py", "--file", scoped, "session").stdout
