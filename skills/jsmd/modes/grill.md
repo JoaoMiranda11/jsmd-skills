@@ -25,7 +25,7 @@ decisions as ADRs; in `grill challenge`, a map of how an idea meets the user's r
      that question, and the rest stay open. The answers make the next round's frontier.
 5. Record each answer as decided, deferred, or open risk, and tag each decision with its origin: `asked`,
    `pinned "<the user's words>"` (read from the request or a constraint, not asked), `found <path:line@sha>`, or
-   `assumed (not asked)`. List the pinned ones at the end for the user to reread: a misread request hides there.
+   `assumed (not asked)`. List the pinned ones at the end for the user to reread.
    - A reply that skips open questions without answering them ("go ahead", moving on to the next step) decides
      nothing: record their recommendations as `assumed (not asked)` and list them in the plan to confirm. A yes
      to a round's numbered message is the bare yes of step 4.
@@ -43,7 +43,7 @@ decisions as ADRs; in `grill challenge`, a map of how an idea meets the user's r
      Give no recommended answer and no verdict: this variant tests the idea, it does not settle it.
    - Rotate the angle: the goal the idea claims to serve, a tension with another item, the opportunity cost, a
      blind spot. Never two questions in a row from one angle.
-   - One question per message, whatever the `questions` setting: each one presses on the last answer.
+   - One question per message, even with `questions: rounds`: each one presses on the last answer.
    - Touch at least one item from every file; stop at about eight questions.
    - Close with the map: each item touched, how the idea serves or strains it, and the points left unresolved.
      Write no files.
@@ -58,8 +58,7 @@ decisions as ADRs; in `grill challenge`, a map of how an idea meets the user's r
 ## Pitfalls
 
 - If the user answers "agree" many times in a row, pause and ask them to restate the plan in their own words; passivity produces a plan nobody decided.
-- A vague answer accepted and left behind wastes the question as much as hostility does: ask once more for the
-  concrete case before changing angle or branch.
+- After a vague answer, ask once more for the concrete case before changing angle or branch.
 - In `grill challenge`, a question any idea passes ("does it fit our values?") tests nothing: name the item and
   the trade-off.
 - If the question count keeps growing, the scope is too big. Propose `wayfind` and stop.

@@ -36,7 +36,7 @@ Produces the body of a pull request. Does not create branches, push, or open the
    - One-way or two-way door, and why. Label this as the author's view and invite the reviewer to challenge it.
    - Blast radius: who and what breaks if it is wrong.
    - Order, when the PR is one of a sequence: its place in it, and what must be merged, deployed, or synced
-     first. A resource an earlier deploy phase applies that needs one a later phase creates stalls the deploy.
+     first, as the tickets' `deployed to` blockers say.
    - What to watch after deploy, and the rollback step.
 8. If the diff is too big to review, say so in the body and propose how to split it.
 9. End the body with `Describes <short sha>` on a line of its own, below any template and above any footer the repo
