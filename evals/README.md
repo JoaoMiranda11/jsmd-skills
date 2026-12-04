@@ -22,6 +22,8 @@ By hand:
 - `routing.jsonl`: should this prompt start a mode, which one, or only suggest one? A `setup` field, when present,
   says what to prepare before sending the prompt (such as an active extension). It includes near-misses that
   must not trigger.
+  A "Wrong mode or no mode" issue becomes a case here: its prompt, its expected mode as the first `expect`
+  line ("starts X", or "does not start X" and "suggests X in one line"), and its setup.
 - `review-levels.jsonl`: which rigor level `review` should recommend for a described change.
 - `rules.jsonl`: does a shared rule hold inside a mode that does not mention it?
 
