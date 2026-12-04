@@ -40,7 +40,7 @@ reply there. If two modes fit, ask in one line which one.
 
 | Mode | Use when | Not when |
 |---|---|---|
-| `grill` | An idea or plan is still vague | It can already be written down precisely: `spec` |
+| `grill` | An idea or plan is still vague; `grill challenge <files>` tests an idea against reference files such as principles or goals | It can already be written down precisely: `spec` |
 | `wayfind` | The effort spans sessions and the route is unknown | It fits one session: `grill` |
 | `spec` | Decisions are made and the build spans sessions | Still deciding: `grill`. Fits one session: `implement` |
 | `tickets` | A spec or agreed plan must become independent slices | The work fits one session |
@@ -166,7 +166,7 @@ another path instead. A name in a mode file, such as
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
-  todo, day, week, lead ledger, backlog, brief, security-review checklist) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
+  todo, day, week, lead ledger, backlog, brief, security-review checklist, review report) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
 - `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
 - `scripts/todo.py`: records todo events, moves an item or sets its next step in `todo.md` under a lock (a done
   item to the day file), and prints states, working days, nudge steps, limits, and the overview rows, with which
