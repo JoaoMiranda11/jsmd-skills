@@ -20,6 +20,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `implement` without `git` settings starts from the tip of the local default branch, and checks a worktree's
   HEAD against that base before the first edit. A worktree the harness made started from the remote's tip,
   without a local commit the fix needed, and the session had to move it back by hand.
+- `review` of a whole repository diffs from the empty tree, not from the first commit, and leaves lockfiles,
+  vendored code, and generated or binary assets out of the size. Step 1 assumed a diff, so a session asked to
+  review a project end to end had to work out the base and the size on its own.
 
 ## 0.4.0 (2026-12-03)
 
