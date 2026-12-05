@@ -32,7 +32,8 @@ def test_mode_file_has_the_agents_md_shape(path):
     sections = [line for line in text if line.startswith("## ")]
     assert "## Stop when" in sections
     # A mode with verbs has one section per verb instead of `## Steps`.
-    assert "## Steps" in sections or len(sections) >= 2
+    verbs = [line for line in sections if line not in ("## Stop when", "## Pitfalls")]
+    assert "## Steps" in sections or verbs, "the mode needs '## Steps' or a section per verb"
     # The `Next:` line may wrap, so check the start of the last paragraph.
     last_paragraph = path.read_text(encoding="utf-8").rstrip().split("\n\n")[-1]
     assert last_paragraph.startswith("Next:"), "the mode must end with a 'Next:' line"

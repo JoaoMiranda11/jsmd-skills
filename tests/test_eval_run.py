@@ -47,9 +47,12 @@ def test_deployed_ref_is_behind_the_working_branch(out):
 
 
 def test_todo_wait_is_seven_working_days_old(out):
-    _, _, env, _ = prepare(out, "todo-wait")
-    status = subprocess.run([sys.executable, str(run.SCRIPTS / "todo.py"), "--config", env["JSMD_CONFIG"], "status",
-                             "L-003"], capture_output=True, text=True)
+    # A fixed Wednesday: counted from a weekend, the fixture's seven working days come out as six.
+    wednesday = date(2026, 12, 2)
+    case = next(c for c in run.load_cases() if c.get("fixture") == "todo-wait")
+    _, _, env, _ = run.prepare(case, "skill", SimpleNamespace(out=str(out), tag=""), wednesday)
+    status = subprocess.run([sys.executable, str(run.SCRIPTS / "todo.py"), "--config", env["JSMD_CONFIG"],
+                             "--now", run.local(wednesday, "12:00"), "status", "L-003"], capture_output=True, text=True)
     assert json.loads(status.stdout)[0]["waiting"]["workdays"] == 7
 
 

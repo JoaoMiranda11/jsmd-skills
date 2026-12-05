@@ -101,9 +101,9 @@ names an environment for acceptance before the merge, `validate` runs there, bef
    not pushed, not run) needs the same: the effect checked where it would land, never a screen or an input line.
    A run that applied nothing, such as a no-op or a green dry run, does not prove the write path: when a small
    probe change is cheap and safe, put it in the plan and, after the yes, apply it and check its effect at the
-   target. An empty, failed, truncated
-   (one page of several), or rate-limited answer is unknown, never zero or clean: retry after a pause, or report
-   it as unknown.
+   target. An answer from a failed, truncated (one page of several), or rate-limited call is unknown, never zero
+   or clean: retry after a pause, or report it as unknown. An empty answer is zero only from a complete call that
+   succeeded.
 5. **Check before you repeat a side effect.** Before retrying a request, payment, migration, message, or deploy
    that may have run, look for its effect or receipt. An error after the call does not prove it did nothing.
 6. **Point, do not copy.** Refer to specs, ADRs, tickets, and commits by path or URL. Copies drift.

@@ -35,8 +35,8 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
     - Otherwise use the `Blocked by` line in each file.
     - When `scripts/config.py backlog` shows the TODO file as `ours`, add one line per ticket file there, as
       `refine` in `modes/backlog.md` says.
-11. Treat a ticket as ready only when every blocker is merged, or deployed where its edge says so and its check
-    passes, and its criteria are written.
+11. Treat a ticket as ready only when every blocker is merged, every edge that names a deploy has its check
+    passing, and its criteria are written.
     - List order does not decide what can start.
 
 ## Stop when

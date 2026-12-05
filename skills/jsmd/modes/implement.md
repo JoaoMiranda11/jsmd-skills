@@ -41,11 +41,13 @@ Run `review` alone, with no second agent and no install: the run's own check and
 6. Before committing in any variant, confirm the branch.
    - Never commit on the default branch without asking.
    - Create a branch if the user's rules require it.
-   - Before creating a branch that will be pushed, run `git ls-remote --exit-code --heads <remote> refs/heads/<branch>`
-     (exit 0: it exists, ask; exit 2: it does not). A rejected push stops the run: never open a PR for that branch afterwards, it shows other commits.
    - Name it with `scripts/config.py branch --type <type> --id <ticket id> --title "<ticket title>"`: it prints
      the branch, the base to start from, and the worktree path. When it prints `worktree_use: always`, work in
      that worktree.
+   - Before creating that branch, if it will be pushed, check its name on the remote:
+     `git ls-remote --exit-code --heads <remote> refs/heads/<branch>` (exit 0: it exists, ask; exit 2: it does not).
+   - A push rejected as non-fast-forward means the remote branch holds commits yours lacks: stop, and never
+     open a PR for it. After another rejection, such as a hook's, open the PR only once the fixed push succeeds.
    - `branch: null` (no pattern set): name it like the repo's recent branches, then run
      `scripts/config.py branch --name <name>` for its worktree path; start from the printed `base`.
    - Without `git` settings, follow the repo's recent branches.
