@@ -15,6 +15,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `config.py session` prints its rules at session start, so they apply before the skill is loaded. Turn it on with
   `"mods": {"remote": {}}`.
 
+### Fixed
+
+- `implement` without `git` settings starts from the tip of the local default branch, and checks a worktree's
+  HEAD against that base before the first edit. A worktree the harness made started from the remote's tip,
+  without a local commit the fix needed, and the session had to move it back by hand.
+
 ## 0.4.0 (2026-12-03)
 
 Board edits through `todo.py`, an opt-in approval check in the send guard, and script fixes from daily use.
