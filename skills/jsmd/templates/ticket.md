@@ -8,6 +8,7 @@ Spec: <path or link to the spec>
 
 ## Blocked by
 - <native tracker blocker link, or ticket number that must merge first>
+- <ticket number> deployed to <environment>, checked by `<command>` (only when merging is not enough)
 
 ## Starting state
 <state before the actor acts: branch, commit, data, configuration>

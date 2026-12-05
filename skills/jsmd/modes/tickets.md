@@ -20,6 +20,9 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
    - If it already passes, remove or replace it.
 7. Add blocking edges:
    - Use `Blocked by` lists for tickets that must merge first.
+   - When merging is not enough, write what must be live: `<NN> deployed to <environment>, checked by <command>`.
+     A resource an earlier deploy phase applies that needs one a later phase creates stalls the deploy: ship the
+     later one first, as its own ticket and blocker.
    - Add an edge when two tickets touch the same shared file, such as a registry, catalogue, migration numbering, or generated code, even without a logical dependency.
 8. Order the list:
    - Pre-factoring first.
@@ -32,7 +35,8 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
     - Otherwise use the `Blocked by` line in each file.
     - When `scripts/config.py backlog` shows the TODO file as `ours`, add one line per ticket file there, as
       `refine` in `modes/backlog.md` says.
-11. Treat a ticket as ready only when every blocker is merged and its criteria are written.
+11. Treat a ticket as ready only when every blocker is merged, every edge that names a deploy has its check
+    passing, and its criteria are written.
     - List order does not decide what can start.
 
 ## Stop when

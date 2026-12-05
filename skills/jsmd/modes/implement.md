@@ -44,6 +44,10 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - Name it with `scripts/config.py branch --type <type> --id <ticket id> --title "<ticket title>"`: it prints
      the branch, the base to start from, and the worktree path. When it prints `worktree_use: always`, work in
      that worktree.
+   - Before creating that branch, if it will be pushed, check its name on the remote:
+     `git ls-remote --exit-code --heads <remote> refs/heads/<branch>` (exit 0: it exists, ask; exit 2: it does not).
+   - A push rejected as non-fast-forward means the remote branch holds commits yours lacks: stop, and never
+     open a PR for it. After another rejection, such as a hook's, open the PR only once the fixed push succeeds.
    - `branch: null` (no pattern set): name it like the repo's recent branches, then run
      `scripts/config.py branch --name <name>` for its worktree path; start from the printed `base`.
    - Without `git` settings, follow the repo's recent branches.
@@ -60,7 +64,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - When a step needs something only the user can do and the repo has a backlog (`scripts/config.py backlog`
      shows a file as `ours`), record it with the `need` steps of `modes/backlog.md`.
 8. For `implement graph`:
-   - Compute the frontier from the blocking edges: tickets whose blockers are all merged.
+   - Compute the frontier from the blocking edges: tickets whose blockers are all merged, and deployed where an
+     edge says so. Run the edge's check; one you cannot run keeps the ticket out of the frontier.
    - Classify each frontier ticket (step 1). Ask once for the whole frontier, one line per ticket with its class
      and the recommended model and effort (step 2). Start each worker with the answer when the harness allows it.
    - Run one worker per frontier ticket in its own git worktree, at the path `config.py branch` prints.
@@ -68,7 +73,7 @@ Run `review` alone, with no second agent and no install: the run's own check and
      When it prints `worktree_use: never`, ask before creating any worktree, or run the tickets one at a time.
    - Pass pointers to the worker: spec path, ticket path, notes. Do not paste summaries.
    - Each worker merges the integration branch tip before reporting so the merge fast-forwards.
-   - Recompute the frontier after each merge.
+   - Recompute the frontier after each merge and each deploy an edge waits on.
    - Review once, at the end, on the integration branch, at the highest class among the tickets. Do not review
      mid-run; it flags unbuilt tickets as failures and loops.
 9. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
@@ -89,6 +94,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
 - Tests that pass from cache: force a rerun.
 - A test server from another branch on the same port can give a false green: stop it or use another port.
 - Generated code edited by hand: edit the source and regenerate.
+- `<command> | tail` exits with the status of `tail`: read the command's own, with `set -o pipefail` or
+  `scripts/quiet_run.py` as `quiet` does.
 - Env vars that make a test hit a real external service: override or disconnect them.
 - A class picked from the ticket's wording alone: read the files the change touches before rating Criticality.
 

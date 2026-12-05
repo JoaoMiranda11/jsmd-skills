@@ -60,3 +60,5 @@ The `guide`, `investigate` and `review` modes also draw on two long onboarding g
 from the author's work. They are private, so only general lessons were kept, with no system-specific detail.
 The security-review checklist generalises lessons from security reviews and incidents in the same work, in the
 same way.
+Shared rules 4, 7, 8 and 13 and the `review`, `grill`, `comms`, `tickets`, `write` and `spec` changes of
+December 2026 come from a review of a private team's skill catalog, kept the same way: lessons only, no text.

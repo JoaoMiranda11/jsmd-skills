@@ -22,3 +22,4 @@
 
 ## Rollout
 - <feature flag, migration, env var per environment, or backfill>
+- <environment order and the gate to the next, such as a real deploy observed before moving on>

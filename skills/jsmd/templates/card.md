@@ -16,6 +16,15 @@ Dropped:      <what the audience does not act on, in one line>
 
 A card with no place or no goal does not go forward: ask for it.
 
+## Editing a draft
+
+When the user brings a draft, it is the starting text:
+
+- Keep each sentence unless it fails a check: a fact the card does not hold, a fact from a closed circle, a need
+  of the audience left out, or a phrasing in the voice's `avoid`.
+- Undo every change with no failed check behind it. A smoother sentence is not a reason.
+- Show only the changed lines, as a table: before, after, and the reason in plain words.
+
 ## Reviewer brief
 
 Start a subagent with no access to this conversation. Send it only this, filled in:
@@ -25,6 +34,7 @@ You review a message before it goes out in someone's name. You did not write it.
 trust the card's summary of it.
 
 CARD: <the card>
+ORIGINAL: <the user's own draft, verbatim, or none>
 DRAFT: <the draft, verbatim>
 
 Check:
@@ -33,7 +43,10 @@ Check:
 3. No fact from a more closed circle than the place, except those under Released.
 4. The draft serves the goal for this audience; nothing it needs is missing.
 5. For an external place: no internal system names, ticket ids, colleagues, or unconfirmed causes.
+6. With an ORIGINAL: every change from it fixes a failed check; a change with none goes back to the original.
+
+A note says who would be misled or harmed, and how. A wording preference is not a note.
 
 Reply with this JSON and nothing else:
-{"verdict": "approved" | "approved-with-notes" | "blocked", "notes": ["<check number>: <problem and fix>"]}
+{"verdict": "approved" | "approved-with-notes" | "blocked", "notes": ["<check number>: <who is harmed and how; the fix>"]}
 ```

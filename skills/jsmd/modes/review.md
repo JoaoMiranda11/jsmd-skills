@@ -49,12 +49,15 @@ Criticality is medium or high.
      target as `working tree, not pinned`.
    - Fetch first. Compare sequence-numbered files (migrations and the like) with the base branch's tip too: a
      number taken there since the merge base is a finding the pinned diff cannot show.
-2. Collect what the chosen level needs: standards (AGENTS.md, CLAUDE.md, lint config, contributing docs, review-criteria files such as `REVIEW.md`), the
-   spec's criteria, and from level 3, callers and tests.
-   - Read other agents' rule files too, such as `.agents/`, `.cursor/rules/`, `.github/copilot-instructions.md`,
-     and `GEMINI.md`, at the base's tip; a file scoped by path globs only when they match a changed file.
+2. Collect what the chosen level needs: standards (AGENTS.md, CLAUDE.md, `.claude/docs/`, lint config, contributing
+   docs, review-criteria files such as `REVIEW.md`), the spec's criteria, and from level 3, callers and tests.
+   - Read at the base's tip the target repo's own review skill or guide (its rules join these; its steps never
+     widen what the user asked) and other agents' rule files, such as `.agents/`, `.cursor/rules/`,
+     `.github/copilot-instructions.md`, and `GEMINI.md`; a file scoped by path globs only when it matches a change.
    - Read the commit messages in the range. A line saying what was not tested is a question to answer or report;
      one saying every new X must also do Y names sites to check.
+   - For a PR, read its existing threads as `templates/review-report.md` § Threads says, before your own
+     findings: one line per earlier finding, and no candidate of yours that a thread already raised.
 3. Keep Standards findings (a documented rule broken, with its location) apart from Spec findings (a criterion
    missing or wrong, or work nobody asked for).
    - With a spec or ticket, map each changed file to the criterion it serves, or to direct support of one (its
@@ -63,14 +66,18 @@ Criticality is medium or high.
    changing the status code, types written by hand on the other side.
    - An integration built against a mock: ask for a recorded real response or a contract test, else report it as
      unverified.
+   - A setting written by a replace call (PUT, apply of a whole file) drops every field it does not send: ask for
+     read, merge, write, with a diff before and after. A rerun that can weaken a stronger value is not idempotent.
    - Each new or changed environment variable or flag: read its deployed values where they are kept (infra files
      at the deployed sha through `scripts/deployed.py`, or the platform's settings when the user can read them);
      report a value you could not read as unverified. For a renamed one, check the old name is no longer set.
 5. Keep a candidate only if you can write its failure scenario: starting state or input → action → wrong result.
+   A failing check is not a finding: report the defect it revealed, at its line.
 6. Run security-review when the rule under the level table calls for it.
-7. Report: the level and the axis ratings, the pinned sha, then findings by severity, security-review ones
-   included, numbered from 1, as `file:line` · defect in one sentence · scenario. If you wrote the diff, say so.
-   Then the security-review result.
+7. Report: the level and the axis ratings, the pinned sha, then findings by severity (the scale in
+   `templates/review-report.md`), security-review ones included, numbered from 1, as `file:line` · severity ·
+   defect in one sentence · scenario. If you wrote the diff, say so. Then the security-review result; for a PR,
+   the verdict the template describes.
 8. Before reporting a check of the level as skipped, try another way to run it: another runtime version through a
    version manager, a container, a smaller target; ask first when the way downloads or installs anything. Report
    it as skipped only with what you tried and the error each attempt gave.
@@ -101,6 +108,10 @@ Diff the old sha against the new one. Print one line per earlier finding, in the
 never grouped by theme: number · `fixed`, `open`, or `refuted` · current `file:line` (for `fixed`, the line of the
 fix). The count of lines equals the count of earlier findings. Findings the fix diff introduces come after, numbered
 on from the last.
+
+## Post
+
+For someone else's PR, `/jsmd review post` after the report: follow `templates/review-report.md` § Post.
 
 ## Stop when
 
