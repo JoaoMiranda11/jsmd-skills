@@ -10,6 +10,9 @@ If the user already gave one (`/jsmd review 4`), use it, and still rate Critical
 
 1. Read only the changed file list (for uncommitted work, the one `## 2` step 1 gives), the diff size, and the
    ticket or spec.
+   - A review of a whole repository is a diff from the empty tree (`git hash-object -t tree /dev/null`) to the
+     ref under review, not from the first commit. Leave lockfiles, vendored code, and generated or binary assets
+     out of the size.
 2. Rate each axis low, medium, or high risk, with one line of evidence:
 
    | Axis | Question | High risk looks like |

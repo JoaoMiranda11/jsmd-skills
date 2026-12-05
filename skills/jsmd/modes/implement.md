@@ -46,7 +46,11 @@ Run `review` alone, with no second agent and no install: the run's own check and
      that worktree.
    - `branch: null` (no pattern set): name it like the repo's recent branches, then run
      `scripts/config.py branch --name <name>` for its worktree path; start from the printed `base`.
-   - Without `git` settings, follow the repo's recent branches.
+   - Without `git` settings, or when `base` prints `null`, follow the repo's recent branches and start from the
+     tip of the local default branch, which holds the user's unpushed work; when it differs from the remote's,
+     say so.
+   - Before the first edit in a worktree, check that its HEAD is that base: a worktree the harness made may start
+     from the remote's tip instead.
    - A convention written in the repo wins over the settings; say which one you followed.
 7. For a single ticket:
    - Claim the ticket: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
