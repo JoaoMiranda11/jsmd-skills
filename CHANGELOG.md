@@ -6,6 +6,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+## 0.5.0 (2026-12-05)
+
+Safer changes outside git, reviews that read a PR's threads and post one review, and the `remote` mod. Shared
+rules 4, 7, and 8 get stricter about proof, consent, and secrets, and rule 13 runs changes to live systems from a
+plan file. `review` gains a severity scale, a verdict, and `review post`; `grill` gains `challenge`; a blocker can
+wait on a deploy; the repo runs its tests in CI. Still 35 modes.
+
 ### Added
 
 - `remote` mod: rules for a session opened from outside the machine through Claude Code's Remote Control, such as
@@ -48,9 +55,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `review` ranks findings on a defined scale (`critical`, `high`, `medium`, `low`), says when none is `critical`,
   and ends a PR's report with a verdict (`merge`, `merge with caveats`, `do not merge`), the state of the required
   checks, and the PR template's empty sections. A failing check is not a finding; the defect it revealed is.
-- `review` also reads `.claude/docs/` and, at the base's tip, the target repo's own review skill or guide, whose
-  steps never widen what the user asked, and asks a new boundary question: a setting written by a replace call drops
-  the fields it does not send.
+- `review` also reads, at the base's tip, `.claude/docs/` and the target repo's own review skill or guide, whose
+  steps never widen what the user asked, so a PR cannot edit the criteria it is judged by. It also asks a new
+  boundary question: a setting written by a replace call drops the fields it does not send.
 - Security checklist: G6–G9 (a `cond && a || b` pipeline value falling to another environment's secret, actions
   pinned by sha, least workflow permissions, events from the pipeline's token starting no workflow except a
   dispatch); G5 adds that the automation token cannot approve or merge and K3 (runtime and framework lines past or
