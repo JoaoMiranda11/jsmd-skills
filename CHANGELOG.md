@@ -18,6 +18,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Added
 
+- `brainstorm` mode: opens options before anything is judged. It proposes 3 to 5 independent axes and waits
+  for the user to confirm them, then gives 3 to 5 options per axis, one radical that names the premise it
+  drops, each with pros, cons, and rough hours, and 2 to 3 bundles across the axes. It recommends nothing until
+  the user asks to converge, even with `focus` on, and hands the result to `grill`, which now starts from it:
+  constraints pinned, axes as branches, and a bundle offered as the baseline.
 - `lean` mode: every code change is the smallest one that fully solves the task. It lists what the change must
   reach before choosing a solution, reuses what the repo, the standard library, or an installed dependency already
   has before writing new code, adds no unrequested abstraction or option, and never cuts validation, data-loss

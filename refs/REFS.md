@@ -39,7 +39,7 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | agentskills | Apache-2.0 | `evals/` (routing near-misses) | [note](notes/agentskills.md) |
 | spec-kit | MIT | tickets (coverage) | [note](notes/spec-kit.md) |
 | OpenSpec | MIT | spec (MUST statements) | [note](notes/OpenSpec.md) |
-| compound-engineering-plugin | MIT | review (repo review-criteria files) | [note](notes/compound-engineering-plugin.md) |
+| compound-engineering-plugin | MIT | review (repo review-criteria files), brainstorm (mechanisms counted, thin axes refilled, radical names its premise, context handed on) | [note](notes/compound-engineering-plugin.md), [survey](research/brainstorm-skills.md) |
 | showboat | Apache-2.0 | pr, handoff (replayable evidence) | [note](notes/showboat.md) |
 | aider | Apache-2.0 | guide (module map by references) | [note](notes/aider.md) |
 | madr | MIT OR CC0-1.0 | ADR template (Confirmation field) | no note: one field |
@@ -55,6 +55,9 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | Tmux-Orchestrator | no licence file (idea only) | lead (one-line status shape) | [survey](research/manager-orchestrators.md) |
 | symphony | Apache-2.0 | go-on (state rebuilt from disk; claim before launch; stall time) | [survey](research/go-on-loops.md) |
 | ralph-claude-code | MIT | go-on (breaker; a dirty tree is not progress; no self-declared done) | [survey](research/go-on-loops.md) |
+| adhd (UditAkhourii) | MIT | brainstorm (all ideas before any judgement; a radical option drops a premise) | [survey](research/brainstorm-skills.md) |
+| Claude-Code-Workflow | MIT | brainstorm (a second pass on one axis) | [survey](research/brainstorm-skills.md) |
+| General Morphological Analysis (Ritchey) | paper; licence not read (idea only) | brainstorm (bundles of compatible values across independent axes) | [survey](research/brainstorm-skills.md) |
 | OWASP API Security Top 10 (2023), PCI DSS v4.0 | standards, cited by id only | review (tags in the security-review checklist) | none |
 
 The `guide`, `investigate` and `review` modes also draw on two long onboarding guides for production systems

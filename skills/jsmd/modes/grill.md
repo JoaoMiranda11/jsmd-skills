@@ -13,6 +13,9 @@ decisions as ADRs; in `grill challenge`, a map of how an idea meets the user's r
      and conditions (if X, then Y). A constraint never widens scope. When one conflicts with another constraint
      or with a fact you find, say so at once and ask which wins.
 2. Start a decision tree with the user's topic at the root.
+   - From a `brainstorm` output, in chat or a note: its goal and constraints are pinned, its axes are the first
+     branches, its option ids are the candidates, and each `assumption` of the bundle taken is an open question.
+     Ask first whether one bundle fits as the baseline.
 3. Before asking, check code, docs, and GLOSSARY.md for an existing answer.
    - If found, state the answer and move on.
    - Facts are yours to find; decisions are the user's.

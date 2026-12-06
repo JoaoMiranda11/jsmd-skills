@@ -110,6 +110,7 @@ A copy in a project's `.claude/agents/` runs its hook only in a folder already t
 Name a mode, or describe the task and let the agent pick one:
 
 ```text
+/jsmd brainstorm     open independent axes and options before judging, for grill to close
 /jsmd grill          interview me about this plan until nothing is open
 /jsmd spec           write down what we decided
 /jsmd tickets        split the spec into vertical slices
@@ -145,7 +146,7 @@ Name a mode, or describe the task and let the agent pick one:
 
 | Group | Modes |
 |---|---|
-| Plan | `grill`, `wayfind`, `spec`, `tickets`, `estimate` |
+| Plan | `brainstorm`, `grill`, `wayfind`, `spec`, `tickets`, `estimate` |
 | Build and ship | `implement`, `lean`, `review`, `pr`, `validate`, `triage` |
 | Improve | `retro`, `write`, `metrics`, `drift` |
 | Move and remember | `handoff`, `memory`, `routine` (start and end the day), `lead` (run the day's agent sessions), `go-on` (work through a task list without you), `todo` (personal priorities and item state), `overview` (the board in one table), `backlog` (a repo's task files), `minutes` |

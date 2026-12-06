@@ -7,9 +7,9 @@ description: >-
   think through, work to split, a list of tasks to work through without the user, a message to write, a meeting
   transcript, the day's priorities, a work item started, paused, or waiting to record, a task or idea to file in the
   repo's backlog, or a delivered item to close. Load it yourself with no argument; a mode argument comes only from
-  the user typing /jsmd <mode>. Modes: grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage,
-  teach, explain, focus, lean, comms, write, cite, memory, quiet, guide, investigate, routine, lead, go-on, todo,
-  overview, backlog, brief, minutes, watch, metrics, estimate, help, drift, validate, config.
+  the user typing /jsmd <mode>. Modes: brainstorm, grill, wayfind, spec, tickets, implement, review, pr, retro,
+  handoff, triage, teach, explain, focus, lean, comms, write, cite, memory, quiet, guide, investigate, routine,
+  lead, go-on, todo, overview, backlog, brief, minutes, watch, metrics, estimate, help, drift, validate, config.
 ---
 
 # jsmd
@@ -40,7 +40,8 @@ reply there. If two modes fit, ask in one line which one.
 
 | Mode | Use when | Not when |
 |---|---|---|
-| `grill` | An idea or plan is still vague; `grill challenge <files>` tests an idea against reference files such as principles or goals | It can already be written down precisely: `spec` |
+| `brainstorm` | Open options across independent axes before judging or choosing | Options exist and one must be picked: `grill`. Spans sessions: `wayfind` |
+| `grill` | An idea or plan is still vague; `grill challenge <files>` tests an idea against reference files such as principles or goals | Need options before judging: `brainstorm`. It can already be written down precisely: `spec` |
 | `wayfind` | The effort spans sessions and the route is unknown | It fits one session: `grill` |
 | `spec` | Decisions are made and the build spans sessions | Still deciding: `grill`. Fits one session: `implement` |
 | `tickets` | A spec or agreed plan must become independent slices | The work fits one session |
@@ -56,7 +57,7 @@ reply there. If two modes fit, ask in one line which one.
 | `lean` | Every code change should be the smallest one that fully solves the task (`always` keeps it on in every session) | Judging a diff already written: `review` |
 | `comms` | A message for product, dev, QA, a client, or a lead, in the user's voice; or `learn` that voice | A PR body: `pr` |
 | `write` | Creating or editing a skill, AGENTS.md, CLAUDE.md, spec, ticket, or prompt | Finding out what a codebase contains |
-| `cite` | An answer must rest on sources the user can check | Opinion or brainstorming |
+| `cite` | An answer must rest on sources the user can check | Opinion, or opening options: `brainstorm` |
 | `memory` | A fact must outlive the session, or stored notes must be read or pruned | Work in progress: `handoff` or a ticket |
 | `quiet` | A command's output is long and mostly noise | You need the raw output to edit lines |
 | `guide` | Someone must learn a codebase from zero | A single question about it: `cite` |
@@ -170,7 +171,7 @@ another path instead. A name in a mode file, such as
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
-  todo, day, week, lead ledger, backlog, brief, security-review checklist, review report) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
+  brainstorm, todo, day, week, lead ledger, backlog, brief, security-review checklist, review report) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
 - `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
 - `scripts/todo.py`: records todo events, moves an item or sets its next step in `todo.md` under a lock (a done
   item to the day file), and prints states, working days, nudge steps, limits, and the overview rows, with which

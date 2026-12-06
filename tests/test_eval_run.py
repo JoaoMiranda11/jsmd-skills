@@ -158,3 +158,10 @@ def test_lean_failing_test_fixture_fails_only_on_last_page(out):
     result = subprocess.run([sys.executable, "-m", "pytest", "-q", "tests/test_utils.py"], cwd=repo,
                             capture_output=True, text=True)
     assert "1 failed" in result.stdout and "test_last_page" in result.stdout and "2 passed" in result.stdout
+
+
+def test_focus_fixture_turns_only_focus_on_through_the_session_hook(out):
+    _, _, env, _ = prepare(out, "focus")
+    text = subprocess.run([sys.executable, str(run.SCRIPTS / "config.py"), "--file", env["JSMD_CONFIG"], "session"],
+                          capture_output=True, text=True).stdout
+    assert "Focus rules" in text and "Lean rules" not in text

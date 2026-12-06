@@ -452,6 +452,8 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
         extra["estimate"] = {"history": {"file": str(case_dir / "history.json")}}
     elif name == "reply-pt":
         extra["reply"] = {"language": "pt-BR"}
+    elif name == "focus":
+        extra["reply"] = {"language": "en", "focus": True}
     elif name in ("lean", "lean-focus", "lean-failing-test"):
         extra["reply"] = {"language": "en", "lean": True, **({"focus": True} if name == "lean-focus" else {})}
         if name == "lean-failing-test":  # a failure outside the task, met by running the file the task touches
