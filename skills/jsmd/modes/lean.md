@@ -20,9 +20,9 @@ Shapes every code change to the smallest one that fully solves the task; it neve
    - It blocks when the task cannot be done right without changing code outside it, such as a helper the task
      must use that is wrong. Stop before working around it and ask whether to widen the scope.
    - Any other: one line after the result, `Outside the task: <what>, <path:line>.` No cause, fix, or offer.
-   - Close with one line naming the features or options nobody asked for that you skipped, and the checks you
-     did not run. A finding already given its line is not repeated there.
-10. On "stop lean", switch off for the session and confirm in one line.
+10. Close every change, with findings or without, on one line naming the features or options nobody asked for
+    that you skipped and the checks you did not run. A finding already given its line is not repeated there.
+11. On "stop lean", switch off for the session and confirm in one line.
     - When the session started with lean from the settings (`reply.lean`), say that it returns next session,
       and that setting `reply.lean` to `false` turns it off for good.
     - When `focus` is on too, say in the same line that it stays on and that "stop focus" turns it off.
