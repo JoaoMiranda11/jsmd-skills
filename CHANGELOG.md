@@ -6,6 +6,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Changed
+
+- `focus` and `lean`: switching one off ("normal mode", "stop focus", "stop lean") says in the same line when the
+  other stays on and how to turn it off, so "normal mode" no longer leaves `lean` on without a word.
+- `lean`: a limit or boundary (a cap, a clamp) counts as logic that leaves one small test, and the tests the
+  change touches run before the report.
+
 ### Added
 
 - `lean` mode: every code change is the smallest one that fully solves the task. It lists what the change must

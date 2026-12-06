@@ -30,6 +30,7 @@ Produce a reply style that holds across the session: action first, context after
 12. On "stop focus" or "normal mode", switch off for the rest of the session and confirm in one line.
     - When the session started with focus from the settings (`reply.focus`), say that it returns next session,
       and that setting `reply.focus` to `false` turns it off for good.
+    - When `lean` is on too, say in the same line that it stays on and that "stop lean" turns it off.
 
 ## Turning it on for every session
 - `/jsmd focus always`: set `reply.focus` to `true` in the settings file (`scripts/config.py path`), run

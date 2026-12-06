@@ -452,6 +452,8 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
         extra["estimate"] = {"history": {"file": str(case_dir / "history.json")}}
     elif name == "reply-pt":
         extra["reply"] = {"language": "pt-BR"}
+    elif name in ("lean", "lean-focus"):
+        extra["reply"] = {"language": "en", "lean": True, **({"focus": True} if name == "lean-focus" else {})}
     elif name == "rereview":
         policy = repo / "app/retry/policy.py"
         checkout = repo / "app/checkout.py"

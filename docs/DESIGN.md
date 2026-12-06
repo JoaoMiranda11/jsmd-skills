@@ -35,8 +35,9 @@ leave the file invalid, so a typo in a hand-edited key cannot switch every setti
 
 `reply` is the one section that must act before any mode runs, and a skill's body loads only when invoked. So a
 session-start hook runs `config.py session`, which prints the reply settings and, for each of `focus` and `lean`
-that is on, the Steps and Pitfalls of its mode file: about 500 tokens each per session, read from the mode file so
-the rules have one source. `lean` rides on the same hook because most code is written outside `implement`, where a
+that is on, the Steps and Pitfalls of its mode file (measured: about 2,500 characters for `focus` and 2,000 for
+`lean`, roughly 630 and 500 tokens at four characters a token) per session, read from the mode file so the
+rules have one source. `lean` rides on the same hook because most code is written outside `implement`, where a
 rule loaded only with that mode would never apply.
 The hook prints nothing without settings and never fails a session.
 
