@@ -18,6 +18,10 @@
           "description": "Apply modes/focus.md to every reply from the first turn. 'stop focus' still turns it off for one session.",
           "type": "boolean"
         },
+        "lean": {
+          "description": "Apply modes/lean.md to every code change from the first turn: the smallest change that fully solves the task. 'stop lean' still turns it off for one session.",
+          "type": "boolean"
+        },
         "language": {
           "description": "Language for replies, as a BCP 47 tag such as pt-BR or en.",
           "type": "string",
@@ -54,7 +58,7 @@
         "start": {
           "description": "Built-in modes a plain request may start without `/jsmd <mode>`: the agent says the mode and arguments it took in one line, then runs it; the mode's own confirmations still hold. A mode not listed is suggested in one line, as without this setting. `review`, `investigate`, `cite`, `pr`, and `brief` always start and are not listed. Mod and extension modes cannot be listed: they are only suggested.",
           "type": "array",
-          "items": {"enum": ["backlog", "comms", "config", "drift", "estimate", "explain", "focus", "go-on", "grill", "guide", "handoff", "help", "implement", "lead", "memory", "metrics", "minutes", "overview", "quiet", "retro", "routine", "spec", "teach", "tickets", "todo", "triage", "validate", "watch", "wayfind", "write"]}
+          "items": {"enum": ["backlog", "comms", "config", "drift", "estimate", "explain", "focus", "go-on", "grill", "guide", "handoff", "help", "implement", "lead", "lean", "memory", "metrics", "minutes", "overview", "quiet", "retro", "routine", "spec", "teach", "tickets", "todo", "triage", "validate", "watch", "wayfind", "write"]}
         },
         "rules": {
           "description": "Situations the options above do not cover, in the user's words.",

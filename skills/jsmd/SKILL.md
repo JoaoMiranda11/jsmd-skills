@@ -8,8 +8,8 @@ description: >-
   transcript, the day's priorities, a work item started, paused, or waiting to record, a task or idea to file in the
   repo's backlog, or a delivered item to close. Load it yourself with no argument; a mode argument comes only from
   the user typing /jsmd <mode>. Modes: grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage,
-  teach, explain, focus, comms, write, cite, memory, quiet, guide, investigate, routine, lead, go-on, todo, overview,
-  backlog, brief, minutes, watch, metrics, estimate, help, drift, validate, config.
+  teach, explain, focus, lean, comms, write, cite, memory, quiet, guide, investigate, routine, lead, go-on, todo,
+  overview, backlog, brief, minutes, watch, metrics, estimate, help, drift, validate, config.
 ---
 
 # jsmd
@@ -53,6 +53,7 @@ reply there. If two modes fit, ask in one line which one.
 | `teach` | Learning a topic across many sessions is the project | A one-off question |
 | `explain` | The user is lost in a message you wrote | Preventing jargon up front: `grill` |
 | `focus` | The user wants every reply shaped for action (`always` keeps it on in every session) | A one-off short answer |
+| `lean` | Every code change should be the smallest one that fully solves the task (`always` keeps it on in every session) | Judging a diff already written: `review` |
 | `comms` | A message for product, dev, QA, a client, or a lead, in the user's voice; or `learn` that voice | A PR body: `pr` |
 | `write` | Creating or editing a skill, AGENTS.md, CLAUDE.md, spec, ticket, or prompt | Finding out what a codebase contains |
 | `cite` | An answer must rest on sources the user can check | Opinion or brainstorming |

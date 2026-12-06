@@ -67,7 +67,6 @@ import unicodedata
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = SKILL_DIR / "config.schema.json"
-FOCUS_PATH = SKILL_DIR / "modes" / "focus.md"
 MODS_DIR = SKILL_DIR / "mods"
 MODE_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 REPLACEABLE = ("spec.md", "ticket.md", "adr.md", "handoff.md", "pr.md", "guide.md", "week.md",  # document skeletons
@@ -216,9 +215,9 @@ def mod_settings_errors(data: dict) -> list[str]:
     return errors
 
 
-def focus_rules() -> str:
-    """Return the Steps and Pitfalls sections of modes/focus.md, the single source of the rules."""
-    text = FOCUS_PATH.read_text(encoding="utf-8")
+def session_rules(mode: str) -> str:
+    """Return the Steps and Pitfalls sections of modes/<mode>.md, the single source of an always-on mode's rules."""
+    text = (SKILL_DIR / "modes" / f"{mode}.md").read_text(encoding="utf-8")
     sections = re.split(r"(?m)^(?=## )", text)
     kept = [s.strip() for s in sections if s.startswith(("## Steps", "## Pitfalls"))]
     text = "\n\n".join(kept)
@@ -521,7 +520,16 @@ def session_text(data: dict, path: Path, cwd: Path | None = None) -> str:
             "",
             "Focus rules (skills/jsmd/modes/focus.md):",
             "",
-            focus_rules(),
+            session_rules("focus"),
+        ]
+    if reply.get("lean"):
+        lines += [
+            "- Lean is on for every code change. 'stop lean' turns it off for this session only;",
+            "  `reply.lean: false` in the settings turns it off for good.",
+            "",
+            "Lean rules (skills/jsmd/modes/lean.md):",
+            "",
+            session_rules("lean"),
         ]
     lines += session_mod_rules(data, cwd or Path.cwd())
     return "\n".join(lines) if len(lines) > 1 else ""

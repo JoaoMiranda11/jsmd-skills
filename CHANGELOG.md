@@ -6,6 +6,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Added
+
+- `lean` mode: every code change is the smallest one that fully solves the task. It lists what the change must
+  reach before choosing a solution, reuses what the repo, the standard library, or an installed dependency already
+  has before writing new code, adds no unrequested abstraction or option, and never cuts validation, data-loss
+  handling, security, accessibility, or anything asked. It does not lower the rigor `implement` sets. With
+  `reply.lean: true` (`/jsmd lean always`), the session-start hook loads its rules in every session, as for
+  `focus`; "stop lean" turns it off for one session.
+
 ## 0.5.0 (2026-12-05)
 
 Safer changes outside git, reviews that read a PR's threads and post one review, and the `remote` mod. Shared
