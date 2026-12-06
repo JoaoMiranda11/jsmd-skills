@@ -21,6 +21,7 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | mem0 | Apache-2.0 | memory | [note](notes/mem0.md) |
 | cognee | Apache-2.0 | memory | [note](notes/cognee.md) |
 | i-have-adhd | MIT | focus | [note](notes/i-have-adhd.md) |
+| ponytail | MIT | lean | [note](notes/ponytail.md) |
 | beads | MIT | tickets, implement, handoff, memory, routine (finish in-progress first) | [note](notes/beads.md) |
 | ralph | MIT | tickets, implement, shared rule 4 | [note](notes/ralph.md) |
 | logseq | AGPL-3.0 (idea only) | memory | [note](notes/logseq.md) |
