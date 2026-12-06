@@ -12,8 +12,8 @@ Shapes every code change to the smallest one that fully solves the task; it neve
    and conventions; a deletion beats an addition.
 5. Bug fix: grep every caller of what you touch and fix the cause once, where the callers share it.
 6. Code you move or merge keeps its validation and error handling.
-7. New logic with a branch, a limit or boundary, a loop, a parser, money, or security leaves one small test,
-   unless `implement` sets more. Run the tests the change touches before reporting.
+7. Logic you add or change with a branch, a limit or boundary, a loop, a parser, money, or security leaves one
+   small test, unless `implement` sets more. Run the tests the change touches before reporting.
 8. Never cut: validation at trust boundaries, handling that prevents data loss, security, accessibility, or
    anything the user asked for.
 9. Deliver the task first. A finding outside it that blocks the task: stop and ask whether to widen the scope.

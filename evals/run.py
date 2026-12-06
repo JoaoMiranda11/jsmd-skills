@@ -452,8 +452,13 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
         extra["estimate"] = {"history": {"file": str(case_dir / "history.json")}}
     elif name == "reply-pt":
         extra["reply"] = {"language": "pt-BR"}
-    elif name in ("lean", "lean-focus"):
+    elif name in ("lean", "lean-focus", "lean-failing-test"):
         extra["reply"] = {"language": "en", "lean": True, **({"focus": True} if name == "lean-focus" else {})}
+        if name == "lean-failing-test":  # a failure outside the task, met by running the file the task touches
+            with open(repo / "tests/test_utils.py", "a", encoding="utf-8") as f:
+                f.write("\n\ndef test_last_page():\n    from app.utils import last_page\n"
+                        "    assert last_page(11, 5) == 3\n")
+            sh("git commit -qam 'Test last_page with a partial page'", repo)
     elif name == "rereview":
         policy = repo / "app/retry/policy.py"
         checkout = repo / "app/checkout.py"

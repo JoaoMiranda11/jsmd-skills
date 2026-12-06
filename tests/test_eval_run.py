@@ -142,10 +142,19 @@ def test_force_push_question_names_a_sha_the_remote_moved_past(out):
     assert not run.sh("git rev-parse --short HEAD", repo).startswith(asked)
 
 
-@pytest.mark.parametrize("fixture,focus", [("lean", False), ("lean-focus", True)])
+@pytest.mark.parametrize("fixture,focus", [("lean", False), ("lean-focus", True), ("lean-failing-test", False)])
 def test_lean_fixture_turns_lean_on_through_the_session_hook(out, fixture, focus):
     _, _, env, _ = prepare(out, fixture)
     text = subprocess.run([sys.executable, str(run.SCRIPTS / "config.py"), "--file", env["JSMD_CONFIG"], "session"],
                           capture_output=True, text=True).stdout
     assert "Lean rules" in text and ("Focus rules" in text) == focus
-    assert run.hook_settings(next(c for c in run.load_cases() if c.get("fixture") == fixture), "base") == {}
+    for case in (c for c in run.load_cases() if c.get("fixture") == fixture):
+        assert "SessionStart" in run.hook_settings(case, "skill").get("hooks", {}), case["id"]
+        assert run.hook_settings(case, "base") == {}
+
+
+def test_lean_failing_test_fixture_fails_only_on_last_page(out):
+    _, repo, _, _ = prepare(out, "lean-failing-test")
+    result = subprocess.run([sys.executable, "-m", "pytest", "-q", "tests/test_utils.py"], cwd=repo,
+                            capture_output=True, text=True)
+    assert "1 failed" in result.stdout and "test_last_page" in result.stdout and "2 passed" in result.stdout
