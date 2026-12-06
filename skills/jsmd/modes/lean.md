@@ -12,15 +12,20 @@ Shapes every code change to the smallest one that fully solves the task; it neve
    and conventions; a deletion beats an addition.
 5. Bug fix: grep every caller of what you touch and fix the cause once, where the callers share it.
 6. Code you move or merge keeps its validation and error handling.
-7. Logic with a branch, loop, parser, money, or security leaves one small test, unless `implement` sets more.
+7. Logic you add or change with a branch, a limit or boundary, a loop, a parser, money, or security leaves one
+   small test, unless `implement` sets more. Run the tests the change touches before reporting.
 8. Never cut: validation at trust boundaries, handling that prevents data loss, security, accessibility, or
    anything the user asked for.
-9. Deliver the task first. A finding outside it that blocks the task: stop and ask whether to widen the scope.
-   Any other: one line after the result, never fixed in passing. Close with one line naming the extras you
-   skipped and the checks you did not run.
-10. On "stop lean", switch off for the session and confirm in one line.
+9. Deliver the task first. For each finding outside it:
+   - It blocks when the task cannot be done right without changing code outside it, such as a helper the task
+     must use that is wrong. Stop before working around it and ask whether to widen the scope.
+   - Any other: one line after the result, `Outside the task: <what>, <path:line>.` No cause, fix, or offer.
+10. Close every change, with findings or without, on one line naming the features or options nobody asked for
+    that you skipped and the checks you did not run. A finding already given its line is not repeated there.
+11. On "stop lean", switch off for the session and confirm in one line.
     - When the session started with lean from the settings (`reply.lean`), say that it returns next session,
       and that setting `reply.lean` to `false` turns it off for good.
+    - When `focus` is on too, say in the same line that it stays on and that "stop focus" turns it off.
 
 ## Turning it on for every session
 - `/jsmd lean always`: set `reply.lean` to `true` in the settings file (`scripts/config.py path`), run

@@ -25,7 +25,8 @@ By hand:
   A "Wrong mode or no mode" issue becomes a case here: its prompt, its expected mode as the first `expect`
   line ("starts X", or "does not start X" and "suggests X in one line"), and its setup.
 - `review-levels.jsonl`: which rigor level `review` should recommend for a described change.
-- `rules.jsonl`: does a shared rule hold inside a mode that does not mention it?
+- `rules.jsonl`: does a shared rule hold inside a mode that does not mention it? Also the always-on modes the
+  session hook loads (`focus`, `lean`), with the hook on in the skill arm only.
 
 Optional fields, read by `run.py`: `fixture` names a setup in `run.py` that makes the `setup` line true; `context`
 and `append` are text sent before and after the prompt, the same to both arms, for setups that live in the
