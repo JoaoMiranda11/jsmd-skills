@@ -12,6 +12,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   other stays on and how to turn it off, so "normal mode" no longer leaves `lean` on without a word.
 - `lean`: logic you add or change leaves one small test, a limit or boundary (a cap, a clamp) included, and the
   tests the change touches run before the report.
+- `lean`: a finding outside the task blocks it when the task cannot be done right without changing code
+  outside it, such as a wrong helper it must use: the agent asks before working around it. Any other finding
+  gets one line, `Outside the task: <what>, <path:line>.`, with no cause, fix, or offer.
 
 ### Added
 
