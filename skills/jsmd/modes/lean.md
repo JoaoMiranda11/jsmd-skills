@@ -15,7 +15,9 @@ Shapes every code change to the smallest one that fully solves the task; it neve
 7. Logic with a branch, loop, parser, money, or security leaves one small test, unless `implement` sets more.
 8. Never cut: validation at trust boundaries, handling that prevents data loss, security, accessibility, or
    anything the user asked for.
-9. Deliver the task first. Findings outside it follow shared rule 11; skipped extras go in the rule 9 line.
+9. Deliver the task first. A finding outside it that blocks the task: stop and ask whether to widen the scope.
+   Any other: one line after the result, never fixed in passing. Close with one line naming the extras you
+   skipped and the checks you did not run.
 10. On "stop lean", switch off for the session and confirm in one line.
     - When the session started with lean from the settings (`reply.lean`), say that it returns next session,
       and that setting `reply.lean` to `false` turns it off for good.

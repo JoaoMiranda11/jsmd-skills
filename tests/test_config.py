@@ -112,6 +112,8 @@ def test_session_hook_carries_lean_rules_apart_from_focus(run_script, tmp_path):
     assert "Lean rules (skills/jsmd/modes/lean.md):" in text and "'stop lean'" in text
     assert "Never cut" in text and "## Pitfalls" in text
     assert "Focus rules" not in text and "## Turning it on" not in text and "Next:" not in text
+    # The hook runs without the router, so the injected rules must not lean on its shared rules.
+    assert "shared rule" not in text.lower() and "rule 9" not in text and "rule 11" not in text
     both = write(tmp_path, {"version": 1, "reply": {"lean": True, "focus": True}})
     text = run_script("config.py", "--file", both, "session").stdout
     assert text.count("## Steps") == 2 and text.index("Focus rules") < text.index("Lean rules")
