@@ -29,8 +29,8 @@ the proof of each, and only questions and confirmations reach the user. Run as `
    - Class as `modes/implement.md` step 1 rates it; model and effort from `dispatch.<class>`, else your pick. The
      worker brief is the `brief` step 3 there asks of `standard`; a `critical` item joins once step 3 is met.
    - An item that needs another's result, or edits the same files, gets an `after` on it.
-3. Sweep for open decisions before asking anything: one read-only subagent reads every item's pointers and
-   returns only lines `Q <id> | <question> | <options> | <recommendation>` (rule 12).
+3. Always sweep for open decisions with one read-only subagent (`Agent`), even for a short list you read yourself:
+   it reads every item's pointers and returns only lines `Q <id> | <question> | <options> | <recommendation>`.
 4. Show in one message: the table, every column of step 2 on every row, even when rows share a model; the
    questions, each with your recommendation; `allow`; the limits; the final check. Wait. One confirmation covers it.
    - `allow`: `commit` always; `push` and `pr` if the user ticks them, done by you once the run finishes. Merge

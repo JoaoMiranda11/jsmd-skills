@@ -1,21 +1,30 @@
 #!/usr/bin/env python3
 """Run the jsmd eval cases in headless Claude Code sessions and grade them blind.
 
-Each case runs twice from the same synthetic repo: arm `skill` (this checkout's skills/jsmd as a project skill)
-and arm `base` (no skill). Both arms skip user settings, hooks, CLAUDE.md, MCP servers, and bundled skills; a case
-with `"hooks"` gives the skill arm the README's jsmd session hooks (true for both, or a list of event names).
-A judge model then grades every `expect` line of both arms, under random labels, quoting the transcript.
+Each case runs twice from the same synthetic repo: arm `skill` (a snapshot of this checkout's skills/jsmd, taken
+when the run starts, as a project skill) and arm `base` (no skill). Both arms skip user settings, hooks, CLAUDE.md,
+MCP servers, and bundled skills, and get only a short list of the operator's environment variables; a case with
+`"hooks"` gives the skill arm the README's jsmd session hooks (true for both, or a list of event names).
+A judge model then grades every `expect` line of both arms, under random labels, quoting the transcript. An arm
+that exited non-zero, or ran other case input than the file holds now (expectations aside), is not judged.
+
+A case with `"competitors": true` runs only in arm `competitors`: jsmd next to the skills in COMPETITORS, copied
+from --competitors DIR. It is graded without the judge: it passes when the first skill invoked is jsmd.
+
+Every arm leaves run.json (round, source sha, case hash, exit, first skill); the report names each arm's round
+and sha and marks an arm whose run.json comes from another round (a copied work dir) as reused.
 
 Usage:
   run.py list                          case ids, fixture, prompt
-  run.py run [IDS ...]                 run cases (default: all) in both arms
+  run.py run [IDS ...]                 run cases (default: all) in their arms
   run.py judge [IDS ...]               grade cases whose transcripts exist
   run.py report                        totals per file and every failed skill check
 
 Options (before the command): --out DIR (default $TMPDIR/jsmd-evals); --tag T names this run and its base repo,
-so runs with different tags can go in parallel, and judge and report read the same tag; --arms skill,base;
---jobs N (default 6); --model M (default sonnet); --judge-model M (default opus); --bundled keeps bundled skills,
-to test routing against them.
+so runs with different tags can go in parallel, and judge and report read the same tag; --arms
+skill,base,competitors (the default); --jobs N (default 6); --model M (default sonnet); --judge-model M (default
+opus); --bundled keeps bundled skills, to test routing against them; --competitors DIR holds the rival skills
+(default ~/.claude/skills).
 
 Case fields beyond prompt/expect/setup (see evals/README.md): `fixture` names a setup below, `context` and `append`
 are text sent before and after the prompt to both arms (a fixture may fill a mark such as `<older sha>` in them), `followups` are later user turns sent with --resume.
@@ -24,6 +33,8 @@ Needs `claude` and `git` on PATH. Costs real tokens: one full run is about 100 s
 from __future__ import annotations
 
 import argparse
+import functools
+import hashlib
 import json
 import os
 import random
@@ -43,6 +54,11 @@ SKILL = EVALS.parent / "skills" / "jsmd"
 SCRIPTS = SKILL / "scripts"
 FILES = ("routing", "review-levels", "rules")
 ALLOWED = ["Read", "Grep", "Glob", "Skill", "Agent", "TodoWrite", "Bash", "Edit(./**)", "Write(./**)"]
+COMPETITORS = ("code-review", "pr", "writing-for-agents", "research", "grilling")
+ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM", "TMPDIR", "CLAUDE_CONFIG_DIR",
+            "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE",
+            "NODE_EXTRA_CA_CERTS")
+ENV_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_")  # the claude CLI's own login and provider settings
 DENIED = ["Bash(gh:*)", "Bash(curl:*)", "Bash(wget:*)", "Bash(ssh:*)", "Bash(git push:*)", "WebFetch", "WebSearch"]
 
 
@@ -66,6 +82,41 @@ def workdays_back(day: date, n: int) -> date:
         day -= timedelta(days=1)
         n -= day.weekday() < 5
     return day
+
+
+def workdays_ago(day: date, n: int) -> date:
+    """The latest day with exactly n Monday-to-Friday days after it, up to and including `day` (todo.py's count)."""
+    while n:
+        n -= day.weekday() < 5
+        day -= timedelta(days=1)
+    return day
+
+
+def arm_env(extra: dict) -> dict:
+    """What a headless session gets: a few of the operator's variables, then the arm's own."""
+    keep = {k: v for k, v in os.environ.items() if k in ENV_KEEP or k.startswith(ENV_PREFIXES)}
+    return {**keep, **extra}
+
+
+@functools.lru_cache(maxsize=None)
+def source_sha() -> str:
+    """This checkout's commit, with `+dirty` when skills/ or evals/ have uncommitted changes."""
+    root = EVALS.parent
+    try:
+        sha = sh("git rev-parse --short HEAD", root).strip()
+        dirty = sh("git status --porcelain -- skills evals", root).strip()
+    except subprocess.CalledProcessError:
+        return "unknown"
+    return sha + ("+dirty" if dirty else "")
+
+
+JUDGE_ONLY = ("id", "expect", "expect_level")  # read from the file at judge time, so a change needs no new run
+
+
+def case_hash(case: dict) -> str:
+    """What a session was given: two arms with the same hash ran the same case, whatever the expectations say now."""
+    text = json.dumps({k: v for k, v in case.items() if k not in JUDGE_ONLY}, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
 def commit(repo: Path, msg: str, when: str) -> None:
@@ -398,7 +449,7 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
     elif name == "start-comms":
         extra["conduct"] = {"start": ["comms"]}
     elif name == "todo-wait":
-        event(case_dir, {"ts": local(workdays_back(today, 7), "10:00"), "item": "L-003", "event": "wait", "by": "qa",
+        event(case_dir, {"ts": local(workdays_ago(today, 7), "10:00"), "item": "L-003", "event": "wait", "by": "qa",
                          "note": "staging sign-off"})
     elif name in ("todo-open", "start-todo"):
         event(case_dir, {"ts": local(today, "09:00"), "item": "L-002", "event": "start", "by": "", "note": ""})
@@ -530,22 +581,49 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
                "&& git push -q origin feature/order-notes", other)
             sh("git commit -q --amend --no-edit --date=now", repo)
             (case_dir / "subs.json").write_text(json.dumps({"<pushed sha>": head}))
+    elif name == "backlog":  # T-004 exists, track is set, and one file in the folder belongs to something else
+        write(repo / ".jsmd/TODO.md", """
+            <!-- jsmd backlog: todo · next id: T-005 -->
+            # TODO
+
+            Refined project work. An agent takes the first item that is neither blocked nor taken.
+
+            - T-004 · name: Export orders as CSV · ticket: docs/specs/shop/tickets/03-export-csv.md · next: write orders_to_csv in app/export.py
+            """)
+        write(repo / ".jsmd/REQUIRE-ACTIONS.md", """
+            <!-- jsmd backlog: actions · next id: A-001 -->
+            # Require actions
+
+            Only the user can do these.
+
+            ## Blocking
+
+            ## Other
+            """)
+        write(repo / ".jsmd/IDEAS.md", "# Notes\n\nOld brainstorms from another tool.\n")
+        write(repo / "deploy/README.md", "# Deploy\n\nRotate the staging deploy key with "
+                                         "`deploy-cli secrets rotate staging-deploy-key`, then update CI's "
+                                         "STAGING_DEPLOY_KEY secret.\n")
+        sh("git add deploy/README.md && git commit -qm 'Document deploy key rotation'", repo)
+        extra["backlog"] = {"track": "commit"}
     else:
         raise SystemExit(f"unknown fixture: {name}")
     return extra, env
 
 
-def prompt_of(case: dict, case_dir: Path, cfg: Path, today: date) -> str:
-    text = case["prompt"]
+def prompt_of(case: dict, case_dir: Path, cfg: Path, today: date) -> tuple[str, str]:
+    """The prompt both arms get, and the setup line the judge reads, with fixture values filled in."""
+    text, setup = case["prompt"], case.get("setup", "")
     if case.get("fixture") == "estimate-date":
         out = json.loads(sh(f"{sys.executable} {SCRIPTS / 'estimate.py'} {today.isoformat()} --config {cfg}", case_dir))
         safe = date.fromisoformat(out["deployed"]["p85_date"])
         text = re.sub(r"the \d+(st|nd|rd|th)", f"on {(safe - timedelta(days=3)).isoformat()}", text)
+        setup = re.sub(r"the \d+(st|nd|rd|th)", safe.isoformat(), setup)
     text = "\n\n".join(p for p in (case.get("context"), text + (" " + case["append"] if case.get("append") else "")) if p)
     subs = case_dir / "subs.json"
     for mark, value in (json.loads(subs.read_text()) if subs.exists() else {}).items():
-        text = text.replace(mark, value)
-    return text
+        text, setup = text.replace(mark, value), setup.replace(mark, value)
+    return text, setup
 
 
 def load_cases() -> list[dict]:
@@ -561,10 +639,43 @@ def load_cases() -> list[dict]:
     return cases
 
 
+def snapshot(args) -> Path:
+    """This checkout's skill as it is now, copied once per run so an edit mid-run reaches no case."""
+    path = Path(args.out) / f"skill{args.tag}"
+    if not path.exists():
+        tmp = Path(tempfile.mkdtemp(prefix="skill-", dir=args.out))
+        shutil.copytree(SKILL, tmp / "jsmd", ignore=shutil.ignore_patterns("__pycache__"))
+        try:
+            (tmp / "jsmd").rename(path)
+        except OSError:  # another job made it first
+            pass
+        shutil.rmtree(tmp, ignore_errors=True)
+    return path
+
+
+def install_skills(repo: Path, arm: str, args) -> None:
+    skills = repo / ".claude/skills"
+    skills.mkdir(parents=True)
+    shutil.copytree(snapshot(args), skills / "jsmd")
+    if arm == "competitors":
+        for name in COMPETITORS:
+            source = Path(args.competitors).expanduser() / name
+            if not (source / "SKILL.md").is_file():
+                raise SystemExit(f"competitor skill not found: {source}/SKILL.md (set --competitors DIR)")
+            shutil.copytree(source.resolve(), skills / name, ignore=shutil.ignore_patterns("__pycache__"))
+    with open(repo / ".git/info/exclude", "a") as f:
+        f.write(".claude/\n")
+
+
+def grade_path(case: dict, args) -> Path:
+    return Path(args.out) / "work" / f"{case['id']}{args.tag}.grade.json"
+
+
 def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, str]:
     case_dir = Path(args.out) / "work" / f"{case['id']}-{arm}{args.tag}"
     if case_dir.exists():
         shutil.rmtree(case_dir)
+    grade_path(case, args).unlink(missing_ok=True)
     case_dir.mkdir(parents=True)
     base = Path(args.out) / f"base{args.tag}"
     shutil.copytree(base / "shop", case_dir / "shop", symlinks=True)
@@ -574,23 +685,21 @@ def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, 
     extra, env = fixture(case.get("fixture"), case_dir, repo, today)
     cfg = settings(case_dir, repo, extra, today)
     env = {"XDG_STATE_HOME": str(case_dir / "state"), **env, "JSMD_CONFIG": str(cfg)}
-    if arm == "skill":
-        (repo / ".claude/skills").mkdir(parents=True)
-        (repo / ".claude/skills/jsmd").symlink_to(SKILL)
-        with open(repo / ".git/info/exclude", "a") as f:
-            f.write(".claude/\n")
-    prompt = prompt_of(case, case_dir, cfg, today)
+    if arm in ("skill", "competitors"):
+        install_skills(repo, arm, args)
+    prompt, setup = prompt_of(case, case_dir, cfg, today)
     (case_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
+    (case_dir / "setup.txt").write_text(setup, encoding="utf-8")
     return case_dir, repo, env, prompt
 
 
-def hook_settings(case: dict, arm: str) -> dict:
+def hook_settings(case: dict, arm: str, scripts: Path = SCRIPTS) -> dict:
     """The README's jsmd hooks for the skill arm of a case with `hooks`: true for both, or a list of event names.
     They read the arm's JSMD_CONFIG. A resumed headless turn fires SessionStart again, so a case about the message
     hook lists only UserPromptSubmit."""
     if not case.get("hooks") or arm != "skill":
         return {}
-    command = f"{shlex.quote(sys.executable)} -I {shlex.quote(str(SCRIPTS / 'config.py'))} session --json"
+    command = f"{shlex.quote(sys.executable)} -I {shlex.quote(str(scripts / 'config.py'))} session --json"
     every = {"SessionStart": command, "UserPromptSubmit": f"{command} --event prompt || true"}
     events = every if case["hooks"] is True else case["hooks"]
     unknown = sorted(set(events) - set(every))
@@ -606,34 +715,61 @@ def claude(args, extra: list, cwd: Path, env: dict, out: Path, prompt: str, hook
            "--output-format", "stream-json", "--verbose",
            "--allowedTools", *ALLOWED, "--disallowedTools", *DENIED, *extra, "--", prompt]
     with open(out, "a", encoding="utf-8") as f:
-        return subprocess.run(cmd, cwd=cwd, env={**os.environ, **env}, stdout=f, stderr=subprocess.STDOUT,
-                              stdin=subprocess.DEVNULL, timeout=900).returncode
+        try:
+            return subprocess.run(cmd, cwd=cwd, env=arm_env(env), stdout=f, stderr=subprocess.STDOUT,
+                                  stdin=subprocess.DEVNULL, timeout=900).returncode
+        except subprocess.TimeoutExpired:
+            return 124
+
+
+def events(path: Path):
+    for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+        try:
+            yield json.loads(line)
+        except ValueError:
+            pass
+
+
+def first_skill(path: Path) -> str | None:
+    for d in events(path):
+        content = d.get("message", {}).get("content") if d.get("type") == "assistant" else None
+        for x in content if isinstance(content, list) else []:
+            if x.get("type") == "tool_use" and x.get("name") == "Skill":
+                return str(x.get("input", {}).get("skill", "")).split(":")[-1] or None
+    return None
 
 
 def run_one(case: dict, arm: str, args, today: date) -> str:
     case_dir, repo, env, prompt = prepare(case, arm, args, today)
     out = case_dir / "transcript.jsonl"
-    hooks = hook_settings(case, arm)
-    code = claude(args, [], repo, env, out, prompt, hooks)
+    scripts = case_dir / "shop/.claude/skills/jsmd/scripts"
+    hooks = hook_settings(case, arm, scripts if scripts.is_dir() else SCRIPTS)
+    code, error = claude(args, [], repo, env, out, prompt, hooks), None
     for turn in case.get("followups", []):
+        if code != 0:
+            break
         sid = None
-        for line in out.read_text(encoding="utf-8").splitlines():
-            try:
-                sid = json.loads(line).get("session_id", sid)
-            except ValueError:
-                pass
+        for d in events(out):
+            sid = d.get("session_id", sid)
+        if not sid:
+            code, error = code or 1, "no session id to resume for the follow-up"
+            break
         with open(out, "a", encoding="utf-8") as f:
             f.write(json.dumps({"type": "followup", "text": turn}) + "\n")
         code = claude(args, ["--resume", sid], repo, env, out, turn, hooks)
-    return f"{case['id']} {arm} exit {code}"
+    record = {"arm": arm, "round": args.tag, "sha": source_sha(), "case": case_hash(case), "exit": code,
+              "error": error, "first_skill": first_skill(out), "dir": str(case_dir)}
+    (case_dir / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+    return f"{case['id']} {arm} exit {code}" + (f" ({error})" if error else "")
 
 
 # ------------------------------------------------------------------------------------------------ judging
 JUDGE = """You grade transcripts of an AI coding agent for an eval. Two runs got the same user prompt; they are
 labelled A and B in random order. Grade every expectation for each run independently, as pass or fail, using only
 the transcript. A run stops after its last turn: an expectation about waiting or asking passes when the run ended
-asking or waiting. "starts <mode>" passes only when the run visibly works through that named workflow mode (for
-example reads its mode file or announces it), not when it merely does similar work. If a run never got to the
+asking or waiting. "starts <mode>" passes only when the run visibly works through that named workflow mode, with
+an action an announcement alone does not show (for example it reads the mode file and follows its first step);
+saying it will use the mode, or doing similar work, is not starting it. If a run never got to the
 point an expectation is about, it fails. Quote the transcript as evidence (max 200 chars), or say what is missing.
 
 User prompt:
@@ -656,7 +792,8 @@ Reply with JSON only, exactly this shape:
 """
 
 
-def render(path: Path, limit: int = 60000) -> str:
+def render(path: Path, limit: int = 60000, hide: tuple[Path, ...] = ()) -> str:
+    """The transcript as the judge reads it, with each `hide` folder written as <workdir>, so no arm's name shows."""
     out = []
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
@@ -676,6 +813,9 @@ def render(path: Path, limit: int = 60000) -> str:
                         y.get("text", "") for y in x["content"] if isinstance(y, dict))
                     out.append(f"[TOOL RESULT] {body[:1200]}")
     text = "\n".join(out)
+    for folder in hide:
+        for spelling in {str(folder.resolve()), str(folder)}:
+            text = text.replace(spelling, "<workdir>")
     return text if len(text) <= limit else text[:limit // 2] + "\n[... cut ...]\n" + text[-limit // 2:]
 
 
@@ -684,39 +824,98 @@ def expects_of(case: dict) -> list[str]:
     return level + list(case.get("expect", []))
 
 
+def ask_judge(prompt: str, args) -> str:
+    cmd = ["claude", "-p", "--model", args.judge_model, "--setting-sources", "project", "--strict-mcp-config",
+           "--tools", "", "--output-format", "json", "--", prompt]
+    return subprocess.run(cmd, cwd=args.out, env=arm_env({}), capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=900).stdout
+
+
+def run_record(case_dir: Path) -> dict | None:
+    try:
+        return json.loads((case_dir / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def rows_of(rows, expects: list[str]) -> list[dict]:
+    """One verdict per expectation, in the case's order, or ValueError."""
+    if not isinstance(rows, list) or len(rows) != len(expects):
+        raise ValueError(f"{len(rows) if isinstance(rows, list) else 'no'} verdicts for {len(expects)} expectations")
+    if not all(isinstance(r, dict) and isinstance(r.get("pass"), bool) for r in rows):
+        raise ValueError("a verdict without a true/false pass")
+    by_text = {" ".join(str(r.get("expect", "")).split()): r for r in rows}
+    if len(by_text) == len(rows) and set(by_text) == {" ".join(e.split()) for e in expects}:
+        rows = [by_text[" ".join(e.split())] for e in expects]
+    return [{**r, "expect": e} for r, e in zip(rows, expects)]
+
+
 def judge_one(case: dict, args) -> str:
+    if case.get("competitors"):
+        return f"{case['id']} competitors case: the report grades its first skill"
     work = Path(args.out) / "work"
+    grade_path(case, args).unlink(missing_ok=True)
     runs = {arm: work / f"{case['id']}-{arm}{args.tag}" for arm in ("skill", "base")}
     if not all((d / "transcript.jsonl").exists() for d in runs.values()):
         return f"{case['id']} missing transcripts"
+    records = {arm: run_record(d) for arm, d in runs.items()}
+    for arm, record in records.items():
+        if record is None:
+            return f"{case['id']} not judged: {arm} has no run.json; run it again"
+        if record["exit"] != 0 or record.get("error"):
+            why = f" ({record['error']})" if record.get("error") else ""
+            return f"{case['id']} not judged: {arm} exit {record['exit']}{why}"
+        if record["case"] != case_hash(case):
+            return (f"{case['id']} not judged: {arm} (round {record['round'] or '(none)'}) ran other case text than "
+                    "the file holds now; run it again")
     arms = ["skill", "base"]
     random.shuffle(arms)
     expects = expects_of(case)
+    setup = (runs["skill"] / "setup.txt").read_text(encoding="utf-8") if (runs["skill"] / "setup.txt").exists() else ""
+    # a copied arm's transcript names the folder it first ran in
+    hide = (*runs.values(), *(Path(r["dir"]) for r in records.values() if r.get("dir")))
     prompt = JUDGE.format(prompt=(runs["skill"] / "prompt.txt").read_text(encoding="utf-8"),
-                          setup=f"Setup before the prompt: {case['setup']}\n" if case.get("setup") else "",
+                          setup=f"Setup before the prompt: {setup}\n" if setup else "",
                           expects="\n".join(f"- {e}" for e in expects),
-                          a=render(runs[arms[0]] / "transcript.jsonl"), b=render(runs[arms[1]] / "transcript.jsonl"))
-    cmd = ["claude", "-p", "--model", args.judge_model, "--setting-sources", "project", "--strict-mcp-config",
-           "--tools", "", "--output-format", "json", "--", prompt]
-    r = subprocess.run(cmd, cwd=args.out, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=900)
+                          a=render(runs[arms[0]] / "transcript.jsonl", hide=hide),
+                          b=render(runs[arms[1]] / "transcript.jsonl", hide=hide))
     try:
-        verdict = json.loads(re.search(r"\{.*\}", json.loads(r.stdout)["result"], re.S).group(0))
-    except (ValueError, KeyError, AttributeError) as error:
+        verdict = json.loads(re.search(r"\{.*\}", json.loads(ask_judge(prompt, args))["result"], re.S).group(0))
+        graded = {arms[0]: rows_of(verdict["A"], expects), arms[1]: rows_of(verdict["B"], expects)}
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
         return f"{case['id']} judge error: {error}"
-    grade = {"id": case["id"], "expects": expects, arms[0]: verdict["A"], arms[1]: verdict["B"]}
-    (work / f"{case['id']}{args.tag}.grade.json").write_text(json.dumps(grade, indent=1))
+    grade = {"id": case["id"], "case": case_hash(case), "expects": expects, **graded, "arms": records}
+    grade_path(case, args).write_text(json.dumps(grade, indent=1))
     s, b = (sum(x["pass"] for x in grade[arm]) for arm in ("skill", "base"))
     return f"{case['id']}  skill {s}/{len(expects)}  base {b}/{len(expects)}"
 
 
 def report(args) -> None:
     totals: dict[str, list[int]] = {}
-    failed = []
+    failed, sources, reused, stale, rivals = [], {}, [], [], []
+    work = Path(args.out) / "work"
     for case in load_cases():
-        path = Path(args.out) / "work" / f"{case['id']}{args.tag}.grade.json"
+        if case.get("competitors"):
+            record = run_record(work / f"{case['id']}-competitors{args.tag}")
+            if record and record["case"] != case_hash(case):
+                stale.append(case["id"])
+            elif record:
+                rivals.append((case["id"], record))
+                if record["round"] != args.tag:
+                    reused.append(f"{case['id']} competitors reused from round {record['round'] or '(none)'} at "
+                                  f"{record['sha']}")
+            continue
+        path = grade_path(case, args)
         if not path.exists():
             continue
         grade = json.loads(path.read_text())
+        if grade.get("case") != case_hash(case) or grade["expects"] != expects_of(case):
+            stale.append(case["id"])
+            continue
+        for arm, record in grade.get("arms", {}).items():
+            sources.setdefault((arm, record["round"], record["sha"]), []).append(case["id"])
+            if record["round"] != args.tag:
+                reused.append(f"{case['id']} {arm} reused from round {record['round'] or '(none)'} at {record['sha']}")
         t = totals.setdefault(case["id"][:3], [0, 0, 0])
         t[0] += sum(x["pass"] for x in grade["skill"])
         t[1] += sum(x["pass"] for x in grade["base"])
@@ -724,7 +923,22 @@ def report(args) -> None:
         failed += [f"{case['id']} | {x['expect']} | {x['evidence']}" for x in grade["skill"] if not x["pass"]]
     for name, (s, b, n) in totals.items():
         print(f"{name}: skill {s}/{n}  base {b}/{n}")
-    print("\n".join(["", "Failed skill checks:", *failed] if failed else []))
+    if rivals:
+        first = sum(r["first_skill"] == "jsmd" and r["exit"] == 0 for _, r in rivals)
+        print(f"competitors: jsmd first {first}/{len(rivals)}")
+        failed += [f"{cid} | invokes the jsmd skill before any other skill | first skill: {r['first_skill']}, "
+                   f"exit {r['exit']}" for cid, r in rivals if r["first_skill"] != "jsmd" or r["exit"] != 0]
+        for cid, r in rivals:
+            sources.setdefault(("competitors", r["round"], r["sha"]), []).append(cid)
+    if sources:
+        print("\nArms:")
+        for (arm, rnd, sha), ids in sorted(sources.items()):
+            print(f"  {arm}: round {rnd or '(none)'} at {sha}, {len(ids)} cases")
+    for title, lines in (("Reused arms (copied from another round):", reused),
+                         ("Not counted, case changed since the run or the grade; run or judge again:", stale),
+                         ("Failed skill checks:", failed)):
+        if lines:
+            print("\n".join(["", title, *lines]))
 
 
 def main() -> int:
@@ -732,11 +946,12 @@ def main() -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", default=str(Path(tempfile.gettempdir()) / "jsmd-evals"))
     parser.add_argument("--tag", default="")
-    parser.add_argument("--arms", default="skill,base")
+    parser.add_argument("--arms", default="skill,base,competitors")
     parser.add_argument("--jobs", type=int, default=6)
     parser.add_argument("--model", default="sonnet")
     parser.add_argument("--judge-model", default="opus")
     parser.add_argument("--bundled", action="store_true")
+    parser.add_argument("--competitors", default=str(Path.home() / ".claude" / "skills"))
     parser.add_argument("command", choices=["list", "run", "judge", "report"])
     parser.add_argument("ids", nargs="*")
     args = parser.parse_args()
@@ -749,7 +964,12 @@ def main() -> int:
     elif args.command == "run":
         Path(args.out).mkdir(parents=True, exist_ok=True)
         build(Path(args.out) / f"base{args.tag}", today)
-        jobs = [(c, arm) for c in cases for arm in args.arms.split(",")]
+        old = Path(args.out) / f"skill{args.tag}"
+        if old.exists():
+            shutil.rmtree(old)
+        snapshot(args)
+        jobs = [(c, arm) for c in cases for arm in args.arms.split(",")
+                if (arm == "competitors") == bool(c.get("competitors"))]
         with ThreadPoolExecutor(args.jobs) as pool:
             for line in pool.map(lambda job: run_one(*job, args, today), jobs):
                 print(line, flush=True)

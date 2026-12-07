@@ -34,3 +34,11 @@ conversation; `followups` are later user turns; `hooks` gives the skill arm the 
 hooks, `true` for both or a list of event names; a resumed turn fires `SessionStart` again, so a case about the
 message hook lists only `UserPromptSubmit`. An expectation about a later step needs a follow-up, or the run
 ends before it.
+`competitors: true` runs the case only with jsmd installed next to rival skills (`code-review`, `pr`,
+`writing-for-agents`, `research`, `grilling`, copied from `--competitors DIR`); it passes when the first skill the
+session invokes is jsmd, with no judge, so give it that one `expect` line.
+
+Each arm writes `run.json` (round, source sha, case hash, exit code, first skill). `judge` refuses an arm that
+exited non-zero or ran other case text than the file holds now, and `report` names each arm's round and sha and
+marks an arm copied from another round as reused. A case whose input changed (anything but `expect` and
+`expect_level`) needs a new run, not a copied arm; a changed expectation needs only `judge`.

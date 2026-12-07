@@ -15,6 +15,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `lean`: a finding outside the task blocks it when the task cannot be done right without changing code
   outside it, such as a wrong helper it must use: the agent asks before working around it. Any other finding
   gets one line, `Outside the task: <what>, <path:line>.`, with no cause, fix, or offer.
+- `go-on start`: the sweep for open decisions always runs in one read-only subagent, even for a short list the
+  agent already read; before, it could read the files itself and skip the sweep.
 
 ### Added
 
