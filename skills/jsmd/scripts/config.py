@@ -446,7 +446,8 @@ def conduct_text(data: dict, cwd: Path) -> str:
     lines += [f"When {rule['when']}: {rule['do']}" for rule in conduct.get("rules", []) if is_active(rule, cwd)]
     if not lines:
         return ""
-    return "\n".join(["The user's conduct settings, on top of the shared rules (which win on conflict):", ""] +
+    return "\n".join(["The user's conduct settings, on top of the shared rules (which win on conflict; shared rule 7 "
+                      "says when a rule here is a standing yes for a write):", ""] +
                      [f"- {line}" for line in lines])
 
 

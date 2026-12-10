@@ -8,6 +8,14 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Changed
 
+- Shared rule 7: a conduct rule the user set (`conduct.rules`) that names a write to a tracker, or a message to
+  send, is their standing yes for that write, under the conditions it states. It covers nothing it does not name,
+  and never a push, a merge, or a delete. `config.py modes` says so above the conduct settings.
+- `comms`: a message names an item by what it is, with its id after it in parentheses ("the retry fix
+  (PROJ-12)"); a bare id stands only where the reader used it first. The reviewer checks it.
+- `comms learn`: two sample sources, `prompts` (what the user typed to the agent, from the session transcripts)
+  and `chat` (the user's own messages, through the chat connector's search). A message an agent drafted is not
+  a sample, sent as it was or not.
 - `focus` and `lean`: switching one off ("normal mode", "stop focus", "stop lean") says in the same line when the
   other stays on and how to turn it off, so "normal mode" no longer leaves `lean` on without a word.
 - `lean`: logic you add or change leaves one small test, a limit or boundary (a cap, a clamp) included, and the

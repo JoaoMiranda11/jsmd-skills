@@ -61,7 +61,7 @@
           "items": {"enum": ["backlog", "brainstorm", "comms", "config", "drift", "estimate", "explain", "focus", "go-on", "grill", "guide", "handoff", "help", "implement", "lead", "lean", "memory", "metrics", "minutes", "overview", "quiet", "retro", "routine", "spec", "teach", "tickets", "todo", "triage", "validate", "watch", "wayfind", "write"]}
         },
         "rules": {
-          "description": "Situations the options above do not cover, in the user's words.",
+          "description": "Situations the options above do not cover, in the user's words. A rule that names a write to a tracker, or a message to send, is the user's standing yes for it (shared rule 7): it goes out without asking, under the conditions the rule states. No rule covers a push, a merge, or a delete.",
           "type": "array",
           "items": {
             "type": "object",

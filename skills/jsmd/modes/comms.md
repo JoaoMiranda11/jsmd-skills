@@ -12,13 +12,14 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
 
 ## learn
 1. Ask which samples to read, and recommend the richest one available:
-   - `paste`: messages the user pastes.
+   - `paste`: messages the user pastes. `files <paths>`: documents the user wrote.
    - `git`: commit bodies, `git log --author="$(git config user.email)" --format=%B -n 60`, per repo in
      `routine.repos` or the current repo.
    - `gh`: the user's PR bodies and review comments, through `gh search prs --author=@me` and `gh pr view`.
-   - `files <paths>`: documents the user wrote.
-2. Keep only text the user wrote by hand. Skip quoted replies, templates, bot output, and text with an agent
-   attribution line ("Generated with", "Co-Authored-By" an AI).
+   - `prompts`: what the user typed to the agent, from the session transcripts (`metrics.transcripts`).
+   - `chat`: the user's own messages, through the chat connector's search, in the places the user names.
+2. Keep only text the user wrote by hand. Skip quoted replies, templates, bot output, text with an agent
+   attribution line ("Generated with", "Co-Authored-By" an AI), and any message an agent drafted, sent or not.
 3. Collect at least ten samples or about 1,500 words. With fewer, build the profile and mark it thin.
 4. Extract observable traits, each seen in three samples or more: language per channel, sentence length, how
    messages open and close, formality, lists versus prose, and how the user asks, disagrees, and reports bad news.

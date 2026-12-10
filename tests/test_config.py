@@ -472,6 +472,8 @@ def test_modes_prints_conduct_without_extensions(run_script, tmp_path):
     assert "conduct settings" in here and "subject's thread" in here and "(to confirm: <source>)" in here
     assert "When a PR gets change requests: fix them on the same branch" in here
     assert "page the owner" not in here and "drafted" not in here
+    # the header points to the shared rule that makes a conduct rule a standing yes for a write
+    assert "shared rule 7 says when a rule here is a standing yes" in here
     assert "page the owner" in run_script("config.py", "--file", path, "modes", "--cwd", work).stdout
 
 
