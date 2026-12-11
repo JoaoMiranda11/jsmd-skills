@@ -83,7 +83,8 @@ Mutation: `mutate` reads sha and cwd from the attempt's passing receipt and base
 *_test.go, *_spec.rb, *.spec|test.ts|tsx|js|jsx|mjs|cjs, and the folders __tests__, spec, e2e, testdata,
 __snapshots__, fixtures) and docs (paths ending .md or .rst) are not code; the rest is. No code:
 caught null, reason "no-code", nothing runs. Otherwise, in a detached copy at sha: --setup (if any) and the check
-run once as a control (failing: caught null, reason "no-setup"); the copy is reset and cleaned of ignored files
+run once as a control (failing: caught null, reason "no-setup", or "timeout"; an item dir with no tracked file
+at sha: reason "no-dir", nothing runs); the copy is reset and cleaned of ignored files
 (a stale __pycache__ would run the new code); the code files go back to base (added ones are removed);
 --setup and the check run again (PYTHONPYCACHEPREFIX is dropped from their environment). The check failing means
 caught true; a failing --setup is caught null, reason "setup-mutated"; a check that times out, caught null,
@@ -929,13 +930,14 @@ def write_atomic(path: Path, text: str) -> None:
 
 def git_text(cwd: Path, *args: str) -> str:
     """Stdout of a git command that must succeed; paths pass through undecoded bytes as surrogates."""
+    verb = next((arg for arg in args if not arg.startswith("-") and "=" not in arg), args[0])
     try:
         found = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="surrogateescape",
                                timeout=120)
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise Refused(f"git {args[0]} did not run: {error}") from None
+        raise Refused(f"git {verb} did not run: {error}") from None
     if found.returncode != 0:
-        raise Refused(f"git {args[0]} failed: {found.stderr.strip()[-300:]}")
+        raise Refused(f"git {verb} failed: {found.stderr.strip()[-300:]}")
     return found.stdout
 
 
@@ -1009,16 +1011,18 @@ def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime)
     if not is_text(cwd) or not Path(cwd).is_dir():
         raise Refused(f"the work tree of the receipt is gone: {str(cwd)[:200]}")
     repo, timeout = Path(cwd), plan["limits"]["attempt_minutes"] * 60
-    fields = git_text(repo, "diff", "--name-status", "--no-renames", "-z", base, sha).split("\0")
+    top = top_of(repo)
+    if top is None:
+        raise Refused(f"{repo} is not in a git work tree")
+    # From the top and with diff.relative off, so every path is relative to the top, where they are reverted.
+    fields = git_text(top, "-c", "diff.relative=false", "diff", "--name-status", "--no-renames", "-z", base,
+                      sha).split("\0")
     changes = [(code, name) for code, name in zip(fields[0::2], fields[1::2]) if is_code(name)]
     result = {"attempt": attempt, "sha": sha, "base": base, "reverted": [], "exit": None, "caught": None,
               "last_line": None, "reason": None}
     if not changes:
         result["reason"] = "no-code"
     else:
-        top = top_of(repo)
-        if top is None:
-            raise Refused(f"{repo} is not in a git work tree")
         below = repo.relative_to(top)
         previous = signal.signal(signal.SIGTERM, lambda number, _frame: sys.exit(128 + number))
         parent = copy = None
@@ -1027,17 +1031,20 @@ def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime)
             copy = parent / "copy"
             git_text(repo, "worktree", "add", "-q", "--detach", str(copy), sha)
             where = copy / below
-            stage, code, last = prepare_and_run(setup, item["check"], where, timeout)  # control, still at sha
-            if code != 0:
-                result.update(reason="no-setup", exit=code, last_line=last)
+            stage, code, last = ("dir", None, None) if not where.is_dir() else \
+                prepare_and_run(setup, item["check"], where, timeout)  # control, still at sha
+            if stage == "dir":  # the item's folder holds no tracked file at sha
+                result["reason"] = "no-dir"
+            elif code != 0:
+                result.update(reason="timeout" if code == "timeout" else "no-setup", exit=code, last_line=last)
             else:
                 git_text(copy, "reset", "-q", "--hard", sha)
                 git_text(copy, "clean", "-ffdqx")  # -x: ignored bytecode of the control would run the new code
                 for status, name in changes:
-                    if status == "A":
-                        git_text(copy, "rm", "-q", "--", name)
+                    if status == "A":  # literal: a [ or * in a path would match other files
+                        git_text(copy, "--literal-pathspecs", "rm", "-q", "--", name)
                     else:
-                        git_text(copy, "checkout", base, "--", name)
+                        git_text(copy, "--literal-pathspecs", "checkout", base, "--", name)
                     result["reverted"].append(name)
                 stage, code, last = prepare_and_run(setup, item["check"], where, timeout)
                 result.update(exit=code, last_line=last)

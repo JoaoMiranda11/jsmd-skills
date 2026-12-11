@@ -49,10 +49,10 @@ Run on every event: a report, an idle notice, a check-in, or a reply. A task add
 2. Handle each report, which arrives as the `STATUS` line of `modes/lead.md` Report shape:
    - `done`: `check <run> <attempt>`. Uncommitted changes, or untracked files that belong to the work, go back to
      the worker as a request to commit, not a failure; for caches or build output, `--untracked-ok`.
-   - `judging` after a check: `go_on.py mutate <run> <attempt>` (in the background like a long check; `--setup
-     <install or build command>` when dependencies are ignored files), then a fresh read-only reviewer, never you,
-     gets the criterion, the `<base>..<sha>` diff, its tests' diff, and mutate's `line`, spends its time on what that
-     revert does not show, and returns `VERDICT pass|fail <reason>`; record it with `verdict`.
+   - `judging`, no `mutations/<attempt>.json` in the run's `dir`: `go_on.py mutate <run> <attempt>` in the
+     background (`--setup <install or build command>` when dependencies are ignored files). Once it exists: a fresh
+     read-only reviewer, never you, gets the criterion, the `<base>..<sha>` diff, its tests' diff, and the file's
+     `line`, looks at what that revert does not show, returns `VERDICT pass|fail <reason>`; record it with `verdict`.
    - `working`: `seen <run> <attempt>`. `failed`: `fail <run> <attempt> --reason <the worker's words>`.
    - `blocked` or `needs-user`: answer from the plan, the item's pointers, or a decision the user gave in this
      run, citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.
@@ -70,9 +70,9 @@ Run on every event: a report, an idle notice, a check-in, or a reply. A task add
    - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict, send
      the report (see `stop`) so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
 5. Claim up to `slots` of `ready`, in order: `claim <run> <id> --from <run branch tip>` (no `--from` outside git). A
-   retry passes `--change` with what differs (the receipt's failure in the brief, a stronger model, a narrower brief),
-   and `--from` its last sha when it keeps that work. Never a repeat of the same dispatch. What a retry asks that the
-   item's spec lacks goes into the spec first, as steps and done-when; `--change` points there and adds no scope.
+   retry passes `--change` with what differs (the receipt's failure, a stronger model, a narrower brief) and `--from`
+   its last sha when it keeps that work; never the same dispatch again. A step it needs that the spec lacks goes
+   into the spec first with a done-when, once the plan or an `answer` settles it (else `ask`); `--change` points there.
 6. Write `briefs/<attempt>.md` in the run's `dir` (from `next`), as pointers: the goal and done-when; spec, files, and
    the user's decisions by path or quote; the check command; class, model, effort, worktree, and branch; the
    boundaries (no tracker, chat, mail, push, or PR; commit before reporting done, never caches or build output; its

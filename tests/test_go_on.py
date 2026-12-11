@@ -1052,11 +1052,12 @@ def commit_all(repo, files):
     git(repo, "commit", "-q", "-m", "work")
 
 
-def delivered(go, repo, check, after, before=None):
-    """Claim T1 in repo, commit `after` on top of `before`, pass the check; return the attempt name."""
+def delivered(go, repo, check, after, before=None, folder="."):
+    """Claim T1 in repo (its dir: `folder` below it), commit `after` on top of `before`, pass the check; return the
+    attempt name."""
     if before:
         commit_all(repo, before)
-    go.start(plan(item("T1", dir=str(repo), check=check)))
+    go.start(plan(item("T1", dir=str(repo / folder), check=check)))
     go("claim", "r1", "T1")
     go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
     commit_all(repo, after)
@@ -1141,6 +1142,7 @@ PIN_MTIME = py("import os; os.utime('lib.py', (1e9, 1e9))")  # the same second, 
 @pytest.mark.parametrize("prefix", [False, True])
 def test_mutate_catches_a_same_size_python_change_with_ignored_bytecode(go, repo, tmp_path, monkeypatch, prefix):
     monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)  # set, it makes Python check .pyc by hash and hides a stale one
     if prefix:  # bytecode kept outside the copy, where `clean -x` does not reach it
         monkeypatch.setenv("PYTHONPYCACHEPREFIX", str(tmp_path / "pycache"))
     else:
@@ -1179,6 +1181,41 @@ def test_mutate_recognizes_test_files_by_their_names(go, repo, tmp_path):
     delivered(go, repo, "true", {**{name: "a\n" for name in [*tests, *code_files]}})
     code, out, _ = mutate(go, repo, tmp_path)
     assert code == 0 and sorted(out["reverted"]) == sorted(code_files)
+
+
+def test_mutate_reverts_a_path_with_glob_characters_literally(go, repo, tmp_path):
+    # As a pattern, app/[id]/page.ts also matches app/i/page.ts: removing both would let this check pass.
+    delivered(go, repo, "test -f 'app/[id]/page.ts' || test ! -f app/i/page.ts", {"app/[id]/page.ts": "new\n"},
+              before={"app/i/page.ts": "old\n"})
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is True and out["reverted"] == ["app/[id]/page.ts"]
+
+
+def test_mutate_reverts_the_right_file_for_an_item_in_a_subfolder_with_relative_diffs(go, repo, tmp_path):
+    git(repo, "config", "diff.relative", "true")  # git diff in pkg/ would print lib.py, the top's file
+    delivered(go, repo, "grep -q 100 lib.py", {"pkg/lib.py": "100\n"}, before={"pkg/lib.py": "1\n", "lib.py": "1\n"},
+              folder="pkg")
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is True and out["reverted"] == ["pkg/lib.py"]
+
+
+def test_mutate_does_not_run_when_the_item_folder_has_no_tracked_file(go, repo, tmp_path):
+    (repo / "pkg").mkdir()
+    delivered(go, repo, "true", {"lib.py": "100\n"}, folder="pkg")
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is None and out["reason"] == "no-dir" and out["reverted"] == [] and out["exit"] is None
+
+
+def test_a_control_that_times_out_is_reported_as_a_timeout(go, go_on_mod, repo, tmp_path, monkeypatch):
+    delivered(go, repo, "true", {"lib.py": "def f(): return 100\n"})
+    monkeypatch.setattr(go_on_mod, "execute", lambda cmd, cwd, timeout, env=None: ("timeout", "still going\n", 1.0))
+    run = go_on_mod.Run(tmp_path / "state", "r1")
+    result = go_on_mod.mutate(run, run.plan(), "T1@1", None, T0)
+    assert result["caught"] is None and result["reason"] == "timeout" and result["reverted"] == []
+    assert len(worktrees(repo)) == 1 and not list(tmp_path.glob("go-on-mutate-*"))
 
 
 def test_mutate_needs_a_passing_check_of_that_attempt(go, repo, tmp_path):
