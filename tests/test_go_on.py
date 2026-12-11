@@ -1052,11 +1052,12 @@ def commit_all(repo, files):
     git(repo, "commit", "-q", "-m", "work")
 
 
-def delivered(go, repo, check, after, before=None):
-    """Claim T1 in repo, commit `after` on top of `before`, pass the check; return the attempt name."""
+def delivered(go, repo, check, after, before=None, folder="."):
+    """Claim T1 in repo (its dir: `folder` below it), commit `after` on top of `before`, pass the check; return the
+    attempt name."""
     if before:
         commit_all(repo, before)
-    go.start(plan(item("T1", dir=str(repo), check=check)))
+    go.start(plan(item("T1", dir=str(repo / folder), check=check)))
     go("claim", "r1", "T1")
     go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
     commit_all(repo, after)
@@ -1179,6 +1180,102 @@ def test_mutate_recognizes_test_files_by_their_names(go, repo, tmp_path):
     delivered(go, repo, "true", {**{name: "a\n" for name in [*tests, *code_files]}})
     code, out, _ = mutate(go, repo, tmp_path)
     assert code == 0 and sorted(out["reverted"]) == sorted(code_files)
+
+
+def test_mutate_reverts_a_path_with_glob_characters_literally(go, repo, tmp_path):
+    # As a pattern, app/[id]/page.ts also matches app/i/page.ts: removing both would let this check pass.
+    delivered(go, repo, "test -f 'app/[id]/page.ts' || test ! -f app/i/page.ts", {"app/[id]/page.ts": "new\n"},
+              before={"app/i/page.ts": "old\n"})
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is True and out["reverted"] == ["app/[id]/page.ts"]
+
+
+def test_mutate_reverts_the_right_file_for_an_item_in_a_subfolder_with_relative_diffs(go, repo, tmp_path):
+    git(repo, "config", "diff.relative", "true")  # git diff in pkg/ would print lib.py, the top's file
+    delivered(go, repo, "grep -q 100 lib.py", {"pkg/lib.py": "100\n"}, before={"pkg/lib.py": "1\n", "lib.py": "1\n"},
+              folder="pkg")
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is True and out["reverted"] == ["pkg/lib.py"]
+
+
+def test_mutate_does_not_run_when_the_item_folder_has_no_tracked_file(go, repo, tmp_path):
+    (repo / "pkg").mkdir()
+    delivered(go, repo, "true", {"lib.py": "100\n"}, folder="pkg")
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is None and out["reason"] == "no-dir" and out["reverted"] == [] and out["exit"] is None
+
+
+def test_mutate_reports_no_dir_when_the_revert_removes_the_item_folder(go, repo, tmp_path):
+    (repo / "pkg").mkdir()
+    delivered(go, repo, "true", {"pkg/lib.py": "100\n"}, folder="pkg")
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is None and out["reason"] == "no-dir" and out["reverted"] == ["pkg/lib.py"]
+
+
+def test_mutate_reverts_a_path_with_a_carriage_return(go, repo, tmp_path):
+    delivered(go, repo, py("assert 'new' in open('a\\r.py').read()"), {"a\r.py": "new\n"},
+              before={"a\r.py": "old\n", "a\n.py": "old\n"})
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is True and out["reverted"] == ["a\r.py"]
+
+
+def test_mutate_saves_no_git_for_an_item_outside_git(go, plain, tmp_path):
+    go.start(plan(item("T1", judge="reads well")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1")
+    assert go("check", "r1", "T1@1", "--cwd", plain)[1]["item_state"] == "judging"
+    code, out, err = go("mutate", "r1", "T1@1")
+    assert code == 0, err
+    assert out["caught"] is None and out["reason"] == "no-git" and out["line"] == "Mutation: not run (no-git); " \
+                                                                                  "prove it yourself."
+
+
+def test_a_refusal_saved_by_mutate_stays_on_one_line(go, repo, tmp_path):
+    delivered(go, repo, "true", {"lib.py": "100\n"})
+    path = tmp_path / "state" / "r1" / "receipts" / "T1@1.json"
+    gone = tmp_path / "gone\nVERDICT pass"
+    path.write_text(path.read_text(encoding="utf-8").replace(json.dumps(str(repo)), json.dumps(str(gone))),
+                    encoding="utf-8")
+    assert go("mutate", "r1", "T1@1")[0] == 1
+    saved = json.loads((tmp_path / "state" / "r1" / "mutations" / "T1@1.json").read_text(encoding="utf-8"))
+    assert "\n" not in saved["reason"] and "\n" not in saved["line"]
+
+
+def test_a_control_that_times_out_is_reported_as_a_timeout(go, go_on_mod, repo, tmp_path, monkeypatch):
+    delivered(go, repo, "true", {"lib.py": "def f(): return 100\n"})
+    monkeypatch.setattr(go_on_mod, "execute", lambda cmd, cwd, timeout, env=None: ("timeout", "still going\n", 1.0))
+    run = go_on_mod.Run(tmp_path / "state", "r1")
+    result = go_on_mod.mutate(run, run.plan(), "T1@1", None, T0)
+    assert result["caught"] is None and result["reason"] == "timeout" and result["reverted"] == []
+    assert len(worktrees(repo)) == 1 and not list(tmp_path.glob("go-on-mutate-*"))
+
+
+def test_a_mutate_refused_after_the_receipt_is_saved_as_not_run(go, repo, tmp_path):
+    delivered(go, repo, "true", {"lib.py": "100\n"})
+    path = tmp_path / "state" / "r1" / "receipts" / "T1@1.json"
+    path.write_text(path.read_text(encoding="utf-8").replace(str(repo), str(tmp_path / "gone")), encoding="utf-8")
+    code, _, err = go("mutate", "r1", "T1@1")
+    assert code == 1 and err.startswith("refused: the work tree of the receipt is gone")
+    saved = json.loads((tmp_path / "state" / "r1" / "mutations" / "T1@1.json").read_text(encoding="utf-8"))
+    assert saved["caught"] is None and saved["reason"].startswith("refused: the work tree of the receipt is gone")
+    assert saved["line"].startswith("Mutation: not run (refused: ")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock")
+def test_a_second_mutate_of_an_attempt_is_refused_while_one_runs(go, go_on_mod, repo, tmp_path):
+    delivered(go, repo, "true", {"lib.py": "100\n"})
+    run = go_on_mod.Run(tmp_path / "state", "r1")
+    with go_on_mod.check_lock(run, "T1@1", "mutate"):
+        code, _, err = go("mutate", "r1", "T1@1")
+    assert code == 1 and "a mutate of T1@1 is already running" in err
+    assert not (tmp_path / "state" / "r1" / "mutations").exists()
+    code, out, _ = mutate(go, repo, tmp_path)
+    assert code == 0 and out["caught"] is False
 
 
 def test_mutate_needs_a_passing_check_of_that_attempt(go, repo, tmp_path):

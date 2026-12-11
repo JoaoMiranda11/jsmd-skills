@@ -83,12 +83,14 @@ Mutation: `mutate` reads sha and cwd from the attempt's passing receipt and base
 *_test.go, *_spec.rb, *.spec|test.ts|tsx|js|jsx|mjs|cjs, and the folders __tests__, spec, e2e, testdata,
 __snapshots__, fixtures) and docs (paths ending .md or .rst) are not code; the rest is. No code:
 caught null, reason "no-code", nothing runs. Otherwise, in a detached copy at sha: --setup (if any) and the check
-run once as a control (failing: caught null, reason "no-setup"); the copy is reset and cleaned of ignored files
+run once as a control (failing: caught null, reason "no-setup", or "timeout"; an item dir with no tracked file
+at sha, or none left after the revert: reason "no-dir"; an item outside git: reason "no-git"); the copy is reset and cleaned of ignored files
 (a stale __pycache__ would run the new code); the code files go back to base (added ones are removed);
 --setup and the check run again (PYTHONPYCACHEPREFIX is dropped from their environment). The check failing means
 caught true; a failing --setup is caught null, reason "setup-mutated"; a check that times out, caught null,
 reason "timeout". It prints and writes mutations/<attempt>.json with attempt, sha, base, reverted, exit, caught,
-last_line, reason, and line, one sentence for a reviewer's brief. The copy is removed even on SIGINT or SIGTERM;
+last_line, reason, and line, one sentence for a reviewer's brief; a refusal after the receipt is read (other than
+a sha or base that is not hex) is saved too (caught null, reason "refused: ..."), and a second mutate of the attempt while one runs is refused. The copy is removed even on SIGINT or SIGTERM;
 a failure while removing it is a warning on stderr, never an error.
 
 Attempts: a failed attempt counts toward limits.attempts and adds one to the breaker; a passed one resets the
@@ -762,18 +764,20 @@ def execute(cmd: str, cwd: Path, timeout: int, env: dict | None = None) -> tuple
 
 
 @contextmanager
-def check_lock(run: Run, name: str):
-    """Let one check of an attempt (or of final) run at a time; the OS drops the lock if the process dies."""
+def check_lock(run: Run, name: str, what: str = "check"):
+    """Let one check (or mutate) of an attempt (or of final) run at a time; the OS drops the lock if the process
+    dies."""
     if fcntl is None:
         yield
         return
     receipts = run.dir / "receipts"
     receipts.mkdir(exist_ok=True)
-    with (receipts / f"{name}.running").open("a") as handle:
+    lock = f"{name}.running" if what == "check" else f"{name}.{what}.running"
+    with (receipts / lock).open("a") as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise Refused(f"a check of {name} is already running") from None
+            raise Refused(f"a {what} of {name} is already running") from None
         yield
 
 
@@ -929,14 +933,15 @@ def write_atomic(path: Path, text: str) -> None:
 
 def git_text(cwd: Path, *args: str) -> str:
     """Stdout of a git command that must succeed; paths pass through undecoded bytes as surrogates."""
+    verb = next((arg for arg in args if not arg.startswith("-") and "=" not in arg), args[0])
     try:
-        found = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="surrogateescape",
-                               timeout=120)
+        found = subprocess.run(["git", *args], cwd=cwd, capture_output=True, timeout=120)  # bytes: text mode turns
+        # a \r in a path into \n
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise Refused(f"git {args[0]} did not run: {error}") from None
+        raise Refused(f"git {verb} did not run: {error}") from None
     if found.returncode != 0:
-        raise Refused(f"git {args[0]} failed: {found.stderr.strip()[-300:]}")
-    return found.stdout
+        raise Refused(f"git {verb} failed: {os.fsdecode(found.stderr).strip()[-300:]}")
+    return os.fsdecode(found.stdout)
 
 
 def is_code(path: str) -> bool:
@@ -996,29 +1001,55 @@ def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime)
     if not found:
         raise Refused(f"no attempt {attempt!r} in this run")
     item = state.items[found["item"]]
-    try:
-        receipt = json.loads((run.dir / "receipts" / f"{attempt}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise Refused(f"no check receipt for {attempt}: run check first") from None
-    if not isinstance(receipt, dict) or receipt.get("pass") is not True:
-        raise Refused(f"the last check of {attempt} did not pass: mutate needs a passing check")
-    sha, base, cwd = receipt.get("sha"), found["base"], receipt.get("cwd")
+    with check_lock(run, attempt, "mutate"):
+        try:
+            receipt = json.loads((run.dir / "receipts" / f"{attempt}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise Refused(f"no check receipt for {attempt}: run check first") from None
+        if not isinstance(receipt, dict) or receipt.get("pass") is not True:
+            raise Refused(f"the last check of {attempt} did not pass: mutate needs a passing check")
+        try:
+            result = revert_and_check(plan, attempt, item, found["base"], receipt, setup)
+        except Forged:  # a tampered record is for the lead to look at, not a result
+            raise
+        except Refused as error:  # saved too: the loop then briefs the reviewer instead of starting mutate again
+            result = {"attempt": attempt, "sha": receipt.get("sha"), "base": found["base"], "reverted": [],
+                      "exit": None, "caught": None, "last_line": None, "reason": "refused: " + " ".join(str(error).split())[:290]}
+            save_mutation(run, result)
+            raise
+        save_mutation(run, result)
+        return result
+
+
+def save_mutation(run: Run, result: dict) -> None:
+    result["line"] = mutation_line(result)
+    write_atomic(run.dir / "mutations" / f"{result['attempt']}.json",
+                 json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+
+
+def revert_and_check(plan: dict, attempt: str, item: dict, base, receipt: dict, setup: str | None) -> dict:
+    """The mutation itself: revert the code files of base..sha in a throwaway copy and run the check there."""
+    sha, cwd = receipt.get("sha"), receipt.get("cwd")
+    result = {"attempt": attempt, "sha": sha, "base": base, "reverted": [], "exit": None, "caught": None,
+              "last_line": None, "reason": None}
+    if sha is None and base is None:  # an item outside git: there is no base to revert to
+        return {**result, "reason": "no-git"}
     for label, value in (("sha in the receipt", sha), ("base in the claim", base)):
         if not isinstance(value, str) or not HEX.fullmatch(value):
             raise Forged(f"{label} is not a hex commit id: {str(value)[:60]!r}")
     if not is_text(cwd) or not Path(cwd).is_dir():
         raise Refused(f"the work tree of the receipt is gone: {str(cwd)[:200]}")
     repo, timeout = Path(cwd), plan["limits"]["attempt_minutes"] * 60
-    fields = git_text(repo, "diff", "--name-status", "--no-renames", "-z", base, sha).split("\0")
+    top = top_of(repo)
+    if top is None:
+        raise Refused(f"{repo} is not in a git work tree")
+    # From the top and with diff.relative off, so every path is relative to the top, where they are reverted.
+    fields = git_text(top, "-c", "diff.relative=false", "diff", "--name-status", "--no-renames", "-z", base,
+                      sha).split("\0")
     changes = [(code, name) for code, name in zip(fields[0::2], fields[1::2]) if is_code(name)]
-    result = {"attempt": attempt, "sha": sha, "base": base, "reverted": [], "exit": None, "caught": None,
-              "last_line": None, "reason": None}
     if not changes:
         result["reason"] = "no-code"
     else:
-        top = top_of(repo)
-        if top is None:
-            raise Refused(f"{repo} is not in a git work tree")
         below = repo.relative_to(top)
         previous = signal.signal(signal.SIGTERM, lambda number, _frame: sys.exit(128 + number))
         parent = copy = None
@@ -1027,21 +1058,27 @@ def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime)
             copy = parent / "copy"
             git_text(repo, "worktree", "add", "-q", "--detach", str(copy), sha)
             where = copy / below
-            stage, code, last = prepare_and_run(setup, item["check"], where, timeout)  # control, still at sha
-            if code != 0:
-                result.update(reason="no-setup", exit=code, last_line=last)
+            stage, code, last = ("dir", None, None) if not where.is_dir() else \
+                prepare_and_run(setup, item["check"], where, timeout)  # control, still at sha
+            if stage == "dir":  # the item's folder holds no tracked file at sha
+                result["reason"] = "no-dir"
+            elif code != 0:
+                result.update(reason="timeout" if code == "timeout" else "no-setup", exit=code, last_line=last)
             else:
                 git_text(copy, "reset", "-q", "--hard", sha)
                 git_text(copy, "clean", "-ffdqx")  # -x: ignored bytecode of the control would run the new code
                 for status, name in changes:
-                    if status == "A":
-                        git_text(copy, "rm", "-q", "--", name)
+                    if status == "A":  # literal: a [ or * in a path would match other files
+                        git_text(copy, "--literal-pathspecs", "rm", "-q", "--", name)
                     else:
-                        git_text(copy, "checkout", base, "--", name)
+                        git_text(copy, "--literal-pathspecs", "checkout", base, "--", name)
                     result["reverted"].append(name)
-                stage, code, last = prepare_and_run(setup, item["check"], where, timeout)
+                stage, code, last = ("dir", None, None) if not where.is_dir() else \
+                    prepare_and_run(setup, item["check"], where, timeout)  # the revert can take the folder away
                 result.update(exit=code, last_line=last)
-                if stage == "setup":
+                if stage == "dir":
+                    result["reason"] = "no-dir"
+                elif stage == "setup":
                     result["reason"] = "setup-mutated"
                 elif code == "timeout":
                     result["reason"] = "timeout"
@@ -1050,8 +1087,6 @@ def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime)
         finally:
             signal.signal(signal.SIGTERM, previous)
             remove_copy(repo, parent, copy)
-    result["line"] = mutation_line(result)
-    write_atomic(run.dir / "mutations" / f"{attempt}.json", json.dumps(result, indent=2, ensure_ascii=False) + "\n")
     return result
 
 

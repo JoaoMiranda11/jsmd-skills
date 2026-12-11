@@ -11,8 +11,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go_on.py check` now kills the check's process group on Ctrl-C too, not only on a timeout, so no test server it
   started outlives an interrupted check.
 - `go-on` loop: a judged attempt runs `mutate` before its reviewer starts, and the reviewer's brief carries the
-  result line. A retry that asks for something the item's spec lacks writes it into the spec first, and `--change`
-  points to it. The worker brief's boundaries add a `mktemp -d` folder of its own that it never shares or clears,
+  result line. A retry that needs a step the item's spec lacks writes it into the spec before the claim, once the
+  plan or an answer settles it (otherwise it asks), and `--change` names it. The worker brief's boundaries add a `mktemp -d` folder of its own that it never shares or clears,
   nothing left running in the background, and a test per step that fails without that step.
 - `focus` and `lean`: switching one off ("normal mode", "stop focus", "stop lean") says in the same line when the
   other stays on and how to turn it off, so "normal mode" no longer leaves `lean` on without a word.
@@ -29,8 +29,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go_on.py mutate <run> <attempt> [--setup CMD]`: after a passing check, reverts the attempt's code files to its
   base in a throwaway copy and runs the check there, then prints and saves `mutations/<attempt>.json` with whether
   the tests catch the change and one `line` for the reviewer's brief. Test files and `.md`/`.rst` docs are not
-  code. It runs the check once unchanged first and answers "not run" when that fails (`no-setup`), when `--setup`
-  fails after the revert, when the check then times out, or when the diff has no code. The copy is removed on
+  code. It runs the check once unchanged first and answers "not run" when that fails (`no-setup`) or times out,
+  when `--setup` fails after the revert, when the check then times out, when the item's folder has no tracked file
+  or the revert removes it (`no-dir`), when the item is outside git (`no-git`), or when the diff has no code. Paths are reverted literally and from the repo's top, so a `[` in a
+  name or a `diff.relative` setting cannot revert the wrong file. A refusal after the receipt is read is saved
+  as "not run" too, and a second `mutate` of the same attempt is refused while one runs. The copy is removed on
   every exit, SIGTERM included.
 - `brainstorm` mode: opens options before anything is judged. It proposes 3 to 5 independent axes and waits
   for the user to confirm them, then gives 3 to 5 options per axis, one radical that names the premise it
