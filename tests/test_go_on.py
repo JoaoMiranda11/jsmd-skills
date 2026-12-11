@@ -1135,11 +1135,19 @@ def test_mutate_reports_a_setup_that_fails_after_the_revert(go, repo, tmp_path):
     assert out["line"] == "Mutation: not run (setup-mutated); prove it yourself."
 
 
-def test_mutate_catches_a_same_size_python_change_with_ignored_bytecode(go, repo, tmp_path, monkeypatch):
+PIN_MTIME = py("import os; os.utime('lib.py', (1e9, 1e9))")  # the same second, so a stale .pyc looks fresh
+
+
+@pytest.mark.parametrize("prefix", [False, True])
+def test_mutate_catches_a_same_size_python_change_with_ignored_bytecode(go, repo, tmp_path, monkeypatch, prefix):
     monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    if prefix:  # bytecode kept outside the copy, where `clean -x` does not reach it
+        monkeypatch.setenv("PYTHONPYCACHEPREFIX", str(tmp_path / "pycache"))
+    else:
+        monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
     delivered(go, repo, py("import lib; assert lib.f(2) == 3"), {"lib.py": "def f(x): return x + 1\n"},
               before={"lib.py": "def f(x): return x - 1\n", ".gitignore": "__pycache__/\n"})
-    code, out, _ = mutate(go, repo, tmp_path)
+    code, out, _ = mutate(go, repo, tmp_path, "--setup", PIN_MTIME)
     assert code == 0 and out["caught"] is True and out["reverted"] == ["lib.py"]
 
 
@@ -1164,11 +1172,13 @@ def test_mutate_counts_docs_folders_and_text_files_as_code(go, repo, tmp_path):
 
 def test_mutate_recognizes_test_files_by_their_names(go, repo, tmp_path):
     tests = ["test/a.py", "tests/b.py", "pkg/tests/c.py", "test_d.py", "e_test.py", "f_test.go", "g.spec.ts",
-             "h.test.tsx", "i.test.js", "j.spec.js", "e2e/k.js", "testdata/l.json"]
-    delivered(go, repo, "true", {**{name: "a\n" for name in tests}, "src/main.go": "a\n", "latest.py": "a\n",
-                                 "contest.ts": "a\n"})
+             "h.test.tsx", "i.test.js", "j.spec.js", "e2e/k.js", "testdata/l.json", "conftest.py", "pkg/conftest.py",
+             "__tests__/m.js", "spec/n.rb", "spec/models/o_spec.rb", "p_spec.rb", "q.test.jsx", "r.test.mjs",
+             "s.test.cjs", "__snapshots__/t.snap", "fixtures/u.json"]
+    code_files = ["contest.ts", "latest.py", "src/main.go", "myconftest.py", "inspec.rb", "specs/v.rb"]
+    delivered(go, repo, "true", {**{name: "a\n" for name in [*tests, *code_files]}})
     code, out, _ = mutate(go, repo, tmp_path)
-    assert code == 0 and sorted(out["reverted"]) == ["contest.ts", "latest.py", "src/main.go"]
+    assert code == 0 and sorted(out["reverted"]) == sorted(code_files)
 
 
 def test_mutate_needs_a_passing_check_of_that_attempt(go, repo, tmp_path):
@@ -1223,8 +1233,8 @@ def go_on_mod(script_command):
     return module
 
 
-def test_a_failing_worktree_remove_still_restores_sigterm_and_removes_the_temp_folder(
-        go, go_on_mod, repo, tmp_path, monkeypatch):
+def test_a_failing_worktree_remove_keeps_the_result_and_still_cleans_up(
+        go, go_on_mod, repo, tmp_path, monkeypatch, capsys):
     delivered(go, repo, "true", {"lib.py": "def f(): return 100\n"})
     scratch = tmp_path / "scratch"
     scratch.mkdir()
@@ -1241,13 +1251,44 @@ def test_a_failing_worktree_remove_still_restores_sigterm_and_removes_the_temp_f
     before = signal.signal(signal.SIGTERM, lambda *_: None)
     try:
         marker = signal.getsignal(signal.SIGTERM)
-        with pytest.raises(go_on_mod.Refused, match="boom"):
-            go_on_mod.mutate(run, run.plan(), "T1@1", None, T0)
+        result = go_on_mod.mutate(run, run.plan(), "T1@1", None, T0)
         assert signal.getsignal(signal.SIGTERM) is marker
     finally:
         signal.signal(signal.SIGTERM, before)
+    assert result["caught"] is False and result["line"].startswith("Mutation: 1 code files reverted")
+    saved = json.loads((tmp_path / "state" / "r1" / "mutations" / "T1@1.json").read_text(encoding="utf-8"))
+    assert saved == result
+    assert "warning: cleanup: git worktree remove: boom" in capsys.readouterr().err
     assert list(scratch.iterdir()) == []
-    assert len(worktrees(repo)) == 1
+    assert len(worktrees(repo)) == 1  # the second removal, after the folder was gone, dropped the entry
+
+
+def test_mutate_leaves_the_entries_of_other_work_trees_alone(go, repo, tmp_path):
+    away = tmp_path / "unmounted"
+    git(repo, "worktree", "add", "-q", "-b", "elsewhere", str(away))
+    away.rename(tmp_path / "unmounted-moved")  # a work tree whose folder is missing
+    delivered(go, repo, "true", {"lib.py": "def f(): return 100\n"})
+    assert go("mutate", "r1", "T1@1")[0] == 0
+    listed = git(repo, "worktree", "list", "--porcelain")
+    assert str(away) in listed and len(worktrees(repo)) == 2
+    assert not list(tmp_path.glob("go-on-mutate-*"))
+
+
+def test_a_mutated_check_that_times_out_is_not_a_catch(go, go_on_mod, repo, tmp_path, monkeypatch):
+    delivered(go, repo, "true", {"lib.py": "def f(): return 100\n"})
+    real, calls = go_on_mod.execute, []
+
+    def execute(cmd, cwd, timeout, env=None):
+        calls.append(cmd)
+        return ("timeout", "still going\n", 1.0) if len(calls) == 2 else real(cmd, cwd, timeout, env)
+
+    monkeypatch.setattr(go_on_mod, "execute", execute)
+    run = go_on_mod.Run(tmp_path / "state", "r1")
+    result = go_on_mod.mutate(run, run.plan(), "T1@1", None, T0)
+    assert result["caught"] is None and result["reason"] == "timeout" and result["exit"] == "timeout"
+    assert result["reverted"] == ["lib.py"]
+    assert result["line"] == "Mutation: not run (timeout); prove it yourself."
+    assert len(worktrees(repo)) == 1 and not list(tmp_path.glob("go-on-mutate-*"))
 
 
 def test_mutate_runs_every_command_with_the_attempt_timeout(go, go_on_mod, repo, tmp_path, monkeypatch):
@@ -1257,7 +1298,8 @@ def test_mutate_runs_every_command_with_the_attempt_timeout(go, go_on_mod, repo,
     commit(repo, "work")
     assert go("check", "r1", "T1@1", "--cwd", repo)[0] == 0
     seen, real = [], go_on_mod.execute
-    monkeypatch.setattr(go_on_mod, "execute", lambda cmd, cwd, timeout: seen.append(timeout) or real(cmd, cwd, timeout))
+    monkeypatch.setattr(go_on_mod, "execute",
+                        lambda cmd, cwd, timeout, env=None: seen.append(timeout) or real(cmd, cwd, timeout, env))
     run = go_on_mod.Run(tmp_path / "state", "r1")
     go_on_mod.mutate(run, run.plan(), "T1@1", "true", T0)
     assert seen == [420] * 4  # setup and check, control and mutated
@@ -1290,4 +1332,34 @@ def test_sigterm_during_mutate_cleans_up_and_kills_the_check(go, repo, tmp_path,
     time.sleep(0.3)
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+    assert not (tmp_path / "state" / "r1" / "mutations").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups")
+def test_sigterm_still_exits_143_when_the_cleanup_fails(go, repo, tmp_path, script_command, monkeypatch):
+    real, bin_dir = shutil.which("git"), tmp_path / "failbin"
+    bin_dir.mkdir()
+    (bin_dir / "git").write_text(
+        f'#!/bin/sh\ncase "$*" in *"worktree remove"*) echo nope >&2; exit 1;; esac\nexec {real} "$@"\n', encoding="utf-8")
+    (bin_dir / "git").chmod(0o755)
+    pids, lines = tmp_path / "sleeper.pid", tmp_path / "runs"
+    check = f'echo x >> {lines}; if [ "$(wc -l < {lines})" -ge 2 ]; then sleep 60 & echo $! > {pids}; wait; fi'
+    delivered(go, repo, check, {"lib.py": "def f(): return 100\n"})
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    (tmp_path / "scratch").mkdir()
+    process = subprocess.Popen(
+        script_command("go_on.py", "--dir", tmp_path / "state", "--now", T0.isoformat(), "mutate", "r1", "T1@1"),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ, "TMPDIR": str(tmp_path / "scratch")})
+    try:
+        for _ in range(100):
+            if pids.exists() and pids.read_text().strip():
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("the control run never started")
+        process.send_signal(signal.SIGTERM)
+        _, err = process.communicate(timeout=20)
+    finally:
+        process.kill()
+    assert process.returncode == 143 and "warning: cleanup" in err.decode() and "Traceback" not in err.decode()
     assert not (tmp_path / "state" / "r1" / "mutations").exists()

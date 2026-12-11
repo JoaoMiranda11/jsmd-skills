@@ -49,9 +49,10 @@ Run on every event: a report, an idle notice, a check-in, or a reply. A task add
 2. Handle each report, which arrives as the `STATUS` line of `modes/lead.md` Report shape:
    - `done`: `check <run> <attempt>`. Uncommitted changes, or untracked files that belong to the work, go back to
      the worker as a request to commit, not a failure; for caches or build output, `--untracked-ok`.
-   - A check that turned the item `judging`: `go_on.py mutate <run> <attempt>`, then a fresh read-only reviewer, never
-     you, gets the criterion, the `<base>..<sha>` diff, its tests' diff, and mutate's `line`, and spends its time on
-     what that coarse revert does not show; it returns `VERDICT pass|fail <reason>`; record it with `verdict`.
+   - `judging` after a check: `go_on.py mutate <run> <attempt>` (in the background like a long check; `--setup
+     <install or build command>` when dependencies are ignored files), then a fresh read-only reviewer, never you,
+     gets the criterion, the `<base>..<sha>` diff, its tests' diff, and mutate's `line`, spends its time on what that
+     revert does not show, and returns `VERDICT pass|fail <reason>`; record it with `verdict`.
    - `working`: `seen <run> <attempt>`. `failed`: `fail <run> <attempt> --reason <the worker's words>`.
    - `blocked` or `needs-user`: answer from the plan, the item's pointers, or a decision the user gave in this
      run, citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.
@@ -64,20 +65,19 @@ Run on every event: a report, an idle notice, a check-in, or a reply. A task add
 4. `go_on.py next <run>` again. A worker listed `overdue`: one request for its STATUS line; still silent at the
    next check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`:
    - `final`: `check <run> --final --cwd <a worktree on the run branch>`.
-   - `finished`: no item failed or held, and the final check passed or absent: push each run branch and open its
-     PR, if `allow` has them. Send the report (a failed final check as a question), delete the check-in, Stop.
-   - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict,
-     send the report so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
+   - `finished`: no item failed or held, and the final check passed or absent: push each run branch and open its PR,
+     if `allow` has them. Send the report (see `stop`; a failed final check as a question), delete the check-in, Stop.
+   - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict, send
+     the report (see `stop`) so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
 5. Claim up to `slots` of `ready`, in order: `claim <run> <id> --from <run branch tip>` (no `--from` outside git). A
    retry passes `--change` with what differs (the receipt's failure in the brief, a stronger model, a narrower brief),
    and `--from` its last sha when it keeps that work. Never a repeat of the same dispatch. What a retry asks that the
    item's spec lacks goes into the spec first, as steps and done-when; `--change` points there and adds no scope.
-6. Write the brief to `briefs/<attempt>.md` in the run's `dir` (from `next`), as pointers: the goal and done-when;
-   spec, files, and the user's decisions by path or quote; the check command; class, model, effort, worktree, and
-   branch; the boundaries (no tracker, chat, mail, push, or PR; commit before reporting done, never caches or build
-   output; its own `mktemp -d` folder, never writing to or deleting another; nothing left running, monitors included;
-   a test per step that fails without it, proved by removing it in a copy); the report shape with the reply
-   address. For code: `implement`.
+6. Write `briefs/<attempt>.md` in the run's `dir` (from `next`), as pointers: the goal and done-when; spec, files, and
+   the user's decisions by path or quote; the check command; class, model, effort, worktree, and branch; the
+   boundaries (no tracker, chat, mail, push, or PR; commit before reporting done, never caches or build output; its
+   own `mktemp -d` folder, never touching another's; nothing left running, monitors included; a test per step that
+   fails without it, proved by removal in a copy); the report shape with the reply address. For code: `implement`.
 7. Open the worker and `attach <run> <attempt> --worker <name> --worktree <worktree>`. Send the new asks together.
 
 ## What reaches the user

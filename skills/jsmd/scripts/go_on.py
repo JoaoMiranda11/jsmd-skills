@@ -79,14 +79,17 @@ group, killed when it ends or times out. Nothing is written when HEAD moved or t
 when the attempt stopped running, or when the final check is no longer due (a question opened meanwhile).
 
 Mutation: `mutate` reads sha and cwd from the attempt's passing receipt and base from its claim, and lists
-`git diff --name-status --no-renames -z base sha`. Tests (a tests/ or test/ folder, test_*.py, *_test.py, *_test.go,
-*.spec|test.ts|tsx|js, e2e/, testdata/) and docs (paths ending .md or .rst) are not code; the rest is. No code:
+`git diff --name-status --no-renames -z base sha`. Tests (a tests/ or test/ folder, test_*.py, conftest.py, *_test.py,
+*_test.go, *_spec.rb, *.spec|test.ts|tsx|js|jsx|mjs|cjs, and the folders __tests__, spec, e2e, testdata,
+__snapshots__, fixtures) and docs (paths ending .md or .rst) are not code; the rest is. No code:
 caught null, reason "no-code", nothing runs. Otherwise, in a detached copy at sha: --setup (if any) and the check
 run once as a control (failing: caught null, reason "no-setup"); the copy is reset and cleaned of ignored files
 (a stale __pycache__ would run the new code); the code files go back to base (added ones are removed);
---setup and the check run again. The check failing means caught true; a failing --setup, caught null, reason
-"setup-mutated". It prints and writes mutations/<attempt>.json with attempt, sha, base, reverted, exit, caught,
-last_line, reason, and line, one sentence for a reviewer's brief. The copy is removed even on SIGINT or SIGTERM.
+--setup and the check run again (PYTHONPYCACHEPREFIX is dropped from their environment). The check failing means
+caught true; a failing --setup is caught null, reason "setup-mutated"; a check that times out, caught null,
+reason "timeout". It prints and writes mutations/<attempt>.json with attempt, sha, base, reverted, exit, caught,
+last_line, reason, and line, one sentence for a reviewer's brief. The copy is removed even on SIGINT or SIGTERM;
+a failure while removing it is a warning on stderr, never an error.
 
 Attempts: a failed attempt counts toward limits.attempts and adds one to the breaker; a passed one resets the
 breaker unless it already tripped (only resume clears a tripped breaker); a released one does neither, and a retry
@@ -134,7 +137,8 @@ LIMITS = {  # key: (low, high or None, default or None when required)
     "attempt_minutes": (1, None, 60), "breaker": (1, 10, 3),
 }
 HEX = re.compile(r"[0-9a-f]{7,64}")
-TEST_PATH = re.compile(r"(^|/)(tests?|e2e|testdata)/|(^|/)test_[^/]*\.py$|_test\.(py|go)$|\.(spec|test)\.(ts|tsx|js)$")
+TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|e2e|testdata|__snapshots__|fixtures)/|(^|/)(test_[^/]*|conftest)\.py$"
+                       r"|_test\.(py|go)$|_spec\.rb$|\.(spec|test)\.(ts|tsx|js|jsx|mjs|cjs)$")
 DOC_SUFFIXES = (".md", ".rst")
 STATES = ("done", "failed", "skipped", "held", "ready", "running", "judging", "waiting", "needs-user")
 TERMINAL = ("done", "skipped", "failed", "held")
@@ -737,11 +741,11 @@ def end_group(process: subprocess.Popen) -> None:
         pass  # already gone
 
 
-def execute(cmd: str, cwd: Path, timeout: int) -> tuple:
+def execute(cmd: str, cwd: Path, timeout: int, env: dict | None = None) -> tuple:
     """Run a check command; return its exit code (or "timeout"), its output, and the seconds it took. The check
     runs in its own process group, killed when it ends or times out, so no test server outlives it."""
     begun = time.monotonic()
-    process = subprocess.Popen(cmd, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    process = subprocess.Popen(cmd, shell=True, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, errors="replace", start_new_session=os.name == "posix")
     try:
         stdout, stderr = process.communicate(timeout=timeout)
@@ -941,12 +945,14 @@ def is_code(path: str) -> bool:
 
 
 def prepare_and_run(setup: str | None, cmd: str, cwd: Path, timeout: int) -> tuple:
-    """--setup (if any), then the check, in cwd: (stage, exit code, last output line)."""
+    """--setup (if any), then the check, in cwd: (stage, exit code, last output line). Python bytecode under a
+    PYTHONPYCACHEPREFIX lives outside the copy, so the clean would not reach it: the prefix is dropped."""
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPYCACHEPREFIX"}
     if setup:
-        code, output, _ = execute(setup, cwd, timeout)
+        code, output, _ = execute(setup, cwd, timeout, env)
         if code != 0:
             return "setup", code, last_line(output)
-    code, output, _ = execute(cmd, cwd, timeout)
+    code, output, _ = execute(cmd, cwd, timeout, env)
     return "check", code, last_line(output)
 
 
@@ -960,19 +966,28 @@ def mutation_line(result: dict) -> str:
 
 
 def remove_copy(repo: Path, parent: Path | None, copy: Path | None) -> None:
-    """Take the throwaway work tree out; each step runs even when the one before raised."""
-    try:
-        if copy is not None:
-            git_text(repo, "worktree", "remove", "--force", "--force", str(copy))
-    finally:
+    """Take the throwaway work tree out. It never raises, so it cannot replace the exception or the result it runs
+    after: each step runs whatever the one before did, and a failure is a warning on stderr. When `worktree remove`
+    fails, a second one after the folder is gone drops just that entry (never `prune`: it would also drop the
+    entries of other people's work trees whose folder is missing, an unmounted drive for one)."""
+    def step(what: str, action) -> bool:
         try:
-            if parent is not None:
-                shutil.rmtree(parent, ignore_errors=True)
-        finally:
-            try:
-                subprocess.run(["git", "worktree", "prune"], cwd=repo, capture_output=True, timeout=60)
-            except (OSError, subprocess.TimeoutExpired):
-                pass  # the entry stays listed; `git worktree prune` clears it
+            action()
+            return True
+        except Exception as error:
+            print(f"warning: cleanup: {what}: {error}", file=sys.stderr)
+            return False
+
+    def remove() -> None:
+        git_text(repo, "worktree", "remove", "--force", "--force", str(copy))
+
+    removed = copy is None or step("git worktree remove", remove)
+    if parent is not None:
+        step("removing the temp folder", lambda: shutil.rmtree(parent))
+    if not removed:
+        step("git worktree remove, again", lambda: subprocess.run(
+            ["git", "worktree", "remove", "--force", "--force", str(copy)], cwd=repo, capture_output=True,
+            timeout=60, check=True))
 
 
 def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime) -> dict:
@@ -1028,6 +1043,8 @@ def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime)
                 result.update(exit=code, last_line=last)
                 if stage == "setup":
                     result["reason"] = "setup-mutated"
+                elif code == "timeout":
+                    result["reason"] = "timeout"
                 else:
                     result["caught"] = code != 0
         finally:
