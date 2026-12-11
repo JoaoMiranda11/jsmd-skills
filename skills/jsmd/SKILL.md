@@ -46,7 +46,7 @@ reply there. If two modes fit, ask in one line which one.
 | `spec` | Decisions are made and the build spans sessions | Still deciding: `grill`. Fits one session: `implement` |
 | `tickets` | A spec or agreed plan must become independent slices | The work fits one session |
 | `implement` | Build something already decided, with rigor sized to its risk: one ticket, or a ticket graph in parallel | Anything is still undecided |
-| `review` | Judge a diff, at a rigor level 1–5 the user picks (`/jsmd review 4`); `review post` posts it on someone else's PR | Writing the PR body: `pr` |
+| `review` | Judge a diff, at a rigor level 1–5 the user picks (`/jsmd review 4`); `review panel` has reviewers in roles (dev, QA, tech lead, team lead, product) and refuters judge it; `review post` posts it on someone else's PR | Writing the PR body: `pr` |
 | `pr` | Write a branch's PR body; an unreviewed branch gets it marked as such | Judging the code: `review` |
 | `retro` | A session was harder than it should have been | Judging the code: `review` |
 | `handoff` | Work must move to another harness, directory, person, or a parallel agent | Same place, phase done: compact instead |
@@ -171,7 +171,7 @@ another path instead. A name in a mode file, such as
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
-  brainstorm, todo, day, week, lead ledger, backlog, brief, security-review checklist, review report) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
+  brainstorm, todo, day, week, lead ledger, backlog, brief, security-review checklist, review report, review panel) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
 - `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
 - `scripts/todo.py`: records todo events, moves an item or sets its next step in `todo.md` under a lock (a done
   item to the day file), and prints states, working days, nudge steps, limits, and the overview rows, with which

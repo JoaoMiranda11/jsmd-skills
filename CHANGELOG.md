@@ -14,6 +14,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   result line. A retry that needs a step the item's spec lacks writes it into the spec before the claim, once the
   plan or an answer settles it (otherwise it asks), and `--change` names it. The worker brief's boundaries add a `mktemp -d` folder of its own that it never shares or clears,
   nothing left running in the background, and a test per step that fails without that step.
+- `review` level 5: the single second reviewer becomes a panel. Reviewers in five roles (`dev`, `qa`,
+  `tech-lead`, `team-lead`, `product`), each a subagent with fresh context and none shown the others' findings,
+  review the pinned target; a refuter then tries to disprove each finding, the agent's own included. Refuted
+  findings leave the list but stay as one line with the evidence, so the user can overrule them; two roles that
+  disagree become a question for the user. `/jsmd review panel [role ...]` runs the panel alone.
 - `focus` and `lean`: switching one off ("normal mode", "stop focus", "stop lean") says in the same line when the
   other stays on and how to turn it off, so "normal mode" no longer leaves `lean` on without a word.
 - `lean`: logic you add or change leaves one small test, a limit or boundary (a cap, a clamp) included, and the
