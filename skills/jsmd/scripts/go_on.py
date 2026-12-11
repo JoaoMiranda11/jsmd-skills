@@ -10,6 +10,7 @@ A run lives in <dir>/<run>/ (default dir: ${XDG_STATE_HOME:-~/.local/state}/jsmd
                  bad line anywhere else is refused
   receipts/      <attempt>.json and <attempt>.log written by `check` (final.json and final.log for the final
                  check), and <attempt>.running, the lock that lets one check of an attempt run at a time
+  mutations/     <attempt>.json written by `mutate`
 
 Plan file given to `start` (JSON):
   {"goal": "one line",
@@ -45,6 +46,9 @@ and exits 1):
                                          merged, and no question open; when items are in git, DIR is a work tree
                                          on go-on/RUN/run holding every merged item; it may run again, the last
                                          result counts
+  mutate RUN ATTEMPT [--setup CMD]       after a passing check: revert the diff's code files (not tests, not .md or
+                                         .rst) to the attempt's base in a throwaway copy and run the check there;
+                                         see Mutation. Refuses a sha or base that is not hex with exit 2
   verdict RUN ATTEMPT (--pass | --fail) --by NAME [--note TEXT]
                                          a reviewer decides a judged attempt; the attempt needs an attached worker
                                          and NAME must differ from it (ignoring case and outer spaces)
@@ -73,6 +77,16 @@ git, in any dir when none is; uncommitted tracked changes are refused there too,
 While a check runs, a second check of the same attempt (or of final) is refused. The check runs in its own process
 group, killed when it ends or times out. Nothing is written when HEAD moved or the tree changed while the check ran,
 when the attempt stopped running, or when the final check is no longer due (a question opened meanwhile).
+
+Mutation: `mutate` reads sha and cwd from the attempt's passing receipt and base from its claim, and lists
+`git diff --name-status --no-renames -z base sha`. Tests (a tests/ or test/ folder, test_*.py, *_test.py, *_test.go,
+*.spec|test.ts|tsx|js, e2e/, testdata/) and docs (paths ending .md or .rst) are not code; the rest is. No code:
+caught null, reason "no-code", nothing runs. Otherwise, in a detached copy at sha: --setup (if any) and the check
+run once as a control (failing: caught null, reason "no-setup"); the copy is reset and cleaned of ignored files
+(a stale __pycache__ would run the new code); the code files go back to base (added ones are removed);
+--setup and the check run again. The check failing means caught true; a failing --setup, caught null, reason
+"setup-mutated". It prints and writes mutations/<attempt>.json with attempt, sha, base, reverted, exit, caught,
+last_line, reason, and line, one sentence for a reviewer's brief. The copy is removed even on SIGINT or SIGTERM.
 
 Attempts: a failed attempt counts toward limits.attempts and adds one to the breaker; a passed one resets the
 breaker unless it already tripped (only resume clears a tripped breaker); a released one does neither, and a retry
@@ -119,12 +133,21 @@ LIMITS = {  # key: (low, high or None, default or None when required)
     "max_minutes": (1, None, None), "parallel": (1, 8, 2), "attempts": (1, 3, 2),
     "attempt_minutes": (1, None, 60), "breaker": (1, 10, 3),
 }
+HEX = re.compile(r"[0-9a-f]{7,64}")
+TEST_PATH = re.compile(r"(^|/)(tests?|e2e|testdata)/|(^|/)test_[^/]*\.py$|_test\.(py|go)$|\.(spec|test)\.(ts|tsx|js)$")
+DOC_SUFFIXES = (".md", ".rst")
 STATES = ("done", "failed", "skipped", "held", "ready", "running", "judging", "waiting", "needs-user")
 TERMINAL = ("done", "skipped", "failed", "held")
 
 
 class Refused(Exception):
     """A request that would make the record wrong; nothing was written."""
+    code = 1
+
+
+class Forged(Refused):
+    """A value that ends up in a git command line is not what it must be (exit 2)."""
+    code = 2
 
 
 def default_dir() -> Path:
@@ -727,6 +750,9 @@ def execute(cmd: str, cwd: Path, timeout: int) -> tuple:
         end_group(process)
         stdout, stderr = process.communicate()
         code = "timeout"
+    except BaseException:  # Ctrl-C, SIGTERM turned into SystemExit: nothing the check started may outlive us
+        end_group(process)
+        raise
     end_group(process)
     return code, as_text(stdout) + as_text(stderr), time.monotonic() - begun
 
@@ -877,6 +903,139 @@ def check(run: Run, plan: dict, attempt: str | None, final: bool, cwd: Path | No
     if final:
         return {**receipt, "final": state.final(), "stop": state.stop()}
     return {**receipt, "item_state": state.states[item["id"]][0]}
+
+
+def last_line(output: str) -> str:
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    return lines[-1][:200] if lines else ""
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Write a file so a reader sees the old content or the new, never half."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, aside = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(text)
+        os.replace(aside, path)
+    except BaseException:
+        Path(aside).unlink(missing_ok=True)
+        raise
+
+
+def git_text(cwd: Path, *args: str) -> str:
+    """Stdout of a git command that must succeed; paths pass through undecoded bytes as surrogates."""
+    try:
+        found = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="surrogateescape",
+                               timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Refused(f"git {args[0]} did not run: {error}") from None
+    if found.returncode != 0:
+        raise Refused(f"git {args[0]} failed: {found.stderr.strip()[-300:]}")
+    return found.stdout
+
+
+def is_code(path: str) -> bool:
+    """Tests and docs are not code. Only .md and .rst are docs: a docs/ folder can hold code, a .txt can be data."""
+    return not TEST_PATH.search(path) and not path.lower().endswith(DOC_SUFFIXES)
+
+
+def prepare_and_run(setup: str | None, cmd: str, cwd: Path, timeout: int) -> tuple:
+    """--setup (if any), then the check, in cwd: (stage, exit code, last output line)."""
+    if setup:
+        code, output, _ = execute(setup, cwd, timeout)
+        if code != 0:
+            return "setup", code, last_line(output)
+    code, output, _ = execute(cmd, cwd, timeout)
+    return "check", code, last_line(output)
+
+
+def mutation_line(result: dict) -> str:
+    if result["caught"] is None:
+        return f"Mutation: not run ({result['reason']}); prove it yourself."
+    count = f"Mutation: {len(result['reverted'])} code files reverted; "
+    if result["caught"]:
+        return f"{count}the check failed, so the tests catch the change (last line: {result['last_line']})."
+    return f"{count}the check passed: the tests do not catch the change; check it."
+
+
+def remove_copy(repo: Path, parent: Path | None, copy: Path | None) -> None:
+    """Take the throwaway work tree out; each step runs even when the one before raised."""
+    try:
+        if copy is not None:
+            git_text(repo, "worktree", "remove", "--force", "--force", str(copy))
+    finally:
+        try:
+            if parent is not None:
+                shutil.rmtree(parent, ignore_errors=True)
+        finally:
+            try:
+                subprocess.run(["git", "worktree", "prune"], cwd=repo, capture_output=True, timeout=60)
+            except (OSError, subprocess.TimeoutExpired):
+                pass  # the entry stays listed; `git worktree prune` clears it
+
+
+def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime) -> dict:
+    state = run.state(plan, now)
+    found = state.attempts.get(attempt)
+    if not found:
+        raise Refused(f"no attempt {attempt!r} in this run")
+    item = state.items[found["item"]]
+    try:
+        receipt = json.loads((run.dir / "receipts" / f"{attempt}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise Refused(f"no check receipt for {attempt}: run check first") from None
+    if not isinstance(receipt, dict) or receipt.get("pass") is not True:
+        raise Refused(f"the last check of {attempt} did not pass: mutate needs a passing check")
+    sha, base, cwd = receipt.get("sha"), found["base"], receipt.get("cwd")
+    for label, value in (("sha in the receipt", sha), ("base in the claim", base)):
+        if not isinstance(value, str) or not HEX.fullmatch(value):
+            raise Forged(f"{label} is not a hex commit id: {str(value)[:60]!r}")
+    if not is_text(cwd) or not Path(cwd).is_dir():
+        raise Refused(f"the work tree of the receipt is gone: {str(cwd)[:200]}")
+    repo, timeout = Path(cwd), plan["limits"]["attempt_minutes"] * 60
+    fields = git_text(repo, "diff", "--name-status", "--no-renames", "-z", base, sha).split("\0")
+    changes = [(code, name) for code, name in zip(fields[0::2], fields[1::2]) if is_code(name)]
+    result = {"attempt": attempt, "sha": sha, "base": base, "reverted": [], "exit": None, "caught": None,
+              "last_line": None, "reason": None}
+    if not changes:
+        result["reason"] = "no-code"
+    else:
+        top = top_of(repo)
+        if top is None:
+            raise Refused(f"{repo} is not in a git work tree")
+        below = repo.relative_to(top)
+        previous = signal.signal(signal.SIGTERM, lambda number, _frame: sys.exit(128 + number))
+        parent = copy = None
+        try:
+            parent = Path(tempfile.mkdtemp(prefix="go-on-mutate-"))
+            copy = parent / "copy"
+            git_text(repo, "worktree", "add", "-q", "--detach", str(copy), sha)
+            where = copy / below
+            stage, code, last = prepare_and_run(setup, item["check"], where, timeout)  # control, still at sha
+            if code != 0:
+                result.update(reason="no-setup", exit=code, last_line=last)
+            else:
+                git_text(copy, "reset", "-q", "--hard", sha)
+                git_text(copy, "clean", "-ffdqx")  # -x: ignored bytecode of the control would run the new code
+                for status, name in changes:
+                    if status == "A":
+                        git_text(copy, "rm", "-q", "--", name)
+                    else:
+                        git_text(copy, "checkout", base, "--", name)
+                    result["reverted"].append(name)
+                stage, code, last = prepare_and_run(setup, item["check"], where, timeout)
+                result.update(exit=code, last_line=last)
+                if stage == "setup":
+                    result["reason"] = "setup-mutated"
+                else:
+                    result["caught"] = code != 0
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+            remove_copy(repo, parent, copy)
+    result["line"] = mutation_line(result)
+    write_atomic(run.dir / "mutations" / f"{attempt}.json", json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    return result
 
 
 def started(run: Run) -> bool:
@@ -1074,6 +1233,10 @@ def main(argv: list[str] | None = None) -> int:
                      help="the run branch's work tree for --final; for an attempt, only the attached work tree")
     sub.add_argument("--untracked-ok", action="store_true",
                      help="the untracked files in DIR are caches or build output; list them in the receipt")
+    sub = commands.add_parser("mutate", help="revert the code of a passed attempt in a copy and run its check")
+    sub.add_argument("run")
+    sub.add_argument("attempt")
+    sub.add_argument("--setup", help="a shell command run before each check in the copy (install, build)")
     sub = commands.add_parser("verdict", help="a reviewer decides a judged attempt")
     sub.add_argument("run")
     sub.add_argument("attempt")
@@ -1143,6 +1306,8 @@ def main(argv: list[str] | None = None) -> int:
                     result = run.state(plan, now).next(run.name)
                 elif args.command == "status":
                     result = run.state(plan, now).status(run.name)
+                elif args.command == "mutate":
+                    result = mutate(run, plan, args.attempt, args.setup, now)
                 elif args.command == "check":
                     result = check(run, plan, args.attempt, args.final, args.cwd, now, args.untracked_ok,
                                    clock=args.now is None)
@@ -1150,7 +1315,7 @@ def main(argv: list[str] | None = None) -> int:
                     result = change(run, plan, args, now)
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)
-        return 1
+        return error.code
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0
 

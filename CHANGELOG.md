@@ -8,6 +8,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Changed
 
+- `go-on` loop: a judged attempt runs `mutate` before its reviewer starts, and the reviewer's brief carries the
+  result line. A retry that asks for something the item's spec lacks writes it into the spec first, and `--change`
+  points to it. The worker brief's boundaries add a `mktemp -d` folder of its own that it never shares or clears,
+  nothing left running in the background, and a test per step that fails without that step.
 - `focus` and `lean`: switching one off ("normal mode", "stop focus", "stop lean") says in the same line when the
   other stays on and how to turn it off, so "normal mode" no longer leaves `lean` on without a word.
 - `lean`: logic you add or change leaves one small test, a limit or boundary (a cap, a clamp) included, and the
@@ -20,6 +24,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Added
 
+- `go_on.py mutate <run> <attempt> [--setup CMD]`: after a passing check, reverts the attempt's code files to its
+  base in a throwaway copy and runs the check there, then prints and saves `mutations/<attempt>.json` with whether
+  the tests catch the change and one `line` for the reviewer's brief. Test files and `.md`/`.rst` docs are not
+  code. It runs the check once unchanged first and answers "not run" when that fails (`no-setup`), when `--setup`
+  fails after the revert, or when the diff has no code. The copy is removed on every exit, SIGTERM included.
 - `brainstorm` mode: opens options before anything is judged. It proposes 3 to 5 independent axes and waits
   for the user to confirm them, then gives 3 to 5 options per axis, one radical that names the premise it
   drops, each with pros, cons, and rough hours, and 2 to 3 bundles across the axes. It recommends nothing until
