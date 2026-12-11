@@ -10,10 +10,16 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 - `go_on.py check` now kills the check's process group on Ctrl-C too, not only on a timeout, so no test server it
   started outlives an interrupted check.
-- `go-on` loop: a judged attempt runs `mutate` before its reviewer starts, and the reviewer's brief carries the
-  result line. A retry that needs a step the item's spec lacks writes it into the spec before the claim, once the
-  plan or an answer settles it (otherwise it asks), and `--change` names it. The worker brief's boundaries add a `mktemp -d` folder of its own that it never shares or clears,
-  nothing left running in the background, and a test per step that fails without that step.
+- `go-on` loop runs `mutate --if-missing` before review and fails the attempt if mutation exits nonzero without
+  a result file. A judging attempt resumes at review without waiting for its worker. The reviewer gets the
+  mutation result and checks whether the criterion's test caused any check failure. Outside git, the reviewer
+  gets artifact paths and the receipt, and the final check runs in the directory agreed at start.
+  Retries that keep work use `claim --base` to preserve the original review diff while `--from` sets the
+  checkout start. Ask about unresolved steps. Once the plan or an answer settles a missing step, add it to the
+  spec before the claim and name it in `--change`. When keeping work, quote the added step and its done-when in
+  the brief and point to the spec in the lead's checkout. `status` shows the last retry change.
+  Require each worker to use its own `mktemp -d` directory, leave no background processes running, and prove
+  each step's test fails by removing the step in a copy.
 - `review` level 5: the single second reviewer becomes a panel. Reviewers in five roles (`dev`, `qa`,
   `tech-lead`, `team-lead`, `product`), each a subagent with fresh context and none shown the others' findings,
   review the pinned target; a refuter then tries to disprove each finding, the agent's own included. Refuted
@@ -31,15 +37,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Added
 
-- `go_on.py mutate <run> <attempt> [--setup CMD]`: after a passing check, reverts the attempt's code files to its
-  base in a throwaway copy and runs the check there, then prints and saves `mutations/<attempt>.json` with whether
-  the tests catch the change and one `line` for the reviewer's brief. Test files and `.md`/`.rst` docs are not
-  code. It runs the check once unchanged first and answers "not run" when that fails (`no-setup`) or times out,
-  when `--setup` fails after the revert, when the check then times out, when the item's folder has no tracked file
-  or the revert removes it (`no-dir`), when the item is outside git (`no-git`), or when the diff has no code. Paths are reverted literally and from the repo's top, so a `[` in a
-  name or a `diff.relative` setting cannot revert the wrong file. A refusal after the receipt is read is saved
-  as "not run" too, and a second `mutate` of the same attempt is refused while one runs. The copy is removed on
-  every exit, SIGTERM included.
+- `go_on.py mutate <run> <attempt> [--setup CMD] [--if-missing]` runs the check in a throwaway copy, first
+  unchanged and then with code files reverted to the review base. It prints and saves `mutations/<attempt>.json`
+  with the check outcome and a `line` for the reviewer's brief. A failed check after the revert reports its exit
+  code. Test files and `.md`/`.rst` docs stay in place. It reports "not run" for a failed control (`no-setup`),
+  a failed setup after the revert, a timeout, a missing item directory (`no-dir`), an item outside git (`no-git`),
+  or a diff without code. Paths are reverted literally from the repo root and non-UTF-8 bytes are escaped in
+  JSON. Ordinary refusals after reading the receipt also save "not run". `--if-missing` waits for the attempt's
+  lock and prints any saved result. Explicit reruns still work and are refused during an active mutation.
+  A SIGTERM during cleanup exits after removing the copy.
 - `brainstorm` mode: opens options before anything is judged. It proposes 3 to 5 independent axes and waits
   for the user to confirm them, then gives 3 to 5 options per axis, one radical that names the premise it
   drops, each with pros, cons, and rough hours, and 2 to 3 bundles across the axes. It recommends nothing until
