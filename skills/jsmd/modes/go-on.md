@@ -71,8 +71,8 @@ Run on every event: a report, an idle notice, a check-in, or a reply. A task add
      the report (see `stop`) so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
 5. Claim up to `slots` of `ready`, in order: `claim <run> <id> --from <run branch tip>` (no `--from` outside git). A
    retry passes `--change` with what differs (the receipt's failure, a stronger model, a narrower brief) and `--from`
-   its last sha when it keeps that work; never the same dispatch again. A step it needs that the spec lacks goes
-   into the spec first with a done-when, once the plan or an `answer` settles it (else `ask`); `--change` points there.
+   its last sha when it keeps that work; never the same dispatch again. A step it needs that the spec lacks goes in the
+   spec before the claim, with a done-when, once the plan or an `answer` settles it (else `ask`); `--change` names it.
 6. Write `briefs/<attempt>.md` in the run's `dir` (from `next`), as pointers: the goal and done-when; spec, files, and
    the user's decisions by path or quote; the check command; class, model, effort, worktree, and branch; the
    boundaries (no tracker, chat, mail, push, or PR; commit before reporting done, never caches or build output; its

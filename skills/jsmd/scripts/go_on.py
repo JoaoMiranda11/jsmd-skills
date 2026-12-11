@@ -89,7 +89,8 @@ at sha: reason "no-dir", nothing runs); the copy is reset and cleaned of ignored
 --setup and the check run again (PYTHONPYCACHEPREFIX is dropped from their environment). The check failing means
 caught true; a failing --setup is caught null, reason "setup-mutated"; a check that times out, caught null,
 reason "timeout". It prints and writes mutations/<attempt>.json with attempt, sha, base, reverted, exit, caught,
-last_line, reason, and line, one sentence for a reviewer's brief. The copy is removed even on SIGINT or SIGTERM;
+last_line, reason, and line, one sentence for a reviewer's brief; a refusal after the receipt is read (other than
+a sha or base that is not hex) is saved too (caught null, reason "refused: ..."), and a second mutate of the attempt while one runs is refused. The copy is removed even on SIGINT or SIGTERM;
 a failure while removing it is a warning on stderr, never an error.
 
 Attempts: a failed attempt counts toward limits.attempts and adds one to the breaker; a passed one resets the
@@ -763,18 +764,20 @@ def execute(cmd: str, cwd: Path, timeout: int, env: dict | None = None) -> tuple
 
 
 @contextmanager
-def check_lock(run: Run, name: str):
-    """Let one check of an attempt (or of final) run at a time; the OS drops the lock if the process dies."""
+def check_lock(run: Run, name: str, what: str = "check"):
+    """Let one check (or mutate) of an attempt (or of final) run at a time; the OS drops the lock if the process
+    dies."""
     if fcntl is None:
         yield
         return
     receipts = run.dir / "receipts"
     receipts.mkdir(exist_ok=True)
-    with (receipts / f"{name}.running").open("a") as handle:
+    lock = f"{name}.running" if what == "check" else f"{name}.{what}.running"
+    with (receipts / lock).open("a") as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise Refused(f"a check of {name} is already running") from None
+            raise Refused(f"a {what} of {name} is already running") from None
         yield
 
 
@@ -998,13 +1001,35 @@ def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime)
     if not found:
         raise Refused(f"no attempt {attempt!r} in this run")
     item = state.items[found["item"]]
-    try:
-        receipt = json.loads((run.dir / "receipts" / f"{attempt}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise Refused(f"no check receipt for {attempt}: run check first") from None
-    if not isinstance(receipt, dict) or receipt.get("pass") is not True:
-        raise Refused(f"the last check of {attempt} did not pass: mutate needs a passing check")
-    sha, base, cwd = receipt.get("sha"), found["base"], receipt.get("cwd")
+    with check_lock(run, attempt, "mutate"):
+        try:
+            receipt = json.loads((run.dir / "receipts" / f"{attempt}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise Refused(f"no check receipt for {attempt}: run check first") from None
+        if not isinstance(receipt, dict) or receipt.get("pass") is not True:
+            raise Refused(f"the last check of {attempt} did not pass: mutate needs a passing check")
+        try:
+            result = revert_and_check(plan, attempt, item, found["base"], receipt, setup)
+        except Forged:  # a tampered record is for the lead to look at, not a result
+            raise
+        except Refused as error:  # saved too: the loop then briefs the reviewer instead of starting mutate again
+            result = {"attempt": attempt, "sha": receipt.get("sha"), "base": found["base"], "reverted": [],
+                      "exit": None, "caught": None, "last_line": None, "reason": f"refused: {error}"[:300]}
+            save_mutation(run, result)
+            raise
+        save_mutation(run, result)
+        return result
+
+
+def save_mutation(run: Run, result: dict) -> None:
+    result["line"] = mutation_line(result)
+    write_atomic(run.dir / "mutations" / f"{result['attempt']}.json",
+                 json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+
+
+def revert_and_check(plan: dict, attempt: str, item: dict, base, receipt: dict, setup: str | None) -> dict:
+    """The mutation itself: revert the code files of base..sha in a throwaway copy and run the check there."""
+    sha, cwd = receipt.get("sha"), receipt.get("cwd")
     for label, value in (("sha in the receipt", sha), ("base in the claim", base)):
         if not isinstance(value, str) or not HEX.fullmatch(value):
             raise Forged(f"{label} is not a hex commit id: {str(value)[:60]!r}")
@@ -1057,8 +1082,6 @@ def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime)
         finally:
             signal.signal(signal.SIGTERM, previous)
             remove_copy(repo, parent, copy)
-    result["line"] = mutation_line(result)
-    write_atomic(run.dir / "mutations" / f"{attempt}.json", json.dumps(result, indent=2, ensure_ascii=False) + "\n")
     return result
 
 

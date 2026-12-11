@@ -1218,6 +1218,29 @@ def test_a_control_that_times_out_is_reported_as_a_timeout(go, go_on_mod, repo, 
     assert len(worktrees(repo)) == 1 and not list(tmp_path.glob("go-on-mutate-*"))
 
 
+def test_a_mutate_refused_after_the_receipt_is_saved_as_not_run(go, repo, tmp_path):
+    delivered(go, repo, "true", {"lib.py": "100\n"})
+    path = tmp_path / "state" / "r1" / "receipts" / "T1@1.json"
+    path.write_text(path.read_text(encoding="utf-8").replace(str(repo), str(tmp_path / "gone")), encoding="utf-8")
+    code, _, err = go("mutate", "r1", "T1@1")
+    assert code == 1 and err.startswith("refused: the work tree of the receipt is gone")
+    saved = json.loads((tmp_path / "state" / "r1" / "mutations" / "T1@1.json").read_text(encoding="utf-8"))
+    assert saved["caught"] is None and saved["reason"].startswith("refused: the work tree of the receipt is gone")
+    assert saved["line"].startswith("Mutation: not run (refused: ")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock")
+def test_a_second_mutate_of_an_attempt_is_refused_while_one_runs(go, go_on_mod, repo, tmp_path):
+    delivered(go, repo, "true", {"lib.py": "100\n"})
+    run = go_on_mod.Run(tmp_path / "state", "r1")
+    with go_on_mod.check_lock(run, "T1@1", "mutate"):
+        code, _, err = go("mutate", "r1", "T1@1")
+    assert code == 1 and "a mutate of T1@1 is already running" in err
+    assert not (tmp_path / "state" / "r1" / "mutations").exists()
+    code, out, _ = mutate(go, repo, tmp_path)
+    assert code == 0 and out["caught"] is False
+
+
 def test_mutate_needs_a_passing_check_of_that_attempt(go, repo, tmp_path):
     go.start(plan(item("T1", dir=str(repo), check="test -f work")))
     go("claim", "r1", "T1")
