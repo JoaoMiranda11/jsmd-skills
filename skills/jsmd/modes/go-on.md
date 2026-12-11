@@ -29,8 +29,8 @@ the proof of each, and only questions and confirmations reach the user. Run as `
    - Class as `modes/implement.md` step 1 rates it; model and effort from `dispatch.<class>`, else your pick. The
      worker brief is the `brief` step 3 there asks of `standard`; a `critical` item joins once step 3 is met.
    - An item that needs another's result, or edits the same files, gets an `after` on it.
-3. Sweep for open decisions before asking anything: one read-only subagent reads every item's pointers and
-   returns only lines `Q <id> | <question> | <options> | <recommendation>` (rule 12).
+3. Always sweep for open decisions with one read-only subagent (`Agent`), even for a short list you read yourself:
+   it reads every item's pointers and returns only lines `Q <id> | <question> | <options> | <recommendation>`.
 4. Show in one message: the table, every column of step 2 on every row, even when rows share a model; the
    questions, each with your recommendation; `allow`; the limits; the final check. Wait. One confirmation covers it.
    - `allow`: `commit` always; `push` and `pr` if the user ticks them, done by you once the run finishes. Merge
@@ -49,8 +49,10 @@ Run on every event: a report, an idle notice, a check-in, or a reply. A task add
 2. Handle each report, which arrives as the `STATUS` line of `modes/lead.md` Report shape:
    - `done`: `check <run> <attempt>`. Uncommitted changes, or untracked files that belong to the work, go back to
      the worker as a request to commit, not a failure; for caches or build output, `--untracked-ok`.
-   - A check that turned the item `judging`: a fresh read-only reviewer, never you, gets the criterion, the
-     `<base>..<sha>` diff and its tests' diff, returns `VERDICT pass|fail <reason>`; record it with `verdict`.
+   - `judging`, no `mutations/<attempt>.json` in the run's `dir`: `go_on.py mutate <run> <attempt>` in the
+     background (`--setup <install or build command>` when dependencies are ignored files). Once it exists: a fresh
+     read-only reviewer, never you, gets the criterion, the `<base>..<sha>` diff, its tests' diff, and the file's
+     `line`, looks at what that revert does not show, returns `VERDICT pass|fail <reason>`; record it with `verdict`.
    - `working`: `seen <run> <attempt>`. `failed`: `fail <run> <attempt> --reason <the worker's words>`.
    - `blocked` or `needs-user`: answer from the plan, the item's pointers, or a decision the user gave in this
      run, citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.
@@ -63,19 +65,20 @@ Run on every event: a report, an idle notice, a check-in, or a reply. A task add
 4. `go_on.py next <run>` again. A worker listed `overdue`: one request for its STATUS line; still silent at the
    next check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`:
    - `final`: `check <run> --final --cwd <a worktree on the run branch>`.
-   - `finished`: no item failed or held, and the final check passed or absent: push each run branch and open its
-     PR, if `allow` has them. Send the report (a failed final check as a question), delete the check-in, Stop.
-   - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict,
-     send the report so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
-5. Claim up to `slots` of `ready`, in order: `claim <run> <id> --from <run branch tip>` (no `--from` outside git).
-   A retry passes `--change` with what differs (the receipt's failure in the brief, a stronger model, a narrower
-   brief), and `--from` its last sha when it keeps that work. Never a repeat of the same dispatch.
-6. Write the brief to `briefs/<attempt>.md` in the run's `dir` (from `next`), as pointers: the goal and
-   done-when; spec, files, and the user's decisions by path or quote; the check command; class, model, effort,
-   worktree, and branch; the boundaries (no tracker, chat, mail, push, or PR; commit before reporting done, never
-   caches or build output); the report shape with the reply address. For code: `implement`.
-7. Open the worker and `attach <run> <attempt> --worker <name> --worktree <its worktree>`. Send the turn's new
-   asks in one message (below), then end the turn.
+   - `finished`: no item failed or held, and the final check passed or absent: push each run branch and open its PR,
+     if `allow` has them. Send the report (see `stop`; a failed final check as a question), delete the check-in, Stop.
+   - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict, send
+     the report (see `stop`) so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
+5. Claim up to `slots` of `ready`, in order: `claim <run> <id> --from <run branch tip>` (no `--from` outside git). A
+   retry passes `--change` with what differs (the receipt's failure, a stronger model, a narrower brief) and `--from`
+   its last sha when it keeps that work; never the same dispatch again. A step it needs that the spec lacks goes in the
+   spec before the claim, with a done-when, once the plan or an `answer` settles it (else `ask`); `--change` names it.
+6. Write `briefs/<attempt>.md` in the run's `dir` (from `next`), as pointers: the goal and done-when; spec, files, and
+   the user's decisions by path or quote; the check command; class, model, effort, worktree, and branch; the
+   boundaries (no tracker, chat, mail, push, or PR; commit before reporting done, never caches or build output; its
+   own `mktemp -d` folder, never touching another's; nothing left running, monitors included; a test per step that
+   fails without it, proved by removal in a copy); the report shape with the reply address. For code: `implement`.
+7. Open the worker and `attach <run> <attempt> --worker <name> --worktree <worktree>`. Send the new asks together.
 
 ## What reaches the user
 
@@ -105,11 +108,8 @@ Run `go_on.py status <run>`. Print the item table (id, state, attempts, worker, 
 
 `go_on.py stop <run>`, ask each running worker for a final report, check what reports done, get the verdicts of
 judging attempts, `release` the rest, close the workers, keep the worktrees, delete the check-in, and report.
-
-## Report
-
-Per item: state, sha, receipt path, and branch. Then the failed and held items with their reasons, open asks,
-the run branches with their PR links when allowed, the final check, busy minutes against the budget.
+A report holds, per item: state, sha, receipt path, and branch. Then the failed and held items with their reasons,
+open asks, the run branches with their PR links when allowed, the final check, busy minutes against the budget.
 
 ## Stop when
 

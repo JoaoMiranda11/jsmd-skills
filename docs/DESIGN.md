@@ -34,8 +34,11 @@ in step). A mode reads only its section: `routine` reads `routine`, `comms` read
 leave the file invalid, so a typo in a hand-edited key cannot switch every setting off at the next session start.
 
 `reply` is the one section that must act before any mode runs, and a skill's body loads only when invoked. So a
-session-start hook runs `config.py session`, which prints the reply settings and, when `focus` is on, the Steps and
-Pitfalls of `modes/focus.md`: about 500 tokens per session, read from the mode file so the rules have one source.
+session-start hook runs `config.py session`, which prints the reply settings and, for each of `focus` and `lean`
+that is on, the Steps and Pitfalls of its mode file (measured: about 2,500 characters for `focus` and 2,400 for
+`lean`, roughly 630 and 600 tokens at four characters a token) per session, read from the mode file so the
+rules have one source. `lean` rides on the same hook because most code is written outside `implement`, where a
+rule loaded only with that mode would never apply.
 The hook prints nothing without settings and never fails a session.
 
 ## Extensions
@@ -83,13 +86,14 @@ remote's default branch, so a repo that branches from `develop` is not reviewed 
 | Cite `path:line@sha`; mark `(inferred)` and `(to confirm)` | Onboarding guides written for large production codebases; langextract offsets |
 | Code beats docs; report drift with both sides | The same guides, where docs, wikis and agent files had drifted |
 | Read the ref that runs | The same guides: the working tree is not production |
-| Done means verified | ralph (a marker in the output is not proof), langflow (an empty error list from a failed check) |
+| Done means verified | ralph (a marker in the output is not proof), langflow (an empty error list from a failed check), a review of a private team's operations skills (a green dry run taken as proof, an empty or rate-limited answer counted as zero) |
 | Check before repeating a side effect | llama-agents, langgraph, n8n idempotency keys |
 | Point, do not copy | mattpocock/skills handoff and implement-spec |
 | The user decides | mattpocock/skills grilling, triage, retro |
 | Owners and dates need a source | The author's own work agent, where a guessed owner or a promised date in a draft was the costliest slip |
 | Do not fix outside the task in passing | The same agent: silent side fixes hid scope changes from review |
 | Agents read agents in a fixed shape | The same agent: subagent prose read by another step was misparsed |
+| Change live systems from a plan file | The same review of operations skills: an edit wider than its preview, a protection left off after a failed step, a first match taken from an ambiguous selector |
 
 ## Left out on purpose
 

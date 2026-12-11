@@ -24,7 +24,7 @@ ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.codex/skills/jsmd    # Codex
 `main` moves with every merge. To stay on a release instead, check out its tag; the symlink keeps working:
 
 ```bash
-git -C jsmd-skills checkout v0.4.0   # a release
+git -C jsmd-skills checkout v0.5.0   # a release
 git -C jsmd-skills checkout main && git -C jsmd-skills pull   # back to the latest
 ```
 
@@ -40,7 +40,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 
 | Section | Used by | Holds |
 |---|---|---|
-| `reply` | every session | `focus` on or off, reply language, extra rules on how to talk to you |
+| `reply` | every session | `focus` and `lean` on or off, reply language, extra rules on how to talk to you |
 | `conduct` | every mode, through the router | what to do in recurring situations: where questions for others go, who drafts messages about another session's item, whether relayed facts are verified, which modes a plain request may start, whether interviews ask one question or in rounds; plus your own rules |
 | `voice` | `comms` | how you write, learned by `/jsmd comms learn` |
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
@@ -110,16 +110,20 @@ A copy in a project's `.claude/agents/` runs its hook only in a folder already t
 Name a mode, or describe the task and let the agent pick one:
 
 ```text
+/jsmd brainstorm     open independent axes and options before judging, for grill to close
 /jsmd grill          interview me about this plan until nothing is open
 /jsmd spec           write down what we decided
 /jsmd tickets        split the spec into vertical slices
 /jsmd implement      build ticket 03
 /jsmd review         rate the change on 5 risk axes, recommend a rigor level 1–5, then review
+/jsmd review panel   dev, QA, tech lead, team lead, and product review it; refuters attack each finding
+/jsmd review post    post the findings I pick as one review on a teammate's PR
 /jsmd pr             write the PR body
 /jsmd comms client   tell the client the release moved, in my voice
 /jsmd comms learn    learn how I write from my commits and PRs
 /jsmd comms retro    what I approved, edited, or refused, and what to change
 /jsmd focus always   action-first replies in every session
+/jsmd lean always    the smallest complete code change, in every session
 /jsmd config git     set worktrees, branch names, and commit style, one question at a time
 /jsmd cite           answer with quotes I can check
 /jsmd guide          write an onboarding guide for this repo
@@ -143,8 +147,8 @@ Name a mode, or describe the task and let the agent pick one:
 
 | Group | Modes |
 |---|---|
-| Plan | `grill`, `wayfind`, `spec`, `tickets`, `estimate` |
-| Build and ship | `implement`, `review`, `pr`, `validate`, `triage` |
+| Plan | `brainstorm`, `grill`, `wayfind`, `spec`, `tickets`, `estimate` |
+| Build and ship | `implement`, `lean`, `review`, `pr`, `validate`, `triage` |
 | Improve | `retro`, `write`, `metrics`, `drift` |
 | Move and remember | `handoff`, `memory`, `routine` (start and end the day), `lead` (run the day's agent sessions), `go-on` (work through a task list without you), `todo` (personal priorities and item state), `overview` (the board in one table), `backlog` (a repo's task files), `minutes` |
 | Learn and read | `teach`, `guide`, `explain` |

@@ -45,6 +45,7 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
    - Language: the audience's `language`, then `reply.language`, then the language of the user's draft.
    - Shape: the audience's `channel`, else ask. A PR body goes to `pr` instead.
    - With no profile, write plainly and suggest `/jsmd comms learn` once.
+   - Starting from the user's own draft, follow "Editing a draft" in `templates/card.md`.
 7. Check the draft yourself: every number, date, name, and id is on the card; every owner and commitment has a
    source (shared rule 10); for an `external` place, nothing internal reaches the text.
 8. Independent review. It is required when the place is `external`, the card has a commitment, or Released is
@@ -53,7 +54,7 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
    - On `blocked`, fix the draft once and review again. Blocked twice: go on, and show it to the user marked
      blocked, with the notes.
 9. Show the user the card's Place and circle, the verdict, the draft verbatim in a code block, and the Dropped
-   line. Ask: approve, edit (and why), or refuse (and why).
+   line, plus the changes table for an edited draft. Ask: approve, edit (and why), or refuse (and why).
 10. Deliver:
     - By default, as a draft through the connector, for the user to send. Never send.
     - Send directly only when the audience has `send: true` and the user said yes naming the place.

@@ -24,7 +24,7 @@ Produces one spec document using templates/spec.md that records decisions for a 
    - Seams
    - Out of scope
    - Open questions
-   - Rollout: flags, migrations, env vars per environment, backfill
+   - Rollout: flags, migrations, env vars per environment, backfill, environment order and the gate to the next
 7. Before finishing, remove or move any statement the user did not decide and the code does not show.
    - Move such statements to Open questions.
    - Remove them if they do not belong.

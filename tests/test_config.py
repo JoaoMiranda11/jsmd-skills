@@ -61,6 +61,7 @@ def test_example_matches_the_schema():
     ({"version": 1, "routine": {"dir": "d", "sources": [{"name": "t", "kind": "command"}]}},
      "/routine/sources/0: missing command"),
     ({"version": 1, "reply": {"focus": "yes"}}, "/reply/focus: expected boolean"),
+    ({"version": 1, "reply": {"lean": "yes"}}, "/reply/lean: expected boolean"),
     ({"version": 1, "routine": {"dir": "d", "sources": [], "todo": {"columns": ["owner"]}}},
      "/routine/todo/columns/0: must be one of"),
     ({"version": 1, "routine": {"dir": "d", "sources": [], "todo": {"local_prefix": "l-"}}},
@@ -103,6 +104,25 @@ def test_session_hook_output_carries_focus_rules_only(run_script, tmp_path):
     assert "Reply in pt-BR." in text
     assert "## Steps" in text and "## Pitfalls" in text
     assert "## Stop when" not in text and "## Turning it on" not in text
+
+
+def test_session_hook_carries_lean_rules_apart_from_focus(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "reply": {"lean": True}})
+    text = run_script("config.py", "--file", path, "session").stdout
+    assert "Lean rules (skills/jsmd/modes/lean.md):" in text and "'stop lean'" in text
+    assert "Never cut" in text and "## Pitfalls" in text
+    assert "Focus rules" not in text and "## Turning it on" not in text and "Next:" not in text
+    # The hook runs without the router, so the injected rules must not lean on its shared rules.
+    assert "shared rule" not in text.lower() and "rule 9" not in text and "rule 11" not in text
+    both = write(tmp_path, {"version": 1, "reply": {"lean": True, "focus": True}})
+    text = run_script("config.py", "--file", both, "session").stdout
+    assert text.count("## Steps") == 2 and text.index("Focus rules") < text.index("Lean rules")
+
+
+def test_prompt_event_leaves_lean_to_the_session_start(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "reply": {"language": "pt-BR", "lean": True}})
+    text = run_script("config.py", "--file", path, "session", "--event", "prompt").stdout
+    assert "Lean" not in text and len(text.splitlines()) == 1
 
 
 def test_session_language_covers_progress_lines(run_script, tmp_path):

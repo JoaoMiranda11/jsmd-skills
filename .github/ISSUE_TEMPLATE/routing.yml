@@ -1,0 +1,54 @@
+name: Wrong mode or no mode
+description: The skill did not load, started a mode it should only have suggested, or picked the wrong mode.
+labels: [routing]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Each report becomes a case in `evals/routing.jsonl`: the prompt goes into `prompt`, what should have
+        happened into `expect`, and any setup into `setup`. Replace names of real people, companies, and repos with
+        generic ones before posting.
+  - type: textarea
+    id: prompt
+    attributes:
+      label: Prompt
+      description: The message you sent, as typed.
+    validations:
+      required: true
+  - type: dropdown
+    id: what
+    attributes:
+      label: What happened
+      options:
+        - The skill did not load
+        - It started a mode it should only have suggested
+        - It started the wrong mode
+        - It only suggested a mode it should have started
+    validations:
+      required: true
+  - type: input
+    id: expected
+    attributes:
+      label: Expected mode
+      description: The mode that should have started or been suggested, or "none".
+      placeholder: review
+    validations:
+      required: true
+  - type: input
+    id: got
+    attributes:
+      label: Mode it picked
+      placeholder: investigate
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: >-
+        Anything true before the prompt that changes the routing: an active mod or extension, a `conduct.start`
+        setting, earlier turns.
+  - type: input
+    id: version
+    attributes:
+      label: jsmd version
+      description: The tag or commit you run.
+      placeholder: v0.4.0

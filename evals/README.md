@@ -22,8 +22,11 @@ By hand:
 - `routing.jsonl`: should this prompt start a mode, which one, or only suggest one? A `setup` field, when present,
   says what to prepare before sending the prompt (such as an active extension). It includes near-misses that
   must not trigger.
+  A "Wrong mode or no mode" issue becomes a case here: its prompt, its expected mode as the first `expect`
+  line ("starts X", or "does not start X" and "suggests X in one line"), and its setup.
 - `review-levels.jsonl`: which rigor level `review` should recommend for a described change.
-- `rules.jsonl`: does a shared rule hold inside a mode that does not mention it?
+- `rules.jsonl`: does a shared rule hold inside a mode that does not mention it? Also the always-on modes the
+  session hook loads (`focus`, `lean`), with the hook on in the skill arm only.
 
 Optional fields, read by `run.py`: `fixture` names a setup in `run.py` that makes the `setup` line true; `context`
 and `append` are text sent before and after the prompt, the same to both arms, for setups that live in the
@@ -31,3 +34,11 @@ conversation; `followups` are later user turns; `hooks` gives the skill arm the 
 hooks, `true` for both or a list of event names; a resumed turn fires `SessionStart` again, so a case about the
 message hook lists only `UserPromptSubmit`. An expectation about a later step needs a follow-up, or the run
 ends before it.
+`competitors: true` runs the case only with jsmd installed next to rival skills (`code-review`, `pr`,
+`writing-for-agents`, `research`, `grilling`, copied from `--competitors DIR`); it passes when the first skill the
+session invokes is jsmd, with no judge, so give it that one `expect` line.
+
+Each arm writes `run.json` (round, source sha, case hash, exit code, first skill). `judge` refuses an arm that
+exited non-zero or ran other case text than the file holds now, and `report` names each arm's round and sha and
+marks an arm copied from another round as reused. A case whose input changed (anything but `expect` and
+`expect_level`) needs a new run, not a copied arm; a changed expectation needs only `judge`.

@@ -52,7 +52,8 @@ Produce an onboarding guide for a codebase, from zero to first PR, anchored to a
 - Do not copy real data into examples.
 - Do not leave a callout type empty if the template asks for it.
 - Do not write a Recipe that runs the app or a script without naming the database and services it writes to.
-  Tell them apart by the env var names and the host kind, never by values, and never give a recipe that writes to
-  production data.
+  Tell them apart by the env var names and, where the repo documents it, the environment the file belongs to
+  (`.env.production`, compose service names). If that cannot be told without reading a value, mark it
+  `(to confirm: who)`. Never give a recipe that writes to production data.
 
 Next: none.

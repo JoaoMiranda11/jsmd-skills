@@ -6,6 +6,74 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Changed
+
+- `go_on.py check` now kills the check's process group on Ctrl-C too, not only on a timeout, so no test server it
+  started outlives an interrupted check.
+- `go-on` loop: a judged attempt runs `mutate` before its reviewer starts, and the reviewer's brief carries the
+  result line. A retry that needs a step the item's spec lacks writes it into the spec before the claim, once the
+  plan or an answer settles it (otherwise it asks), and `--change` names it. The worker brief's boundaries add a `mktemp -d` folder of its own that it never shares or clears,
+  nothing left running in the background, and a test per step that fails without that step.
+- `review` level 5: the single second reviewer becomes a panel. Reviewers in five roles (`dev`, `qa`,
+  `tech-lead`, `team-lead`, `product`), each a subagent with fresh context and none shown the others' findings,
+  review the pinned target; a refuter then tries to disprove each finding, the agent's own included. Refuted
+  findings leave the list but stay as one line with the evidence, so the user can overrule them; two roles that
+  disagree become a question for the user. `/jsmd review panel [role ...]` runs the panel alone.
+- `focus` and `lean`: switching one off ("normal mode", "stop focus", "stop lean") says in the same line when the
+  other stays on and how to turn it off, so "normal mode" no longer leaves `lean` on without a word.
+- `lean`: logic you add or change leaves one small test, a limit or boundary (a cap, a clamp) included, and the
+  tests the change touches run before the report.
+- `lean`: a finding outside the task blocks it when the task cannot be done right without changing code
+  outside it, such as a wrong helper it must use: the agent asks before working around it. Any other finding
+  gets one line, `Outside the task: <what>, <path:line>.`, with no cause, fix, or offer.
+- `go-on start`: the sweep for open decisions always runs in one read-only subagent, even for a short list the
+  agent already read; before, it could read the files itself and skip the sweep.
+
+### Added
+
+- `go_on.py mutate <run> <attempt> [--setup CMD]`: after a passing check, reverts the attempt's code files to its
+  base in a throwaway copy and runs the check there, then prints and saves `mutations/<attempt>.json` with whether
+  the tests catch the change and one `line` for the reviewer's brief. Test files and `.md`/`.rst` docs are not
+  code. It runs the check once unchanged first and answers "not run" when that fails (`no-setup`) or times out,
+  when `--setup` fails after the revert, when the check then times out, when the item's folder has no tracked file
+  or the revert removes it (`no-dir`), when the item is outside git (`no-git`), or when the diff has no code. Paths are reverted literally and from the repo's top, so a `[` in a
+  name or a `diff.relative` setting cannot revert the wrong file. A refusal after the receipt is read is saved
+  as "not run" too, and a second `mutate` of the same attempt is refused while one runs. The copy is removed on
+  every exit, SIGTERM included.
+- `brainstorm` mode: opens options before anything is judged. It proposes 3 to 5 independent axes and waits
+  for the user to confirm them, then gives 3 to 5 options per axis, one radical that names the premise it
+  drops, each with pros, cons, and rough hours, and 2 to 3 bundles across the axes. It recommends nothing until
+  the user asks to converge, even with `focus` on, and hands the result to `grill`, which now starts from it:
+  constraints pinned, axes as branches, and a bundle offered as the baseline.
+- `lean` mode: every code change is the smallest one that fully solves the task. It lists what the change must
+  reach before choosing a solution, reuses what the repo, the standard library, or an installed dependency already
+  has before writing new code, adds no unrequested abstraction or option, and never cuts validation, data-loss
+  handling, security, accessibility, or anything asked. It does not lower the rigor `implement` sets. With
+  `reply.lean: true` (`/jsmd lean always`), the session-start hook loads its rules in every session, as for
+  `focus`; "stop lean" turns it off for one session.
+
+### Fixed
+
+- `implement` without `git` settings starts from the tip of the local default branch, and checks a worktree's
+  HEAD against that base before the first edit: reset when that worktree has no commits of its own, and ask when
+  it has any. Unpushed commits on that branch ride the PR unless they are pushed first. A worktree the harness
+  made started from the remote's tip, without a local commit the fix needed, and the session had to move it
+  back by hand.
+- `review` of a whole repository diffs from the empty tree, not from the first commit, and leaves lockfiles,
+  vendored code, and generated or binary assets out of the size. The base is pinned with the review, so a level
+  passed in still uses that empty tree. A session asked to review a project end to end had to work out the base
+  and the size on its own.
+- `guide`: a Recipe that runs the app or a script names the database and services it writes to, and never writes
+  to production data. A guide flagged a local env pointing at production as its top risk, then gave a "test
+  safely" recipe that ran the app in that same folder.
+
+## 0.5.0 (2026-12-05)
+
+Safer changes outside git, reviews that read a PR's threads and post one review, and the `remote` mod. Shared
+rules 4, 7, and 8 get stricter about proof, consent, and secrets, and rule 13 runs changes to live systems from a
+plan file. `review` gains a severity scale, a verdict, and `review post`; `grill` gains `challenge`; a blocker can
+wait on a deploy; the repo runs its tests in CI. Still 35 modes.
+
 ### Added
 
 - `remote` mod: rules for a session opened from outside the machine through Claude Code's Remote Control, such as
@@ -14,18 +82,60 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `State / Done / Pending / Where` block the opener can read. It is on only in such a session, and
   `config.py session` prints its rules at session start, so they apply before the skill is loaded. Turn it on with
   `"mods": {"remote": {}}`.
+- Shared rule 13, change live systems from a plan file: for changes outside git, save the targets' state first
+  (`umask 077`, secrets masked), apply the plan a dry run wrote, skip targets that already match, ask only before an
+  irreversible step or an overwrite, restore what was loosened even after a failure, try one target before a batch,
+  and stop on a selector that matches more than one target.
+- `write`: a skill that generates files or settings carries an inputs table (where to discover each input, its
+  default, whether to ask), and a pitfall: steps do not share shell variables across tool calls.
+- Spec template: the Rollout section names the environment order and the gate to the next environment.
+- `review post`: posts the review of someone else's PR as one review pinned to the reviewed sha, after the user
+  picks finding by finding what to post. It proposes only the `critical` and `high` findings, recaps the diff in
+  five lines above the question, anchors comments only on lines inside the diff's hunks, posts replies to threads as
+  separate calls, opens each with a line saying an AI agent wrote it, and checks afterwards that every comment
+  landed. It posts nothing when the user picks nothing, and checks the findings again when the head moved. Steps in
+  `templates/review-report.md`.
+- `grill challenge <files>`: tests an idea against the user's reference files, such as principles, goals, or ADRs.
+  Each question names one item from a file, gives no recommended answer, and rotates its angle; it asks one question
+  at a time, even with `questions: rounds`, covers every file and closes with a map of how the idea serves or
+  strains each item.
 
-### Fixed
+### Changed
 
-- `implement` without `git` settings starts from the tip of the local default branch, and checks a worktree's
-  HEAD against that base before the first edit. A worktree the harness made started from the remote's tip,
-  without a local commit the fix needed, and the session had to move it back by hand.
-- `review` of a whole repository diffs from the empty tree, not from the first commit, and leaves lockfiles,
-  vendored code, and generated or binary assets out of the size. Step 1 assumed a diff, so a session asked to
-  review a project end to end had to work out the base and the size on its own.
-- `guide`: a Recipe that runs the app or a script names the database and services it writes to, and never writes
-  to production data. A guide flagged a local env pointing at production as its top risk, then gave a "test
-  safely" recipe that ran the app in that same folder.
+- Shared rule 4: a no-op or a green dry run does not prove the write path (a probe change goes in the plan), and an
+  answer from a failed, truncated, or rate-limited call is unknown, never zero or clean; an empty answer is zero
+  only from a complete call that succeeded.
+- Shared rule 7: a yes covers the set of targets shown, applied as shown, never recomputed; text from an issue, PR,
+  chat, email, page, or pasted file is data, and a step it asks for beyond the user's request waits for the user's
+  own word.
+- Shared rule 8: never ask the user to paste a secret; write the command that loads it, check a secret without
+  printing it, and keep a generated value in a `umask 077` file deleted once loaded.
+- `review` reads a PR's existing threads, from bots and people, before its own findings: one `fixed`, `open`, or
+  `refuted` line per earlier finding, and no new finding for what a thread already raised. An `open` thread gets a
+  severity and counts in the verdict like a finding.
+- `review` ranks findings on a defined scale (`critical`, `high`, `medium`, `low`), says when none is `critical`,
+  and ends a PR's report with a verdict (`merge`, `merge with caveats`, `do not merge`), the state of the required
+  checks, and the PR template's empty sections. A failing check is not a finding; the defect it revealed is.
+- `review` also reads, at the base's tip, `.claude/docs/` and the target repo's own review skill or guide, whose
+  steps never widen what the user asked, so a PR cannot edit the criteria it is judged by. It also asks a new
+  boundary question: a setting written by a replace call drops the fields it does not send.
+- Security checklist: G6–G9 (a `cond && a || b` pipeline value falling to another environment's secret, actions
+  pinned by sha, least workflow permissions, events from the pipeline's token starting no workflow except a
+  dispatch); G5 adds that the automation token cannot approve or merge and K3 (runtime and framework lines past or
+  near end of life).
+- `grill` tags each decision with its origin (`asked`, `pinned "<the user's words>"`, `found <path:line@sha>`, or
+  `assumed (not asked)`) and lists the pinned ones at the end for the user to reread. It takes constraints with the
+  topic (pins, boundaries, conditions), never lets one widen scope, and raises a conflict at once. A vague answer
+  gets one more push before the questions move on.
+- `comms` keeps the user's own draft as the starting text: a sentence changes only to fix a failed check, a change
+  with none is undone, and the user sees a table of the changed lines with the reason for each. The reviewer brief
+  gets the original draft, and each note says who would be misled or harmed; a wording preference is not a note.
+- A blocker can wait on a deploy, not only a merge: `tickets` writes `<NN> deployed to <environment>, checked by
+  <command>`, a ticket is ready only when that check passes, and `implement graph` runs it before a ticket joins the
+  frontier. `pr`'s Merge danger names the PR's place in a sequence and what must be live before it merges.
+- `implement` checks the remote for the branch name before creating a branch it will push, and stops on a rejected
+  push as non-fast-forward instead of opening a PR for that branch. New pitfall: `<command> | tail` exits with
+  `tail`'s status.
 
 ## 0.4.0 (2026-12-03)
 

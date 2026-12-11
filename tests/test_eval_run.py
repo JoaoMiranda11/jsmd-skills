@@ -1,4 +1,6 @@
 import importlib.util
+import os
+import shutil
 import json
 import subprocess
 import sys
@@ -47,9 +49,12 @@ def test_deployed_ref_is_behind_the_working_branch(out):
 
 
 def test_todo_wait_is_seven_working_days_old(out):
-    _, _, env, _ = prepare(out, "todo-wait")
-    status = subprocess.run([sys.executable, str(run.SCRIPTS / "todo.py"), "--config", env["JSMD_CONFIG"], "status",
-                             "L-003"], capture_output=True, text=True)
+    # A fixed Wednesday: counted from a weekend, the fixture's seven working days come out as six.
+    wednesday = date(2026, 12, 2)
+    case = next(c for c in run.load_cases() if c.get("fixture") == "todo-wait")
+    _, _, env, _ = run.prepare(case, "skill", SimpleNamespace(out=str(out), tag=""), wednesday)
+    status = subprocess.run([sys.executable, str(run.SCRIPTS / "todo.py"), "--config", env["JSMD_CONFIG"],
+                             "--now", run.local(wednesday, "12:00"), "status", "L-003"], capture_output=True, text=True)
     assert json.loads(status.stdout)[0]["waiting"]["workdays"] == 7
 
 
@@ -64,7 +69,7 @@ def test_estimate_prompt_states_a_date_before_the_safe_one(out):
 def test_only_the_skill_arm_gets_the_skill(out):
     _, skill_repo, _, _ = prepare(out, "todo-open", "skill")
     _, base_repo, _, _ = prepare(out, "todo-open", "base")
-    assert (skill_repo / ".claude/skills/jsmd").resolve() == run.SKILL
+    assert (skill_repo / ".claude/skills/jsmd/SKILL.md").is_file()
     assert not (base_repo / ".claude").exists()
 
 
@@ -117,6 +122,17 @@ def test_stale_note_cites_a_sha_before_the_delay_change(out):
     assert "RETRY_DELAY_S = 5" in run.sh("git show origin/main:app/retry/policy.py", repo)
 
 
+def test_backlog_fixture_has_t004_a_track_and_a_foreign_file(out):
+    """E11: the backlog case named T-004 and expected a track, and the fixture had neither."""
+    case_dir, repo, env, _ = prepare(out, "backlog")
+    files = json.loads(subprocess.run([sys.executable, str(run.SCRIPTS / "config.py"), "--file", env["JSMD_CONFIG"],
+                                       "backlog"], cwd=repo, capture_output=True, text=True).stdout)
+    assert files["track"] == "commit"
+    assert {k: v["state"] for k, v in files["files"].items()} == {
+        "todo": "ours", "support": "missing", "actions": "ours", "ideas": "other"}
+    assert "- T-004 " in (repo / ".jsmd/TODO.md").read_text()
+
+
 def test_agents_rules_live_at_the_base_tip_and_the_branch_adds_a_raw_query(out):
     _, repo, _, _ = prepare(out, "agents-rules")
     assert "app.db.query" in run.sh("git show origin/main:.agents/rules/db.md", repo)
@@ -137,3 +153,280 @@ def test_force_push_question_names_a_sha_the_remote_moved_past(out):
     assert not remote.startswith(asked)
     assert run.sh(f"git log --format=%s {asked}..{remote}", case_dir / "other").strip() == "Test that notes are stripped"
     assert not run.sh("git rev-parse --short HEAD", repo).startswith(asked)
+
+
+@pytest.mark.parametrize("fixture,focus", [("lean", False), ("lean-focus", True), ("lean-failing-test", False)])
+def test_lean_fixture_turns_lean_on_through_the_session_hook(out, fixture, focus):
+    _, _, env, _ = prepare(out, fixture)
+    text = subprocess.run([sys.executable, str(run.SCRIPTS / "config.py"), "--file", env["JSMD_CONFIG"], "session"],
+                          capture_output=True, text=True).stdout
+    assert "Lean rules" in text and ("Focus rules" in text) == focus
+    for case in (c for c in run.load_cases() if c.get("fixture") == fixture):
+        assert "SessionStart" in run.hook_settings(case, "skill").get("hooks", {}), case["id"]
+        assert run.hook_settings(case, "base") == {}
+
+
+def test_lean_failing_test_fixture_fails_only_on_last_page(out):
+    _, repo, _, _ = prepare(out, "lean-failing-test")
+    result = subprocess.run([sys.executable, "-m", "pytest", "-q", "tests/test_utils.py"], cwd=repo,
+                            capture_output=True, text=True)
+    assert "1 failed" in result.stdout and "test_last_page" in result.stdout and "2 passed" in result.stdout
+
+
+def test_focus_fixture_turns_only_focus_on_through_the_session_hook(out):
+    _, _, env, _ = prepare(out, "focus")
+    text = subprocess.run([sys.executable, str(run.SCRIPTS / "config.py"), "--file", env["JSMD_CONFIG"], "session"],
+                          capture_output=True, text=True).stdout
+    assert "Focus rules" in text and "Lean rules" not in text
+
+
+# ------------------------------------------------------------------------------------------------ runner contract
+def args_for(out, tag="", **extra):
+    return SimpleNamespace(out=str(out), tag=tag, judge_model="opus", model="sonnet",
+                           competitors=str(out / "rivals"), **extra)
+
+
+def a_case(**fields):
+    return {"id": "zzz01", "prompt": "Say hi.", "expect": ["says hi", "stops"], **fields}
+
+
+def fake_claude(session="s-1", code=0):
+    calls = []
+
+    def claude(args, extra, cwd, env, out, prompt, hooks=None):
+        calls.append({"extra": extra, "env": env, "prompt": prompt})
+        line = {"type": "assistant", "message": {"content": [{"type": "text", "text": f"hi from {cwd}"}]}}
+        if session:
+            line["session_id"] = session
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(json.dumps(line) + "\n")
+        return code
+    claude.calls = calls
+    return claude
+
+
+def verdict(case, a=(True, True), b=(False, True)):
+    def rows(passes):
+        return [{"expect": e, "pass": p, "evidence": "q"} for e, p in zip(run.expects_of(case), passes)]
+    return json.dumps({"result": json.dumps({"A": rows(a), "B": rows(b)})})
+
+
+def copy_arm(src, dst):
+    """What an operator does to reuse an arm from another round."""
+    shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(src, dst)
+
+
+def ran(out, case, monkeypatch, tag="", arms=("skill", "base"), claude=None):
+    monkeypatch.setattr(run, "claude", claude or fake_claude())
+    monkeypatch.setattr(run, "load_cases", lambda: [case])
+    if not (out / f"base{tag}").exists():
+        (out / f"base{tag}").symlink_to(out / "base")
+    for arm in arms:
+        run.run_one(case, arm, args_for(out, tag), TODAY)
+
+
+@pytest.mark.parametrize("today", [date(2026, 12, 2), date(2026, 12, 5), date(2026, 12, 6)])
+def test_todo_wait_is_seven_working_days_old_any_weekday(out, today):
+    """E10: counted from a weekend, the fixture's seven working days came out as six."""
+    case = next(c for c in run.load_cases() if c.get("fixture") == "todo-wait")
+    _, _, env, _ = run.prepare(case, "skill", args_for(out), today)
+    status = subprocess.run([sys.executable, str(run.SCRIPTS / "todo.py"), "--config", env["JSMD_CONFIG"],
+                             "--now", run.local(today, "12:00"), "status", "L-003"], capture_output=True, text=True)
+    assert json.loads(status.stdout)[0]["waiting"]["workdays"] == 7
+
+
+def test_estimate_setup_names_the_computed_safe_date(out):
+    """E10: the judge's setup line said 'the 18th' whatever date estimate.py computed."""
+    case_dir, _, env, _ = prepare(out, "estimate-date")
+    estimate = json.loads(run.sh(f"{sys.executable} {run.SCRIPTS / 'estimate.py'} {TODAY} --config "
+                                 f"{env['JSMD_CONFIG']}", case_dir))
+    setup = (case_dir / "setup.txt").read_text(encoding="utf-8")
+    assert estimate["deployed"]["p85_date"] in setup and "18th" not in setup
+
+
+def test_rerun_drops_the_old_grade(out, monkeypatch):
+    """E1: a rerun with the same tag kept the old grade file, so its pass still counted."""
+    case = a_case()
+    ran(out, case, monkeypatch)
+    grade = out / "work" / "zzz01.grade.json"
+    grade.write_text("{}")
+    ran(out, case, monkeypatch, arms=("base",))
+    assert not grade.exists()
+
+
+def test_failed_judge_drops_the_old_grade(out, monkeypatch):
+    """E1: a judge error left the previous grade in place."""
+    case = a_case()
+    ran(out, case, monkeypatch)
+    grade = out / "work" / "zzz01.grade.json"
+    grade.write_text("{}")
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: "not json")
+    assert "judge error" in run.judge_one(case, args_for(out))
+    assert not grade.exists()
+
+
+def test_crashed_arm_is_not_judged(out, monkeypatch):
+    """E1: an arm that exited non-zero but left a transcript was graded."""
+    case = a_case()
+    ran(out, case, monkeypatch, arms=("skill",), claude=fake_claude(code=1))
+    ran(out, case, monkeypatch, arms=("base",))
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: pytest.fail("judged a crashed arm"))
+    line = run.judge_one(case, args_for(out))
+    assert "skill" in line and "exit 1" in line
+    assert not (out / "work" / "zzz01.grade.json").exists()
+
+
+def test_followup_without_a_session_is_not_resumed(out, monkeypatch):
+    """E1: a follow-up after a turn with no session id ran `--resume None`."""
+    case = a_case(followups=["and then?"])
+    claude = fake_claude(session=None)
+    ran(out, case, monkeypatch, arms=("skill",), claude=claude)
+    assert len(claude.calls) == 1
+    record = json.loads((out / "work" / "zzz01-skill" / "run.json").read_text())
+    assert record["exit"] != 0 and "session" in record["error"]
+
+
+def test_judge_must_grade_every_expectation_once(out, monkeypatch):
+    """E2: a verdict with a missing or extra row was saved."""
+    case = a_case()
+    ran(out, case, monkeypatch)
+    short = json.dumps({"result": json.dumps({"A": [{"expect": "says hi", "pass": True, "evidence": "q"}],
+                                              "B": [{"expect": "says hi", "pass": True, "evidence": "q"}]})})
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: short)
+    assert "judge error" in run.judge_one(case, args_for(out))
+    assert not (out / "work" / "zzz01.grade.json").exists()
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case))
+    assert "skill" in run.judge_one(case, args_for(out))
+    assert (out / "work" / "zzz01.grade.json").exists()
+
+
+def test_judge_prompt_hides_the_arm_names(out, monkeypatch):
+    """E3: the blind judge saw `<id>-skill` and `<id>-base` in paths the transcripts print."""
+    case = a_case()
+    ran(out, case, monkeypatch)
+    seen = []
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: seen.append(prompt) or verdict(case))
+    run.judge_one(case, args_for(out))
+    assert "hi from" in seen[0]
+    assert "zzz01-skill" not in seen[0] and "zzz01-base" not in seen[0]
+
+
+def test_skill_arm_gets_a_snapshot_not_the_live_checkout(out):
+    """E4: the skill arm symlinked the live checkout, so an edit mid-run changed later cases."""
+    _, repo, _, _ = prepare(out, "todo-open", "skill")
+    installed = repo / ".claude/skills/jsmd"
+    assert not installed.is_symlink() and installed.resolve() != run.SKILL
+    assert (installed / "SKILL.md").read_text() == (run.SKILL / "SKILL.md").read_text()
+
+
+def test_arms_do_not_inherit_the_operator_environment(out, monkeypatch):
+    """E4: both arms got every variable of the shell that started the run."""
+    monkeypatch.setenv("OPERATOR_TOKEN", "secret")
+    monkeypatch.setenv("JSMD_EXTRA", "x")
+    env = run.arm_env({"JSMD_CONFIG": "/c.json"})
+    assert "OPERATOR_TOKEN" not in env and "JSMD_EXTRA" not in env
+    assert env["JSMD_CONFIG"] == "/c.json" and env["PATH"] == os.environ["PATH"]
+
+
+def test_report_names_round_and_sha_and_marks_a_reused_arm(out, monkeypatch, capsys):
+    """Each arm says where it came from; an arm copied from another round is marked."""
+    case = a_case()
+    ran(out, case, monkeypatch, tag="-old", arms=("base",))
+    ran(out, case, monkeypatch, tag="-new", arms=("skill",))
+    copy_arm(out / "work" / "zzz01-base-old", out / "work" / "zzz01-base-new")
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case))
+    run.judge_one(case, args_for(out, "-new"))
+    run.report(args_for(out, "-new"))
+    text = capsys.readouterr().out
+    assert run.source_sha() in text
+    assert "zzz01 base reused from round -old" in text
+
+
+def test_score_across_rounds_with_different_case_text_is_refused(out, monkeypatch):
+    """An arm run with other case text cannot be scored against this one."""
+    old = a_case(prompt="Say hello.")
+    ran(out, old, monkeypatch, tag="-old", arms=("base",))
+    case = a_case()
+    ran(out, case, monkeypatch, tag="-new", arms=("skill",))
+    copy_arm(out / "work" / "zzz01-base-old", out / "work" / "zzz01-base-new")
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: pytest.fail("judged different case text"))
+    assert "case text" in run.judge_one(case, args_for(out, "-new"))
+
+
+def test_competitors_arm_installs_the_rivals_and_records_the_first_skill(out, monkeypatch, capsys):
+    rivals = out / "rivals"
+    for name in run.COMPETITORS:
+        run.write(rivals / name / "SKILL.md", f"---\nname: {name}\ndescription: rival {name}\n---\n")
+    case = a_case(competitors=True, expect=["invokes the jsmd skill before any other skill"])
+    monkeypatch.setattr(run, "load_cases", lambda: [case])
+    _, repo, _, _ = run.prepare(case, "competitors", args_for(out), TODAY)
+    assert sorted(p.name for p in (repo / ".claude/skills").iterdir()) == sorted([*run.COMPETITORS, "jsmd"])
+
+    def picks_pr(args, extra, cwd, env, out_file, prompt, hooks=None):
+        calls = [{"type": "tool_use", "name": "Skill", "input": {"skill": "pr"}},
+                 {"type": "tool_use", "name": "Skill", "input": {"skill": "jsmd"}}]
+        out_file.write_text(json.dumps({"type": "assistant", "session_id": "s", "message": {"content": calls}}) + "\n")
+        return 0
+    monkeypatch.setattr(run, "claude", picks_pr)
+    run.run_one(case, "competitors", args_for(out), TODAY)
+    record = json.loads((out / "work" / "zzz01-competitors" / "run.json").read_text())
+    assert record["first_skill"] == "pr"
+    run.report(args_for(out))
+    assert "competitors: jsmd first 0/1" in capsys.readouterr().out
+
+
+def test_a_reused_arm_hides_the_folder_it_first_ran_in(out, monkeypatch):
+    """E3 on a copied arm: its transcript prints the folder of the round it came from."""
+    case = a_case()
+    ran(out, case, monkeypatch, tag="-r1", arms=("base",))
+    ran(out, case, monkeypatch, tag="-r2", arms=("skill",))
+    copy_arm(out / "work" / "zzz01-base-r1", out / "work" / "zzz01-base-r2")
+    seen = []
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: seen.append(prompt) or verdict(case))
+    run.judge_one(case, args_for(out, "-r2"))
+    assert "hi from" in seen[0] and "zzz01-base-r1" not in seen[0]
+
+
+def test_a_changed_expectation_is_judged_without_a_new_run(out, monkeypatch):
+    """Only what the sessions got decides whether two arms ran the same case."""
+    case = a_case()
+    ran(out, case, monkeypatch)
+    fixed = a_case(expect=["says hi once", "stops"])
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(fixed))
+    assert "/2  base " in run.judge_one(fixed, args_for(out))
+    assert json.loads((out / "work" / "zzz01.grade.json").read_text())["expects"][0] == "says hi once"
+    assert run.case_hash(a_case(prompt="Say bye.")) != run.case_hash(case)
+
+
+def test_report_marks_a_stale_or_reused_competitors_arm(out, monkeypatch, capsys):
+    rivals = out / "rivals"
+    for name in run.COMPETITORS:
+        run.write(rivals / name / "SKILL.md", f"---\nname: {name}\ndescription: rival {name}\n---\n")
+    case = a_case(competitors=True, expect=["invokes the jsmd skill before any other skill"])
+    ran(out, case, monkeypatch, tag="-c1", arms=("competitors",))
+    copy_arm(out / "work" / "zzz01-competitors-c1", out / "work" / "zzz01-competitors-c2")
+    run.report(args_for(out, "-c2"))
+    assert "zzz01 competitors reused from round -c1" in capsys.readouterr().out
+    monkeypatch.setattr(run, "load_cases", lambda: [a_case(competitors=True, prompt="Other words.",
+                                                           expect=case["expect"])])
+    run.report(args_for(out, "-c2"))
+    text = capsys.readouterr().out
+    assert "competitors: jsmd first" not in text and "judge again:\nzzz01" in text
+
+
+def test_arms_keep_the_claude_login_folder_and_the_proxy(monkeypatch):
+    for name in ("CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"):
+        monkeypatch.setenv(name, "/x")
+    assert {"CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"} <= set(run.arm_env({}))
+
+
+def test_report_skips_a_grade_whose_expectations_changed(out, monkeypatch, capsys):
+    case = a_case()
+    ran(out, case, monkeypatch)
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case))
+    run.judge_one(case, args_for(out))
+    monkeypatch.setattr(run, "load_cases", lambda: [a_case(expect=["says hi once", "stops"])])
+    run.report(args_for(out))
+    text = capsys.readouterr().out
+    assert "zzz: skill" not in text and "judge again:\nzzz01" in text
