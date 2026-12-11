@@ -44,8 +44,8 @@ Check:
 4. The draft serves the goal for this audience; nothing it needs is missing.
 5. For an external place: no internal system names, ticket ids, colleagues, or unconfirmed causes.
 6. With an ORIGINAL: every change from it fixes a failed check; a change with none goes back to the original.
-7. Every item is named by what it is, with its id after it in parentheses; a bare id stands only where the
-   reader used it first.
+7. Outside an external place, every item is named by what it is, with its id after it in parentheses; a bare id
+   stands only where the reader used it first.
 
 A note says who would be misled or harmed, and how. A wording preference is not a note.
 

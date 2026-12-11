@@ -3,8 +3,9 @@
 One section per built-in audience for `comms`. "Needs" is what the reader acts on; the message carries those and
 little else. Settings under `audiences` in the config extend or override a section.
 
-In every audience, name an item by what it is, with its id after it in parentheses: "the retry fix (PROJ-12)".
-A bare id stands only where the reader used it first.
+In every audience except client and external places, name an item by what it is, with its id after it in
+parentheses ("the retry fix (PROJ-12)"). A bare id stands only where the reader used it first. For client and
+external places, name it by what it is and give no id.
 
 ## product
 - Needs: what changes for users, the decision asked of them and by when, scope, dates with confidence, risk.

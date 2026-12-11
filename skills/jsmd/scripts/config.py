@@ -443,12 +443,16 @@ def conduct_text(data: dict, cwd: Path) -> str:
                      "say the mode and arguments you took in one line, then run it. Only these names are added: any "
                      "other mode is still suggested in one line and never started, and so is every mod or extension "
                      "mode.")
-    lines += [f"When {rule['when']}: {rule['do']}" for rule in conduct.get("rules", []) if is_active(rule, cwd)]
+    rules = [f"When {rule['when']}: {rule['do']}" for rule in conduct.get("rules", []) if is_active(rule, cwd)]
+    lines += rules
     if not lines:
         return ""
-    return "\n".join(["The user's conduct settings, on top of the shared rules (which win on conflict; shared rule 7 "
-                      "says when a rule here is a standing yes for a write):", ""] +
-                     [f"- {line}" for line in lines])
+    if rules:
+        header = ("The user's conduct settings, on top of the shared rules (which win on conflict; shared rule 7 "
+                  "says when a rule here is a standing yes for that write):")
+    else:
+        header = "The user's conduct settings, on top of the shared rules (which win on conflict):"
+    return "\n".join([header, ""] + [f"- {line}" for line in lines])
 
 
 def modes_text(extensions: list[dict], cwd: Path) -> str:

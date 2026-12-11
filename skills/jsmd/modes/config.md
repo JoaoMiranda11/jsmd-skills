@@ -47,7 +47,9 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - Recommend the option the user's past corrections point to; with none, recommend `ask`.
    - For `start`, list the modes its schema accepts and ask which ones a plain request may start. Recommend only
      the ones the user says they keep having to name; with none, recommend leaving it unset.
-   - A free answer becomes a `rules` entry, `when` and `do` in the user's words; read it back in one line.
+   - A free answer becomes a `rules` entry, `when` and `do` in the user's words; read it back in one line. When
+     the rule names a write to a tracker or a message to send, say in the read-back that it is a standing yes,
+     and that it never covers a push, a merge, a delete, or a publish.
    - Then ask for other situations to add as `rules`, and whether any applies only under some folders (`only_in`).
 8. For `backlog`, run `scripts/config.py backlog` first; a file in `other` state is a name already taken here.
    - Folder: `.jsmd` (recommended), the repo root (`.`) only when no file there is `other`, or another folder.

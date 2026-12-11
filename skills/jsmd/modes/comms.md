@@ -9,15 +9,18 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
 - A config audience starts from the built-in named in its `like` field; its fields win over the built-in.
 - Places, review rate, and the log are under `comms`; `scripts/comms.py` does every check below that has a number
   or a circle in it. The card and the reviewer brief are in `templates/card.md`.
-
 ## learn
 1. Ask which samples to read, and recommend the richest one available:
    - `paste`: messages the user pastes. `files <paths>`: documents the user wrote.
    - `git`: commit bodies, `git log --author="$(git config user.email)" --format=%B -n 60`, per repo in
      `routine.repos` or the current repo.
    - `gh`: the user's PR bodies and review comments, through `gh search prs --author=@me` and `gh pr view`.
-   - `prompts`: what the user typed to the agent, from the session transcripts (`metrics.transcripts`).
-   - `chat`: the user's own messages, through the chat connector's search, in the places the user names.
+   - `prompts`: the user's own typed turns from the transcripts of the current project (`metrics.transcripts`),
+     never tool results, pasted blocks, or injected text. They show how the user phrases things, not how they
+     write to people: use them for `prefer` and `avoid`, never for `traits`.
+   - `chat`: the user's own messages, through the chat connector's search, in the places the user names; drop a
+     message whose place and time the log records as `output` `sent` (`comms.py stats` does not list them), and ask
+     the user whether agents sent anything else from their account in the period.
 2. Keep only text the user wrote by hand. Skip quoted replies, templates, bot output, text with an agent
    attribution line ("Generated with", "Co-Authored-By" an AI), and any message an agent drafted, sent or not.
 3. Collect at least ten samples or about 1,500 words. With fewer, build the profile and mark it thin.
@@ -29,7 +32,6 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
    traits the samples contradict, for the user to settle.
 7. Show the new `voice` object as a diff. After the user's yes, write it with today's date in `updated`, then
    run `scripts/config.py check`.
-
 ## <audience>
 1. Resolve the audience: a built-in name, a name under `audiences`, or else ask in one line, listing the names.
 2. Resolve the place: the channel, thread, or recipients, as the sending tool names them.
@@ -87,7 +89,6 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
     `edited` or `refused`.
 12. When the user rewrites part of the draft, compare their version with yours. If it shows a trait missing from
     the profile, offer to add it in one line.
-
 ## Through subagents
 When another mode runs `<audience>` through subagents (`lead` does), the caller keeps every step that needs the user:
 1. A subagent runs steps 1 to 7 and returns `{card, draft, dropped, asks}`.
@@ -98,7 +99,6 @@ When another mode runs `<audience>` through subagents (`lead` does), the caller 
    receipt before telling the user. On a refusal, or without a connector, skip this step. An edit changes the
    draft: one that touches a fact goes back through `## <audience>` step 3, any other is shown again for approval.
 5. Run step 11 with the output that happened, and step 12 when the user rewrote part of the draft.
-
 ## retro
 1. Run `comms.py stats`, with `--since` when the user gave a date.
 2. Show approval without edits, the top edit and refusal reasons, and how often the reviewer passed a draft the

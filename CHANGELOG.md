@@ -8,14 +8,28 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Changed
 
-- Shared rule 7: a conduct rule the user set (`conduct.rules`) that names a write to a tracker, or a message to
-  send, is their standing yes for that write, under the conditions it states. It covers nothing it does not name,
-  and never a push, a merge, or a delete. `config.py modes` says so above the conduct settings.
-- `comms`: a message names an item by what it is, with its id after it in parentheses ("the retry fix
-  (PROJ-12)"); a bare id stands only where the reader used it first. The reviewer checks it.
-- `comms learn`: two sample sources, `prompts` (what the user typed to the agent, from the session transcripts)
-  and `chat` (the user's own messages, through the chat connector's search). A message an agent drafted is not
-  a sample, sent as it was or not.
+- `go_on.py check` now kills the check's process group on Ctrl-C too, not only on a timeout, so no test server it
+  started outlives an interrupted check.
+- `go-on` loop: a judged attempt runs `mutate` before its reviewer starts, and the reviewer's brief carries the
+  result line. A retry that needs a step the item's spec lacks writes it into the spec before the claim, once the
+  plan or an answer settles it (otherwise it asks), and `--change` names it. The worker brief's boundaries add a `mktemp -d` folder of its own that it never shares or clears,
+  nothing left running in the background, and a test per step that fails without that step.
+- `review` level 5: the single second reviewer becomes a panel. Reviewers in five roles (`dev`, `qa`,
+  `tech-lead`, `team-lead`, `product`), each a subagent with fresh context and none shown the others' findings,
+  review the pinned target; a refuter then tries to disprove each finding, the agent's own included. Refuted
+  findings leave the list but stay as one line with the evidence, so the user can overrule them; two roles that
+  disagree become a question for the user. `/jsmd review panel [role ...]` runs the panel alone.
+- Shared rule 7: a conduct rule the user set (`conduct.rules`) that names a write to a tracker is their standing
+  yes for that write, under the conditions it states. It never covers a push, a merge, a delete, or a publish.
+  A rule naming a message to send covers only step 9's ask in `comms`, not the other checks: the text still goes
+  through steps 3 to 8 and the send guard, never to an external place, and a brief's boundary (`go-on`, `lead`)
+  still wins. `config` says that limit in the read-back, and `config.py modes` says so when a rule is in effect.
+- `comms`: outside a client audience and an external place, a message names an item by what it is, with its id
+  after it in parentheses ("the retry fix (PROJ-12)"); a bare id stands only where the reader used it first.
+  For client and external places, name it by what it is and give no id. The reviewer checks it.
+- `comms learn`: two sample sources, `prompts` (the user's own typed turns from the current project's
+  transcripts, for `prefer` and `avoid` only) and `chat` (the user's own messages, through the chat connector's
+  search, dropping ones the log records as sent). A message an agent drafted is not a sample, sent as it was or not.
 - `focus` and `lean`: switching one off ("normal mode", "stop focus", "stop lean") says in the same line when the
   other stays on and how to turn it off, so "normal mode" no longer leaves `lean` on without a word.
 - `lean`: logic you add or change leaves one small test, a limit or boundary (a cap, a clamp) included, and the
@@ -28,6 +42,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Added
 
+- `go_on.py mutate <run> <attempt> [--setup CMD]`: after a passing check, reverts the attempt's code files to its
+  base in a throwaway copy and runs the check there, then prints and saves `mutations/<attempt>.json` with whether
+  the tests catch the change and one `line` for the reviewer's brief. Test files and `.md`/`.rst` docs are not
+  code. It runs the check once unchanged first and answers "not run" when that fails (`no-setup`) or times out,
+  when `--setup` fails after the revert, when the check then times out, when the item's folder has no tracked file
+  or the revert removes it (`no-dir`), when the item is outside git (`no-git`), or when the diff has no code. Paths are reverted literally and from the repo's top, so a `[` in a
+  name or a `diff.relative` setting cannot revert the wrong file. A refusal after the receipt is read is saved
+  as "not run" too, and a second `mutate` of the same attempt is refused while one runs. The copy is removed on
+  every exit, SIGTERM included.
 - `brainstorm` mode: opens options before anything is judged. It proposes 3 to 5 independent axes and waits
   for the user to confirm them, then gives 3 to 5 options per axis, one radical that names the premise it
   drops, each with pros, cons, and rough hours, and 2 to 3 bundles across the axes. It recommends nothing until

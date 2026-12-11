@@ -1,0 +1,77 @@
+# Review panel
+
+What `review` runs at level 5 and as `/jsmd review panel [role ...]`: reviewers in roles, each with fresh context,
+then a refuter that tries to break each finding before the user sees it.
+
+## Roles
+
+| Role | Asks | A finding looks like |
+|---|---|---|
+| `dev` | Is the code right? | Wrong branch, off-by-one, error swallowed, a caller the change breaks |
+| `qa` | How does it break, and what would catch it? | An input or order that fails, with steps; a criterion with no test that would fail without the change |
+| `tech-lead` | Does it fit the system, and can it be undone? | A rule duplicated in another layer, coupling across a boundary, a migration with no rollback, cost on a hot path |
+| `team-lead` | Who else must act, and can it ship as sliced? | A consumer, job, or team that must change or be told; a deploy order; a diff too large to review in one sitting |
+| `product` | Does it do what was asked, as the user sees it? | A criterion missing or wrong, visible behaviour nobody asked for, a message or empty state that misleads |
+
+Security stays in `security-review`; no role repeats it.
+
+## Steps
+
+1. Pick roles: the ones the user named, else all five. Skip `product` without a spec,
+   ticket, or request to read, and say so.
+2. Start one subagent per role in parallel, with no access to this conversation, using the role brief below. Give
+   each the same pinned target. Never pass your own findings, the other roles' findings, or the author's reasoning:
+   a reviewer handed a conclusion tends to confirm it.
+3. Collect the JSON. A reply outside the shape is rerun once, then reported as failed (shared rule 12).
+4. Merge: one candidate per defect, listing every role that raised it. Two roles that want opposite things, such
+   as `product` asking for a field that `tech-lead` calls a contract break, are not a finding: they become one
+   question for the user, with both sides.
+5. Start the refuters with the refuter brief: one per candidate, or one per file when there are more than eight.
+   Your own `## 2` candidates go through them too. A refuter never sees which role raised the candidate. When the
+   harness offers another model, use it for the refuters; another provider only when the project's rules on
+   sending code allow it.
+6. Keep `holds` and `unsure` candidates, `unsure` marked as such, and rate each on the severity scale in
+   `templates/review-report.md`. Drop `refuted` ones from the list, but print one line for each under the findings:
+   the claim and the refuter's evidence (`path:line`), so the user can overrule it.
+7. Report in the shape `review` uses, each finding tagged with its roles, then the questions from step 4, then
+   the refuted lines, then the roles skipped or failed.
+
+## Role brief
+
+```text
+You review a code change as its <role>. You did not write it and nobody has reviewed it for you.
+Your question: <the role's "Asks" cell>. Stay on it; leave the rest to the other roles.
+
+TARGET: <repo path> at <sha>, base <base sha> (`git diff <base> <sha>`); or: working tree, files <list>.
+SPEC: <the criteria, verbatim, or a link; or none>
+RULES: <paths of AGENTS.md, CLAUDE.md, review-criteria files>
+
+Read at the target, never at another checkout. Run any read-only command; change nothing.
+A finding needs a failure scenario: starting state or input → action → wrong result. Without one, drop it.
+
+Reply with this JSON and nothing else:
+{"role": "<role>", "findings": [{"file": "<path>", "line": <n>, "claim": "<the defect in one sentence>",
+  "scenario": "<state or input → action → wrong result>", "evidence": "<path:line or command and its output>"}],
+ "not_checked": ["<what you could not check and why>"]}
+```
+
+## Refuter brief
+
+```text
+Someone claims this code change has the defects below. Your job is to prove each claim wrong. Look for: a guard
+or check elsewhere that makes the scenario impossible, a caller that never passes that input, a test that already
+covers it, or a misread of the code. If you cannot prove one wrong, try to show it happening: a test, a command, or
+a trace through the code with line numbers.
+
+TARGET: <repo path> at <sha>, base <base sha>.
+CLAIMS:
+1. <file:line> · <claim> · <scenario>
+
+Read at the target. Run any read-only command and any test; change nothing outside a temp dir.
+
+Reply with this JSON and nothing else, one entry per claim, in order:
+{"verdicts": [{"claim": <n>, "verdict": "holds" | "refuted" | "unsure",
+  "evidence": ["<path:line, or a command and its output>"], "reason": "<one sentence>"}]}
+```
+
+`refuted` needs evidence that shows the scenario cannot happen; a guess that it is unlikely is `unsure`.

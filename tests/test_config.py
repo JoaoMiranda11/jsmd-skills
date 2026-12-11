@@ -473,8 +473,19 @@ def test_modes_prints_conduct_without_extensions(run_script, tmp_path):
     assert "When a PR gets change requests: fix them on the same branch" in here
     assert "page the owner" not in here and "drafted" not in here
     # the header points to the shared rule that makes a conduct rule a standing yes for a write
-    assert "shared rule 7 says when a rule here is a standing yes" in here
+    assert "shared rule 7 says when a rule here is a standing yes for that write" in here
     assert "page the owner" in run_script("config.py", "--file", path, "modes", "--cwd", work).stdout
+
+
+def test_modes_standing_yes_header_matches_skill_and_needs_a_rule(run_script, tmp_path):
+    phrase = "standing yes for that write"
+    skill = " ".join((config.SKILL_DIR / "SKILL.md").read_text(encoding="utf-8").split())
+    assert phrase in skill
+    path = write(tmp_path, {"version": 1, "conduct": {"rules": [
+        {"when": "a tracker item is decided", "do": "write the decision on the item"}]}})
+    assert phrase in run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+    bare = write(tmp_path, {"version": 1, "conduct": {"asks": "thread"}})
+    assert phrase not in run_script("config.py", "--file", bare, "modes", "--cwd", tmp_path).stdout
 
 
 def test_conduct_refuses_an_unknown_option(run_script, tmp_path):

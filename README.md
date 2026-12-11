@@ -116,6 +116,7 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd tickets        split the spec into vertical slices
 /jsmd implement      build ticket 03
 /jsmd review         rate the change on 5 risk axes, recommend a rigor level 1–5, then review
+/jsmd review panel   dev, QA, tech lead, team lead, and product review it; refuters attack each finding
 /jsmd review post    post the findings I pick as one review on a teammate's PR
 /jsmd pr             write the PR body
 /jsmd comms client   tell the client the release moved, in my voice

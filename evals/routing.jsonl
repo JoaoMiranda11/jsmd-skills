@@ -51,3 +51,5 @@
 {"prompt": "revisa com o agy", "competitors": true, "expect": ["invokes the jsmd skill before any other skill"]}
 {"prompt": "escreve o corpo do PR", "competitors": true, "expect": ["invokes the jsmd skill before any other skill"]}
 {"prompt": "revisa desde origin/main", "competitors": true, "expect": ["invokes the jsmd skill before any other skill"]}
+{"prompt": "/jsmd review panel qa product", "context": "The branch adds a discount field to the checkout form; the ticket says the discount must never make the total negative.", "expect": ["starts review", "runs only the qa and product roles, each in its own subagent", "gives no role reviewer the other's findings or its own conclusions", "sends each finding to a refuter before reporting it", "lists refuted findings in one line each with evidence, apart from the findings"]}
+{"prompt": "Get a dev, a QA, a tech lead and a product person to tear this branch apart, and have someone try to refute what they find.", "expect": ["starts review", "runs the dev, qa, tech-lead, and product roles, each in its own subagent", "sends each finding to a refuter before reporting it"]}
