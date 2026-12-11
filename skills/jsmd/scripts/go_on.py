@@ -84,7 +84,7 @@ Mutation: `mutate` reads sha and cwd from the attempt's passing receipt and base
 __snapshots__, fixtures) and docs (paths ending .md or .rst) are not code; the rest is. No code:
 caught null, reason "no-code", nothing runs. Otherwise, in a detached copy at sha: --setup (if any) and the check
 run once as a control (failing: caught null, reason "no-setup", or "timeout"; an item dir with no tracked file
-at sha: reason "no-dir", nothing runs); the copy is reset and cleaned of ignored files
+at sha, or none left after the revert: reason "no-dir"; an item outside git: reason "no-git"); the copy is reset and cleaned of ignored files
 (a stale __pycache__ would run the new code); the code files go back to base (added ones are removed);
 --setup and the check run again (PYTHONPYCACHEPREFIX is dropped from their environment). The check failing means
 caught true; a failing --setup is caught null, reason "setup-mutated"; a check that times out, caught null,
@@ -935,13 +935,13 @@ def git_text(cwd: Path, *args: str) -> str:
     """Stdout of a git command that must succeed; paths pass through undecoded bytes as surrogates."""
     verb = next((arg for arg in args if not arg.startswith("-") and "=" not in arg), args[0])
     try:
-        found = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="surrogateescape",
-                               timeout=120)
+        found = subprocess.run(["git", *args], cwd=cwd, capture_output=True, timeout=120)  # bytes: text mode turns
+        # a \r in a path into \n
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Refused(f"git {verb} did not run: {error}") from None
     if found.returncode != 0:
-        raise Refused(f"git {verb} failed: {found.stderr.strip()[-300:]}")
-    return found.stdout
+        raise Refused(f"git {verb} failed: {os.fsdecode(found.stderr).strip()[-300:]}")
+    return os.fsdecode(found.stdout)
 
 
 def is_code(path: str) -> bool:
@@ -1014,7 +1014,7 @@ def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime)
             raise
         except Refused as error:  # saved too: the loop then briefs the reviewer instead of starting mutate again
             result = {"attempt": attempt, "sha": receipt.get("sha"), "base": found["base"], "reverted": [],
-                      "exit": None, "caught": None, "last_line": None, "reason": f"refused: {error}"[:300]}
+                      "exit": None, "caught": None, "last_line": None, "reason": "refused: " + " ".join(str(error).split())[:290]}
             save_mutation(run, result)
             raise
         save_mutation(run, result)
@@ -1030,6 +1030,10 @@ def save_mutation(run: Run, result: dict) -> None:
 def revert_and_check(plan: dict, attempt: str, item: dict, base, receipt: dict, setup: str | None) -> dict:
     """The mutation itself: revert the code files of base..sha in a throwaway copy and run the check there."""
     sha, cwd = receipt.get("sha"), receipt.get("cwd")
+    result = {"attempt": attempt, "sha": sha, "base": base, "reverted": [], "exit": None, "caught": None,
+              "last_line": None, "reason": None}
+    if sha is None and base is None:  # an item outside git: there is no base to revert to
+        return {**result, "reason": "no-git"}
     for label, value in (("sha in the receipt", sha), ("base in the claim", base)):
         if not isinstance(value, str) or not HEX.fullmatch(value):
             raise Forged(f"{label} is not a hex commit id: {str(value)[:60]!r}")
@@ -1043,8 +1047,6 @@ def revert_and_check(plan: dict, attempt: str, item: dict, base, receipt: dict, 
     fields = git_text(top, "-c", "diff.relative=false", "diff", "--name-status", "--no-renames", "-z", base,
                       sha).split("\0")
     changes = [(code, name) for code, name in zip(fields[0::2], fields[1::2]) if is_code(name)]
-    result = {"attempt": attempt, "sha": sha, "base": base, "reverted": [], "exit": None, "caught": None,
-              "last_line": None, "reason": None}
     if not changes:
         result["reason"] = "no-code"
     else:
@@ -1071,9 +1073,12 @@ def revert_and_check(plan: dict, attempt: str, item: dict, base, receipt: dict, 
                     else:
                         git_text(copy, "--literal-pathspecs", "checkout", base, "--", name)
                     result["reverted"].append(name)
-                stage, code, last = prepare_and_run(setup, item["check"], where, timeout)
+                stage, code, last = ("dir", None, None) if not where.is_dir() else \
+                    prepare_and_run(setup, item["check"], where, timeout)  # the revert can take the folder away
                 result.update(exit=code, last_line=last)
-                if stage == "setup":
+                if stage == "dir":
+                    result["reason"] = "no-dir"
+                elif stage == "setup":
                     result["reason"] = "setup-mutated"
                 elif code == "timeout":
                     result["reason"] = "timeout"

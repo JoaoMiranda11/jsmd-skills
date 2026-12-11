@@ -31,7 +31,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   the tests catch the change and one `line` for the reviewer's brief. Test files and `.md`/`.rst` docs are not
   code. It runs the check once unchanged first and answers "not run" when that fails (`no-setup`) or times out,
   when `--setup` fails after the revert, when the check then times out, when the item's folder has no tracked file
-  (`no-dir`), or when the diff has no code. Paths are reverted literally and from the repo's top, so a `[` in a
+  or the revert removes it (`no-dir`), when the item is outside git (`no-git`), or when the diff has no code. Paths are reverted literally and from the repo's top, so a `[` in a
   name or a `diff.relative` setting cannot revert the wrong file. A refusal after the receipt is read is saved
   as "not run" too, and a second `mutate` of the same attempt is refused while one runs. The copy is removed on
   every exit, SIGTERM included.

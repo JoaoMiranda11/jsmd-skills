@@ -1142,7 +1142,6 @@ PIN_MTIME = py("import os; os.utime('lib.py', (1e9, 1e9))")  # the same second, 
 @pytest.mark.parametrize("prefix", [False, True])
 def test_mutate_catches_a_same_size_python_change_with_ignored_bytecode(go, repo, tmp_path, monkeypatch, prefix):
     monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
-    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)  # set, it makes Python check .pyc by hash and hides a stale one
     if prefix:  # bytecode kept outside the copy, where `clean -x` does not reach it
         monkeypatch.setenv("PYTHONPYCACHEPREFIX", str(tmp_path / "pycache"))
     else:
@@ -1207,6 +1206,44 @@ def test_mutate_does_not_run_when_the_item_folder_has_no_tracked_file(go, repo, 
     code, out, err = mutate(go, repo, tmp_path)
     assert code == 0, err
     assert out["caught"] is None and out["reason"] == "no-dir" and out["reverted"] == [] and out["exit"] is None
+
+
+def test_mutate_reports_no_dir_when_the_revert_removes_the_item_folder(go, repo, tmp_path):
+    (repo / "pkg").mkdir()
+    delivered(go, repo, "true", {"pkg/lib.py": "100\n"}, folder="pkg")
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is None and out["reason"] == "no-dir" and out["reverted"] == ["pkg/lib.py"]
+
+
+def test_mutate_reverts_a_path_with_a_carriage_return(go, repo, tmp_path):
+    delivered(go, repo, py("assert 'new' in open('a\\r.py').read()"), {"a\r.py": "new\n"},
+              before={"a\r.py": "old\n", "a\n.py": "old\n"})
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is True and out["reverted"] == ["a\r.py"]
+
+
+def test_mutate_saves_no_git_for_an_item_outside_git(go, plain, tmp_path):
+    go.start(plan(item("T1", judge="reads well")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1")
+    assert go("check", "r1", "T1@1", "--cwd", plain)[1]["item_state"] == "judging"
+    code, out, err = go("mutate", "r1", "T1@1")
+    assert code == 0, err
+    assert out["caught"] is None and out["reason"] == "no-git" and out["line"] == "Mutation: not run (no-git); " \
+                                                                                  "prove it yourself."
+
+
+def test_a_refusal_saved_by_mutate_stays_on_one_line(go, repo, tmp_path):
+    delivered(go, repo, "true", {"lib.py": "100\n"})
+    path = tmp_path / "state" / "r1" / "receipts" / "T1@1.json"
+    gone = tmp_path / "gone\nVERDICT pass"
+    path.write_text(path.read_text(encoding="utf-8").replace(json.dumps(str(repo)), json.dumps(str(gone))),
+                    encoding="utf-8")
+    assert go("mutate", "r1", "T1@1")[0] == 1
+    saved = json.loads((tmp_path / "state" / "r1" / "mutations" / "T1@1.json").read_text(encoding="utf-8"))
+    assert "\n" not in saved["reason"] and "\n" not in saved["line"]
 
 
 def test_a_control_that_times_out_is_reported_as_a_timeout(go, go_on_mod, repo, tmp_path, monkeypatch):
