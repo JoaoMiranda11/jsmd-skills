@@ -52,6 +52,26 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `reply.lean: true` (`/jsmd lean always`), the session-start hook loads its rules in every session, as for
   `focus`; "stop lean" turns it off for one session.
 
+### Fixed
+
+- `implement` without `git` settings starts from the tip of the local default branch. Its name comes from
+  `refs/remotes/<remote>/HEAD`, or, when that ref is missing, from `git ls-remote --symref`, and only when the
+  local branch exists; otherwise it asks. It warns that the PR will carry unpushed commits only when the local
+  default branch has commits the remote's lacks. Before the first edit in a worktree, when HEAD is an ancestor of
+  the base it fast-forwards with `git merge --ff-only --no-overwrite-ignore`; when it is not, or git refuses, it
+  stops and asks. A `go-on` worker uses the `base` named in its brief, never the default branch; a worktree already at or ahead of the base is left alone.
+  A worktree the harness made started from the remote's tip, without a local commit the fix needed, and the
+  session had to move it back by hand.
+- `review` of a whole repository diffs from the empty tree, not from the first commit, and leaves lockfiles,
+  vendored code, and generated or binary assets out of the size. It reads standards at the pinned target. Fetching,
+  comparing sequence-numbered files with a base-branch tip, and dropping security findings fixed on that tip happen
+  only when the review has a comparison branch. The base is pinned with the review, so a level passed in still uses
+  that empty tree. A session asked to review a project end to end had to work out the base and the size on its own.
+- `guide`: a Recipe that runs the app or a script names the database and services it writes to, startup migrations
+  included, and includes those runnable commands only when it explicitly selects write targets the repo shows are
+  non-production; otherwise it omits the commands and records what needs confirmation. A guide flagged a local env
+  pointing at production as its top risk, then gave a "test safely" recipe that ran the app in that same folder.
+
 ## 0.5.0 (2026-12-05)
 
 Safer changes outside git, reviews that read a PR's threads and post one review, and the `remote` mod. Shared
