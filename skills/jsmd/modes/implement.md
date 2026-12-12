@@ -51,7 +51,7 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - `branch: null` (no pattern set): name it like the repo's recent branches, then run
      `scripts/config.py branch --name <name>` for its worktree path; start from the printed `base`.
    - Without `git` settings, or when `base` prints `null`, follow the repo's recent branches and start from the
-     tip of the local default branch. Name it with `git symbolic-ref --short refs/remotes/<remote>/HEAD` (strip
+     tip of the local default branch. Get `<name>` from `git symbolic-ref --short refs/remotes/<remote>/HEAD` (strip
      the remote prefix; `<remote>` is the branch's upstream remote, else `origin`). When that ref is missing, take
      `<name>` from `ref: refs/heads/<name>` in `git ls-remote --symref <remote> HEAD`. Start from `refs/heads/<name>`
      only when it exists locally (`git show-ref --verify --quiet refs/heads/<name>`), whichever path gave `<name>`;
@@ -63,7 +63,7 @@ Run `review` alone, with no second agent and no install: the run's own check and
      worker it is the `base` its brief names, never the default branch. When `git merge-base --is-ancestor
      <base-sha> HEAD` holds, there is nothing to do. When `git merge-base --is-ancestor HEAD <base-sha>` holds,
      fast-forward with `git merge --ff-only --no-overwrite-ignore <base-sha>`. When neither holds, or git refuses,
-     stop and ask. A worktree the harness made may start from the remote's tip.
+     stop and ask. A harness-made worktree may start from the remote's tip, so run this check.
    - A convention written in the repo wins over the settings; say which one you followed.
 7. For a single ticket:
    - Claim the ticket: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
