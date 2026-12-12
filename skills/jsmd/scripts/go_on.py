@@ -88,11 +88,13 @@ at sha, or none left after the revert: reason "no-dir"; an item outside git: rea
 (a stale __pycache__ would run the new code); the code files go back to base (added ones are removed);
 --setup and the check run again (PYTHONPYCACHEPREFIX is dropped from their environment). A failed check sets
 caught true and reports the exit code. A failing --setup is caught null, reason "setup-mutated". A check that
-times out is caught null, reason "timeout". It prints and writes mutations/<attempt>.json with attempt, sha,
+times out is caught null, reason "timeout". A check that exits 126 or 127 after the revert is caught null,
+reason "no-command" (it could not run). It prints and writes mutations/<attempt>.json with attempt, sha,
 base, reverted, exit, caught, last_line, reason, and line (for the reviewer's brief). A refusal after the receipt
 is read is saved too (caught null, reason "refused: ..."). A non-hex sha or base exits 2 without saving a result.
 An explicit rerun without --if-missing is refused while a mutate of the attempt runs. The copy is removed even
-on SIGINT or SIGTERM. A failure while removing it is a warning on stderr.
+on SIGINT or SIGTERM; a second interrupt during removal does not skip the remaining steps. A failure while
+removing it is a warning on stderr.
 
 Attempts: a failed attempt counts toward limits.attempts and adds one to the breaker; a passed one resets the
 breaker unless it already tripped (only resume clears a tripped breaker); a released one does neither, and a retry
@@ -972,6 +974,8 @@ def prepare_and_run(setup: str | None, cmd: str, cwd: Path, timeout: int) -> tup
 
 
 def mutation_line(result: dict) -> str:
+    if result["reason"] == "no-command":
+        return f"Mutation: the check could not run after the revert (exit {result['exit']})."
     if result["caught"] is None:
         return f"Mutation: not run ({result['reason']}); prove it yourself."
     count = f"Mutation: {len(result['reverted'])} code files reverted; "
@@ -989,7 +993,7 @@ def remove_copy(repo: Path, parent: Path | None, copy: Path | None) -> None:
         try:
             action()
             return True
-        except Exception as error:
+        except BaseException as error:  # a second Ctrl-C raises SystemExit or KeyboardInterrupt, not Exception
             print(f"warning: cleanup: {what}: {error}", file=sys.stderr)
             return False
 
@@ -1072,52 +1076,62 @@ def revert_and_check(plan: dict, attempt: str, item: dict, base, receipt: dict, 
         terminated = None
 
         def terminate(number, _frame):
-            nonlocal terminated
+            nonlocal terminated, cleaning
+            terminated = number
             if cleaning:
-                terminated = number
-            else:
-                sys.exit(128 + number)
+                return
+            cleaning = True  # a second signal before the finally stores the flag stays deferred
+            sys.exit(128 + number)
 
-        previous = signal.signal(signal.SIGTERM, terminate)
+        previous = {}
         try:
-            parent = Path(tempfile.mkdtemp(prefix="go-on-mutate-"))
-            copy = parent / "copy"
-            git_text(repo, "worktree", "add", "-q", "--detach", str(copy), sha)
-            where = copy / below
-            stage, code, last = ("dir", None, None) if not where.is_dir() else \
-                prepare_and_run(setup, item["check"], where, timeout)  # control, still at sha
-            if stage == "dir":  # the item's folder holds no tracked file at sha
-                result["reason"] = "no-dir"
-            elif code != 0:
-                result.update(reason="timeout" if code == "timeout" else "no-setup", exit=code, last_line=last)
-            else:
-                git_text(copy, "reset", "-q", "--hard", sha)
-                git_text(copy, "clean", "-ffdqx")  # -x: ignored bytecode of the control would run the new code
-                for status, name in changes:
-                    if status == "A":  # literal: a [ or * in a path would match other files
-                        git_text(copy, "--literal-pathspecs", "rm", "-q", "--", name)
-                    else:
-                        git_text(copy, "--literal-pathspecs", "checkout", base, "--", name)
-                    result["reverted"].append(name)
-                stage, code, last = ("dir", None, None) if not where.is_dir() else \
-                    prepare_and_run(setup, item["check"], where, timeout)  # the revert can take the folder away
-                result.update(exit=code, last_line=last)
-                if stage == "dir":
-                    result["reason"] = "no-dir"
-                elif stage == "setup":
-                    result["reason"] = "setup-mutated"
-                elif code == "timeout":
-                    result["reason"] = "timeout"
-                else:
-                    result["caught"] = code != 0
-        finally:
-            cleaning = True
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                previous[sig] = signal.signal(sig, terminate)
             try:
-                remove_copy(repo, parent, copy)
+                parent = Path(tempfile.mkdtemp(prefix="go-on-mutate-"))
+                copy = parent / "copy"
+                git_text(repo, "worktree", "add", "-q", "--detach", str(copy), sha)
+                where = copy / below
+                stage, code, last = ("dir", None, None) if not where.is_dir() else \
+                    prepare_and_run(setup, item["check"], where, timeout)  # control, still at sha
+                if stage == "dir":  # the item's folder holds no tracked file at sha
+                    result["reason"] = "no-dir"
+                elif code != 0:
+                    result.update(reason="timeout" if code == "timeout" else "no-setup", exit=code, last_line=last)
+                else:
+                    git_text(copy, "reset", "-q", "--hard", sha)
+                    git_text(copy, "clean", "-ffdqx")  # -x: ignored bytecode of the control would run the new code
+                    for status, name in changes:
+                        if status == "A":  # literal: a [ or * in a path would match other files
+                            git_text(copy, "--literal-pathspecs", "rm", "-q", "--", name)
+                        else:
+                            git_text(copy, "--literal-pathspecs", "checkout", base, "--", name)
+                        result["reverted"].append(name)
+                    stage, code, last = ("dir", None, None) if not where.is_dir() else \
+                        prepare_and_run(setup, item["check"], where, timeout)  # the revert can take the folder away
+                    result.update(exit=code, last_line=last)
+                    if stage == "dir":
+                        result["reason"] = "no-dir"
+                    elif stage == "setup":
+                        result["reason"] = "setup-mutated"
+                    elif code == "timeout":
+                        result["reason"] = "timeout"
+                    elif code in (126, 127):
+                        result["reason"] = "no-command"
+                    else:
+                        result["caught"] = code != 0
             finally:
-                signal.signal(signal.SIGTERM, previous)
-                if terminated is not None:
-                    sys.exit(128 + terminated)
+                try:
+                    cleaning = True
+                    remove_copy(repo, parent, copy)
+                except BaseException:
+                    cleaning = True
+                    remove_copy(repo, parent, copy)
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+            if terminated is not None:
+                sys.exit(128 + terminated)
     return result
 
 

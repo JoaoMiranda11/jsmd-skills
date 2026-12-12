@@ -89,7 +89,7 @@ def events_file(tmp_path, name="r1"):
 def test_help_explains_usage(run_script):
     result = run_script("go_on.py", "--help")
     assert result.returncode == 0 and "events.jsonl" in result.stdout and "verdict" in result.stdout
-    assert "release" in result.stdout and "seen" in result.stdout
+    assert "release" in result.stdout and "seen" in result.stdout and "no-command" in result.stdout
 
 
 def test_start_writes_a_normalized_plan_and_prints_next(go, tmp_path):
@@ -1158,11 +1158,42 @@ def test_mutate_reports_a_check_failure_without_crediting_the_tests(go, repo, tm
 
 
 def test_mutate_reports_when_the_revert_removes_the_check_command(go, repo, tmp_path):
-    delivered(go, repo, "sh ./run-check.sh", {"run-check.sh": "exit 0\n"})
+    go.start(plan(item("T1", dir=str(repo), check="./run-check.sh")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
+    script = repo / "run-check.sh"
+    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    script.chmod(0o755)
+    git(repo, "add", "run-check.sh")
+    git(repo, "commit", "-q", "-m", "work")
+    code, out, err = go("check", "r1", "T1@1", "--cwd", repo)
+    assert code == 0 and out["pass"] is True, (out, err)
     code, out, err = mutate(go, repo, tmp_path)
     assert code == 0, err
-    assert out["caught"] is True and out["reverted"] == ["run-check.sh"] and out["exit"] != 0
-    assert out["line"] == f"Mutation: 1 code files reverted; the check failed after the revert (exit {out['exit']})."
+    assert out["caught"] is None and out["reason"] == "no-command" and out["exit"] == 127
+    assert out["reverted"] == ["run-check.sh"]
+    assert out["line"] == "Mutation: the check could not run after the revert (exit 127)."
+
+
+def test_mutate_reports_no_command_when_the_reverted_script_is_not_executable(go, repo, tmp_path):
+    script = repo / "run-check.sh"
+    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    script.chmod(0o644)
+    git(repo, "add", "run-check.sh")
+    git(repo, "commit", "-q", "-m", "work")
+    go.start(plan(item("T1", dir=str(repo), check="./run-check.sh")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
+    script.chmod(0o755)
+    git(repo, "add", "run-check.sh")
+    git(repo, "commit", "-q", "-m", "work")
+    code, out, err = go("check", "r1", "T1@1", "--cwd", repo)
+    assert code == 0 and out["pass"] is True, (out, err)
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is None and out["reason"] == "no-command" and out["exit"] == 126
+    assert out["reverted"] == ["run-check.sh"]
+    assert out["line"] == "Mutation: the check could not run after the revert (exit 126)."
 
 
 def test_mutate_reports_a_check_that_passes_without_the_code(go, repo, tmp_path):
@@ -1582,6 +1613,60 @@ def test_sigterm_during_cleanup_exits_only_after_removing_the_copy(go, go_on_mod
     assert steps == [True, "copy removed"]
     assert not (run.dir / "mutations").exists()
     assert_clean(repo, tmp_path)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGINT delivery")
+def test_sigint_during_cleanup_exits_only_after_removing_the_copy(go, go_on_mod, repo, tmp_path, monkeypatch):
+    delivered(go, repo, "true", {"lib.py": "100\n"})
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    run = go_on_mod.Run(tmp_path / "state", "r1")
+    steps = []
+    real_remove = go_on_mod.remove_copy
+
+    def previous(*_):
+        steps.append("previous handler ran")
+
+    def remove(repo, parent, copy):
+        steps.append(signal.getsignal(signal.SIGINT) is not previous)
+        os.kill(os.getpid(), signal.SIGINT)
+        real_remove(repo, parent, copy)
+        steps.append("copy removed")
+
+    monkeypatch.setattr(go_on_mod, "remove_copy", remove)
+    original = signal.signal(signal.SIGINT, previous)
+    try:
+        with pytest.raises(SystemExit) as error:
+            go_on_mod.mutate(run, run.plan(), "T1@1", None, T0)
+        assert error.value.code == 130 and signal.getsignal(signal.SIGINT) is previous
+    finally:
+        signal.signal(signal.SIGINT, original)
+    assert steps == [True, "copy removed"]
+    assert not (run.dir / "mutations").exists()
+    assert_clean(repo, tmp_path)
+
+
+def test_an_interrupt_in_one_cleanup_step_still_removes_the_copy(
+        go, go_on_mod, repo, tmp_path, monkeypatch, capsys):
+    delivered(go, repo, "true", {"lib.py": "def f(): return 100\n"})
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(scratch))
+    real = go_on_mod.git_text
+    raised = {"done": False}
+
+    def broken(cwd, *args):
+        if args[:2] == ("worktree", "remove") and not raised["done"]:
+            raised["done"] = True
+            raise SystemExit(130)
+        return real(cwd, *args)
+
+    monkeypatch.setattr(go_on_mod, "git_text", broken)
+    run = go_on_mod.Run(tmp_path / "state", "r1")
+    result = go_on_mod.mutate(run, run.plan(), "T1@1", None, T0)
+    assert result["caught"] is False and result["reverted"] == ["lib.py"]
+    assert "warning: cleanup: git worktree remove:" in capsys.readouterr().err
+    assert list(scratch.iterdir()) == []
+    assert len(worktrees(repo)) == 1
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups")

@@ -11,9 +11,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go_on.py check` now kills the check's process group on Ctrl-C too, not only on a timeout, so no test server it
   started outlives an interrupted check.
 - `go-on` loop runs `mutate --if-missing` before review and fails the attempt if mutation exits nonzero without
-  a result file. A judging attempt resumes at review without waiting for its worker. The reviewer gets the
-  mutation result and checks whether the criterion's test caused any check failure. Outside git, the reviewer
-  gets artifact paths and the receipt, and the final check runs in the directory agreed at start.
+  a result file. A saved `no-setup`, `timeout`, or `no-dir` is rerun once without `--if-missing` after the setup
+  command is fixed; otherwise the reviewer gets that result as not run. A judging attempt resumes at review
+  without waiting for its worker. The reviewer gets the mutation result and checks whether the criterion's test
+  caused any check failure. Outside git, the reviewer gets artifact paths and the receipt. Record a verdict with
+  `verdict <run> <attempt> --pass|--fail --by <reviewer> --note <reason>`. The final check runs in the directory
+  agreed at start: any directory when every item is outside git, and a worktree on `go-on/<run>/run` when some
+  item is in git.
   Retries that keep work use `claim --base` to preserve the original review diff while `--from` sets the
   checkout start. Ask about unresolved steps. Once the plan or an answer settles a missing step, add it to the
   spec before the claim and name it in `--change`. When keeping work, quote the added step and its done-when in
@@ -42,10 +46,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   with the check outcome and a `line` for the reviewer's brief. A failed check after the revert reports its exit
   code. Test files and `.md`/`.rst` docs stay in place. It reports "not run" for a failed control (`no-setup`),
   a failed setup after the revert, a timeout, a missing item directory (`no-dir`), an item outside git (`no-git`),
-  or a diff without code. Paths are reverted literally from the repo root and non-UTF-8 bytes are escaped in
+  or a diff without code. A check that exits 126 or 127 after the revert is "not run" (`no-command`): the check
+  could not run. Paths are reverted literally from the repo root and non-UTF-8 bytes are escaped in
   JSON. Ordinary refusals after reading the receipt also save "not run". `--if-missing` waits for the attempt's
   lock and prints any saved result. Explicit reruns still work and are refused during an active mutation.
-  A SIGTERM during cleanup exits after removing the copy.
+  A SIGINT or SIGTERM during cleanup exits after removing the copy, and a second interrupt during removal does
+  not leave it behind.
 - `brainstorm` mode: opens options before anything is judged. It proposes 3 to 5 independent axes and waits
   for the user to confirm them, then gives 3 to 5 options per axis, one radical that names the premise it
   drops, each with pros, cons, and rough hours, and 2 to 3 bundles across the axes. It recommends nothing until
