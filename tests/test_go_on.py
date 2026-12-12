@@ -800,6 +800,18 @@ def test_claim_refuses_a_review_base_that_is_not_a_commit(go, repo):
     assert go("next", "r1")[1]["ready"] == ["T1"]
 
 
+def test_claim_refuses_a_review_base_that_is_not_an_ancestor_of_the_start(go, repo):
+    go.start(plan(item("T1", dir=str(repo))))
+    first = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    git(repo, "checkout", "-q", "-b", "other")
+    commit(repo, "other.txt")
+    other = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    git(repo, "checkout", "-q", "-")
+    code, _, err = go("claim", "r1", "T1", "--from", first, "--base", other)
+    assert code == 1 and "is not an ancestor of the start commit" in err
+    assert go("next", "r1")[1]["ready"] == ["T1"]
+
+
 def test_base_needs_an_item_in_git(go):
     go.start(plan())
     code, _, err = go("claim", "r1", "T1", "--base", "HEAD")

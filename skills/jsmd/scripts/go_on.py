@@ -1203,6 +1203,8 @@ def change(run: Run, plan: dict, args, now: datetime) -> dict:
             base = commit_of(home, args.base) if args.base is not None else start
             if args.base is not None and base is None:
                 raise Refused(f"--base {args.base!r} is not a commit of the repository at {home}")
+            if args.base is not None and start is not None and not builds_on(home, base, start):
+                raise Refused(f"--base {args.base!r} is not an ancestor of the start commit")
             run.append(now, "claim", {"attempt": attempt, "item": args.item, "n": n, "change": args.change,
                                       "base": base, "start": start})
             return {"attempt": attempt, "item": item, "base": base, "start": start}

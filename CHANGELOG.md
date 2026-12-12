@@ -18,8 +18,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `verdict <run> <attempt> --pass|--fail --by <reviewer> --note <reason>`. The final check runs in the directory
   agreed at start: any directory when every item is outside git, and a worktree on `go-on/<run>/run` when some
   item is in git.
-  Retries that keep work use `claim --base` to preserve the original review diff while `--from` sets the
-  checkout start. Ask about unresolved steps. Once the plan or an answer settles a missing step, add it to the
+  The mutate and review recipe is `templates/go-on-review.md`; a `mutate` killed by a signal (exit 130 or 143) is
+  rerun, not failed. Retries that keep work use `claim --base` (an ancestor of `--from`, named in the brief) to
+  preserve the original review diff while `--from` sets the checkout start. Ask about unresolved steps. Once the plan or an answer settles a missing step, add it to the
   spec before the claim and name it in `--change`. When keeping work, quote the added step and its done-when in
   the brief and point to the spec in the lead's checkout. `status` shows the last retry change.
   Require each worker to use its own `mktemp -d` directory, leave no background processes running, and prove
