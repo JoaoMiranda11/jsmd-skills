@@ -51,9 +51,10 @@ Produce an onboarding guide for a codebase, from zero to first PR, anchored to a
 - Do not build the module map from documentation; use the tree.
 - Do not copy real data into examples.
 - Do not leave a callout type empty if the template asks for it.
-- Do not write a Recipe that runs the app or a script without naming the database and services it writes to.
-  Tell them apart by the env var names and, where the repo documents it, the environment the file belongs to
-  (`.env.production`, compose service names). If that cannot be told without reading a value, mark it
-  `(to confirm: who)`. Never give a recipe that writes to production data.
+- A Recipe that runs the app or a script names every database and service it writes to, startup migrations
+  included. Tell them apart only from the env var names and, where the repo documents it, the environment the
+  file belongs to (`.env.production`, compose service names). Include its runnable commands only when the Recipe
+  explicitly selects write targets this naming shows are non-production. Otherwise omit the commands and record
+  what needs confirmation (`(to confirm: who)`).
 
 Next: none.

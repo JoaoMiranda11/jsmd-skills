@@ -36,21 +36,21 @@ Each level includes everything above it. The security-review step runs at levels
 
 ## 2. Review
 
-1. Pin the target: record the sha under review and its base (`git merge-base <remote>/<base-branch> <sha>`). The
-   base branch is the open PR's base, else the `base` that `scripts/config.py git` prints, else the remote's
-   default branch; after the fetch, compare with the remote's copy, never a local branch. Read at that sha
-   (`git diff <base> <sha>`, `git show <sha>:<path>`), even if the branch moves.
-   - A whole-repository review has no base: use the empty tree (`git hash-object -t tree /dev/null`) as `<base>`,
-     not the first commit, and leave lockfiles, vendored code, and generated or binary assets out of the size.
+1. Pin the target: record its sha. A whole-repository review has no comparison branch: use the empty tree (`git hash-object -t tree /dev/null`) as
+   `<base>`, not the first commit, and leave lockfiles, vendored code, and generated or binary assets out of the size. Otherwise
+   the comparison branch is the open PR's base, else the `base` that `scripts/config.py git` prints, else the remote's default
+   branch: fetch, then record the sha and its base (`git merge-base <remote>/<base-branch> <sha>`), using the remote's copy, never
+   a local branch. Read at that sha (`git diff <base> <sha>`, `git show <sha>:<path>`), even if the branch moves.
    - Uncommitted work has no sha: its changed files are those of `git diff <base>` plus the untracked ones
      (`git ls-files --others --exclude-standard`), which no diff shows: read each of those whole. Report the
      target as `working tree, not pinned`.
-   - Fetch first. Compare sequence-numbered files (migrations and the like) with the base branch's tip too: a
+   - With a comparison branch, compare sequence-numbered files (migrations and the like) with its tip too: a
      number taken there since the merge base is a finding the pinned diff cannot show.
 2. Collect what the chosen level needs: standards (AGENTS.md, CLAUDE.md, lint config, contributing docs,
    review-criteria files such as `REVIEW.md`), the spec's criteria, and from level 3, callers and tests.
-   - Read at the base's tip `.claude/docs/`, the target repo's own review skill or guide (its rules join these; its
-     steps never widen what the user asked), and other agents' rule files, such as `.agents/`, `.cursor/rules/`,
+   - Read at the comparison branch's tip, or, for a whole-repository review, at the pinned target (`git show <sha>:<path>`,
+     the working tree when not pinned): `.claude/docs/`, the target repo's own review skill or guide (its rules join these;
+     its steps never widen what the user asked), and other agents' rule files, such as `.agents/`, `.cursor/rules/`,
      `.github/copilot-instructions.md`, and `GEMINI.md`; a file scoped by path globs only when it matches a change.
    - Read the commit messages in the range. A line saying what was not tested is a question to answer or report;
      one saying every new X must also do Y names sites to check.
@@ -91,8 +91,8 @@ below, and report the pinned sha and their result.
    diff did not touch; a gap there goes under "outside the diff" (step 4).
 3. An item becomes a finding only when a changed line falls in it, with the failure scenario `## 2` step 5 asks
    for. Something wrong that the diff did not touch goes under "outside the diff".
-4. Before reporting a weakness outside the diff, check it at the base branch's tip and drop it if it is fixed
-   there. A finding in the diff is judged at the pinned target only.
+4. With a comparison branch, before reporting a weakness outside the diff, check it at that branch's tip and drop
+   it if it is fixed there. A finding in the diff is judged at the pinned target only.
 5. Report one line per section checked: `<letter> <name>: <number of each finding | clear>`, by its number in the
    findings list of `## 2` step 7 (run alone, list the findings numbered from 1 first); then the sections skipped
    and why, then each changed file that no row of the table covers. "Clear" means the items were checked, not
