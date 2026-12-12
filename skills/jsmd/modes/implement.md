@@ -5,7 +5,7 @@ plan.
 
 ## Steps
 
-Inside a `go-on` worker, the brief sets the class, model, effort, worktree, and branch; it is the `brief` step 3
+Inside a `go-on` worker, the brief sets the class, model, effort, worktree, branch, and base; it is the `brief` step 3
 asks, and the run's start met the rest of step 3. Skip the waits of steps 1 to 3 and the branch naming of step 6,
 claim nothing in step 7, and write nothing to a tracker or backlog: put what only the user can do in the report.
 Run `review` alone, with no second agent and no install: the run's own check and reviewer cover the rest. Report
@@ -52,16 +52,18 @@ Run `review` alone, with no second agent and no install: the run's own check and
      `scripts/config.py branch --name <name>` for its worktree path; start from the printed `base`.
    - Without `git` settings, or when `base` prints `null`, follow the repo's recent branches and start from the
      tip of the local default branch. Name it with `git symbolic-ref --short refs/remotes/<remote>/HEAD` (strip
-     the remote prefix). When that ref is missing, take `<name>` from `ref: refs/heads/<name>` in
-     `git ls-remote --symref <remote> HEAD`, and start from it only when `refs/heads/<name>` exists locally;
+     the remote prefix; `<remote>` is the branch's upstream remote, else `origin`). When that ref is missing, take
+     `<name>` from `ref: refs/heads/<name>` in `git ls-remote --symref <remote> HEAD`. Start from `refs/heads/<name>`
+     only when it exists locally (`git show-ref --verify --quiet refs/heads/<name>`), whichever path gave `<name>`;
      otherwise ask. Only when `git rev-list --count <remote-default>..<local-default>` is above 0
      (`<remote-default>` is `refs/remotes/<remote>/<name>`, `<local-default>` is `refs/heads/<name>`), warn that
      the PR will carry those commits unless they are pushed first. When that count cannot be read, ask.
-   - Before the first edit in a worktree, resolve `<base-sha>` with `git rev-parse <base>`. `<base>` is the base
-     this step starts from; for a `go-on` worker it is the attempt base its brief names, the integration tip it
-     started from. When `git merge-base --is-ancestor HEAD <base-sha>` holds, fast-forward with
-     `git merge --ff-only --no-overwrite-ignore <base-sha>`. When the check does not hold, or git refuses, stop
-     and ask. A worktree the harness made may start from the remote's tip.
+   - Before the first edit in a worktree made for this run (HEAD detached or on the branch this step named),
+     resolve `<base-sha>` with `git rev-parse <base>`. `<base>` is the base this step starts from; for a `go-on`
+     worker it is the `base` its brief names, never the default branch. When `git merge-base --is-ancestor
+     <base-sha> HEAD` holds, there is nothing to do. When `git merge-base --is-ancestor HEAD <base-sha>` holds,
+     fast-forward with `git merge --ff-only --no-overwrite-ignore <base-sha>`. When neither holds, or git refuses,
+     stop and ask. A worktree the harness made may start from the remote's tip.
    - A convention written in the repo wins over the settings; say which one you followed.
 7. For a single ticket:
    - Claim the ticket: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
