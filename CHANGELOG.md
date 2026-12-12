@@ -23,8 +23,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   One that names a write to a tracker covers showing the plan and waiting, under the conditions it states, and
   never a push, a merge, a delete, or a publish. One that names a message to send replaces only step 9's ask in
   `comms`: the text is still shown and recorded as approved by the rule, steps 3 to 8 and the send guard still
-  run, step 10 still needs a yes that names the place, and the rule never covers an external place. A draft
-  blocked twice is a fresh decision and is never sent on the rule. A mode's prohibition, confirmation, or worker
+  run, step 10 still needs a yes that names the place, and the rule never covers an external place or a verdict with
+  notes. It is logged with reason `conduct rule`, and `retro` counts those apart. A draft blocked twice is a fresh
+  decision and is never sent on the rule. A mode's prohibition, confirmation, or worker
   boundary still wins over either standing yes. `config` says, in the read-back, the limit that matches the
   action. `config.py modes` points at rule 7 for when a rule is that standing yes, and does not restate the limits.
 - `comms`: outside a client audience and an external place, a message names an item by what it is, with its id

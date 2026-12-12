@@ -18,11 +18,11 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
    - `prompts`: the user's own typed turns from the transcripts of the current project (`metrics.transcripts`),
      never tool results, pasted blocks, or injected text. They show how the user phrases things, not how they
      write to people: use them for `prefer` and `avoid`, never for `traits`.
-   - `chat`: the user's own messages, via the chat connector's search, in places the user names. A log line
-     (`comms.py log`) has `place`, `output` (`draft`, `sent`, or `none`), and `ts` of that command to the second,
-     and no message id or permalink (`stats` does not list lines). Drop the message when it is the only one in
-     that place on the day of a `draft` or `sent` line's `ts`. When more than one fits, ask which it is and leave
-     them out until the user confirms; then ask whether agents sent anything else from their account in the period.
+   - `chat`: the user's own messages, via the chat connector's search, in places the user names. Read the log
+     (`comms.log` setting, else `$XDG_STATE_HOME/jsmd/comms.jsonl`; `stats` lists no lines): a `draft` or `sent`
+     line has `place` and `ts`, no message id. Drop a message that is the only one in that place on that day or the
+     next, in the user's timezone; with more, ask which and leave them out until confirmed. Then ask whether agents
+     sent anything else from their account.
 2. Keep only text the user wrote by hand. Skip quoted replies, templates, bot output, text with an agent
    attribution line ("Generated with", "Co-Authored-By" an AI), and any message an agent drafted, sent or not.
 3. Collect at least ten samples or about 1,500 words. With fewer, build the profile and mark it thin.
@@ -60,12 +60,12 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
      and ask the user to approve, edit, or refuse. Never send it on a conduct rule.
 9. Show the user the card's Place and circle, the verdict, the draft verbatim in a code block, and the Dropped
    line, plus the changes table for an edited draft. Ask: approve, edit (and why), or refuse (and why). A conduct
-   rule naming this message replaces only that ask: still show the text and record it as approved by the rule
-   (step 11 `--decision approved`, and the step 10 note), except when step 8 blocked twice.
+   rule naming this message replaces only that ask, never for an external place or a verdict with notes: still show
+   the text, log `--decision approved --reason "conduct rule"` (step 11), and note it (step 10).
 10. Deliver:
     - By default, as a draft through the connector, for the user to send. Never send.
-    - Send directly only when the audience has `send: true` and the user said yes naming the place. Replacing
-      step 9's ask does not meet that, the send guard still applies, and the rule never covers an external place.
+    - Send directly only when the audience has `send: true` and the user said yes naming the place; a conduct
+      rule is not that yes, and the send guard still applies.
     - Without a connector, the code block is the delivery.
     - Right before the connector call, pass the call's arguments as one JSON object on stdin, through a heredoc
       whose delimiter is quoted, so the shell expands nothing in the text (`$1` in `R$10` would vanish):
@@ -94,15 +94,15 @@ When another mode runs `<audience>` through subagents (`lead` does), the caller 
 1. A subagent runs steps 1 to 7 and returns `{card, draft, dropped, asks}`.
 2. Settle the asks with the user, then send the card back through steps 2 to 7 from the first one an answer
    changes: step 2 for a new place, step 3 for a goal or a fact, step 4 for a release.
-3. Run steps 8 and 9 yourself.
+3. Run steps 8 and 9 yourself; a conduct rule never replaces step 9 here.
 4. Only on approval and with a connector, another subagent runs step 10 and returns `{output, receipt}`. Check the
    receipt before telling the user. On a refusal, or without a connector, skip this step. An edit changes the
    draft: one that touches a fact goes back through `## <audience>` step 3, any other is shown again for approval.
 5. Run step 11 with the output that happened, and step 12 when the user rewrote part of the draft.
 ## retro
 1. Run `comms.py stats`, with `--since` when the user gave a date.
-2. Show approval without edits, the top edit and refusal reasons, and how often the reviewer passed a draft the
-   user then changed.
+2. Show approval without edits (approvals with reason `conduct rule` apart), the top edit and refusal reasons,
+   and how often the reviewer passed a draft the user then changed.
 3. Propose one change per recurring reason: a `voice.avoid` entry, an audience note, a `comms.places` rule, or a
    check for the reviewer brief. Apply each only on the user's yes.
 

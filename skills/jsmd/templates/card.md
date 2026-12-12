@@ -45,7 +45,7 @@ Check:
 5. For an external place: no internal system names, ticket ids, colleagues, or unconfirmed causes.
 6. With an ORIGINAL: every change from it fixes a failed check; a change with none goes back to the original.
 7. Name an item by what it is, with its id after it in parentheses, except for a client audience and an external
-   place, where there is no id. A bare id stands only where the reader used it first.
+   place, where there is no id. A bare id stands only where the reader used it first. A missing id is a note only when the reader cannot find the item without it.
 
 A note says who would be misled or harmed, and how. A wording preference is not a note.
 
