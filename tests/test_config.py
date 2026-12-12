@@ -472,15 +472,19 @@ def test_modes_prints_conduct_without_extensions(run_script, tmp_path):
     assert "conduct settings" in here and "subject's thread" in here and "(to confirm: <source>)" in here
     assert "When a PR gets change requests: fix them on the same branch" in here
     assert "page the owner" not in here and "drafted" not in here
-    # the header points to the shared rule that makes a conduct rule a standing yes for a write
-    assert "shared rule 7 says when a rule here is a standing yes for that write" in here
+    # the header points at shared rule 7; the limits themselves stay in that rule
+    assert "shared rule 7 says when a rule here is a standing yes for this rule's own ask only" in here
     assert "page the owner" in run_script("config.py", "--file", path, "modes", "--cwd", work).stdout
 
 
 def test_modes_standing_yes_header_matches_skill_and_needs_a_rule(run_script, tmp_path):
-    phrase = "standing yes for that write"
+    phrase = "standing yes for this rule's own ask only"
+    bounds = "mode's prohibition, confirmation, or worker boundary still wins"
     skill = " ".join((config.SKILL_DIR / "SKILL.md").read_text(encoding="utf-8").split())
-    assert phrase in skill
+    schema = json.loads((config.SKILL_DIR / "config.schema.json").read_text(encoding="utf-8"))
+    rules = schema["properties"]["conduct"]["properties"]["rules"]["description"]
+    assert phrase in skill and bounds in skill and "for a tracker write and for a message" in skill
+    assert phrase in rules and bounds in rules and "for a tracker write and for a message" in rules
     path = write(tmp_path, {"version": 1, "conduct": {"rules": [
         {"when": "a tracker item is decided", "do": "write the decision on the item"}]}})
     assert phrase in run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout

@@ -19,17 +19,24 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   review the pinned target; a refuter then tries to disprove each finding, the agent's own included. Refuted
   findings leave the list but stay as one line with the evidence, so the user can overrule them; two roles that
   disagree become a question for the user. `/jsmd review panel [role ...]` runs the panel alone.
-- Shared rule 7: a conduct rule the user set (`conduct.rules`) that names a write to a tracker is their standing
-  yes for that write, under the conditions it states. It never covers a push, a merge, a delete, or a publish.
-  A rule naming a message to send covers only step 9's ask in `comms`, not the other checks: the text still goes
-  through steps 3 to 8 and the send guard, never to an external place, and a brief's boundary (`go-on`, `lead`)
-  still wins. `config` says that limit in the read-back, and `config.py modes` says so when a rule is in effect.
+- Shared rule 7: a conduct rule the user set (`conduct.rules`) is a standing yes for that rule's own ask only.
+  One that names a write to a tracker covers showing the plan and waiting, under the conditions it states, and
+  never a push, a merge, a delete, or a publish. One that names a message to send replaces only step 9's ask in
+  `comms`: the text is still shown and recorded as approved by the rule, steps 3 to 8 and the send guard still
+  run, step 10 still needs a yes that names the place, and the rule never covers an external place. A draft
+  blocked twice is a fresh decision and is never sent on the rule. A mode's prohibition, confirmation, or worker
+  boundary still wins over either standing yes. `config` says, in the read-back, the limit that matches the
+  action. `config.py modes` points at rule 7 for when a rule is that standing yes, and does not restate the limits.
 - `comms`: outside a client audience and an external place, a message names an item by what it is, with its id
   after it in parentheses ("the retry fix (PROJ-12)"); a bare id stands only where the reader used it first.
-  For client and external places, name it by what it is and give no id. The reviewer checks it.
+  For a client audience and for external places, name it by what it is and give no id. The reviewer's check 7
+  states that same exception, including a client audience drafted in an internal place.
 - `comms learn`: two sample sources, `prompts` (the user's own typed turns from the current project's
-  transcripts, for `prefer` and `avoid` only) and `chat` (the user's own messages, through the chat connector's
-  search, dropping ones the log records as sent). A message an agent drafted is not a sample, sent as it was or not.
+  transcripts, for `prefer` and `avoid` only; a prompts-only run leaves `traits` unchanged) and `chat` (the
+  user's own messages, through the chat connector's search). Drop a chat message when a log line with `output`
+  `draft` or `sent` matches it by place and the day of that line's `ts` (the logging command, to the second; the
+  log stores no message id). An uncertain match stays out until the user names it. A message an agent drafted is
+  not a sample, sent as it was or not.
 - `focus` and `lean`: switching one off ("normal mode", "stop focus", "stop lean") says in the same line when the
   other stays on and how to turn it off, so "normal mode" no longer leaves `lean` on without a word.
 - `lean`: logic you add or change leaves one small test, a limit or boundary (a cap, a clamp) included, and the

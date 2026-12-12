@@ -449,7 +449,7 @@ def conduct_text(data: dict, cwd: Path) -> str:
         return ""
     if rules:
         header = ("The user's conduct settings, on top of the shared rules (which win on conflict; shared rule 7 "
-                  "says when a rule here is a standing yes for that write):")
+                  "says when a rule here is a standing yes for this rule's own ask only):")
     else:
         header = "The user's conduct settings, on top of the shared rules (which win on conflict):"
     return "\n".join([header, ""] + [f"- {line}" for line in lines])

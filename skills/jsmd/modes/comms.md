@@ -18,9 +18,11 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
    - `prompts`: the user's own typed turns from the transcripts of the current project (`metrics.transcripts`),
      never tool results, pasted blocks, or injected text. They show how the user phrases things, not how they
      write to people: use them for `prefer` and `avoid`, never for `traits`.
-   - `chat`: the user's own messages, through the chat connector's search, in the places the user names; drop a
-     message whose place and time the log records as `output` `sent` (`comms.py stats` does not list them), and ask
-     the user whether agents sent anything else from their account in the period.
+   - `chat`: the user's own messages, via the chat connector's search, in places the user names. A log line
+     (`comms.py log`) has `place`, `output` (`draft`, `sent`, or `none`), and `ts` of that command to the second,
+     and no message id or permalink (`stats` does not list lines). Drop the message when it is the only one in
+     that place on the day of a `draft` or `sent` line's `ts`. When more than one fits, ask which it is and leave
+     them out until the user confirms; then ask whether agents sent anything else from their account in the period.
 2. Keep only text the user wrote by hand. Skip quoted replies, templates, bot output, text with an agent
    attribution line ("Generated with", "Co-Authored-By" an AI), and any message an agent drafted, sent or not.
 3. Collect at least ten samples or about 1,500 words. With fewer, build the profile and mark it thin.
@@ -28,8 +30,8 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
    messages open and close, formality, lists versus prose, and how the user asks, disagrees, and reports bad news.
 5. Record generic phrasings in `prefer` and `avoid`. Keep names, ids, hosts, and data out of every field
    (shared rule 8). `learned_from` records kinds and counts only, such as "40 commit bodies via git".
-6. Merge with the existing profile: keep the traits the new samples confirm, add the new ones, and list the
-   traits the samples contradict, for the user to settle.
+6. Merge: keep traits the new samples confirm, add new ones, and list contradictions for the user to settle.
+   When `prompts` is the only source, leave `traits` unchanged and update only `prefer` and `avoid`.
 7. Show the new `voice` object as a diff. After the user's yes, write it with today's date in `updated`, then
    run `scripts/config.py check`.
 ## <audience>
@@ -54,13 +56,16 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
 8. Independent review. It is required when the place is `external`, the card has a commitment, or Released is
    not empty; otherwise run `comms.py sample` and review only on `true`.
    - Start a subagent with the brief from `templates/card.md`. Its reply must be the JSON there (shared rule 12).
-   - On `blocked`, fix the draft once and review again. Blocked twice: go on, and show it to the user marked
-     blocked, with the notes.
+   - On `blocked`, fix the draft once and review again. Blocked twice: show it marked blocked, with the notes,
+     and ask the user to approve, edit, or refuse. Never send it on a conduct rule.
 9. Show the user the card's Place and circle, the verdict, the draft verbatim in a code block, and the Dropped
-   line, plus the changes table for an edited draft. Ask: approve, edit (and why), or refuse (and why).
+   line, plus the changes table for an edited draft. Ask: approve, edit (and why), or refuse (and why). A conduct
+   rule naming this message replaces only that ask: still show the text and record it as approved by the rule
+   (step 11 `--decision approved`, and the step 10 note), except when step 8 blocked twice.
 10. Deliver:
     - By default, as a draft through the connector, for the user to send. Never send.
-    - Send directly only when the audience has `send: true` and the user said yes naming the place.
+    - Send directly only when the audience has `send: true` and the user said yes naming the place. Replacing
+      step 9's ask does not meet that, the send guard still applies, and the rule never covers an external place.
     - Without a connector, the code block is the delivery.
     - Right before the connector call, pass the call's arguments as one JSON object on stdin, through a heredoc
       whose delimiter is quoted, so the shell expands nothing in the text (`$1` in `R$10` would vanish):
@@ -72,21 +77,16 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
       The object is one line of valid JSON (a line break in the text is `\n`), so no line of it can end the
       heredoc. Never write the arguments to a file: they hold the text and its recipients. Then make the call with
       exactly those arguments. `<tool>` is the tool's full name, as the hook sees it (`mcp__<server>__<tool>` for a
-      connector). It notes for the send guard that the user approved this call: run it only for the text approved
-      in step 9, never to get past the guard. `noted: false` needs nothing. On `refused`, fix what it names and run
-      it again; when that is not possible, deliver anyway and tell the user the guard will ask.
-    - The output names the notes `file`, and the guard's question names the file it read. When they differ, the
-      shell and the harness see different `XDG_STATE_HOME`: suggest an absolute `comms.log`, which puts the notes
-      beside it for both.
+      connector). Note this call for the send guard only for text step 9 approved, a rule's approval included,
+      never to get past the guard. Blocked twice counts only after the user approves it. `noted: false` needs
+      nothing. On `refused`, fix what it names and rerun; if you cannot, deliver and tell the user the guard will ask.
+    - The output's `file` and the file named in the guard's question must match. When they differ, shell and harness
+      see different `XDG_STATE_HOME`: suggest an absolute `comms.log`, so the notes sit beside it for both.
     - If the send guard denies the call, follow its reason (usually: classify the place), then retry once.
-11. Log the outcome; never put the text in the log:
-    ```
-    comms.py log --audience <audience> --place <place> --circle <me|team|org|external> \
-      --reviewer <skipped|approved|approved-with-notes|blocked> --decision <approved|edited|refused> \
-      [--reason "<why>"] --output <draft|sent|none>
-    ```
-    `--reviewer` is the step 8 verdict, `skipped` when no review ran. `--reason` is required when the decision is
-    `edited` or `refused`.
+11. Log with `comms.py log`; never put the text in the log. `--audience`, `--place`, `--circle`
+    (`me|team|org|external`), `--reviewer` (`skipped|approved|approved-with-notes|blocked`; the step 8 verdict,
+    `skipped` when none ran), `--decision` (`approved|edited|refused`), `--reason` required for `edited` or `refused`,
+    `--output` (`draft|sent|none`).
 12. When the user rewrites part of the draft, compare their version with yours. If it shows a trait missing from
     the profile, offer to add it in one line.
 ## Through subagents
