@@ -50,7 +50,8 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
    - A free answer becomes a `rules` entry, `when` and `do` in the user's words; read it back in one line. When
      it names a write to a tracker, say it is a standing yes for shared rule 7's own ask only, and that it never
      covers a push, a merge, a delete, or a publish. When it names a message to send, say it covers only step 9's
-     ask in `comms` and never an external place. For either, say a mode's prohibition, confirmation, or worker
+     ask in `comms`, step 10 still needs its own yes, and it never covers an external place, a verdict with notes, or a
+     blocked draft. For either, say a mode's prohibition, confirmation, or worker
      boundary still wins. When it names a push, a merge, a delete, or a publish, say it still asks.
    - Then ask for other situations to add as `rules`, and whether any applies only under some folders (`only_in`).
 8. For `backlog`, run `scripts/config.py backlog` first; a file in `other` state is a name already taken here.

@@ -26,8 +26,8 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
 2. Keep only text the user wrote by hand. Skip quoted replies, templates, bot output, text with an agent
    attribution line ("Generated with", "Co-Authored-By" an AI), and any message an agent drafted, sent or not.
 3. Collect at least ten samples or about 1,500 words. With fewer, build the profile and mark it thin.
-4. Extract observable traits, each seen in three samples or more: language per channel, sentence length, how
-   messages open and close, formality, lists versus prose, and how the user asks, disagrees, and reports bad news.
+4. Extract traits (not from `prompts`), each seen in three samples or more: language per channel, sentence
+   length, how messages open and close, formality, lists versus prose, how the user asks, disagrees, reports bad news.
 5. Record generic phrasings in `prefer` and `avoid`. Keep names, ids, hosts, and data out of every field
    (shared rule 8). `learned_from` records kinds and counts only, such as "40 commit bodies via git".
 6. Merge: keep traits the new samples confirm, add new ones, and list contradictions for the user to settle.
