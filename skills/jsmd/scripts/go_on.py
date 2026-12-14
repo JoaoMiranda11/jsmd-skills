@@ -95,6 +95,24 @@ and exits 1):
                                          that is in git, with its work tree, whether that has uncommitted work,
                                          whether the tip is an ancestor of REF, and offer (contained and clean);
                                          writes nothing; a squash merge reads as not contained, the safe side
+  plan --tickets DIR [--only ID ...]     read-only, no run: print a draft of the plan's items from the ticket
+                                         files in DIR (see Tickets); --only keeps the named ids and refuses one
+                                         that matches no ticket
+
+Tickets: `plan` reads each *.md file of DIR (no subfolders, no hidden files) in name order, in the shape of
+templates/ticket.md, and prints {items, missing_check, skipped, unresolved_blockers, ignored}. Only lines at the left
+edge outside ``` fences count. A ticket is a file with a `# ` heading and a `Status:` line; any other .md file goes to
+ignored with the reason. id is the file stem with each run of characters an id may not hold turned into '-' (accents
+dropped, ends trimmed); two files with one id, or the id final, are refused. title is the heading less a leading
+`Ticket <NN>:`. Only `Status: todo` (any case, spaces folded) makes an item; any other status, or a second `Status:`
+line, is skipped with the reason. check is the text of the one `Check:` line, less one pair of backticks around the
+whole of it; no such line, two of them, an empty one, or the template's <placeholder> give null and list the id in
+missing_check (the item stays, so `after` does not dangle). A bullet (`- ` or `* `) under `## Blocked by` is a
+blocker. It names a ticket only as a bare `NN` or `#NN` (the number of the heading `Ticket <NN>:`; 7 equals 07) or as
+an id or file stem. A blocker that names an item becomes `after`; one that names a ticket with `Status: done` is
+dropped; every other one goes to unresolved_blockers as {blocker, reason}: it names no ticket, several, the ticket
+itself, a ticket not done, or an item left out by --only. Items hold id, title, check, and after only: dir, judge,
+class, model, and effort are for the manager to add; no check is taken from prose.
 
 Checks: when the item's dir is in a git work tree, the attached work tree must still be one of the same repository,
 with no uncommitted changes to tracked files, and its HEAD must descend from the attempt's start commit;
@@ -182,6 +200,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 try:
     import fcntl
@@ -1736,6 +1755,122 @@ def undo_dispatch(run: Run, plan: dict, now: datetime, attempt: str, home: Path,
                   "spent)")
 
 
+TICKET_NUMBER = re.compile(r"Ticket\s+#?([^\s:]+)\s*:\s*(.*)", re.IGNORECASE)
+
+
+def ticket_lines(text: str) -> list[str]:
+    """The lines of a ticket outside ``` fences."""
+    lines, fenced = [], False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            lines.append(line.rstrip())
+    return lines
+
+
+def read_ticket(text: str) -> dict | str:
+    """Heading, status, check, and blockers of one ticket file as the template writes them; a reason (text) when
+    the file is not a ticket. The check and status are as written: the rules on them are the plan's."""
+    lines = ticket_lines(text)
+    heading = next((line[2:].strip() for line in lines if line.startswith("# ")), None)
+    if heading is None:
+        return "no '# ' heading"
+    match = TICKET_NUMBER.fullmatch(heading)
+    number, title = (match[1], match[2].strip()) if match else (None, heading)
+    status = [line[7:].strip() for line in lines if line.startswith("Status:")]
+    if not status:
+        return "no 'Status:' line"
+    if not title:
+        return "the heading has no title"
+    blockers, inside = [], False
+    for line in lines:
+        if line.startswith("#"):
+            inside = line.strip().lower() == "## blocked by"
+        elif inside and line[:2] in ("- ", "* ") and line[2:].strip():
+            blockers.append(line[2:].strip())
+    checks = [line[6:].strip() for line in lines if line.startswith("Check:")]
+    return {"number": number, "title": title, "status": status, "check": checks, "blockers": blockers}
+
+
+def ticket_command(checks: list[str]) -> str | None:
+    """The one command a ticket's `Check:` lines hold, or None."""
+    if len(checks) != 1:
+        return None
+    text = checks[0]
+    if len(text) > 2 and text[0] == text[-1] == "`" and "`" not in text[1:-1]:
+        text = text[1:-1].strip()
+    return None if not text or re.fullmatch(r"<[^<>]*>", text) else text
+
+
+def draft_plan(folder: Path, only: list[str] | None) -> dict:
+    """The items of a plan from the ticket files in `folder`; see Tickets in the module docstring."""
+    if not folder.is_dir():
+        raise Refused(f"{folder}: no such tickets folder")
+    tickets, ignored = [], []
+    for path in sorted(folder.glob("*.md")):
+        if path.name.startswith(".") or not path.is_file():
+            continue
+        try:
+            found = read_ticket(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError):
+            found = "not readable as UTF-8 text"
+        ascii_stem = unicodedata.normalize("NFKD", path.stem).encode("ascii", "ignore").decode()
+        name = re.sub(r"\.{2,}", ".", re.sub(r"[^A-Za-z0-9._-]+", "-", ascii_stem)).strip("-_.")
+        if isinstance(found, dict) and not name:
+            found = "the file name holds no letter or digit"
+        if isinstance(found, str):
+            ignored.append({"file": path.name, "reason": found})
+        else:
+            tickets.append({**found, "id": name, "stem": path.stem, "file": path.name})
+    for one in tickets:
+        twins = [other["file"] for other in tickets if other["id"] == one["id"]]
+        if len(twins) > 1 or one["id"] == "final":
+            raise Refused(f"id {one['id']!r} comes from {', '.join(twins)}: rename a file (final is reserved)")
+    keep = {t["id"] for t in tickets}
+    if only:
+        picked = [pick for pick in only if not any(pick in (t["id"], t["stem"]) for t in tickets)]
+        if picked:
+            raise Refused(f"--only names no ticket: {', '.join(picked)}")
+        keep = {t["id"] for t in tickets if t["id"] in only or t["stem"] in only}
+    state = {t["id"]: " ".join(t["status"][0].lower().split()) if len(t["status"]) == 1 else None for t in tickets}
+    todo = {t["id"] for t in tickets if state[t["id"]] == "todo"}
+    items, missing, skipped, unresolved = [], [], [], {}
+    for one in (t for t in tickets if t["id"] in keep):
+        iid = one["id"]
+        if iid not in todo:
+            skipped.append({"id": iid, "reason": f"Status: {state[iid] or '(empty)'}"
+                            if state[iid] is not None else "more than one Status: line"})
+            continue
+        after = []
+        for text in one["blockers"]:
+            hit = [t for t in tickets if text in (t["id"], t["stem"])]
+            number = re.fullmatch(r"#?([0-9]+)", text)
+            if not hit and number:
+                hit = [t for t in tickets if (t["number"] or "").isdigit() and int(t["number"]) == int(number[1])]
+            if len(hit) != 1:
+                why = f"matches {', '.join(t['id'] for t in hit)}" if hit else "names no ticket in the folder"
+            elif hit[0]["id"] == iid:
+                why = "is the ticket itself"
+            elif state[hit[0]["id"]] == "done":
+                continue
+            elif hit[0]["id"] not in todo:
+                why = f"{hit[0]['id']} is Status: {state[hit[0]['id']]}, not done"
+            elif hit[0]["id"] not in keep:
+                why = f"{hit[0]['id']} is left out by --only"
+            else:
+                if hit[0]["id"] not in after:
+                    after.append(hit[0]["id"])
+                continue
+            unresolved.setdefault(iid, []).append({"blocker": text, "reason": why})
+        check = ticket_command(one["check"])
+        if check is None:
+            missing.append(iid)
+        items.append({"id": iid, "title": one["title"], "check": check, "after": after})
+    return {"items": items, "missing_check": missing, "skipped": skipped, "unresolved_blockers": unresolved,
+            "ignored": ignored}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
@@ -1846,6 +1981,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--ack", action="store_true", required=True, help="the user confirmed going on")
     sub.add_argument("--minutes", type=int, default=0, help="minutes to add to the budget")
     commands.add_parser("list", help="every run")
+    sub = commands.add_parser("plan", help="draft the plan's items from a folder of tickets (no run, writes nothing)")
+    sub.add_argument("--tickets", type=Path, required=True, metavar="DIR", help="the folder of ticket files")
+    sub.add_argument("--only", nargs="+", metavar="ID", help="keep these ticket ids (file stems also work)")
     sub = commands.add_parser("leftovers", help="list a run's branches and work trees, and which are safe to remove")
     sub.add_argument("run")
     sub.add_argument("--in", dest="into", required=True, metavar="REF",
@@ -1860,7 +1998,9 @@ def main(argv: list[str] | None = None) -> int:
             raise Refused(f"--now {args.now!r} is not an ISO 8601 time") from None
         now = now if now.tzinfo else now.astimezone()
         root = args.dir.expanduser()
-        if args.command == "list":
+        if args.command == "plan":
+            result = draft_plan(args.tickets.expanduser(), args.only)
+        elif args.command == "list":
             result = []
             for path in sorted(root.glob("*/plan.json")):
                 if NAME.fullmatch(path.parent.name):

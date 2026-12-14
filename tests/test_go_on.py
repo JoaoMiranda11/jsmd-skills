@@ -2516,3 +2516,217 @@ def test_an_old_plan_without_worktree_setup_still_dispatches(go, tmp_path):
     code, out, err = go("dispatch", "r1", "T1")
     assert code == 0 and out["setup"] is None, err
     assert go.states() == {"T1": "running"}
+
+
+# plan --tickets
+
+TEMPLATE = Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "templates" / "ticket.md"
+
+
+def write_ticket(folder, name, number, title, status="todo", check=None, blockers=()):
+    """A ticket file in the shape of templates/ticket.md."""
+    folder.mkdir(exist_ok=True)
+    text = f"# Ticket {number}: {title}\n\nStatus: {status}\nSpec: docs/spec.md\n\n## Goal\nA visible result.\n\n"
+    text += "## Blocked by\n" + "".join(f"- {blocker}\n" for blocker in blockers) + "\n"
+    text += "## Starting state\nA clean checkout.\n\n## Acceptance criteria\n- [ ] Given a, when b, then c.\n"
+    if check is not None:
+        text += f"\nCheck: {check}\n"
+    (folder / name).write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+def tickets(tmp_path):
+    folder = tmp_path / "tickets"
+    write_ticket(folder, "01-schema.md", "01", "Add the schema", check="python3 -m pytest -q tests/test_schema.py")
+    write_ticket(folder, "02-api.md", "02", "Expose the API", blockers=["01"])
+    write_ticket(folder, "03-ui.md", "03", "Build the screen", check="test -f ui.txt", blockers=["#02", "OPS-9"])
+    write_ticket(folder, "00-setup.md", "00", "Set up the repo", status="done", check="true")
+    return folder
+
+
+def test_plan_drafts_the_items_of_a_tickets_folder(go, tickets):
+    (tickets / "README.md").write_text("# Tickets\n\nThe index.\n", encoding="utf-8")
+    code, out, _ = go("plan", "--tickets", tickets)
+    assert code == 0
+    assert out["items"] == [
+        {"id": "01-schema", "title": "Add the schema", "check": "python3 -m pytest -q tests/test_schema.py",
+         "after": []},
+        {"id": "02-api", "title": "Expose the API", "check": None, "after": ["01-schema"]},
+        {"id": "03-ui", "title": "Build the screen", "check": "test -f ui.txt", "after": ["02-api"]},
+    ]
+    assert out["missing_check"] == ["02-api"]
+    assert out["skipped"] == [{"id": "00-setup", "reason": "Status: done"}]
+    assert out["unresolved_blockers"] == {
+        "03-ui": [{"blocker": "OPS-9", "reason": "names no ticket in the folder"}]}
+    assert out["ignored"] == [{"file": "README.md", "reason": "no 'Status:' line"}]
+    assert set(out) == {"items", "missing_check", "skipped", "unresolved_blockers", "ignored"}
+
+
+def test_plan_invents_nothing_and_writes_nothing(go, tickets, tmp_path):
+    before = sorted(path.name for path in tickets.iterdir())
+    code, out, _ = go("plan", "--tickets", tickets)
+    assert code == 0 and all(set(row) == {"id", "title", "check", "after"} for row in out["items"])
+    assert sorted(path.name for path in tickets.iterdir()) == before
+    assert not (tmp_path / "state").exists()
+
+
+def test_plan_items_pass_the_plan_check_once_given_a_dir_and_a_check(go, tickets, plain):
+    items = go("plan", "--tickets", tickets)[1]["items"]
+    rows = [{**row, "dir": str(plain), "check": row["check"] or "true"} for row in items]
+    the_plan = {"goal": "ship the tickets", "items": rows, "limits": {"max_minutes": 60}}
+    code, out, err = go.start(the_plan)
+    assert code == 0, err
+    assert out["ready"] == ["01-schema"]
+    assert go.states() == {"01-schema": "ready", "02-api": "waiting", "03-ui": "waiting"}
+
+
+def test_plan_start_refuses_an_item_whose_check_is_still_missing(go, tickets, plain):
+    items = go("plan", "--tickets", tickets)[1]["items"]
+    rows = [{**row, "dir": str(plain)} for row in items]
+    code, _, err = go.start({"goal": "g", "items": rows, "limits": {"max_minutes": 60}})
+    assert code == 1 and "item 02-api: check is required" in err
+
+
+def test_plan_only_keeps_the_named_ids(go, tickets):
+    code, out, _ = go("plan", "--tickets", tickets, "--only", "01-schema", "02-api")
+    assert code == 0 and [row["id"] for row in out["items"]] == ["01-schema", "02-api"]
+    assert out["items"][1]["after"] == ["01-schema"] and out["skipped"] == []
+    code, out, _ = go("plan", "--tickets", tickets, "--only", "03-ui")
+    assert out["items"][0]["after"] == []
+    assert out["unresolved_blockers"]["03-ui"] == [
+        {"blocker": "#02", "reason": "02-api is left out by --only"},
+        {"blocker": "OPS-9", "reason": "names no ticket in the folder"}]
+    code, out, _ = go("plan", "--tickets", tickets, "--only", "00-setup")
+    assert out["items"] == [] and out["skipped"] == [{"id": "00-setup", "reason": "Status: done"}]
+
+
+def test_plan_only_refuses_an_id_that_matches_no_ticket(go, tickets):
+    (tickets / "README.md").write_text("# Tickets\n", encoding="utf-8")
+    for bad in ("09-missing", "README"):
+        code, out, err = go("plan", "--tickets", tickets, "--only", "01-schema", bad)
+        assert code == 1 and out is None and f"--only names no ticket: {bad}" in err
+
+
+def test_plan_of_an_empty_folder_is_empty_and_a_missing_one_is_refused(go, tmp_path):
+    (tmp_path / "none").mkdir()
+    code, out, _ = go("plan", "--tickets", tmp_path / "none")
+    assert code == 0 and out == {"items": [], "missing_check": [], "skipped": [], "unresolved_blockers": {},
+                                 "ignored": []}
+    code, out, err = go("plan", "--tickets", tmp_path / "absent")
+    assert code == 1 and out is None and "no such tickets folder" in err
+    (tmp_path / "file.md").write_text("# Ticket 1: x\n\nStatus: todo\n", encoding="utf-8")
+    assert go("plan", "--tickets", tmp_path / "file.md")[0] == 1
+
+
+def test_plan_lists_the_files_it_does_not_read_as_tickets(go, tickets):
+    (tickets / "notes.md").write_text("# Notes\n\nStatus is fine.\n", encoding="utf-8")
+    (tickets / "empty.md").write_text("", encoding="utf-8")
+    (tickets / "binary.md").write_bytes(b"# T\n\nStatus: todo\n\xff\xfe\n")
+    (tickets / "untitled.md").write_text("# Ticket 7:\n\nStatus: todo\n", encoding="utf-8")
+    (tickets / "image.png").write_bytes(b"\x89PNG")
+    (tickets / ".hidden.md").write_text("# Ticket 8: h\n\nStatus: todo\n", encoding="utf-8")
+    (tickets / "sub").mkdir()
+    code, out, _ = go("plan", "--tickets", tickets)
+    assert code == 0 and [row["id"] for row in out["items"]] == ["01-schema", "02-api", "03-ui"]
+    assert out["ignored"] == [{"file": "binary.md", "reason": "not readable as UTF-8 text"},
+                              {"file": "empty.md", "reason": "no '# ' heading"},
+                              {"file": "notes.md", "reason": "no 'Status:' line"},
+                              {"file": "untitled.md", "reason": "the heading has no title"}]
+
+
+def test_plan_keeps_non_ascii_titles_and_makes_the_id_branch_safe(go, tmp_path, plain):
+    folder = tmp_path / "t"
+    write_ticket(folder, "01-ação rápida.md", "01", "Ação rápida: exportação para café", check="true")
+    write_ticket(folder, "02_Fix..the  bug (v2).md", "02", "日本語のタイトル", check="true", blockers=["01-ação rápida"])
+    code, out, _ = go("plan", "--tickets", folder)
+    assert code == 0
+    assert [row["id"] for row in out["items"]] == ["01-acao-rapida", "02_Fix.the-bug-v2"]
+    assert [row["title"] for row in out["items"]] == ["Ação rápida: exportação para café", "日本語のタイトル"]
+    assert out["items"][1]["after"] == ["01-acao-rapida"]
+    rows = [{**row, "dir": str(plain)} for row in out["items"]]
+    assert go.start({"goal": "g", "items": rows, "limits": {"max_minutes": 60}})[0] == 0
+
+
+def test_plan_refuses_two_files_with_one_id_and_the_reserved_id(go, tmp_path):
+    folder = tmp_path / "t"
+    write_ticket(folder, "a b.md", "1", "one")
+    write_ticket(folder, "a-b.md", "2", "two")
+    code, _, err = go("plan", "--tickets", folder)
+    assert code == 1 and "id 'a-b' comes from a b.md, a-b.md" in err
+    (folder / "a b.md").unlink()
+    (folder / "a-b.md").rename(folder / "final.md")
+    assert "final is reserved" in go("plan", "--tickets", folder)[2]
+
+
+def test_plan_treats_only_status_todo_as_to_do(go, tmp_path):
+    folder = tmp_path / "t"
+    statuses = ["TODO", " to  do ", "in progress", "cancelled", "", "<todo | in progress | done>"]
+    for number, status in enumerate(statuses):
+        write_ticket(folder, f"{number}-t.md", str(number), f"t{number}", status=status, check="true")
+    (folder / "6-t.md").write_text("# Ticket 6: two\n\nStatus: todo\nStatus: done\n", encoding="utf-8")
+    code, out, _ = go("plan", "--tickets", folder)
+    assert [row["id"] for row in out["items"]] == ["0-t"]
+    assert out["skipped"] == [{"id": "1-t", "reason": "Status: to do"},
+                              {"id": "2-t", "reason": "Status: in progress"},
+                              {"id": "3-t", "reason": "Status: cancelled"},
+                              {"id": "4-t", "reason": "Status: (empty)"},
+                              {"id": "5-t", "reason": "Status: <todo | in progress | done>"},
+                              {"id": "6-t", "reason": "more than one Status: line"}]
+
+
+def test_plan_reads_the_check_line_strictly(go, tmp_path):
+    folder = tmp_path / "t"
+    cases = {"a": "make test", "b": "`make test`", "c": "<a shell command that fails until this ticket is done>",
+             "d": "", "e": "`a` && `b`", "f": "test -n \"$(date)\"  "}
+    for name, check in cases.items():
+        write_ticket(folder, f"{name}.md", name, name, check=check)
+    write_ticket(folder, "g.md", "g", "g")
+    (folder / "g.md").write_text((folder / "g.md").read_text() + "\n```\nCheck: not this\n```\n\nCheck: one\nCheck: two\n")
+    write_ticket(folder, "h.md", "h", "h")
+    (folder / "h.md").write_text((folder / "h.md").read_text() + "\n    Check: indented\nThe Check: in prose.\n"
+                                 "```sh\nCheck: fenced\n```\n")
+    out = go("plan", "--tickets", folder)[1]
+    checks = {row["id"]: row["check"] for row in out["items"]}
+    assert checks == {"a": "make test", "b": "make test", "c": None, "d": None, "e": "`a` && `b`",
+                      "f": 'test -n "$(date)"', "g": None, "h": None}
+    assert out["missing_check"] == ["c", "d", "g", "h"]
+
+
+def test_plan_resolves_blockers_by_number_or_id_only(go, tmp_path):
+    folder = tmp_path / "t"
+    write_ticket(folder, "01-a.md", "01", "a", check="true")
+    write_ticket(folder, "02-b.md", "2", "b", check="true", blockers=["01", "1", "#1", "01-a"])
+    write_ticket(folder, "03-c.md", "03", "c", check="true", blockers=["02", "02 deployed to prod, checked by `x`",
+                                                                         "03", "https://tracker.example/issues/4", "9"])
+    write_ticket(folder, "04-d.md", "04", "d", check="true", status="in progress")
+    write_ticket(folder, "05-e.md", "05", "e", check="true", blockers=["04"])
+    write_ticket(folder, "06-f.md", "05", "f", check="true", blockers=["5"])
+    write_ticket(folder, "07-g.md", "07", "g", check="true", status="done")
+    (folder / "08-h.md").write_text("# Ticket 8: h\n\nStatus: todo\n\n## Blocked by\nnone\n- 07\n\n## Notes\n- 01\n"
+                                    "* 02\n", encoding="utf-8")
+    out = go("plan", "--tickets", folder)[1]
+    after = {row["id"]: row["after"] for row in out["items"]}
+    assert after == {"01-a": [], "02-b": ["01-a"], "03-c": ["02-b"], "05-e": [], "06-f": [], "08-h": []}
+    assert out["unresolved_blockers"] == {
+        "03-c": [{"blocker": "02 deployed to prod, checked by `x`", "reason": "names no ticket in the folder"},
+                 {"blocker": "03", "reason": "is the ticket itself"},
+                 {"blocker": "https://tracker.example/issues/4", "reason": "names no ticket in the folder"},
+                 {"blocker": "9", "reason": "names no ticket in the folder"}],
+        "05-e": [{"blocker": "04", "reason": "04-d is Status: in progress, not done"}],
+        "06-f": [{"blocker": "5", "reason": "matches 05-e, 06-f"}]}
+
+
+def test_plan_help_and_a_missing_folder_argument(run_script):
+    result = run_script("go_on.py", "--help")
+    assert "plan --tickets DIR [--only ID ...]" in result.stdout and "Tickets: `plan` reads" in result.stdout
+    assert run_script("go_on.py", "plan", "--help").returncode == 0
+    assert run_script("go_on.py", "plan").returncode == 2
+
+
+def test_the_ticket_template_is_read_by_the_plan(go_on_mod):
+    found = go_on_mod.read_ticket(TEMPLATE.read_text(encoding="utf-8"))
+    assert found["title"] == "<short title>" and found["number"] == "<NN>"
+    assert found["status"] == ["<todo | in progress | done>"]
+    assert found["check"] == ["<a shell command that fails until this ticket is done>"]
+    assert go_on_mod.ticket_command(found["check"]) is None
+    assert len(found["blockers"]) == 2 and found["blockers"][1].startswith("<ticket number> deployed to")

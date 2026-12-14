@@ -17,3 +17,5 @@ Spec: <path or link to the spec>
 - [ ] Given <starting state>, when <actor> <action>, then <visible result>.
 - [ ] Given <invalid input or boundary>, when <actor> <action>, then <result that changes the verdict>.
 - [ ] <each criterion must fail on the current base commit; if it passes, replace it>
+
+Check: <a shell command that fails until this ticket is done>

@@ -18,6 +18,7 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
 6. Verify each criterion against the current base commit:
    - Each criterion must fail there.
    - If it already passes, remove or replace it.
+   - Fill `Check:` with one shell command in the form of the `check` rule in `modes/go-on.md` `start` step 2.
 7. Add blocking edges:
    - Use `Blocked by` lists for tickets that must merge first.
    - When merging is not enough, write what must be live: `<NN> deployed to <environment>, checked by <command>`.
