@@ -11,6 +11,7 @@ A run lives in <dir>/<run>/ (default dir: ${XDG_STATE_HOME:-~/.local/state}/jsmd
   receipts/      <attempt>.json and <attempt>.log written by `check` (final.json and final.log for the final
                  check), and <attempt>.running, the lock that lets one check of an attempt run at a time
   mutations/     <attempt>.json written by `mutate`
+  briefs/        <attempt>.md written by `dispatch`; notes.md, the run notes, is the manager's
 
 Plan file given to `start` (JSON):
   {"goal": "one line",
@@ -20,8 +21,10 @@ Plan file given to `start` (JSON):
    "allow": ["commit", "push", "pr"],
    "limits": {"max_minutes": 240, "parallel": 2, "attempts": 2, "attempt_minutes": 60, "breaker": 3,
               "review_rounds": 2},
-   "final_check": "<optional shell command run once on the integrated result>"}
-Only goal, items (each with id, title, dir, check) and limits.max_minutes are required.
+   "final_check": "<optional shell command run once on the integrated result>",
+   "worktree_setup": "<optional shell command `dispatch` runs in each new work tree: install, build>"}
+Only goal, items (each with id, title, dir, check) and limits.max_minutes are required. One worktree_setup serves
+every repository of the plan; it can branch on $PWD.
 
 An attempt is one worker dispatch, named <item>@<n>; it is running, judging, passed, failed, rejected, or released. Item
 states: ready, running, judging (check passed, a reviewer must confirm), done, failed (no attempts left), skipped,
@@ -36,6 +39,10 @@ and exits 1):
                                          item's dir), with --base for the review diff (default: the start commit).
                                          Both commits are null outside git; a retry after a failed or rejected
                                          attempt needs --change
+  dispatch RUN ITEM [--from REF] [--base REF] [--change TEXT] [--worktree DIR | --no-worktree] [--setup CMD]
+           [--notes FILE]                claim (--from defaults to the tip of go-on/RUN/run), add the attempt's
+                                         work tree and branch, run the setup, and write its brief, in one call;
+                                         it does not attach or start the worker. See Dispatch
   attach RUN ATTEMPT --worker NAME [--worktree DIR]
                                          record the worker running an attempt and the work tree it commits in
                                          (required in git: the top of a work tree of the item's repo; outside
@@ -100,6 +107,22 @@ While a check runs, a second check of the same attempt (or of final) is refused.
 group, killed when it ends or times out. Nothing is written when HEAD moved or the tree changed while the check ran,
 when the attempt stopped running, or when the final check is no longer due (a question opened meanwhile).
 
+Dispatch: before the claim, writing nothing, it refuses an unknown item, notes it cannot read, and for an item in
+git a missing run branch, a branch go-on/RUN/<item>-<n> that exists, and a work tree path that exists (an empty
+folder aside) or git lists. Then it claims as `claim` does and runs `git worktree add -b <branch> <path> <start>`.
+<path> is --worktree, else git.worktree.dir of the settings in effect in the item's dir when git.worktree.use is not
+never, else ../{repo}-worktrees/{branch}; both from the main checkout, {branch} with '/' as '-'. --setup, else the
+plan's worktree_setup, runs at the top of the new work tree, killed with its process group after 600 seconds. The
+brief is templates/go-on-brief.md filled into briefs/<attempt>.md: class, model, and effort from the plan row; NOTES
+holds --change, the findings file of the item's last rejected attempt, and the run notes (--notes FILE, else
+notes.md in the run's dir). It prints attempt, item, base, start, branch, worktree, setup (the command run, or null),
+brief, fill (the <slots> left for the manager), and description (`implementer: <item>`, the worker's name). If the
+work tree, the setup, or the brief fails, it removes the work tree, deletes the branch unless it holds a commit,
+releases the attempt (no attempt or breaker point spent), and prints "failed: ..." and exits 1; if that release
+fails too, it says the attempt may still be reserved and prints, shell-quoted, the release command to run.
+--no-worktree adds no work tree and puts `git switch -c <branch> <start>` and the setup in the brief. Outside git:
+no work tree, no branch, no setup.
+
 Mutation: `mutate` reads sha and cwd from the attempt's passing receipt and base from its claim, and lists
 `git diff --name-status --no-renames -z base sha`. Tests (a tests/ or test/ folder, test_*.py, conftest.py, *_test.py,
 *_test.go, *_spec.rb, *.spec|test.ts|tsx|js|jsx|mjs|cjs, and the folders __tests__, spec, e2e, testdata,
@@ -147,10 +170,12 @@ one. The resume that answers a stop is not counted again. What the manager never
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -165,7 +190,7 @@ except ImportError:
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 ITEM_ID = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?!\.))*")  # names a branch: no leading dot, no ".."
-TOP_KEYS = ("goal", "items", "allow", "limits", "final_check")
+TOP_KEYS = ("goal", "items", "allow", "limits", "final_check", "worktree_setup")
 ITEM_KEYS = ("id", "title", "dir", "check", "after", "judge", "class", "model", "effort")
 ALLOW = ("commit", "push", "pr")
 LIMITS = {  # key: (low, high or None, default or None when required)
@@ -185,7 +210,12 @@ TERMINAL = ("done", "skipped", "failed", "held")
 
 class Refused(Exception):
     """A request that would make the record wrong; nothing was written."""
-    code = 1
+    code, label = 1, "refused"
+
+
+class Failed(Refused):
+    """A dispatch that failed after its claim; what it made is undone and the attempt released."""
+    label = "failed"
 
 
 class Forged(Refused):
@@ -307,6 +337,8 @@ def check_plan(plan) -> list[str]:
                 errors.append(f"limits.{key}: {wanted}")
     if plan.get("final_check") is not None and not is_text(plan["final_check"]):
         errors.append("final_check: a shell command, or leave it out")
+    if plan.get("worktree_setup") is not None and not is_text(plan["worktree_setup"]):
+        errors.append("worktree_setup: a shell command, or leave it out")
     return errors
 
 
@@ -316,7 +348,7 @@ def normalize(plan: dict) -> dict:
         item["after"] = item["after"] or []
     limits = {key: plan["limits"].get(key, default) for key, (_, _, default) in LIMITS.items()}
     return {"goal": plan["goal"], "items": items, "allow": plan.get("allow", ["commit"]), "limits": limits,
-            "final_check": plan.get("final_check")}
+            "final_check": plan.get("final_check"), "worktree_setup": plan.get("worktree_setup")}
 
 
 def merge(spans: list[tuple]) -> list[tuple]:
@@ -471,7 +503,7 @@ class State:
             else:
                 reason = f"judge: {event.get('note') or 'failed'}"
                 if event.get("findings"):
-                    attempt["findings"] = event["findings"]
+                    attempt.update(findings=event["findings"], findings_file=event.get("findings_file"))
                     reason += f"; findings: {event.get('findings_file')}"
                 self.send_backs[attempt["item"]] += 1
                 self.end(attempt, "failed" if self.review_rounds is None else "rejected", at, reason)
@@ -1516,6 +1548,194 @@ def change(run: Run, plan: dict, args, now: datetime) -> dict:
                 "item_state": after.states[found["item"]][0]}
 
 
+BRIEF_TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "go-on-brief.md"
+SETUP_SECONDS = 600
+LEAD_SLOTS = ("goal", "done when", "spec", "decisions", "kept", "reply")
+SLOT = re.compile(r"<(run|attempt|item id|title|repo|worktree|branch|base|start|check|class|model|effort|notes|setup|"
+                  + "|".join(LEAD_SLOTS) + r")>")
+ONLY = re.compile(r"<only for ([^:]+): (.*)>")
+CONDITIONS = ("a session worker in git", "a session worker with a setup", "a retry that keeps work")
+
+
+def worktree_place(home: Path, branch: str) -> Path:
+    """Where dispatch adds a work tree: git.worktree.dir of the settings in effect in home when git.worktree.use is
+    not never, else config.py's default; both read from the main checkout."""
+    spec = importlib.util.spec_from_file_location("jsmd_config", Path(__file__).with_name("config.py"))
+    config = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(config)
+    path = config.default_path()
+    data, errors = config.load(path)
+    if errors:
+        raise Refused(f"the settings at {path} are invalid ({errors[0]}); run config.py check, or pass --worktree")
+    worktree = config.git_habits(data["git"], home).get("worktree", {}) if data and "git" in data else {}
+    pattern = worktree.get("dir") if worktree.get("use", "never") != "never" else None
+    return Path(config.worktree_path(pattern or config.DEFAULT_WORKTREE_DIR, branch, home))
+
+
+def brief_block() -> str:
+    """The text block of templates/go-on-brief.md."""
+    try:
+        text = BRIEF_TEMPLATE.read_text(encoding="utf-8")
+    except OSError as error:
+        raise Refused(f"cannot read the brief template {BRIEF_TEMPLATE}: {error.strerror or error}") from None
+    match = re.search(r"^```text\n(.*?)^```", text, re.MULTILINE | re.DOTALL)
+    if not match:
+        raise Refused(f"no ```text block in {BRIEF_TEMPLATE}")
+    unknown = [found.group(1) for found in map(ONLY.fullmatch, match.group(1).splitlines())
+               if found and found.group(1) not in CONDITIONS]
+    if unknown:
+        raise Refused(f"unknown condition {unknown[0]!r} in {BRIEF_TEMPLATE}")
+    return match.group(1)
+
+
+def fill_brief(block: str, values: dict, only: dict) -> tuple[str, list[str]]:
+    """The block with every known slot filled; an <only for ...> line kept (unwrapped) or dropped by `only`. Returns
+    the text and the slots left, as `<name>`, in order. Filled values are not searched for slots again."""
+    lines, left = [], []
+
+    def slot(match):
+        name = match.group(1)
+        if values.get(name) is not None:
+            return values[name]
+        if f"<{name}>" not in left:
+            left.append(f"<{name}>")
+        return match.group(0)
+
+    for line in block.splitlines():
+        found = ONLY.fullmatch(line)
+        if found:
+            if not only[found.group(1)]:
+                continue
+            line = found.group(2)
+        lines.append(SLOT.sub(slot, line))
+    return "\n".join(lines) + "\n", left
+
+
+def dispatch(run: Run, plan: dict, args, now: datetime) -> dict:
+    """claim, git worktree add, the setup, and the brief, in one call; undone and released if a step after the
+    claim fails."""
+    state = run.state(plan, now)
+    item = state.item(args.item)
+    home, in_git = item_dir(item)
+    n = len(state.tries[args.item]) + 1
+    branch = start = path = None
+    if args.worktree is not None and not in_git:
+        raise Refused(f"--worktree needs an item in git; {home} is not")
+    if in_git:
+        if commit_of(home, f"refs/heads/{run_branch(run.name)}") is None:
+            raise Refused(f"no branch {run_branch(run.name)} in the repository at {home}: create the run branch "
+                          "first")
+        start = args.start if args.start is not None else f"refs/heads/{run_branch(run.name)}"
+        branch = f"go-on/{run.name}/{args.item}-{n}"
+        if commit_of(home, f"refs/heads/{branch}") is not None:
+            raise Refused(f"branch {branch} already exists in the repository at {home}; `leftovers` lists it")
+        valid = git(home, "check-ref-format", "--branch", branch)
+        if valid is None or valid.returncode != 0:
+            raise Refused(f"{branch!r} is not a valid branch name")
+        if not args.no_worktree:
+            path = (args.worktree.expanduser().resolve() if args.worktree is not None
+                    else worktree_place(home, branch))
+            listed = [Path(tree["path"]).resolve() for tree in worktrees(home)]
+            if path.exists() and (not path.is_dir() or any(path.iterdir())) or path in listed:
+                raise Refused(f"the work tree path {path} is taken; pass another --worktree")
+    notes_file = args.notes.expanduser().resolve() if args.notes is not None else run.dir / "notes.md"
+    notes = None
+    if args.notes is not None or notes_file.exists():
+        try:
+            notes = notes_file.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError) as error:
+            raise Refused(f"cannot read the run notes {notes_file}: {getattr(error, 'strerror', None) or error}") \
+                from None
+    block = brief_block()
+    setup = args.setup if args.setup is not None else plan.get("worktree_setup")
+    if setup is not None and not is_text(setup):
+        raise Refused("--setup must be a shell command")
+
+    claim = argparse.Namespace(command="claim", item=args.item, change=args.change, start=start, base=args.base)
+    claimed = change(run, plan, claim, now)
+    attempt, start = claimed["attempt"], claimed["start"]
+    made = {"worktree": False, "branch": False}
+    stage, ran = "the work tree", None
+    try:
+        if attempt != f"{args.item}@{n}":  # the checks above were for another name
+            raise Refused(f"another attempt of {args.item} was claimed meanwhile")
+        if in_git:
+            if commit_of(home, f"refs/heads/{branch}") is not None:
+                raise Refused(f"branch {branch} already exists")
+            if path is not None:
+                made["branch"] = True  # -b makes it first; git may leave it when the checkout fails
+                git_text(home, "worktree", "add", "-q", "-b", branch, str(path), start)
+                made["worktree"] = True
+        if path is not None and setup is not None:
+            stage, ran = "the setup", setup
+            code, output, _ = execute(setup, path, SETUP_SECONDS)
+            if code != 0:
+                raise Refused(f"exit {code}: {last_line(output)}" if code != "timeout"
+                              else f"no end in {SETUP_SECONDS} seconds")
+        stage = "the brief"
+        before = state.tries[args.item]
+        findings = next((a.get("findings_file") for a in reversed(before) if a["state"] == "rejected"), None)
+        parts = [f"This retry changes: {args.change}" if is_text(args.change) else None,
+                 f"Fix every finding in {findings}." if findings else None,
+                 f"Run notes ({notes_file}):\n{notes}" if notes else None]
+        session = bool(args.no_worktree)
+        values = {"run": run.name, "attempt": attempt, "item id": args.item, "title": item["title"],
+                  "repo": str(home), "branch": branch or "none", "base": claimed["base"] or "none",
+                  "start": start or "none", "check": item["check"], "setup": setup,
+                  "worktree": str(path) if path else str(home) if not in_git else "the one your session opened",
+                  "notes": "\n".join(part for part in parts if part) or "none",
+                  "reply": None if session else "the lead, in your final message",
+                  **{key: item.get(key) or "none" for key in ("class", "model", "effort")}}
+        kept = args.start is not None or args.base is not None
+        only = {"a session worker in git": session and in_git,
+                "a session worker with a setup": session and setup is not None,
+                "a retry that keeps work": kept}
+        text, left = fill_brief(block, values, only)
+        brief = run.dir / "briefs" / f"{attempt}.md"
+        write_atomic(brief, text)
+    except BaseException as error:  # Ctrl-C too: undo, say what is left, then exit as interrupted
+        expected = isinstance(error, (Refused, OSError))
+        failed = undo_dispatch(run, plan, now, attempt, home, path, branch, start, made,
+                               f"{stage} failed ({error if expected else type(error).__name__})")
+        if expected:
+            raise failed from None
+        print(f"{failed.label}: {failed}", file=sys.stderr)
+        raise
+    return {"attempt": attempt, "item": args.item, "base": claimed["base"], "start": start, "branch": branch,
+            "worktree": str(path) if path else None, "setup": ran, "brief": str(brief), "fill": left,
+            "description": f"implementer: {args.item}"}
+
+
+def undo_dispatch(run: Run, plan: dict, now: datetime, attempt: str, home: Path, path: Path | None,
+                  branch: str | None, start: str | None, made: dict, what: str) -> "Failed":
+    """Take out the work tree, the branch while it holds nothing new, and the attempt; return the Failed that says
+    what is left. It raises nothing."""
+    left = []
+    if made["worktree"]:
+        removed = git(home, "worktree", "remove", "--force", "--force", str(path))
+        if removed is None or removed.returncode != 0:
+            left.append(f"the work tree {path}")
+    if made["branch"] and branch is not None:
+        tip = commit_of(home, f"refs/heads/{branch}")
+        if tip is not None and tip == start:
+            deleted = git(home, "branch", "-D", "--end-of-options", branch)
+            if deleted is None or deleted.returncode != 0:
+                left.append(f"the branch {branch}")
+        elif tip is not None:
+            left.append(f"the branch {branch} (it has commits)")
+    kept = f"; kept: {', '.join(left)}" if left else ""
+    reason = " ".join(f"dispatch: {what}".split())[:300]
+    try:
+        change(run, plan, argparse.Namespace(command="release", attempt=attempt, reason=reason), now)
+    except Exception as error:  # whatever stopped the release, the manager gets the command to paste
+        command = shlex.join([sys.executable, str(Path(__file__).resolve()), "--dir", str(run.dir.parent),
+                              "release", run.name, attempt, "--reason", reason])
+        return Failed(f"dispatch of {attempt}: {what}{kept}. Releasing it failed too ({error}): the attempt may "
+                      f"still be reserved. Release it with: {command}")
+    return Failed(f"dispatch of {attempt}: {what}{kept}; the attempt was released (no attempt or breaker point "
+                  "spent)")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
@@ -1536,6 +1756,21 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--from", dest="start", metavar="SHA",
                      help="the commit the attempt starts from (default: HEAD of the item's dir)")
     sub.add_argument("--base", metavar="COMMIT", help="the base for the review diff (default: the start commit)")
+    sub = commands.add_parser("dispatch", help="claim, add the work tree, run the setup, and write the brief")
+    sub.add_argument("run")
+    sub.add_argument("item")
+    sub.add_argument("--change", help="what this retry does differently (required after a failed or rejected one)")
+    sub.add_argument("--from", dest="start", metavar="REF",
+                     help="the commit the attempt starts from (default: the tip of go-on/RUN/run in git)")
+    sub.add_argument("--base", metavar="REF", help="the base for the review diff (default: the start commit)")
+    place = sub.add_mutually_exclusive_group()
+    place.add_argument("--worktree", type=Path, metavar="DIR", help="where to add the work tree (see Dispatch)")
+    place.add_argument("--no-worktree", action="store_true",
+                       help="a session worker whose launcher makes its own work tree: claim and brief only")
+    sub.add_argument("--setup", metavar="CMD", help="a shell command run in the new work tree, instead of the plan's "
+                                                    "worktree_setup")
+    sub.add_argument("--notes", type=Path, metavar="FILE",
+                     help="the run notes for NOTES in the brief (default: notes.md in the run's dir, if any)")
     sub = commands.add_parser("attach", help="record the worker of an attempt")
     sub.add_argument("run")
     sub.add_argument("attempt")
@@ -1652,13 +1887,15 @@ def main(argv: list[str] | None = None) -> int:
                     result = leftovers(run.name, plan, args.into)
                 elif args.command == "mutate":
                     result = mutate(run, plan, args.attempt, args.setup, now, if_missing=args.if_missing)
+                elif args.command == "dispatch":
+                    result = dispatch(run, plan, args, now)
                 elif args.command == "check":
                     result = check(run, plan, args.attempt, args.final, args.cwd, now, args.untracked_ok,
                                    clock=args.now is None)
                 else:
                     result = change(run, plan, args, now)
     except Refused as error:
-        print(f"refused: {error}", file=sys.stderr)
+        print(f"{error.label}: {error}", file=sys.stderr)
         return error.code
     print(json.dumps(result, indent=2, ensure_ascii=args.command == "mutate"))
     return 0

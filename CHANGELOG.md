@@ -127,6 +127,20 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Added
 
+- `go_on.py dispatch <run> <item>` does in one call what the `go-on` lead did by hand for each attempt: it claims
+  (from the tip of `go-on/<run>/run` unless `--from` says otherwise; `--base` and `--change` as for `claim`), adds
+  the attempt's worktree on `go-on/<run>/<item>-<n>`, runs the setup there, and writes `briefs/<attempt>.md` from
+  `templates/go-on-brief.md`. The worktree goes to `--worktree`, else where `git.worktree.dir` places worktrees,
+  else `../<repo>-worktrees/<branch>`. The setup is the plan's new optional `worktree_setup` (shown with the plan at
+  `start`) or `--setup`, capped at 600 seconds. The brief takes class, model, and effort from the plan row, and
+  NOTES holds `--change`, the findings file of the last rejected attempt, and the run notes (`notes.md` in the
+  run's dir, written once at `start`, or `--notes FILE`). Its output lists the slots left for the lead (`fill`) and
+  the worker's name (`description`, `implementer: <item>`; a reviewer is `reviewer: <item>`). An unknown item, a
+  missing run branch, a taken branch or worktree path, or unreadable notes is refused before the claim, so a typo
+  costs no attempt; a failed worktree, setup, or brief undoes them and releases the attempt, and if the release
+  fails it says the attempt may still be reserved and prints a shell-quoted release command. `--no-worktree` serves
+  a `session` worker whose launcher makes its own worktree. The brief template's slots are now short names
+  (`<goal>`, `<spec>`, ...), explained above the block.
 - `go_on.py note <run> [--item <id>] --text <decision> [--path <file[:line]>]` records a decision the lead took
   mid-run that no plan or answer holds. The file must exist (a relative path is read from the item's dir with
   `--item`) and is kept resolved with its line. `status` lists notes under their item, oldest first, and notes on
