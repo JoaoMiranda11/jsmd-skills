@@ -2,7 +2,8 @@ You are the {display} for {item}, at the {stage} stage of a level {level} item. 
 the item's acceptance criteria, committed, with the checks that prove it.
 
 The request and its sources are at: {request_source}; the criteria and any plan are there or beside it. The
-repository's rules are in: {rules}; follow them over any habit of yours.
+repository's rules are in: {rules}; follow them over any habit of yours. Work only in {workdir}, a worktree on
+the item's own branch, and commit there.
 
 1. Read the criteria, the plan when there is one, the rules, and the code you will change.
 2. For each change, first write a test that fails without it; run it and see it fail. Then make the change and see

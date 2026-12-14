@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ SCRIPT = MOD / "scripts" / "roles.py"
 CONFIG = SKILL / "scripts" / "config.py"
 PROMPTS = sorted((MOD / "prompts").glob("*.md"))
 VARS = ["--var", "request_source=docs/specs/item.md", "--var", "rules=AGENTS.md"]
+DEV_VARS = [*VARS, "--var", "workdir=/work/item"]  # the dev prompt also takes the worktree it works in
 
 sys.path.insert(0, str(SKILL / "scripts"))
 import metrics  # noqa: E402
@@ -93,7 +95,7 @@ def test_check_fails_on_a_stage_that_names_no_role(roles, copy):
 
 def test_check_fails_on_a_gate_after_an_unknown_stage(roles, copy):
     path = copy(lambda d: d["levels"]["3"]["gates"].append({"after": "deploy", "who": "user"}))
-    refused(roles("check", "--map", path), "roles: levels.3.gates.1.after: the level has no stage deploy")
+    refused(roles("check", "--map", path), "roles: levels.3.gates.2.after: the level has no stage deploy")
 
 
 def drop(key):
@@ -330,13 +332,13 @@ def test_brief_prints_the_documented_fields(roles):
 
 
 def test_brief_description_is_grouped_by_role_in_metrics(roles):
-    found = out(roles("brief", "dev", "--level", 1, "--item", "ABC-12", *VARS))
+    found = out(roles("brief", "dev", "--level", 1, "--item", "ABC-12", *DEV_VARS))
     assert found["description"] == "dev: ABC-12"
     assert metrics.role_of(found["description"]) == "dev"
 
 
 def test_brief_fills_the_variables_the_script_owns(roles):
-    prompt = out(roles("brief", "dev", "--level", 1, "--item", "ABC-12", *VARS))["prompt"]
+    prompt = out(roles("brief", "dev", "--level", 1, "--item", "ABC-12", *DEV_VARS))["prompt"]
     assert "Dev for ABC-12, at the build stage of a level 1 item" in prompt
     assert "docs/specs/item.md" in prompt and "AGENTS.md" in prompt
     assert not re.search(r"\{[a-z_]+\}", prompt)
@@ -369,7 +371,7 @@ def test_brief_refuses_a_variable_that_is_not_key_value(roles):
 
 def test_brief_substitutes_in_one_pass(roles):
     found = out(roles("brief", "dev", "--level", 1, "--item", "ABC-12", "--var", "request_source={rules}",
-                      "--var", "rules=AGENTS.md"))
+                      "--var", "rules=AGENTS.md", "--var", "workdir=/work/item"))
     assert "The request and its sources are at: {rules};" in found["prompt"]
 
 
@@ -382,7 +384,7 @@ def test_brief_turns_doubled_braces_into_one(roles, copy):
 
 
 def test_brief_appends_what_the_role_may_write_and_the_reply_shape(roles):
-    dev = out(roles("brief", "dev", "--level", 1, "--item", "ABC-12", *VARS))["prompt"]
+    dev = out(roles("brief", "dev", "--level", 1, "--item", "ABC-12", *DEV_VARS))["prompt"]
     assert dev.endswith("\n\nYou may write: code, tests, docs in the repository. Nothing else.\n\nReply with one "
                         "JSON object with exactly these fields and nothing else: done, commits, checks_run, "
                         "deviations, not_verified.\n")
@@ -395,7 +397,7 @@ def test_brief_marks_a_role_with_no_writes_read_only(roles):
 
 def test_brief_reads_the_prompt_file_at_every_call(roles, copy):
     path = copy()
-    first = out(roles("brief", "dev", "--level", 1, "--item", "ABC-12", *VARS, "--map", path))["prompt"]
+    first = out(roles("brief", "dev", "--level", 1, "--item", "ABC-12", *DEV_VARS, "--map", path))["prompt"]
     (copy.folder / "prompts" / "dev.md").write_text("New text for {item}. {request_source} {rules}", encoding="utf-8")
     second = out(roles("brief", "dev", "--level", 1, "--item", "ABC-12", *VARS, "--map", path))["prompt"]
     assert first != second and second.startswith("New text for ABC-12.")
@@ -407,9 +409,9 @@ def two_build_stages(data):
 
 def test_brief_needs_stage_for_a_role_in_two_stages(roles, copy):
     path = copy(two_build_stages)
-    refused(roles("brief", "dev", "--level", 2, "--item", "ABC-12", *VARS, "--map", path),
+    refused(roles("brief", "dev", "--level", 2, "--item", "ABC-12", *DEV_VARS, "--map", path),
             "dev runs in more than one stage of level 2 (build, fix); pass --stage")
-    assert out(roles("brief", "dev", "--level", 2, "--item", "ABC-12", "--stage", "fix", *VARS, "--map", path)
+    assert out(roles("brief", "dev", "--level", 2, "--item", "ABC-12", "--stage", "fix", *DEV_VARS, "--map", path)
                )["stage"] == "fix"
 
 
@@ -444,7 +446,7 @@ def test_brief_refuses_a_level_outside_1_to_5(roles):
 
 def test_brief_takes_the_model_from_dispatch_for_the_level_class(roles, settings):
     settings({"dispatch": {"critical": {"model": "model-d", "effort": "max"}}})
-    found = out(roles("brief", "dev", "--level", 5, "--item", "ABC-12", *VARS))
+    found = out(roles("brief", "dev", "--level", 5, "--item", "ABC-12", *DEV_VARS))
     assert (found["model"], found["effort"], found["source"]) == ("model-d", "max",
                                                                   {"model": "dispatch", "effort": "dispatch"})
 
@@ -734,3 +736,596 @@ def test_shipped_map_gates_ship_wherever_a_level_watches():
     assert watched
     for name in watched:
         assert {"after": "ship", "who": "user"} in data["levels"][name]["gates"], name
+
+
+# an item's pipeline state
+
+@pytest.fixture
+def team(tmp_path, settings):
+    """roles.py with state_dir under tmp_path, and XDG_STATE_HOME there too, so no call reaches the real home."""
+    state = tmp_path / "state"
+    path = settings({"mods": {"roles": {"settings": {"state_dir": str(state)}}}})
+
+    def call(*args, env=None):
+        return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, encoding="utf-8",
+                              env={**call.env, **(env or {})}, timeout=20)
+    call.state = state
+    call.env = {**os.environ, "JSMD_CONFIG": str(path), "XDG_STATE_HOME": str(tmp_path / "xdg"),
+                "HOME": str(tmp_path / "home")}
+    return call
+
+
+def state_of(team, item="ABC-12"):
+    return json.loads(Path(out(team("next", item))["file"]).read_text(encoding="utf-8"))
+
+
+def walk(team, item, *steps):
+    """Run each (command, *args) for the item and return the last answer."""
+    found = None
+    for command, *rest in steps:
+        found = out(team(command, item, *rest))
+    return found
+
+
+def test_start_at_level_1_and_level_4_begins_where_the_map_says(team):
+    one, four = out(team("start", "ABC-1", "--level", 1)), out(team("start", "ABC-4", "--level", 4))
+    assert (one["action"], one["stage"], [r["role"] for r in one["roles"]]) == ("run", "build", ["dev"])
+    assert (four["action"], four["stage"], [r["role"] for r in four["roles"]]) == ("run", "situate", ["situate"])
+    assert out(team("next", "ABC-4")) == four
+
+
+def test_start_twice_is_refused(team):
+    out(team("start", "ABC-12", "--level", 3))
+    refused(team("start", "ABC-12", "--level", 1), "already has a pipeline")
+
+
+def test_next_without_a_pipeline_is_refused(team):
+    refused(team("next", "ABC-12"), "ABC-12 has no pipeline; run start first")
+
+
+def test_done_moves_to_the_next_stage_of_the_map(team):
+    out(team("start", "ABC-12", "--level", 3))
+    found = out(team("done", "ABC-12", "scope", "--note", "criteria agreed"))
+    assert (found["action"], found["stage"], found["round"]) == ("run", "plan", 1)
+    assert state_of(team)["done"][0]["note"] == "criteria agreed"
+
+
+def test_the_gate_after_plan_waits_for_the_user_before_build(team):
+    out(team("start", "ABC-12", "--level", 3))
+    found = walk(team, "ABC-12", ("done", "scope"), ("done", "plan"))
+    assert {k: found[k] for k in ("action", "after", "who")} == {"action": "gate", "after": "plan", "who": "user"}
+    refused(team("done", "ABC-12", "build"), "next for ABC-12 is the gate after plan, passed by user, not done build")
+    found = out(team("gate", "ABC-12", "plan", "--by", "user"))
+    assert (found["action"], found["stage"], found["round"]) == ("run", "build", 1)
+
+
+def test_gate_refuses_a_wrong_who(team):
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"))
+    refused(team("gate", "ABC-12", "plan", "--by", "qa"),
+            "the gate after plan, passed by user, not the gate after plan by qa")
+
+
+def test_gate_refuses_a_gate_that_is_not_waiting(team):
+    out(team("start", "ABC-12", "--level", 3))
+    refused(team("gate", "ABC-12", "plan", "--by", "user"), "next for ABC-12 is to run stage scope")
+
+
+def test_done_refuses_a_stage_out_of_order(team):
+    out(team("start", "ABC-12", "--level", 3))
+    refused(team("done", "ABC-12", "build"), "next for ABC-12 is to run stage scope, not done build")
+
+
+def test_a_refused_done_leaves_the_state_file_as_it_was(team):
+    path = Path(out(team("start", "ABC-12", "--level", 3))["file"])
+    before = path.read_bytes()
+    team("done", "ABC-12", "review")
+    assert path.read_bytes() == before
+
+
+def test_the_walk_of_level_3_ends_finished(team):
+    found = walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("gate", "plan",
+                 "--by", "user"), ("done", "build"), ("done", "review"), ("done", "ship"),
+                 ("gate", "ship", "--by", "user"))
+    assert (found["action"], found["item"], found["level"]) == ("finished", "ABC-12", 3)
+
+
+def test_finished_waits_for_a_gate_after_the_last_stage(team, copy):
+    path = copy(set_in("levels", "1", "gates", value=[{"after": "review", "who": "user"}]))
+    found = walk(team, "ABC-12", ("start", "--level", 1, "--map", path), ("done", "build", "--map", path),
+                 ("done", "review", "--map", path))
+    assert (found["action"], found["after"]) == ("gate", "review")
+    assert out(team("gate", "ABC-12", "review", "--by", "user", "--map", path))["action"] == "finished"
+
+
+def test_done_after_finished_is_refused(team):
+    walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"), ("done", "review"))
+    refused(team("done", "ABC-12", "review"), "ABC-12 is finished, not done review")
+
+
+def test_a_failed_review_sends_build_back_in_round_2(team):
+    walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"))
+    found = out(team("done", "ABC-12", "review", "--fail", "--note", "no test for the parser"))
+    assert (found["action"], found["stage"], found["round"]) == ("run", "build", 2)
+    state = state_of(team)
+    assert state["rounds"] == 1 and [d["stage"] for d in state["done"]] == []
+    assert state["log"][-1]["what"] == "review failed, round 1: no test for the parser"
+
+
+def test_past_review_rounds_the_answer_is_rounds_exhausted(team):
+    walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"), ("done", "review", "--fail"), ("done", "build"))
+    found = out(team("done", "ABC-12", "review", "--fail"))
+    assert {k: found[k] for k in ("action", "rounds", "review_rounds", "after_last_round")} == {
+        "action": "rounds-exhausted", "rounds": 2, "review_rounds": 1, "after_last_round": "ask-user"}
+    refused(team("done", "ABC-12", "build"), "past its last review round")
+
+
+def test_relevel_more_rounds_gives_one_more_round(team):
+    walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"), ("done", "review", "--fail"), ("done", "build"),
+         ("done", "review", "--fail"))
+    found = out(team("relevel", "ABC-12", "--more-rounds", 1))
+    assert (found["action"], found["stage"], found["round"], found["extra_rounds"]) == ("run", "build", 3, 1)
+    assert state_of(team)["log"][-1]["what"] == "1 more review rounds: extra_rounds 0 to 1"
+
+
+def test_more_rounds_never_takes_rounds_below_0(team):
+    out(team("start", "ABC-12", "--level", 1))
+    out(team("relevel", "ABC-12", "--more-rounds", 5))
+    assert (state_of(team)["rounds"], state_of(team)["extra_rounds"]) == (0, 5)
+
+
+def test_more_rounds_count_from_where_the_item_stands_after_a_level_was_lowered(team):
+    walk(team, "ABC-12", ("start", "--level", 5), ("done", "situate"), ("done", "scope"),
+         ("gate", "scope", "--by", "user"), ("done", "plan"), ("gate", "plan", "--by", "user"))
+    for _ in range(3):
+        walk(team, "ABC-12", ("done", "build"), ("done", "review", "--fail"))
+    assert out(team("relevel", "ABC-12", "--level", 1))["action"] == "rounds-exhausted"
+    found = out(team("relevel", "ABC-12", "--more-rounds", 1))
+    assert (found["action"], found["stage"], found["round"]) == ("run", "build", 4), "the yes gives a real round"
+    walk(team, "ABC-12", ("done", "build"), ("done", "review", "--fail"))
+    assert out(team("next", "ABC-12"))["action"] == "rounds-exhausted", "and only that one"
+
+
+def test_a_passed_gate_stays_in_the_log_when_its_stage_is_reopened(team):
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("gate", "plan", "--by", "user"),
+         ("reopen", "plan", "--note", "a smaller plan"))
+    assert state_of(team)["gates"] == []
+    lines = [entry["what"] for entry in state_of(team)["log"]]
+    assert "gate after plan passed by user" in lines and lines[-1] == "reopened plan: a smaller plan"
+
+
+def test_fail_on_a_stage_other_than_review_is_refused(team):
+    out(team("start", "ABC-12", "--level", 1))
+    refused(team("done", "ABC-12", "build", "--fail"), "--fail is only for the stage named review, not build")
+
+
+def test_a_text_only_item_is_reviewed_by_the_text_only_roles(team):
+    found = walk(team, "ABC-12", ("start", "--level", 3, "--text-only"), ("done", "scope"), ("done", "plan"),
+                 ("gate", "plan", "--by", "user"), ("done", "build"))
+    assert found["stage"] == "review" and found["text_only"] is True
+    assert [r["role"] for r in found["roles"]] == ["reviewer"]
+
+
+def test_relevel_code_brings_the_other_reviewers_back(team):
+    walk(team, "ABC-12", ("start", "--level", 3, "--text-only"), ("done", "scope"), ("done", "plan"),
+         ("gate", "plan", "--by", "user"), ("done", "build"))
+    found = out(team("relevel", "ABC-12", "--code"))
+    assert [r["role"] for r in found["roles"]] == ["reviewer", "qa"] and found["text_only"] is False
+    assert state_of(team)["log"][-1]["what"] == "now changes code"
+
+
+def test_next_follows_a_stage_added_to_the_map_between_calls(team, copy):
+    path = copy()
+    walk(team, "ABC-12", ("start", "--level", 1, "--map", path), ("done", "build", "--map", path),
+         ("done", "review", "--map", path))
+    assert out(team("next", "ABC-12", "--map", path))["action"] == "finished"
+    copy(lambda d: d["levels"]["1"]["stages"].append({"stage": "ship", "roles": ["ship"]}))
+    assert out(team("next", "ABC-12", "--map", path))["stage"] == "ship"
+
+
+def test_next_lists_a_done_stage_the_map_dropped_as_ignored(team, copy):
+    path = copy()
+    walk(team, "ABC-12", ("start", "--level", 2, "--map", path), ("done", "scope", "--map", path))
+    copy(lambda d: d["levels"]["2"]["stages"].pop(0))
+    found = out(team("next", "ABC-12", "--map", path))
+    assert (found["stage"], found["ignored"]) == ("build", ["scope"])
+
+
+def test_next_asks_a_gate_added_after_a_done_stage(team, copy):
+    path = copy()
+    walk(team, "ABC-12", ("start", "--level", 3, "--map", path), ("done", "scope", "--map", path))
+    copy(lambda d: d["levels"]["3"]["gates"].append({"after": "scope", "who": "user"}))
+    found = out(team("next", "ABC-12", "--map", path))
+    assert (found["action"], found["after"], found["who"]) == ("gate", "scope", "user")
+
+
+def test_next_prints_a_model_changed_in_the_map_between_calls(team, copy):
+    path = copy()
+    assert out(team("start", "ABC-12", "--level", 1, "--map", path))["roles"][0]["model"] is None
+    copy(set_in("roles", "dev", "model", value="model-f"))
+    dev = out(team("next", "ABC-12", "--map", path))["roles"][0]
+    assert (dev["model"], dev["source"]["model"]) == ("model-f", "map")
+
+
+def test_relevel_from_3_to_4_keeps_what_is_done_and_runs_the_new_first_stage(team):
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("gate", "plan", "--by", "user"))
+    found = out(team("relevel", "ABC-12", "--level", 4))
+    assert (found["level"], found["stage"]) == (4, "situate")
+    found = out(team("done", "ABC-12", "situate"))
+    assert found["stage"] == "build"
+    assert "level 3 to 4" in [line["what"] for line in state_of(team)["log"]]
+
+
+def test_relevel_needs_an_option(team):
+    out(team("start", "ABC-12", "--level", 1))
+    refused(team("relevel", "ABC-12"), "relevel needs --level, --text-only or --code, or --more-rounds")
+
+
+@pytest.mark.parametrize("args, error", [
+    (("--more-rounds", 0), "--more-rounds must be from 1 to 5"),
+    (("--more-rounds", 6), "--more-rounds must be from 1 to 5"),
+    (("--level", 9), "no level 9"),
+])
+def test_relevel_refuses_values_out_of_range(team, args, error):
+    out(team("start", "ABC-12", "--level", 1))
+    refused(team("relevel", "ABC-12", *args), error)
+
+
+@pytest.mark.parametrize("note", ["two\nlines", "x" * 301, "  "])
+def test_done_refuses_a_note_that_is_not_one_short_line(team, note):
+    out(team("start", "ABC-12", "--level", 1))
+    refused(team("done", "ABC-12", "build", "--note", note), "--note must be one non-blank line of at most 300")
+
+
+def test_status_prints_the_state_and_what_comes_next(team):
+    walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"))
+    found = out(team("status", "ABC-12"))
+    assert (found["version"], found["item"], found["level"], found["rounds"]) == (1, "ABC-12", 1, 0)
+    assert [d["stage"] for d in found["done"]] == ["build"] and found["next"]["stage"] == "review"
+
+
+def test_ids_that_differ_only_in_slash_and_hash_get_their_own_folders(team):
+    one, two = out(team("start", "A/1", "--level", 1)), out(team("start", "A#1", "--level", 1))
+    assert Path(one["file"]).parent != Path(two["file"]).parent
+    assert Path(one["file"]).parent.parent == team.state / "items"
+    assert Path(one["file"]).parent.name.startswith("A-1-") and Path(two["file"]).parent.name.startswith("A-1-")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX modes")
+def test_the_folder_under_state_dir_is_0700_and_the_file_0600(team):
+    path = Path(out(team("start", "ABC-12", "--level", 1))["file"])
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    assert out(team("done", "ABC-12", "build"))["stage"] == "review"
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_dir_that_does_not_exist_is_refused(team, tmp_path):
+    refused(team("start", "ABC-12", "--level", 1, "--dir", tmp_path / "absent"), "is not an existing folder")
+    assert not (tmp_path / "absent").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX modes")
+def test_a_dir_keeps_its_mode_and_holds_the_file(team, tmp_path):
+    folder = tmp_path / "item"
+    folder.mkdir()
+    os.chmod(folder, 0o751)
+    found = out(team("start", "ABC-12", "--level", 1, "--dir", folder))
+    assert found["file"] == str(folder / "pipeline.json") and folder.stat().st_mode & 0o777 == 0o751
+    assert not team.state.exists()
+
+
+def test_without_state_dir_the_state_goes_under_xdg_state_home(tmp_path, settings):
+    result = subprocess.run([sys.executable, str(SCRIPT), "start", "ABC-12", "--level", "1"], capture_output=True,
+                            encoding="utf-8", env={**os.environ, "JSMD_CONFIG": str(settings.path),
+                                                   "XDG_STATE_HOME": str(tmp_path / "xdg"),
+                                                   "HOME": str(tmp_path / "home")}, timeout=20)
+    assert Path(out(result)["file"]).is_relative_to(tmp_path / "xdg" / "jsmd" / "roles" / "items")
+
+
+BAD_STATES = {
+    "not_json": ('{"version": 1, "item": "ABC-12", "lev', "not JSON"),
+    "wrong_version": (None, "version 2 is not 1"),
+    "another_item": (None, "it is the state of ABC-13, not of ABC-12"),
+    "level_9": (None, "level 9 is not one of 1 to 5"),
+    "done_entry_a_list": (None, "done.0 must be an object with at, stage and optionally note"),
+    "gate_fields_not_text": (None, "gates.0: every field must be a non-empty string"),
+    "rounds_a_boolean": (None, "rounds true is not an integer of 0 or more"),
+    "nested_too_deep": ("[" * 100000 + "]" * 100000, "nested too deep"),
+}
+VALID = {"version": 1, "item": "ABC-12", "level": 3, "text_only": False, "rounds": 0, "extra_rounds": 0, "seq": 2,
+         "done": [{"stage": "scope", "at": "2026-01-02T03:04:05Z"}, {"stage": "plan", "at": "2026-01-02T03:04:05Z"}],
+         "gates": [{"after": "plan", "by": "user", "at": "2026-01-02T03:04:05Z"}], "log": []}
+CHANGES = {"wrong_version": {"version": 2}, "another_item": {"item": "ABC-13"}, "level_9": {"level": 9},
+           "done_entry_a_list": {"done": [["scope"]]},
+           "gate_fields_not_text": {"gates": [{"after": [], "by": "user", "at": 1}]},
+           "rounds_a_boolean": {"rounds": True}}
+
+
+@pytest.mark.parametrize("name", BAD_STATES)
+@pytest.mark.parametrize("command", [("next",), ("done", "scope"), ("status",)])
+def test_a_state_file_that_cannot_be_used_is_refused_and_left_as_it_was(team, tmp_path, name, command):
+    text, error = BAD_STATES[name]
+    path = tmp_path / "pipeline.json"
+    path.write_text(text if text is not None else json.dumps({**VALID, **CHANGES[name]}), encoding="utf-8")
+    before = path.read_bytes()
+    refused(team(command[0], "ABC-12", *command[1:], "--dir", tmp_path), error)
+    assert path.read_bytes() == before
+
+
+def test_start_refuses_over_a_state_file_that_cannot_be_used(team, tmp_path):
+    (tmp_path / "pipeline.json").write_text("{", encoding="utf-8")
+    refused(team("start", "ABC-12", "--level", 1, "--dir", tmp_path), "not JSON")
+    assert (tmp_path / "pipeline.json").read_text(encoding="utf-8") == "{"
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fcntl") is None, reason="the lock needs fcntl")
+def test_eight_done_calls_on_one_item_at_once_record_it_once(team):
+    out(team("start", "ABC-12", "--level", 3))
+    calls = [subprocess.Popen([sys.executable, str(SCRIPT), "done", "ABC-12", "scope", "--n", "1"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", env=team.env)
+             for _ in range(8)]
+    results = [(call.wait(timeout=60), call.stderr.read()) for call in calls]
+    assert sorted(code for code, _ in results) == [0] + [1] * 7, results
+    assert all("another session already recorded" in err for code, err in results if code == 1), results
+    state = state_of(team)
+    assert [d["stage"] for d in state["done"]] == ["scope"] and state["seq"] == 1
+
+
+def test_help_names_the_pipeline_commands():
+    result = run("--help")
+    assert result.returncode == 0
+    assert all(f"  {command} ITEM" in result.stdout for command in ("start", "next", "done", "gate", "reopen",
+                                                                     "relevel", "status"))
+
+
+@pytest.mark.parametrize("value, ok", [("/var/tmp/roles", True), ("~/state/roles", True), ("state/roles", False)])
+def test_the_settings_take_an_absolute_or_home_state_dir(settings, value, ok):
+    path = settings({"mods": {"roles": {"settings": {"state_dir": value}}}})
+    result = subprocess.run([sys.executable, str(CONFIG), "--file", str(path), "check"], capture_output=True,
+                            encoding="utf-8", timeout=20)
+    assert (result.returncode == 0) is ok, result.stderr
+
+
+# the pipeline after review: status, n, vars, extra rounds, reopen, gates the user passes
+
+def test_status_of_an_item_not_started_says_so_and_makes_nothing(team):
+    found = out(team("status", "ABC-12"))
+    assert (found["item"], found["started"]) == ("ABC-12", False) and set(found) == {"item", "started", "file"}
+    assert Path(found["file"]).name == "pipeline.json" and Path(found["file"]).parent.parent == team.state / "items"
+    assert not team.state.exists()
+
+
+def test_status_of_a_started_item_has_started_file_and_next(team):
+    start = out(team("start", "ABC-12", "--level", 1))
+    found = out(team("status", "ABC-12"))
+    assert found["started"] is True and found["file"] == start["file"] and found["next"]["stage"] == "build"
+
+
+@pytest.mark.parametrize("command", [("next",), ("done", "build"), ("gate", "build", "--by", "user"),
+                                     ("reopen", "build"), ("relevel", "--level", 2)])
+def test_a_command_on_an_item_with_no_pipeline_is_refused_and_makes_nothing(team, tmp_path, command):
+    folder = tmp_path / "item"
+    folder.mkdir()
+    refused(team(command[0], "ABC-12", *command[1:]), "ABC-12 has no pipeline; run start first")
+    refused(team(command[0], "ABC-12", *command[1:], "--dir", folder), "ABC-12 has no pipeline; run start first")
+    assert not team.state.exists() and list(folder.iterdir()) == []
+
+
+def test_run_answers_carry_n_one_past_seq(team):
+    assert out(team("start", "ABC-12", "--level", 3))["n"] == 1
+    assert out(team("done", "ABC-12", "scope", "--n", 1))["n"] == 2
+    assert state_of(team)["seq"] == 1
+
+
+def test_done_with_a_stale_n_is_refused(team):
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope", "--n", "1"))
+    refused(team("done", "ABC-12", "plan", "--n", 1),
+            "--n 1 is not 2: another session already recorded something for ABC-12; run next again")
+
+
+def test_a_failed_review_also_raises_seq(team):
+    walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"))
+    assert out(team("done", "ABC-12", "review", "--fail"))["n"] == 3
+
+
+def test_run_rows_list_the_vars_each_prompt_needs(team):
+    found = walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"))
+    assert [row["vars"] for row in found["roles"]] == [["diff", "request_source", "rules"]]
+
+
+def test_next_at_build_asks_for_workdir(team):
+    assert out(team("start", "ABC-12", "--level", 1))["roles"][0]["vars"] == ["request_source", "rules", "workdir"]
+
+
+def test_next_at_watch_asks_for_signals(team):
+    found = walk(team, "ABC-12", ("start", "--level", 4), ("done", "situate"), ("done", "scope"), ("done", "plan"),
+                 ("gate", "plan", "--by", "user"), ("done", "build"), ("done", "review"), ("done", "ship"),
+                 ("gate", "ship", "--by", "user"))
+    assert found["stage"] == "watch" and "signals" in found["roles"][0]["vars"]
+
+
+def test_next_vars_follow_a_prompt_edited_between_calls(team, copy):
+    path = copy()
+    out(team("start", "ABC-12", "--level", 1, "--map", path))
+    (copy.folder / "prompts" / "dev.md").write_text("Do {item} from {request_source} and {ticket}.", encoding="utf-8")
+    assert out(team("next", "ABC-12", "--map", path))["roles"][0]["vars"] == ["request_source", "ticket"]
+
+
+def test_brief_dev_needs_workdir(roles):
+    refused(roles("brief", "dev", "--level", 1, "--item", "ABC-12", *VARS), "needs --var for: workdir")
+
+
+def test_rounds_are_never_lowered_and_extra_rounds_extend_the_limit(team):
+    walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"), ("done", "review", "--fail"), ("done", "build"))
+    found = out(team("done", "ABC-12", "review", "--fail"))
+    assert (found["action"], found["rounds"], found["review_rounds"], found["extra_rounds"]) == (
+        "rounds-exhausted", 2, 1, 0)
+    found = out(team("relevel", "ABC-12", "--more-rounds", 2))
+    assert (found["stage"], found["round"], found["review_rounds"], found["extra_rounds"]) == ("build", 3, 1, 2)
+    assert state_of(team)["rounds"] == 2
+
+
+def test_more_rounds_past_20_in_all_is_refused(team):
+    out(team("start", "ABC-12", "--level", 1))
+    for _ in range(4):
+        out(team("relevel", "ABC-12", "--more-rounds", 5))
+    refused(team("relevel", "ABC-12", "--more-rounds", 1), "already has 20 extra review rounds; at most 20 in all")
+    assert state_of(team)["extra_rounds"] == 20
+
+
+def test_every_done_is_logged_with_its_note(team):
+    walk(team, "ABC-12", ("start", "--level", 1), ("done", "build", "--note", "parser added"),
+         ("done", "review", "--fail", "--note", "no test for empty input"))
+    assert [line["what"] for line in state_of(team)["log"]][1:] == [
+        "done build: parser added", "review failed, round 1: no test for empty input"]
+
+
+def test_reopen_takes_the_stage_and_every_later_one_out_with_their_gates(team):
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("gate", "plan", "--by", "user"),
+         ("done", "build"))
+    found = out(team("reopen", "ABC-12", "plan", "--note", "the plan missed the export"))
+    assert (found["action"], found["stage"]) == ("run", "plan")
+    state = state_of(team)
+    assert [d["stage"] for d in state["done"]] == ["scope"] and state["gates"] == [] and state["rounds"] == 0
+    assert state["log"][-1]["what"] == "reopened plan: the plan missed the export"
+
+
+@pytest.mark.parametrize("stage, error", [("review", "review is not a done stage of level 3; done there: scope"),
+                                          ("deploy", "deploy is not a done stage of level 3")])
+def test_reopen_refuses_a_stage_that_is_not_done_in_the_level(team, stage, error):
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"))
+    refused(team("reopen", "ABC-12", stage), error)
+
+
+def test_a_failed_review_sends_back_every_stage_from_build_with_its_gates(team, copy):
+    def lint_stage(data):
+        data["levels"]["1"]["stages"].insert(1, {"stage": "lint", "roles": ["qa"]})
+        data["levels"]["1"]["gates"] = [{"after": "lint", "who": "user"}]
+    path = copy(lint_stage)
+    found = walk(team, "ABC-12", ("start", "--level", 1, "--map", path), ("done", "build", "--map", path),
+                 ("done", "lint", "--map", path), ("gate", "lint", "--by", "user", "--map", path),
+                 ("done", "review", "--fail", "--map", path))
+    assert (found["stage"], found["round"]) == ("build", 2)
+    state = state_of(team)
+    assert state["done"] == [] and state["gates"] == []
+
+
+def test_the_user_passes_a_gate_whose_who_is_a_role(team, copy):
+    path = copy(set_in("levels", "1", "gates", value=[{"after": "build", "who": "reviewer"}]))
+    walk(team, "ABC-12", ("start", "--level", 1, "--map", path), ("done", "build", "--map", path))
+    assert out(team("gate", "ABC-12", "build", "--by", "user", "--map", path))["stage"] == "review"
+    assert {k: v for k, v in state_of(team)["gates"][0].items() if k != "at"} == {
+        "after": "build", "by": "reviewer", "passed_by": "user"}
+
+
+def test_a_role_gate_passed_by_its_role_has_no_passed_by(team, copy):
+    path = copy(set_in("levels", "1", "gates", value=[{"after": "build", "who": "reviewer"}]))
+    walk(team, "ABC-12", ("start", "--level", 1, "--map", path), ("done", "build", "--map", path),
+         ("gate", "build", "--by", "reviewer", "--map", path))
+    assert "passed_by" not in state_of(team)["gates"][0]
+    refused(team("gate", "ABC-12", "build", "--by", "dev", "--map", path), "not the gate after build by dev")
+
+
+def test_relevel_text_only_on_a_code_item_keeps_only_the_text_only_reviewers(team):
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("gate", "plan", "--by", "user"),
+         ("done", "build"))
+    found = out(team("relevel", "ABC-12", "--text-only"))
+    assert found["text_only"] is True and [r["role"] for r in found["roles"]] == ["reviewer"]
+
+
+MORE_BAD_STATES = {
+    "a_stage_done_twice": ({"done": [{"stage": "scope", "at": "t"}, {"stage": "scope", "at": "t"}], "gates": []},
+                           "done holds stage scope twice"),
+    "an_unknown_key": ({"owner": "someone"}, "unknown key owner"),
+    "a_gate_after_a_stage_not_done": ({"done": [{"stage": "scope", "at": "t"}]},
+                                      "gates holds a gate after plan, which is not done"),
+    "review_done_without_build": ({"done": [{"stage": "scope", "at": "t"}, {"stage": "plan", "at": "t"},
+                                            {"stage": "review", "at": "t"}]}, "done holds review without build"),
+    "seq_missing": (None, "seq is missing"),
+    "seq_not_an_integer": ({"seq": "2"}, "seq 2 is not an integer of 0 or more"),
+    "extra_rounds_below_0": ({"extra_rounds": -1}, "extra_rounds -1 is not an integer from 0 to 20"),
+    "extra_rounds_missing": (None, "extra_rounds is missing"),
+}
+
+
+@pytest.mark.parametrize("name", MORE_BAD_STATES)
+def test_the_state_check_refuses_what_the_reviews_found(team, tmp_path, name):
+    change, error = MORE_BAD_STATES[name]
+    state = {**VALID, **(change or {})}
+    if change is None:
+        del state[name.split("_missing")[0]]
+    path = tmp_path / "pipeline.json"
+    path.write_text(json.dumps(state), encoding="utf-8")
+    before = path.read_bytes()
+    refused(team("next", "ABC-12", "--dir", tmp_path), error)
+    refused(team("done", "ABC-12", "build", "--dir", tmp_path), error)
+    assert path.read_bytes() == before
+
+
+def test_eight_starts_at_once_under_a_fresh_state_dir_all_succeed(team):
+    calls = [subprocess.Popen([sys.executable, str(SCRIPT), "start", f"ABC-{n}", "--level", "1"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", env=team.env)
+             for n in range(8)]
+    results = [(call.wait(timeout=60), call.stderr.read()) for call in calls]
+    assert [code for code, _ in results] == [0] * 8, results
+    assert len(list((team.state / "items").iterdir())) == 8
+
+
+def test_the_shipped_map_gates_every_ship_stage():
+    data = json.loads((MOD / "roles.json").read_text(encoding="utf-8"))
+    shipping = [name for name, level in data["levels"].items() if any(s["stage"] == "ship" for s in level["stages"])]
+    assert shipping
+    for name in shipping:
+        assert any(gate["after"] == "ship" for gate in data["levels"][name]["gates"]), name
+
+
+def test_help_names_reopen_and_lists_workdir_with_the_prompt_variables():
+    text = run("--help").stdout
+    assert "  reopen ITEM STAGE" in text and "{workdir}" in text[text.index("Prompt variables:"):]
+
+
+def test_team_md_walk_of_level_5_runs_every_stage_once_per_round_and_never_repeats_n(team):
+    """The calls modes/team.md makes, on level 5 of the shipped map: four failed reviews, one more round after
+    the rounds run out, and a no at the gate after review, up to finished."""
+    assert out(team("status", "ABC-12"))["started"] is False
+    step = out(team("start", "ABC-12", "--level", 5))
+    ran, fails, said_no = [], 4, False
+    while step["action"] != "finished":
+        assert out(team("next", "ABC-12")) == step
+        if step["action"] == "run":
+            ran.append((step["stage"], step["n"]))
+            fail = step["stage"] == "review" and fails > 0
+            fails -= fail
+            step = out(team("done", "ABC-12", step["stage"], "--n", step["n"], *(["--fail"] if fail else []),
+                            "--note", f"{step['stage']} replied"))
+        elif step["action"] == "rounds-exhausted":
+            assert (step["rounds"], step["review_rounds"], step["after_last_round"]) == (4, 3, "ask-user")
+            step = out(team("relevel", "ABC-12", "--more-rounds", 1))
+        elif step["after"] == "review" and not said_no:
+            said_no = True
+            step = out(team("reopen", "ABC-12", "build", "--note", "the user wants the error message changed"))
+        else:
+            step = out(team("gate", "ABC-12", step["after"], "--by", "user"))
+    stages = [stage for stage, _ in ran]
+    assert stages == ["situate", "scope", "plan"] + ["build", "review"] * 6 + ["ship", "watch", "close"]
+    assert [n for _, n in ran] == list(range(1, 19))
+    assert said_no and "reopened build: the user wants the error message changed" in [
+        line["what"] for line in state_of(team)["log"]]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX modes")
+def test_a_folder_another_start_made_meanwhile_is_used_and_its_mode_left_alone(tmp_path, monkeypatch):
+    """Two starts at once: this one saw items/ missing, the other made it first. Deterministic stand-in for the
+    race: items/ exists with its own mode, and this call is told it did not when it looked."""
+    spec = importlib.util.spec_from_file_location("roles_under_test", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    state = tmp_path / "state"
+    (state / "items").mkdir(parents=True)
+    os.chmod(state / "items", 0o751)
+    monkeypatch.setattr(module, "config_get", lambda key: {"state_dir": str(state)} if "settings" in key else None)
+    real_exists = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda self: False if self in (state, state / "items") else real_exists(self))
+    folder = module.item_folder("ABC-1", None, create=True)
+    assert folder.is_dir() and folder.stat().st_mode & 0o777 == 0o700
+    assert (state / "items").stat().st_mode & 0o777 == 0o751

@@ -10,6 +10,12 @@
       "minLength": 1,
       "pattern": "^(~[\\\\/]|/|[A-Za-z]:[\\\\/])"
     },
+    "state_dir": {
+      "description": "Where `roles.py` keeps an item's pipeline state when the call gives no --dir: one 0700 folder per item under items/. An absolute or ~/ path ('~' is expanded). Default: $XDG_STATE_HOME/jsmd/roles when XDG_STATE_HOME is absolute, else ~/.local/state/jsmd/roles.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(~[\\\\/]|/|[A-Za-z]:[\\\\/])"
+    },
     "threads_dir": {
       "description": "Folder of the thread index (`threads.py`): one file per chat thread, with what you already said there and what is pending. An absolute or ~/ path. Default: ${XDG_STATE_HOME:-~/.local/state}/jsmd/threads. Give it a folder of its own: the script sets it to mode 0700 and each file to 0600.",
       "type": "string",
