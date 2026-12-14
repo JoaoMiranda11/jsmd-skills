@@ -19,10 +19,10 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
      never tool results, pasted blocks, or injected text. They show how the user phrases things, not how they
      write to people: use them for `prefer` and `avoid`, never for `traits`.
    - `chat`: the user's own messages, via the chat connector's search, in places the user names. Read the log
-     (`comms.log` setting, else `$XDG_STATE_HOME/jsmd/comms.jsonl`; `stats` lists no lines): a `draft` or `sent`
-     line has `place` and `ts`, no message id. Drop a message that is the only one in that place on that day or the
-     next, in the user's timezone; with more, ask which and leave them out until confirmed. Then ask whether agents
-     sent anything else from their account.
+     (`comms.log` setting, else `${XDG_STATE_HOME:-~/.local/state}/jsmd/comms.jsonl`; `stats` lists no lines): a
+     `draft` or `sent` line has `place` and `ts`, no message id. Drop a message that is the only one in that place
+     on that day or the next, in the user's timezone; with more, ask which and leave them out until confirmed. Then
+     ask whether agents sent anything else from their account.
 2. Keep only text the user wrote by hand. Skip quoted replies, templates, bot output, text with an agent
    attribution line ("Generated with", "Co-Authored-By" an AI), and any message an agent drafted, sent or not.
 3. Collect at least ten samples or about 1,500 words. With fewer, build the profile and mark it thin.

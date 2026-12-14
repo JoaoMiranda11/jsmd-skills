@@ -839,15 +839,16 @@ def run_record(case_dir: Path) -> dict | None:
 
 
 def rows_of(rows, expects: list[str]) -> list[dict]:
-    """One verdict per expectation, in the case's order, or ValueError."""
+    """One verdict per expectation, in the case's order, or ValueError. Verdicts that do not name the case's
+    expectations, each once, are never paired by position: a grade would be saved for one never graded."""
     if not isinstance(rows, list) or len(rows) != len(expects):
         raise ValueError(f"{len(rows) if isinstance(rows, list) else 'no'} verdicts for {len(expects)} expectations")
     if not all(isinstance(r, dict) and isinstance(r.get("pass"), bool) for r in rows):
         raise ValueError("a verdict without a true/false pass")
     by_text = {" ".join(str(r.get("expect", "")).split()): r for r in rows}
-    if len(by_text) == len(rows) and set(by_text) == {" ".join(e.split()) for e in expects}:
-        rows = [by_text[" ".join(e.split())] for e in expects]
-    return [{**r, "expect": e} for r, e in zip(rows, expects)]
+    if len(by_text) != len(rows) or set(by_text) != {" ".join(e.split()) for e in expects}:
+        raise ValueError("the verdicts do not name the case's expectations, each once")
+    return [{**by_text[" ".join(e.split())], "expect": e} for e in expects]
 
 
 def judge_one(case: dict, args) -> str:

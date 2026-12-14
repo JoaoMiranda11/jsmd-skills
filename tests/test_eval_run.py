@@ -42,6 +42,13 @@ def test_cases_have_unique_ids_and_known_fixtures(out):
         prepare(out, name)  # raises on an unknown name; each case gets its own copy of the base repo
 
 
+def test_no_case_repeats_an_expectation(out):
+    """The judge must name each expectation once, so two with the same text could never be graded."""
+    for case in run.load_cases():
+        texts = [" ".join(e.split()) for e in run.expects_of(case)]
+        assert len(set(texts)) == len(texts), case["id"]
+
+
 def test_deployed_ref_is_behind_the_working_branch(out):
     repo = out / "base" / "shop"
     log = run.sh("git log --format=%s origin/main", repo)
@@ -299,6 +306,36 @@ def test_judge_must_grade_every_expectation_once(out, monkeypatch):
     monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case))
     assert "skill" in run.judge_one(case, args_for(out))
     assert (out / "work" / "zzz01.grade.json").exists()
+
+
+def judged_with(out, monkeypatch, texts_a, passes_a=(True, False), texts_b=None):
+    """Judge `zzz01` with a reply whose verdict rows carry these texts, in this order."""
+    case = a_case()
+    ran(out, case, monkeypatch)
+    rows = lambda texts, passes: [{"expect": t, "pass": p, "evidence": "q"} for t, p in zip(texts, passes)]
+    reply = json.dumps({"result": json.dumps({"A": rows(texts_a, passes_a),
+                                              "B": rows(texts_b or ["says hi", "stops"], (True, True))})})
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: reply)
+    return case, run.judge_one(case, args_for(out))
+
+
+@pytest.mark.parametrize("texts", [["says hi", "says hi"], ["says hello", "stops"]],
+                         ids=["one repeated and one omitted", "a paraphrased text"])
+def test_verdicts_that_do_not_name_the_expectations_are_not_graded_by_position(out, monkeypatch, texts):
+    """Review 20 #23: a repeated and an omitted expectation (or a paraphrase) was paired by position and saved."""
+    case, line = judged_with(out, monkeypatch, texts, texts_b=texts)
+    assert "judge error" in line and "expectations" in line
+    assert not (out / "work" / "zzz01.grade.json").exists()
+    with pytest.raises(ValueError, match="expectations"):
+        run.rows_of([{"expect": t, "pass": True} for t in texts], case["expect"])
+
+
+def test_the_exact_set_of_texts_in_another_order_is_reordered(out, monkeypatch):
+    case, line = judged_with(out, monkeypatch, ["stops", "says hi"], passes_a=(False, True))
+    assert "skill" in line or "base" in line
+    grade = json.loads((out / "work" / "zzz01.grade.json").read_text())
+    arm_a = next(a for a in ("skill", "base") if [x["pass"] for x in grade[a]] != [True, True])
+    assert [(x["expect"], x["pass"]) for x in grade[arm_a]] == [("says hi", True), ("stops", False)]
 
 
 def test_judge_prompt_hides_the_arm_names(out, monkeypatch):

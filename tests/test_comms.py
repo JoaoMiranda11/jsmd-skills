@@ -112,7 +112,7 @@ def test_wrong_lines_count_per_audience_and_leave_the_other_stats_alone(comms, t
     assert comms(*base, "--audience", "lead", "--reviewer", "skipped")[0] == 0
     assert comms(*base, "--audience", "lead", "--reviewer", "skipped")[0] == 0
     line = json.loads(log.read_text(encoding="utf-8").splitlines()[2])
-    assert set(line) == {"ts", "kind", "audience", "place", "reviewer"} and line["kind"] == "wrong"
+    assert set(line) == {"ts", "kind", "decision", "audience", "place", "reviewer"} and line["kind"] == "wrong"
     out = comms("stats", "--log", str(log))[1]
     assert {k: v for k, v in out.items() if k != "found_wrong"} == {k: v for k, v in before.items()
                                                                      if k != "found_wrong"}
@@ -120,6 +120,42 @@ def test_wrong_lines_count_per_audience_and_leave_the_other_stats_alone(comms, t
         "lead": {"count": 2, "of": 1, "reviewer_ran": 0}, "dev": {"count": 1, "of": 1, "reviewer_ran": 1}}}
     assert comms("stats", "--log", str(log), "--since", "2020-01-01")[1]["found_wrong"]["count"] == 3
     assert comms("wrong", "--log", str(log), "--audience", "dev", "--place", "#x")[0] == 2  # --reviewer is required
+
+
+def test_a_wrong_line_carries_a_decision_so_an_older_stats_reading_the_log_does_not_crash(comms, tmp_path):
+    log = tmp_path / "comms.jsonl"
+    assert comms("wrong", "--log", str(log), "--audience", "dev", "--place", "#x", "--reviewer", "approved")[0] == 0
+    line = json.loads(log.read_text(encoding="utf-8"))
+    assert line["kind"] == "wrong" and line["decision"] == "wrong"
+    for field in ("ts", "audience", "reviewer"):
+        assert field in line  # what the pre-0.6.0 stats read on every line
+    out = comms("stats", "--log", str(log))[1]
+    assert out["messages"] == 0 and out["decisions"] == {} and out["found_wrong"]["count"] == 1
+
+
+def test_stats_set_conduct_rule_approvals_apart_from_the_ones_the_user_decided(comms, tmp_path):
+    log = tmp_path / "comms.jsonl"
+    rows = [("approved", None), ("approved", "conduct rule"), ("approved", "conduct rule"),
+            ("edited", "too long"), ("refused", "not now")]
+    log.write_text("".join(json.dumps({
+        "ts": "2026-11-30T10:00:00-03:00", "audience": "dev", "place": "#x", "circle": "org",
+        "reviewer": "approved", "decision": decision, **({"reason": reason} if reason else {}), "output": "draft",
+    }) + "\n" for decision, reason in rows), encoding="utf-8")
+    out = comms("stats", "--log", str(log))[1]
+    assert out["approved_by_conduct_rule"] == 2
+    assert out["user_decided"] == 3
+    assert out["approved_unchanged"] == 0.33  # 1 of the 3 the user decided, not 3 of 5
+    assert out["messages"] == 5
+
+
+def test_stats_with_only_conduct_rule_approvals_has_no_share(comms, tmp_path):
+    log = tmp_path / "comms.jsonl"
+    log.write_text(json.dumps({
+        "ts": "2026-11-30T10:00:00-03:00", "audience": "dev", "place": "#x", "circle": "org",
+        "reviewer": "skipped", "decision": "approved", "reason": "conduct rule", "output": "draft"}) + "\n",
+        encoding="utf-8")
+    out = comms("stats", "--log", str(log))[1]
+    assert out["approved_by_conduct_rule"] == 1 and out["approved_unchanged"] is None
 
 
 def test_guard_ignores_tools_it_does_not_know(comms):

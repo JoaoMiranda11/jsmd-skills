@@ -16,7 +16,8 @@ Commands (all print JSON except guard, which prints hook output or nothing):
                                     append a line saying a message already logged was found wrong afterwards;
                                     V is the step 8 verdict it had (`skipped` when no reviewer ran); no text
   stats [--since YYYY-MM-DD]        decisions, reasons, reviewer misses, and messages found wrong, per audience,
-                                    from the log, for `comms retro`
+                                    from the log, for `comms retro`; approvals under a conduct rule are counted
+                                    apart (`approved_by_conduct_rule`) and left out of `approved_unchanged`
   approved --tool TOOL              note that the user approved the message in this call's arguments (JSON on
                                     stdin, the same ones the tool will get), for the guard
   guard                             read a PreToolUse hook event on stdin and deny, ask, or stay silent
@@ -51,6 +52,7 @@ CIRCLES = ["me", "team", "org", "external"]
 VERDICTS = ["skipped", "approved", "approved-with-notes", "blocked"]
 DECISIONS = ["approved", "edited", "refused"]
 OUTPUTS = ["draft", "sent", "none"]
+RULE_REASON = "conduct rule"  # the --reason of an approval made under a conduct rule (comms.md step 9)
 NOTES_TAIL = 65536  # bytes of the approvals file the guard reads: a day of notes is far smaller
 NOTES_KEPT = timedelta(days=1)
 NOTES_AHEAD = timedelta(minutes=5)  # how far ahead a note written while `approved` waited for the lock can be
@@ -163,6 +165,8 @@ def stats(records: list[dict], since: date | None) -> dict:
     wrongs = [r for r in records if r.get("kind") == "wrong"]
     records = [r for r in records if r.get("kind") != "wrong"]
     decisions = Counter(r["decision"] for r in records)
+    by_rule = sum(r["decision"] == "approved" and r.get("reason") == RULE_REASON for r in records)
+    decided = len(records) - by_rule  # messages the user decided; a conduct rule's approval was not theirs
     reasons = {d: Counter(r["reason"] for r in records if r["decision"] == d and r.get("reason"))
                for d in ("edited", "refused")}
     reviewed = [r for r in records if r["reviewer"] != "skipped"]
@@ -170,7 +174,9 @@ def stats(records: list[dict], since: date | None) -> dict:
     return {
         "messages": len(records),
         "decisions": dict(decisions),
-        "approved_unchanged": round(decisions["approved"] / len(records), 2) if records else None,
+        "approved_by_conduct_rule": by_rule,
+        "user_decided": decided,
+        "approved_unchanged": round((decisions["approved"] - by_rule) / decided, 2) if decided else None,
         "reasons": {d: [{"reason": k, "count": v} for k, v in c.most_common()] for d, c in reasons.items()},
         "reviewed": len(reviewed),
         "reviewer_passed_user_changed": len(missed),
@@ -557,6 +563,7 @@ def main(argv: list[str] | None = None) -> int:
             record = {"ts": datetime.now().astimezone().isoformat(timespec="seconds")}
             if args.command == "wrong":
                 record["kind"] = "wrong"
+                record["decision"] = "wrong"  # an older `stats` reads a decision on every line
                 fields = ("audience", "place", "reviewer")
             else:
                 if args.decision != "approved" and not args.reason:
