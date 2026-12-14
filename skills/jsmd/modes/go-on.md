@@ -8,8 +8,8 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
 2. In each git repo, use a local `go-on/<run>/run` worktree from `config.py git --cwd <repo>` or the default branch.
    Start `go-on/<run>/<id>-<n>` at its tip. Merge to the run branch without confirmation. Ask to merge elsewhere.
 3. Read `scripts/config.py get go_on`; missing keys take the defaults named below. Workers, by `go_on.workers`:
-   - `subagent` (default): use `Agent` with `run_in_background: true` and the `description` that `dispatch` prints.
-     Take its final message as its report. Use `SendMessage` to reach it.
+   - `subagent` (default): use `Agent` with `run_in_background: true`, the row's model and effort (say so when the
+     tool refuses one), and `dispatch`'s `description`. Its final message is its report. Use `SendMessage` to reach it.
    - `session`: `dispatch --no-worktree`, then `modes/lead.md` Setup steps 3 and 4 with the `lead` settings, the id
      `<run>-<id>-<n>` in `{worktree}`, the name `go-on <run> <attempt>`. Its worktree: `git -C <dir> worktree list`.
 4. End the turn after dispatch. Use replies, notices, and a harness check-in every `go_on.check` minutes (default 30)
