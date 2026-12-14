@@ -6,6 +6,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+## 0.7.0 (2026-12-14)
+
+One new mode and one change to `go-on`. `compact` writes the block a harness compaction keeps, so the same work
+continues in the same session on a clean context; `handoff` now sends work that stays in the session there. `go-on
+start` has a fresh read-only subagent review the plan before you see it: it tries to show a flaw in every row, and
+the plan you confirm lists what the review changed and what it left. 38 modes.
+
 ### Changed
 
 - `go-on start`: the read-only subagent that swept the items for open decisions now reviews the plan before you see
