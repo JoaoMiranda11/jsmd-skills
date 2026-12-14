@@ -44,7 +44,8 @@ def test_help_explains_every_verb(run_script, verb):
     result = run_script("lead.py", *verb, "--help")
     assert result.returncode == 0 and "usage:" in result.stdout
     if not verb:
-        assert all(word in result.stdout for word in ("row add", "row set", "decide", "day", "Last contact", "|"))
+        assert all(word in result.stdout for word in ("row add", "row set", "decide", "day", "Last contact", "|",
+                                                      "checkin_needed", "rollover", "--nudge-limit"))
 
 
 def test_the_template_shows_the_table_and_headings_the_script_writes():
@@ -187,6 +188,165 @@ def test_day_reads_rows_asks_and_decisions(lead):
     out = lead("day")[1]
     assert out["exists"] is True and out["asks"] == [f"{NAME} · merge PR 7? · since 09:00"] and out["broken"] == []
     assert out["rows"][0]["session"] == NAME and out["rows"][0]["line"] == 5
+
+
+def row_text(name, kind="agent", state="working", nudges="0"):
+    return f"| {name} | d | m | {kind} | {state} | none | - | 08:00 | {nudges} | - |\n"
+
+
+def ledger_of(lead, *rows):
+    return write(lead, EMPTY.replace(RULE, RULE + "".join(rows)))
+
+
+def checkin(lead, *args):
+    code, out, err = lead("day", *args)
+    assert (code, err) == (0, "")
+    return out["checkin_needed"]
+
+
+def earlier(lead, day, end=None):
+    """An earlier day's ledger, and its day file: with `end` None no day file, else that text."""
+    ledger = lead.file.parent / f"{day}.md"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text(EMPTY.replace("2026-12-14", day) + "\n", encoding="utf-8")
+    if end is not None:
+        days = lead.file.parent.parent / "days"
+        days.mkdir(exist_ok=True)
+        (days / f"{day}.md").write_text(end, encoding="utf-8")
+    return ledger
+
+
+START_ONLY = "# 2026-12-13\n\n## Start\nNow:\n1. x · agent · why\n\n## Done\n- ABC-1\n"
+CLOSED = START_ONLY + "\n## End\nClock: 6:10\nTomorrow first: x\n"
+
+
+def test_checkin_is_not_needed_without_a_file_rows_or_an_agent_that_is_working(lead):
+    assert checkin(lead) is False and not lead.file.parent.exists()
+    ledger_of(lead)
+    assert checkin(lead) is False
+    ledger_of(lead, row_text("mine", kind="you"), row_text("also mine", kind="you", state="needs-user"))
+    assert checkin(lead) is False
+    for state in ("done", "failed", "blocked", "needs-user"):
+        ledger_of(lead, row_text("a", state=state), row_text("b", kind="you"))
+        assert checkin(lead) is False, state
+
+
+def test_checkin_is_needed_while_one_agent_row_is_working(lead):
+    ledger_of(lead, row_text("a"))
+    assert checkin(lead) is True
+    ledger_of(lead, row_text("a", state="done"), row_text("b", kind="you"), row_text("c"))
+    assert checkin(lead) is True
+    code, out, _ = lead("row", "set", "c", "--state", "done")
+    assert code == 0 and checkin(lead) is False
+    code, _, _ = add(lead, "new one")
+    assert code == 0 and checkin(lead) is True, "a new session sets the check-in again"
+    lead("row", "set", "new one", "--state", "blocked")
+    assert checkin(lead) is False
+    lead("row", "set", "new one", "--state", "working")
+    assert checkin(lead) is True, "a blocked session that goes back to working too"
+
+
+def test_checkin_stops_once_a_working_agent_is_past_the_nudge_limit_of_two_by_default(lead):
+    ledger_of(lead, row_text("a", nudges="2"))
+    assert checkin(lead) is True, "two nudges sent: the next silence is the escalation, so one more check-in"
+    ledger_of(lead, row_text("a", nudges="3"), row_text("b", state="done"))
+    assert checkin(lead) is False
+    ledger_of(lead, row_text("a", nudges="3"), row_text("b", nudges="1"))
+    assert checkin(lead) is True
+
+
+def test_the_nudge_limit_comes_from_the_settings_and_a_flag_overrides_it(lead):
+    ledger_of(lead, row_text("a", nudges="3"))
+    assert checkin(lead) is False
+    lead.config.write_text(json.dumps({"version": 1, "lead": {"nudges": 4},
+                                       "routine": {"dir": str(lead.file.parent.parent), "sources": []}}),
+                           encoding="utf-8")
+    assert checkin(lead) is True
+    ledger_of(lead, row_text("a", nudges="5"))
+    assert checkin(lead) is False
+    assert checkin(lead, "--nudge-limit", "5") is True
+    ledger_of(lead, row_text("a", nudges="1"))
+    assert checkin(lead, "--nudge-limit", "0") is False and checkin(lead, "--nudge-limit", "1") is True
+
+
+def test_a_nudges_cell_that_is_not_a_number_does_not_stop_the_checkin(lead):
+    ledger_of(lead, row_text("a", nudges="?"))
+    assert checkin(lead) is True
+
+
+def test_day_stays_a_pure_read(lead):
+    earlier(lead, "2026-12-13")
+    before = sorted(p.name for p in lead.file.parent.parent.rglob("*"))
+    assert lead("day")[1]["rollover"] is not None
+    assert sorted(p.name for p in lead.file.parent.parent.rglob("*")) == before
+    assert not lead.file.exists()
+    ledger_of(lead, row_text("a"))
+    data = lead.file.read_bytes()
+    stamp = lead.file.stat().st_mtime_ns
+    lead("day")
+    assert lead.file.read_bytes() == data and lead.file.stat().st_mtime_ns == stamp
+    assert sorted(p.name for p in lead.file.parent.iterdir()) == ["2026-12-13.md", "2026-12-14.md"]
+
+
+def test_rollover_names_the_newest_earlier_day_that_was_never_closed(lead):
+    assert lead("day")[1]["rollover"] is None, "no earlier ledger"
+    older = earlier(lead, "2026-12-11")
+    assert lead("day")[1]["rollover"] == {"day": "2026-12-11", "file": str(older)}, "no day file: not closed"
+    earlier(lead, "2026-12-12", end="# 2026-12-12\n\n## Done\n- X-1\n")
+    newest = earlier(lead, "2026-12-13", end=START_ONLY)
+    earlier(lead, "2026-12-15")
+    out = lead("day")[1]
+    assert out["rollover"] == {"day": "2026-12-13", "file": str(newest)}
+    assert out["exists"] is False and out["checkin_needed"] is False
+
+
+def test_rollover_is_null_when_the_newest_earlier_day_was_closed(lead):
+    earlier(lead, "2026-12-12")
+    earlier(lead, "2026-12-13", end=CLOSED.replace("## End", "## End  "))
+    assert lead("day")[1]["rollover"] is None, "an older open day is not offered again"
+    earlier(lead, "2026-12-13", end=START_ONLY + "\nthe ## End of it\n### End\n")
+    assert lead("day")[1]["rollover"]["day"] == "2026-12-13", "only the heading `## End` closes a day"
+
+
+def test_rollover_is_null_when_the_day_already_has_its_ledger_and_ignores_other_files(lead):
+    earlier(lead, "2026-12-13")
+    (lead.file.parent / "briefs").mkdir()
+    (lead.file.parent / "2026-12-12.md.bak").write_text("x", encoding="utf-8")
+    (lead.file.parent / "notes.md").write_text("x", encoding="utf-8")
+    (lead.file.parent / "2026-13-45.md").write_text("x", encoding="utf-8")
+    assert lead("day")[1]["rollover"]["day"] == "2026-12-13"
+    add(lead)
+    assert lead("day")[1]["rollover"] is None
+    code, out, _ = lead("--day", "2026-12-13", "day")
+    assert code == 0 and out["rollover"] is None and out["exists"] is True
+
+
+def test_row_set_and_decide_with_no_ledger_for_today_say_which_day_is_open_and_create_nothing(lead):
+    earlier(lead, "2026-12-13", end=START_ONLY)
+    before = sorted(p.name for p in lead.file.parent.parent.rglob("*"))
+    for args in (["row", "set", NAME, "--state", "done"], ["decide", "ship it"], ["decide", "ship it", "--told", NAME]):
+        code, _, err = lead(*args)
+        assert code == 1 and err.startswith("refused: no ledger for 2026-12-14") and len(err.splitlines()) == 1
+        assert "2026-12-13 was never closed" in err and "run `end` for 2026-12-13, then `start`" in err
+        assert "row add` a session first" not in err
+        assert not lead.file.exists() and sorted(p.name for p in lead.file.parent.parent.rglob("*")) == before
+
+
+def test_the_guard_lifts_when_the_open_day_is_closed_or_there_is_none(lead):
+    earlier(lead, "2026-12-13", end=START_ONLY)
+    assert lead("decide", "x")[0] == 1
+    (lead.file.parent.parent / "days" / "2026-12-13.md").write_text(CLOSED, encoding="utf-8")
+    code, _, err = lead("row", "set", NAME, "--state", "done")
+    assert code == 1 and "`row add` a session first" in err and "never closed" not in err
+    assert lead("decide", "after the end")[0] == 0 and lead.file.is_file()
+
+
+def test_row_add_starts_the_new_day_while_an_earlier_day_is_open(lead):
+    earlier(lead, "2026-12-13", end=START_ONLY)
+    code, out, err = add(lead)
+    assert (code, err) == (0, "") and out["file"].endswith("2026-12-14.md")
+    assert lead("decide", "after start")[0] == 0
+    assert lead("row", "set", NAME, "--state", "blocked")[0] == 0
 
 
 def test_line_endings_and_a_missing_final_newline_are_kept(lead):

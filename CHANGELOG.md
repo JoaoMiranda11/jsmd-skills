@@ -8,6 +8,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Changed
 
+- `lead`: the recurring check-in stops when it has nothing left to do. `lead.py day` prints `checkin_needed`, true
+  only while an `agent` row is `working` with Nudges not past `lead.nudges`; when it is false at a check-in the
+  lead deletes the check-in, and sets it again when a session goes back to `working`. A session silent past the
+  limit goes to the user and its row becomes `needs-user`, which also stops the check-in.
+- `lead`: a check-in or message that arrives after midnight no longer writes into yesterday's ledger or starts
+  today's. `lead.py day` prints `rollover` when today has no ledger and the newest earlier one belongs to a day
+  whose day file has no `## End`; the lead then writes to neither ledger and offers `end` for that date, then
+  `start`. `row set` and `decide` with no ledger for today refuse and name the open day. `routine end` takes a
+  date (`/jsmd routine end 2026-12-13`), so yesterday is closed today with yesterday's clock, commits and PRs.
 - `go_on.py check` now kills the check's process group on Ctrl-C too, not only on a timeout, so no test server it
   started outlives an interrupted check.
 - `go-on` loop runs `mutate --if-missing` before review and fails the attempt if mutation exits nonzero without
