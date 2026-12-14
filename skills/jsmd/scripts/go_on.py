@@ -149,7 +149,8 @@ git.worktree.use is not never, else ../{repo}-worktrees/{branch}; both from the 
 '-'. --setup, else the plan's worktree_setup, runs at the top of the new work tree, killed with its process group
 after 600 seconds. The brief is templates/go-on-brief.md filled into briefs/<attempt>.md: class, model, and effort
 from the plan row; NOTES holds --change, then, after a rejection, "Fix every finding in <file>" of the last rejected
-attempt when its work is in the new tree (kept, --from given, or an item outside git), else that the attempt was
+attempt when its work is in the new tree (the start commit descends from it, or the item is outside git), else that
+the attempt was
 rejected, its work is not in this tree, and where its findings are, then the run notes (--notes FILE, else notes.md in
 the run's dir); KEPT is there when --from or --base was given or work was kept. It prints attempt, item, base, start,
 branch, worktree, setup (the command run, or null), brief, fill (the <slots> left for the manager), description
@@ -1800,7 +1801,9 @@ def dispatch_steps(run: Run, plan: dict, args, now: datetime, clock: bool, guard
         stage = "the brief"
         rejected = next((a for a in reversed(state.tries[args.item]) if a["state"] == "rejected"), None)
         findings = rejected.get("findings_file") if rejected else None
-        in_tree = not in_git or kept is not None or args.start is not None  # the rejected work is in the worker's tree
+        # the rejected work is in the worker's tree: outside git, or the start commit descends from the rejected sha
+        in_tree = not in_git or bool(rejected and rejected["sha"] and start
+                                     and builds_on(home, rejected["sha"], start))
         parts = [f"This retry changes: {args.change}" if is_text(args.change) else None,
                  None if not findings else f"Fix every finding in {findings}." if in_tree else
                  f"{rejected['attempt']} was rejected, and its work is not in this tree; its findings are in "

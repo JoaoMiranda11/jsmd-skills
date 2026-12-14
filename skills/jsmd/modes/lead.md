@@ -20,9 +20,9 @@ opens one session per task, then relays between the user and the sessions, keepi
 
 ## start
 
-1. Run `lead.py day`. A `rollover` comes first: a `start` the user asked for always offers `end` for its date.
-   After the answer, yes or no, today's ledger is the one to write (no `--day`), whatever `working` says. Then
-   `modes/routine.md` Setup and `start` steps 1–3.
+1. Run `lead.py day`. A `rollover` comes first: a `start` the user asked for always offers `end` for its date. After the
+   answer, yes or no, today's ledger is the one to write (no `--day`), even with `working` true, and step 6 also adds
+   each agent row that day still has `working`. Then `modes/routine.md` Setup and `start` steps 1–3.
 2. Only on the week's first working day (`routine.calendar.workdays`), or when no `weeks/` file covers today:
    plan the week. Per item: the outcome by the week's end, the days it needs around the calendar's meetings, and
    what it waits on. Show it, wait for the user's edits, write it.

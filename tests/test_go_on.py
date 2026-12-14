@@ -2856,6 +2856,17 @@ def test_a_later_attempt_with_its_own_sha_keeps_nothing_and_the_notes_say_so(go,
     assert f"Fix every finding in {found}." in brief_of(tmp_path, "T1@4")
 
 
+def test_an_explicit_from_without_the_rejected_work_does_not_say_to_fix_it_in_place(go, tmp_path):
+    repo, first, sha = kept_world(go, tmp_path)
+    found = (tmp_path / "findings.md").resolve()
+    tip = git(repo, "rev-parse", "go-on/r1/run")
+    code, out, err = go("dispatch", "r1", "T1", "--change", "from the run branch", "--from", tip)
+    assert code == 0 and out["start"] == tip and out["kept"] is None, err
+    text = brief_of(tmp_path, "T1@2")
+    assert "Fix every finding in" not in text
+    assert f"T1@1 was rejected, and its work is not in this tree; its findings are in {found}." in text
+
+
 def test_fresh_starts_a_rejected_item_over_and_explicit_refs_still_win(go, tmp_path):
     repo, first, sha = kept_world(go, tmp_path)
     found = (tmp_path / "findings.md").resolve()
