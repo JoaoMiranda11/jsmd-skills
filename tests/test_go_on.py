@@ -2893,7 +2893,7 @@ def test_a_retry_that_built_on_the_rejected_work_and_failed_before_committing_st
     assert go("fail", "r1", "T1@2", "--reason", "worker crashed")[0] == 0
     code, out, err = go("dispatch", "r1", "T1", "--change", "again")
     assert code == 0, err
-    assert (out["start"], out["kept"]) == (sha, "T1@1")
+    assert (out["start"], out["kept"]) == (above, "T1@1")  # the lead's commit on top is not dropped
 
 
 def test_fresh_starts_a_rejected_item_over_and_explicit_refs_still_win(go, tmp_path):

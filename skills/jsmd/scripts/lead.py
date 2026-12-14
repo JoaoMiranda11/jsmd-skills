@@ -24,8 +24,10 @@ Commands (all print JSON; a refusal prints "refused: <reason>" on stderr, change
                                   their line), asks, and decisions; `exists: false` and no rows when there is no file.
                                   Also `checkin_needed` and `rollover`, below. Writes nothing
   row add NAME --path DIR --model TEXT --kind agent|you [--state S] [--blocker B] [--next N] [--nudges N]
-          [--links L]             add one row; creates the day's file when missing. Refused: a name already in the
-                                  table. Defaults: state working, blocker none, next -, nudges 0, links -
+          [--links L] [--contact HH:MM]
+                                  add one row; creates the day's file when missing. Refused: a name already in the
+                                  table. Defaults: state working, blocker none, next -, nudges 0, links -, Last
+                                  contact now (--contact: the time a row carried from the day before had there)
   row set NAME [--state S] [--blocker B] [--next N] [--contact HH:MM] [--nudges N] [--links L] [--path DIR]
           [--model TEXT] [--kind K]
                                   replace only the cells given in the one row named NAME; Last contact is set to
@@ -258,9 +260,11 @@ class Ledger:
             return ""
         if pending["working"]:
             return (f"; {pending['day']} is still open with a session working, so its ledger is the one to write: "
-                    f"pass `--day {pending['day']}`")
+                    f"pass `--day {pending['day']}` (after a `start` the user asked for, `row add` opens today's "
+                    "ledger first)")
         return (f"; {pending['day']} was never closed (no `## End` in days/{pending['day']}.md), so write nothing "
-                f"to either ledger: run `end` for {pending['day']}, then `start`")
+                f"to either ledger: run `end` for {pending['day']}, then `start`; if the user declined to close it, "
+                "`start` alone, whose `row add` opens today's ledger")
 
     def read(self) -> dict:
         result = {"day": self.day.isoformat(), "file": str(self.path), "exists": self.path.is_file(),
@@ -317,8 +321,7 @@ class Ledger:
     def add(self, name: str, cells: dict) -> dict:
         name = value(name, "the session name")
         given = {"state": "working", "blocker": "none", "next": "-", "nudges": "0", "links": "-",
-                 **checked(cells),
-                 "session": name, "contact": self.now.strftime("%H:%M")}
+                 "contact": self.now.strftime("%H:%M"), **checked(cells), "session": name}
         new = {key: given[key] for key in KEYS}
         self.create()
 
@@ -443,6 +446,8 @@ def main(argv: list[str] | None = None) -> int:
         for flag, options in cells.items():
             sub.add_argument(flag, required=sub is add and flag in ("--path", "--model", "--kind"), **options)
     setter.add_argument("--contact", type=clock, help="HH:MM for Last contact instead of now")
+    add.add_argument("--contact", type=clock, help="HH:MM for Last contact instead of now: for a row carried over "
+                                                   "from the day before, the time it had there")
     decide = commands.add_parser("decide", help="add a decision as the first bullet under Decisions today",
                                  description="Add `- HH:MM · TEXT · NAMES` as the first bullet under "
                                              f"`{DECISIONS}`, found by its heading.")
@@ -471,9 +476,7 @@ def main(argv: list[str] | None = None) -> int:
                 result = ledger.decide(args.text, args.told)
             else:
                 given = {key: getattr(args, key if key != "dir" else "path", None) for key in KEYS[1:]}
-                given.pop("contact")
-                if args.verb == "set":
-                    given["contact"] = args.contact
+                given["contact"] = args.contact
                 result = ledger.add(args.name, given) if args.verb == "add" else ledger.set(args.name, given)
         except todo.Refused as error:
             message = str(error)

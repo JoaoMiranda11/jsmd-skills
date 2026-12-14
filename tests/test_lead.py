@@ -138,6 +138,14 @@ def test_a_nudge_alone_keeps_last_contact_and_a_report_stamps_it(lead):
     assert out["row"]["contact"] == "12:20", "a nudge count given with any other cell is a report"
 
 
+def test_row_add_takes_a_last_contact_for_a_row_carried_from_the_day_before(lead):
+    code, out, err = lead("row", "add", "carried", "--path", "/x", "--model", "m · e", "--kind", "agent",
+                          "--state", "needs-user", "--nudges", "2", "--contact", "14:10",
+                          at="2026-12-14T09:00:00-03:00")
+    assert (code, err) == (0, "") and out["row"]["contact"] == "14:10"
+    assert "| 14:10 | 2 |" in lead.file.read_text(encoding="utf-8")
+
+
 def test_row_set_matches_the_whole_session_cell_only(lead):
     add(lead)
     add(lead, "ABC-1")
