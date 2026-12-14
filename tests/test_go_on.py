@@ -92,6 +92,7 @@ def test_help_explains_usage(run_script):
     assert "release" in result.stdout and "seen" in result.stdout and "no-command" in result.stdout
     assert "note RUN" in result.stdout and "--kind question|confirmation" in result.stdout
     assert "Reached the user" in result.stdout
+    assert "leftovers RUN --in REF" in result.stdout and "squash merge reads as not contained" in result.stdout
 
 
 def test_start_writes_a_normalized_plan_and_prints_next(go, tmp_path):
@@ -2106,3 +2107,151 @@ def test_sigterm_still_exits_143_when_the_cleanup_fails(go, repo, tmp_path, scri
         process.kill()
     assert process.returncode == 143 and "warning: cleanup" in err.decode() and "Traceback" not in err.decode()
     assert not (tmp_path / "state" / "r1" / "mutations").exists()
+
+
+def main_of(repo):
+    return git(repo, "symbolic-ref", "--short", "HEAD")
+
+
+def leftover_world(tmp_path, repo, run="r1"):
+    """A repository with a run branch and four attempt branches; T1-1 and the run are merged into the main branch."""
+    place = tmp_path / "wt dir"  # a space in the path on purpose
+    place.mkdir()
+    git(repo, "worktree", "add", "-q", "-b", f"go-on/{run}/run", str(place / "run"))
+    for name in ("T1-1", "T2-1", "T3-1"):
+        git(repo, "worktree", "add", "-q", "-b", f"go-on/{run}/{name}", str(place / name), f"go-on/{run}/run")
+    git(repo, "branch", f"go-on/{run}/T4-1", f"go-on/{run}/run")
+    commit(place / "T1-1", "one")
+    git(place / "run", "merge", "-q", "--no-ff", "-m", "merge T1", f"go-on/{run}/T1-1")
+    git(repo, "merge", "-q", "--ff-only", f"go-on/{run}/run")
+    (place / "T2-1" / "scratch.txt").write_text("x\n", encoding="utf-8")  # untracked, not ignored
+    commit(place / "T3-1", "three")
+    return place
+
+
+def leftovers_by_branch(out):
+    return {row["branch"]: row for row in out["branches"]}
+
+
+def test_leftovers_lists_each_branch_with_its_worktree_and_what_may_go(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo))))
+    place = leftover_world(tmp_path, repo)
+    code, out, err = go("leftovers", "r1", "--in", main_of(repo))
+    assert code == 0, err
+    rows = leftovers_by_branch(out)
+    assert out["run"] == "r1" and out["in"] == main_of(repo)
+    assert sorted(rows) == ["go-on/r1/T1-1", "go-on/r1/T2-1", "go-on/r1/T3-1", "go-on/r1/T4-1", "go-on/r1/run"]
+    clean = rows["go-on/r1/T1-1"]
+    assert clean == {"repo": str(repo.resolve()), "branch": "go-on/r1/T1-1", "kind": "attempt",
+                     "tip": git(repo, "rev-parse", "go-on/r1/T1-1"), "worktree": str((place / "T1-1").resolve()),
+                     "dirty": False, "contained": True, "offer": True, "reason": None}
+    dirty = rows["go-on/r1/T2-1"]
+    assert (dirty["contained"], dirty["dirty"], dirty["offer"]) == (True, True, False)
+    assert "uncommitted" in dirty["reason"]
+    unmerged = rows["go-on/r1/T3-1"]
+    assert (unmerged["contained"], unmerged["dirty"], unmerged["offer"]) == (False, False, False)
+    assert unmerged["reason"] == f"not contained in {main_of(repo)}"
+    bare = rows["go-on/r1/T4-1"]
+    assert (bare["worktree"], bare["dirty"], bare["contained"], bare["offer"]) == (None, None, True, True)
+    run_row = rows["go-on/r1/run"]
+    assert (run_row["kind"], run_row["contained"], run_row["offer"]) == ("run", True, True)
+    assert run_row["worktree"] == str((place / "run").resolve())
+
+
+def test_leftovers_does_not_offer_a_run_branch_that_is_not_merged(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo))))
+    leftover_world(tmp_path, repo)
+    commit(tmp_path / "wt dir" / "run", "later")  # the run branch moved on: a PR may still be open
+    rows = leftovers_by_branch(go("leftovers", "r1", "--in", main_of(repo))[1])
+    assert rows["go-on/r1/run"]["kind"] == "run" and rows["go-on/r1/run"]["offer"] is False
+    assert rows["go-on/r1/T1-1"]["offer"] is True
+
+
+def test_leftovers_does_not_offer_the_branch_of_the_main_work_tree(go, repo):
+    go.start(plan(item("T1", dir=str(repo))))
+    git(repo, "switch", "-q", "-c", "go-on/r1/run")
+    row = leftovers_by_branch(go("leftovers", "r1", "--in", "go-on/r1/run")[1])["go-on/r1/run"]
+    assert row["contained"] is True and row["offer"] is False and "main work tree" in row["reason"]
+
+
+def test_leftovers_reports_a_worktree_that_is_gone_from_disk_and_does_not_offer_it(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo))))
+    place = leftover_world(tmp_path, repo)
+    shutil.rmtree(place / "T1-1")
+    row = leftovers_by_branch(go("leftovers", "r1", "--in", main_of(repo))[1])["go-on/r1/T1-1"]
+    assert row["worktree"] == str((place / "T1-1").resolve())
+    assert (row["dirty"], row["offer"], row["contained"]) == (None, False, True) and "missing" in row["reason"]
+
+
+def test_leftovers_does_not_offer_a_locked_worktree(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo))))
+    place = leftover_world(tmp_path, repo)
+    git(repo, "worktree", "lock", str(place / "T1-1"))
+    row = leftovers_by_branch(go("leftovers", "r1", "--in", main_of(repo))[1])["go-on/r1/T1-1"]
+    assert row["offer"] is False and "locked" in row["reason"]
+
+
+def test_leftovers_is_read_only(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo))))
+    place = leftover_world(tmp_path, repo)
+    os.utime(repo / "ok", (1_000_000_000, 1_000_000_000))  # a stale index entry that `git status` would refresh
+    os.utime(place / "T1-1" / "one", (1_000_000_000, 1_000_000_000))
+
+    def snapshot():
+        files = {str(f.relative_to(repo / ".git")): f.read_bytes() for f in sorted((repo / ".git").rglob("*"))
+                 if f.is_file()}
+        return (events_file(tmp_path).read_bytes(), git(repo, "for-each-ref"), git(repo, "worktree", "list", "--porcelain"),
+                files, sorted(p.name for p in (tmp_path / "state" / "r1").iterdir()))
+
+    before = snapshot()
+    assert go("leftovers", "r1", "--in", main_of(repo))[0] == 0
+    assert snapshot() == before
+
+
+def test_leftovers_covers_every_repository_of_the_run_and_skips_items_outside_git(go, repo, tmp_path, plain):
+    other = make_repo(tmp_path / "other")
+    go.start(plan(item("T1", dir=str(repo)), item("T2", dir=str(other)), item("T3", dir=str(plain)),
+                  item("T4", dir=str(repo))))
+    git(repo, "branch", "go-on/r1/T1-1")
+    git(other, "branch", "go-on/r1/T2-1")
+    git(other, "branch", "go-on/other-run/T2-1")  # another run's branch is not listed
+    git(other, "branch", "go-on/r1-x/T2-1")  # neither is a run whose name starts the same
+    code, out, err = go("leftovers", "r1", "--in", main_of(repo))
+    assert code == 0, err
+    assert sorted((row["repo"], row["branch"]) for row in out["branches"]) == sorted([
+        (str(repo.resolve()), "go-on/r1/T1-1"), (str(other.resolve()), "go-on/r1/T2-1")])
+
+
+def test_leftovers_resolves_the_ref_in_each_repository(go, repo, tmp_path):
+    other = make_repo(tmp_path / "other")
+    go.start(plan(item("T1", dir=str(repo)), item("T2", dir=str(other))))
+    git(repo, "branch", "go-on/r1/T1-1")
+    git(other, "branch", "go-on/r1/T2-1")
+    git(other, "branch", "-m", "elsewhere")
+    git(repo, "branch", "-m", "elsewhere")
+    code, out, _ = go("leftovers", "r1", "--in", "elsewhere")
+    assert code == 0 and all(row["contained"] and row["offer"] for row in out["branches"])
+    code, out, err = go("leftovers", "r1", "--in", "refs/heads/no-such")
+    assert code == 1 and out is None and "refused: --in 'refs/heads/no-such' is not a commit" in err
+
+
+def test_leftovers_refuses_an_unknown_ref_and_needs_one(go, repo):
+    go.start(plan(item("T1", dir=str(repo))))
+    code, out, err = go("leftovers", "r1", "--in", "origin/main")
+    assert code == 1 and out is None and "not a commit" in err
+    code, _, err = go("leftovers", "r1")
+    assert code == 2 and "--in" in err
+
+
+def test_leftovers_with_no_go_on_branch_is_an_empty_list(go, repo, plain):
+    go.start(plan(item("T1", dir=str(repo))))
+    code, out, _ = go("leftovers", "r1", "--in", main_of(repo))
+    assert code == 0 and out["branches"] == []
+    go.start(plan(item("T1", dir=str(plain))), name="r2")
+    code, out, _ = go("leftovers", "r2", "--in", "anything")
+    assert code == 0 and out["branches"] == []
+
+
+def test_leftovers_of_an_unknown_run_is_refused(go):
+    code, _, err = go("leftovers", "nope", "--in", "main")
+    assert code == 1 and "no run 'nope'" in err
