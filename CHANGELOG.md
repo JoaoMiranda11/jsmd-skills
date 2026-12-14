@@ -6,6 +6,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+## 0.6.0 (2026-12-14)
+
+`go-on` reviews with findings and a round limit that costs no attempt, and gets `dispatch` (claim, work tree, setup,
+and brief in one call), `note`, `leftovers`, and a plan drafted from a tickets folder. `lead` writes its ledger
+through a script, keys sessions by name, and stops checking in when no session is working. `metrics` reports per
+subagent and per role. `comms` asks for a real source for owners, commitments, and negative claims, and its reviewer
+reads the thread. The router and shared rules 7, 10, and 14 close gaps reported from use. New modes `brainstorm` and
+`lean`; `review` level 5 becomes a panel. 37 modes.
+
 ### Changed
 
 - `lead`: the recurring check-in stops when it has nothing left to do. `lead.py day` prints `checkin_needed`, true
@@ -34,14 +43,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   the brief and point to the spec in the lead's checkout. `status` shows the last retry change.
   Require each worker to use its own `mktemp -d` directory, leave no background processes running, and prove
   each step's test fails by removing the step in a copy.
-- `go-on` `judge` is now any review that must pass before the merge (a code review, test quality, wording, a
-  design fit), confirmed by a reviewer who is neither the worker nor the lead. The reviewer lists its findings and
-  ends with
+- `go-on` `judge` is now any review that must pass before the merge (a code review, test quality, wording, a design
+  fit), confirmed by a reviewer who is neither the worker nor the lead. The reviewer lists its findings and ends with
   `VERDICT <attempt> <sha> pass|fail <reason>`; the lead writes the findings to `reviews/<attempt>.md` in the run's
   dir, records them with `verdict --findings` and `--sha`, and drops a reply refused as stale. A failing verdict
-  without `--findings` is refused. Reviewers, in `go-on` and in the review panel, work only in their own
-  `mktemp -d` folder, never write to or delete one they did not make, and run nothing in the background, monitors
-  included.
+  without `--findings` is refused. Reviewers, in `go-on` and in the review panel, work only in their own `mktemp -d`
+  folder, never write to or delete one they did not make, and run nothing in the background, monitors included.
 - `go-on` start: with a final check, the lead runs it on the base before any claim. A red base is a question (fix
   it first, or accept it as the baseline, saved as `baseline.log` in the run's dir) and nothing is claimed until it
   is answered; the final report then counts as failures only the names `baseline.log` does not fail. The agreed
@@ -161,9 +168,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go_on.py verdict --findings FILE --sha SHA`. `--findings` is a non-empty text file, required with `--fail`;
   the `verdict` event keeps its first 4000 characters, `next` shows them (`last_attempts` now carries `reason`
   and `findings`), and the rejected attempt's reason names the file. `--sha` is the commit the reviewer read, as a
-  full sha or an
-  unambiguous prefix: any other commit is refused as `stale report (read <sha>, attempt is at <sha>)` and nothing is
-  written. Runs recorded before replay unchanged.
+  full sha or an unambiguous prefix: any other commit is refused as `stale report (read <sha>, attempt is at <sha>)`
+  and nothing is written. Runs recorded before replay unchanged.
 - `comms.py wrong --audience A --place P --reviewer V` appends a line saying a message already logged was found
   wrong afterwards, with the step 8 verdict it had (`skipped` when no reviewer ran). `stats` leaves such lines out
   of its message counts and adds `found_wrong`: the count, how many had a reviewer verdict, and per audience out of
