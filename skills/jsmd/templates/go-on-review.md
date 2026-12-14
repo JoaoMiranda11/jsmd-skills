@@ -14,10 +14,18 @@ in `last_attempts` of `go_on.py next <run>`.
 
 ## Reviewer
 
-Start a fresh, read-only reviewer, never the lead. It gets the criterion, the file's `line`, and the `<base>..<sha>`
-diff with the diff of its tests; outside git (`no-git`), the artifact paths and the receipt instead of a diff.
-`no-command` means the check did not run after the revert.
+Start a fresh, read-only reviewer, never the lead. It gets the attempt, the criterion, the file's `line`, and the
+`<base>..<sha>` diff with the diff of its tests; outside git (`no-git`), the artifact paths and the receipt instead of
+a diff. `no-command` means the check did not run after the revert. Tell it also:
+- Make your own temporary folder with `mktemp -d` and work only there; never write to or delete a temporary folder
+  you did not make; remove yours before you reply.
+- Run nothing in the background, not even a monitor: background work holds your reply until it ends.
 
 It inspects what the revert does not show, confirms that any failure after the revert came from the criterion's own
-test and not from a missing command or script, and replies `VERDICT pass|fail <reason>`.
-Record it: `verdict <run> <attempt> --pass|--fail --by <reviewer> --note <reason>`.
+test and not from a missing command or script, and replies with its findings, one per line with `path:line`, then a
+last line `VERDICT <attempt> <sha> pass|fail <reason>`, where `<sha>` is the commit it read (`-` outside git).
+
+Record it: write the findings to `reviews/<attempt>.md` in the run's `dir`, then `verdict <run> <attempt>
+--pass|--fail --by <reviewer> --sha <its sha> --findings <that file> --note <reason>`. A fail needs `--findings`;
+a pass with no findings omits it; drop `--sha` outside git. Refused as a `stale report` or as not `judging`: the
+reply is for an older commit or attempt; drop it. A retry's brief points to the findings file in NOTES.

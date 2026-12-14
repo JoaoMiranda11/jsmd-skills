@@ -350,14 +350,139 @@ def test_a_check_needs_an_attached_worker(go, plain, tmp_path):
     assert go("check", "r1", "T1@1", "--cwd", plain)[1]["item_state"] == "judging"
 
 
-def test_a_failing_verdict_records_the_judge_note(go, plain):
-    go.start(plan(item("T1", judge="reads well")))
+def judging(go, the_plan=None):
+    go.start(the_plan or plan(item("T1", judge="reads well")))
     go("claim", "r1", "T1")
     go("attach", "r1", "T1@1", "--worker", "w1")
-    go("check", "r1", "T1@1", "--cwd", plain)
-    go("verdict", "r1", "T1@1", "--fail", "--by", "reviewer", "--note", "too vague")
+    assert go("check", "r1", "T1@1")[1]["item_state"] == "judging"
+
+
+def findings(tmp_path, text="a.py:3 the error is swallowed\n"):
+    path = tmp_path / "findings.md"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_a_failing_verdict_records_the_judge_note_and_the_findings(go, plain, tmp_path):
+    judging(go)
+    path = findings(tmp_path)
+    code, _, err = go("verdict", "r1", "T1@1", "--fail", "--by", "reviewer", "--note", "too vague", "--findings", path)
+    assert code == 0, err
+    reason = f"judge: too vague; findings: {path.resolve()}"
     row = go("status", "r1")[1]["items"][0]
-    assert row["state"] == "ready" and row["reason"] == "judge: too vague"
+    assert row["state"] == "ready" and row["reason"] == reason
+    last = go("next", "r1")[1]["last_attempts"]["T1"]
+    assert last["reason"] == reason and last["findings"] == "a.py:3 the error is swallowed"
+    event = json.loads(events_file(tmp_path).read_text(encoding="utf-8").splitlines()[-1])
+    assert event["findings"] == "a.py:3 the error is swallowed" and event["findings_file"] == str(path.resolve())
+
+
+def test_a_failing_verdict_needs_a_findings_file_with_text(go, plain, tmp_path):
+    judging(go)
+    before = events_file(tmp_path).read_bytes()
+    empty = findings(tmp_path, " \n\n")
+    cases = [([], "a failing verdict needs --findings FILE"),
+             (["--findings", tmp_path / "missing.md"], "cannot read --findings"),
+             (["--findings", plain], "cannot read --findings"),
+             (["--findings", empty], "is empty")]
+    for extra, error in cases:
+        code, _, err = go("verdict", "r1", "T1@1", "--fail", "--by", "rev", *extra)
+        assert code == 1 and err.startswith("refused: ") and error in err
+        if extra:
+            assert error in go("verdict", "r1", "T1@1", "--pass", "--by", "rev", *extra)[2]
+    assert events_file(tmp_path).read_bytes() == before
+    assert go("verdict", "r1", "T1@1", "--pass", "--by", "rev")[0] == 0
+    assert go.states() == {"T1": "done"}
+
+
+def test_a_findings_file_is_kept_up_to_the_cap(go, plain, tmp_path):
+    judging(go)
+    go("verdict", "r1", "T1@1", "--fail", "--by", "rev", "--findings", findings(tmp_path, "x" * 5000))
+    event = json.loads(events_file(tmp_path).read_text(encoding="utf-8").splitlines()[-1])
+    assert event["findings"] == "x" * 4000 + " [cut at 4000 characters]"
+
+
+def test_a_verdict_event_without_findings_or_sha_replays_as_before(go, plain, tmp_path):
+    judging(go)
+    log = events_file(tmp_path)
+    old = {"at": (T0 + timedelta(minutes=1)).isoformat(), "event": "verdict", "attempt": "T1@1", "pass": False,
+           "by": "rev", "note": "vague"}
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(old) + "\n")
+    row = go("status", "r1", m=1)[1]["items"][0]
+    assert row["state"] == "ready" and row["reason"] == "judge: vague"
+    go("claim", "r1", "T1", "--change", "clearer", m=2)
+    go("attach", "r1", "T1@2", "--worker", "w2", m=2)
+    go("check", "r1", "T1@2", m=2)
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({**old, "at": (T0 + timedelta(minutes=3)).isoformat(), "attempt": "T1@2",
+                                 "pass": True, "note": None}) + "\n")
+    assert go.states(m=3) == {"T1": "done"}
+
+
+def test_verdict_sha_refuses_a_stale_report_and_accepts_a_prefix(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo), judge="reads well")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
+    commit(repo, "one")
+    old = head(repo)
+    commit(repo, "two")
+    sha = head(repo)
+    go("check", "r1", "T1@1")
+    before = events_file(tmp_path).read_bytes()
+    code, _, err = go("verdict", "r1", "T1@1", "--pass", "--by", "rev", "--sha", old)
+    assert code == 1 and f"refused: stale report (read {old}, attempt is at {sha[:12]})" in err
+    assert "is not a commit id" in go("verdict", "r1", "T1@1", "--pass", "--by", "rev", "--sha", "HEAD")[2]
+    assert "is not one commit" in go("verdict", "r1", "T1@1", "--pass", "--by", "rev", "--sha", "0" * 40)[2]
+    assert events_file(tmp_path).read_bytes() == before
+    code, out, err = go("verdict", "r1", "T1@1", "--pass", "--by", "rev", "--sha", sha[:10].upper())
+    assert code == 0 and out["item_state"] == "done", err
+    assert json.loads(events_file(tmp_path).read_text().splitlines()[-1])["sha"] == sha
+
+
+def test_verdict_sha_needs_an_item_in_git(go, plain, tmp_path):
+    judging(go)
+    code, _, err = go("verdict", "r1", "T1@1", "--pass", "--by", "rev", "--sha", "abcdef1")
+    assert code == 1 and "--sha needs an item in git" in err
+
+
+def test_a_judged_item_goes_back_with_findings_and_merges_the_reviewed_sha(go, repo, tmp_path):
+    base = head(repo)
+    go.start(plan(item("T1", dir=str(repo), check="test -f fix", judge="a reviewer reads the diff and tests")))
+    go("claim", "r1", "T1")
+    work = tmp_path / "work"
+    git(repo, "worktree", "add", "-q", "-b", "go-on/r1/T1-1", str(work))
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", work)
+    commit(work, "fix")
+    first = head(work)
+    assert go("check", "r1", "T1@1")[1]["item_state"] == "judging"
+    out = go("next", "r1")[1]
+    assert out["judging"] == ["T1@1"] and out["merge"] == []
+    assert "T1 is judging, not done" in go("merged", "r1", "T1")[2]
+
+    path = findings(tmp_path, "fix:1 no test covers the fix\n")
+    code, _, err = go("verdict", "r1", "T1@1", "--fail", "--by", "rev", "--sha", first, "--findings", path)
+    assert code == 0, err
+    latest = go("next", "r1")[1]["last_attempts"]["T1"]
+    assert latest["sha"] == first and "no test covers the fix" in latest["findings"]
+
+    code, claim, err = go("claim", "r1", "T1", "--change", "cover the fix (review findings)", "--from", first,
+                          "--base", latest["base"])
+    assert code == 0 and claim["start"] == first and claim["base"] == base, err
+    assert go("attach", "r1", "T1@2", "--worker", "w1", "--worktree", work)[0] == 0
+    commit(work, "test_fix")
+    second = head(work)
+    receipt = go("check", "r1", "T1@2")[1]
+    assert receipt["item_state"] == "judging" and receipt["sha"] == second
+    assert "stale report" in go("verdict", "r1", "T1@2", "--pass", "--by", "rev", "--sha", first)[2]
+    assert go("verdict", "r1", "T1@2", "--pass", "--by", "rev", "--sha", second)[1]["item_state"] == "done"
+
+    merge = go("next", "r1")[1]["merge"]
+    assert [entry["sha"] for entry in merge] == [second] == [receipt["sha"]]
+    git(repo, "branch", "go-on/r1/run", base)
+    git(repo, "switch", "-q", "go-on/r1/run")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge T1", merge[0]["sha"])
+    assert go("merged", "r1", "T1")[0] == 0 and go.states() == {"T1": "done"}
 
 
 def test_there_is_no_done_verb(go):
@@ -1008,12 +1133,12 @@ def test_an_item_below_the_top_checks_at_the_same_place(go, repo, tmp_path):
     assert out["pass"] is True and out["cwd"] == str((side / "pkg").resolve())
 
 
-def test_a_failing_verdict_adds_to_the_breaker(go, plain):
+def test_a_failing_verdict_adds_to_the_breaker(go, plain, tmp_path):
     go.start(plan(item("T1", judge="reads well"), limits={"breaker": 1}))
     go("claim", "r1", "T1")
     go("attach", "r1", "T1@1", "--worker", "w1")
     go("check", "r1", "T1@1")
-    go("verdict", "r1", "T1@1", "--fail", "--by", "rev", "--note", "vague")
+    go("verdict", "r1", "T1@1", "--fail", "--by", "rev", "--note", "vague", "--findings", findings(tmp_path))
     out = go("next", "r1")[1]
     assert out["used"]["breaker"] == 1 and out["stop"] == "breaker"
 
