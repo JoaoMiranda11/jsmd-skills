@@ -7,7 +7,7 @@ agent reads only when it runs that mode.
 
 - **Why one skill.** The shared rules (cite, verify, do not repeat side effects, do not copy) are written once instead
   of in every skill. Installing one folder gets the whole loop, so there are no missing dependencies between skills.
-- **Cost.** Only the description (about 800 characters) is in context at the start of a conversation. The router
+- **Cost.** Only the description (about 1,000 characters) is in context at the start of a conversation. The router
   body loads when the skill is invoked, and a mode file only when that mode runs. Templates and scripts load only
   when a mode points to them.
 - **On demand by default.** Without an explicit `/jsmd <mode>`, the agent may start only `review`, `investigate`,
