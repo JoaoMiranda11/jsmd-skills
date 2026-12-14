@@ -5,6 +5,8 @@ The map (roles.json, version 1):
 
   classes   {"trivial": n, "standard": n, "critical": n}: the level each risk class starts at, strictly
             increasing (trivial < standard < critical)
+  options   optional; its only key is alignment_covers_pr (true or false, false when left out): whether the yes
+            to the alignment page also covers what the page's covers lists. list prints it
   roles     <id>: {display, model, effort, prompt, returns, writes}. The id matches ^[a-z][a-z0-9_-]{0,23}$ and
             is not "user"; display is the plain name a user sees; model and effort are a string or null (null
             falls back to dispatch.<class> in the settings); prompt is a file path relative to the map's folder;
@@ -14,7 +16,9 @@ The map (roles.json, version 1):
             after_last_round}. Every level has one stage named build that names one role, the worker, and after
             it a stage named review, whose roles do not include the worker. text_only, when present, is the
             non-empty part of a stage's roles that runs for a text-only item. who is "user" or a role some stage
-            of the level names.
+            of the level names. A stage named <x>-review reviews the stage <x>, which must come before it (the
+            stage named review keeps its own rules). The level's alignment gate is its last gate with who "user"
+            before build; a level may have none.
             review_rounds is an integer from 0 to 5; after_last_round is "ask-user" or "stop". Both are
             required
 
@@ -28,7 +32,7 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
                        print one level (--class picks the level the class starts at) or, without either, every
                        level: its stages with each role's display, model, effort, and their source ("map",
                        "dispatch", or null), its gates, review_rounds, and after_last_round. --text-only keeps,
-                       in a stage with text_only, only those roles
+                       in a stage with text_only, only those roles. Both forms also print the map's "options"
   brief ROLE --level N --item ID [--stage S] [--var KEY=VALUE ...] [--text-only] [--map PATH]
                        print the role's brief: role, display, level, stage, model, effort, source,
                        description ("<role>: <item>"), prompt, returns, writes. The prompt is the role's file
@@ -36,8 +40,8 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
                        --stage is needed when the role runs in two stages of the level. The prompt file is
                        read at every call
 
-An item's pipeline (each of these takes [--dir PATH] [--map PATH]; all but status print what next prints, and all
-but start and status refuse an item with no pipeline, saying to run start):
+An item's pipeline (each of these takes [--dir PATH] [--map PATH]; all but status and align print what next
+prints, and all but start and status refuse an item with no pipeline, saying to run start):
   start ITEM --level N [--text-only]
                        create the item's state; refused when it has one (use next, or relevel)
   next ITEM            what the item does now, from the map read at this call:
@@ -45,7 +49,9 @@ but start and status refuse an item with no pipeline, saying to run start):
                        with display, model, effort, source, and vars (the names its prompt takes from brief's
                        --var, in order); a text-only item gets the stage's text-only roles; n is the number to
                        pass to done --n; round grows with each failed review and never repeats
-                       {"action": "gate", after, who}
+                       {"action": "gate", after, who, alignment}: alignment is true for the level's alignment
+                       gate, false for any other; a run of a stage named <x>-review also has sent_back, how many
+                       times <x> was sent back by it (0 when never)
                        {"action": "rounds-exhausted", rounds, review_rounds, extra_rounds, after_last_round}
                        {"action": "finished"}
                        Each also has item, level, ignored (done stages the level no longer has), and file. The
@@ -54,7 +60,9 @@ but start and status refuse an item with no pipeline, saying to run start):
   done ITEM STAGE [--n N] [--fail] [--note TEXT]
                        record that STAGE, the one next says to run, has run. --n: the n of that next; refused
                        when another session recorded something since. --fail, only for review: one more failed
-                       round, and everything from build on goes back, as reopen build does. Logged either way
+                       round, and everything from build on goes back, as reopen build does. --fail on a stage
+                       named <x>-review: <x> and everything after it go back, as reopen <x> does, sent_back.<x>
+                       grows by one, and rounds stay as they are. Logged either way
   gate ITEM AFTER --by WHO
                        record that the gate next names, after AFTER, was passed. WHO is its who, or user, who
                        passes any gate (the entry then keeps the gate's who as by and adds passed_by: user)
@@ -66,11 +74,23 @@ but start and status refuse an item with no pipeline, saying to run start):
                        (1 to 5) more review rounds, at most 20 in all; at least one of them. Each change is logged
   status ITEM          {"item", "started": false, "file"} when the item has no pipeline (nothing is made);
                        else the state as stored, plus "started": true, "file", and "next"
+  align ITEM < page.json
+                       only while next reports the alignment gate: write alignment.md and alignment.html (from
+                       this mod's templates/alignment.html, every text HTML-escaped) beside pipeline.json, both
+                       or neither, under the lock; record alignment in the state, log it, and print {"md",
+                       "html", "covers": [the lines the yes covers]}. stdin is one JSON object of at most 1 MiB:
+                       summary (1 to 5 lines), decisions, risks, out, validation (0 to 30 each), and covers, an
+                       optional object {"push": {branch, remote}, "pr": {base}, "review": {reviewers: [1 to
+                       10]}}, each key optional, pr only with push and review only with pr, refused unless the
+                       map's alignment_covers_pr is true. Each entry is one non-blank line, with no line break,
+                       of at most 400 characters; each name, of at most 200. Anything else is refused and nothing
+                       written; another run while the gate waits replaces both files
 --note is one non-blank line of at most 300 characters.
 
 The state is <folder>/pipeline.json and holds only what happened: version 1, item, level, text_only, rounds (failed
 reviews, never lowered), extra_rounds, seq (one more at every done), done ({stage, at, note?}), gates ({after, by,
-at, passed_by?}), and log ({at, what}). <folder> is --dir (an existing folder, its mode left alone), else
+at, passed_by?}), log ({at, what}), sent_back ({stage: times sent back by its <stage>-review}), and alignment
+(null, or {at, covers} once align wrote the page). <folder> is --dir (an existing folder, its mode left alone), else
 <state_dir>/items/<id>-<8 hex of its sha256>, made 0700, with every character of the id outside [A-Za-z0-9._-]
 written as -. state_dir is mods.roles.settings.state_dir, else $XDG_STATE_HOME/jsmd/roles when that is absolute,
 else ~/.local/state/jsmd/roles. The file is written whole (0600, a temp file renamed over it) under a lock. A state
@@ -90,12 +110,14 @@ stays as typed. Write a literal brace as {{ or }}. The shipped prompts take:
   dev                  {workdir}         the worktree, on the item's own branch, where the role works and commits
   reviewer, qa, ship   {diff}            how to see the change: a commit range, a branch, or a diff file's path
   watch                {signals}         where to look after release: dashboards, log queries, alert names
+  plan_reviewer        {plan}            the path of the plan to break, never its author's reasoning
 """
 
 import argparse
 import contextlib
 import datetime
 import hashlib
+import html
 import json
 import os
 from pathlib import Path
@@ -115,7 +137,8 @@ CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
 DEFAULT_MAP = MOD_DIR / "roles.json"
 CLASSES = ("trivial", "standard", "critical")
 LEVELS = tuple(str(n) for n in range(1, 6))
-TOP_KEYS = {"version", "classes", "roles", "levels"}
+TOP_KEYS = {"version", "classes", "options", "roles", "levels"}
+OPTIONS = {"alignment_covers_pr": False}  # each known option and its value when the map leaves it out
 ROLE_KEYS = {"display", "model", "effort", "prompt", "returns", "writes"}
 LEVEL_KEYS = {"stages", "gates", "review_rounds", "after_last_round"}
 STAGE_KEYS = {"stage", "roles", "text_only", "panel"}
@@ -321,6 +344,19 @@ def check_stage(where: str, stage: dict, roles: dict) -> tuple[list[str], list[s
     return errors, [rid for rid in named if is_text(rid) and rid in roles]
 
 
+def reviewed_stage(name: str) -> str | None:
+    """The stage a stage named <x>-review reviews, or None for any other name (review itself included)."""
+    return name[:-len("-review")] if name.endswith("-review") else None
+
+
+def alignment_gate(entry: dict) -> tuple[str, str] | None:
+    """The level's alignment gate, as (after, who): the last gate with who user before the build stage."""
+    names = [stage["stage"] for stage in entry["stages"]]
+    before = [gate for name in names[:names.index("build")] for gate in entry["gates"]
+              if gate["after"] == name and gate["who"] == "user"]
+    return (before[-1]["after"], before[-1]["who"]) if before else None
+
+
 def check_level(name: str, level, roles: dict) -> list[str]:
     at = f"levels.{name}"
     if not isinstance(level, dict):
@@ -358,6 +394,11 @@ def check_level(name: str, level, roles: dict) -> list[str]:
         errors.append(f"{at}.stages: no stage named review; every level has one, after build")
     elif "build" in seen and seen.index("review") < seen.index("build"):
         errors.append(f"{at}.stages: review must come after build")
+    for index, title in enumerate(seen):
+        reviewed = reviewed_stage(title)
+        if reviewed is not None and reviewed not in seen[:index]:
+            errors.append(f"{at}.stages.{title}: reviews stage {reviewed or '(none)'}, which the level does not "
+                          f"have before it")
     for rid in members.get("build", []):
         if rid in members.get("review", []):
             errors.append(f"{at}.stages.review.roles: {rid} is the worker of the build stage and would review "
@@ -401,6 +442,13 @@ def problems(data, base: Path) -> list[str]:
     errors = [f"{key}: unknown top-level key" for key in sorted(set(data) - TOP_KEYS)]
     if not (is_int(data.get("version")) and data["version"] == 1):
         errors.append("version: must be 1")
+    options = data.get("options", {})
+    if not isinstance(options, dict):
+        errors.append("options: must be an object")
+    else:
+        errors += [f"options.{key}: unknown option" for key in sorted(set(options) - set(OPTIONS))]
+        errors += [f"options.{key}: must be true or false" for key in sorted(set(options) & set(OPTIONS))
+                   if not isinstance(options[key], bool)]
     roles = data.get("roles")
     if not isinstance(roles, dict) or not roles:
         errors.append("roles: must be an object with at least one role")
@@ -484,6 +532,11 @@ def describe_level(data: dict, level: int, risk: str | None, text_only: bool, di
             "review_rounds": entry["review_rounds"], "after_last_round": entry["after_last_round"]}
 
 
+def options_of(data: dict) -> dict:
+    """Every known option of a checked map, with its default where the map leaves it out."""
+    return {**OPTIONS, **data.get("options", {})}
+
+
 def level_arg(value: int | None) -> int | None:
     if value is not None and str(value) not in LEVELS:
         raise Refused(f"roles: no level {value}; levels are 1 to 5")
@@ -501,8 +554,9 @@ def command_list(args) -> dict:
         level = data["classes"][args.risk]
     dispatch = config_get("dispatch") or {}
     if level is None:
-        return {"levels": [describe_level(data, n, None, args.text_only, dispatch) for n in range(1, 6)]}
-    return describe_level(data, level, args.risk, args.text_only, dispatch)
+        return {"options": options_of(data),
+                "levels": [describe_level(data, n, None, args.text_only, dispatch) for n in range(1, 6)]}
+    return {"options": options_of(data), **describe_level(data, level, args.risk, args.text_only, dispatch)}
 
 
 def parse_vars(pairs: list[str]) -> dict[str, str]:
@@ -582,7 +636,8 @@ def command_brief(args) -> dict:
 
 STATE_FILE = "pipeline.json"
 LOCK_FILE = ".pipeline.lock"
-STATE_KEYS = {"version", "item", "level", "text_only", "rounds", "extra_rounds", "seq", "done", "gates", "log"}
+STATE_KEYS = {"version", "item", "level", "text_only", "rounds", "extra_rounds", "seq", "done", "gates", "log",
+              "sent_back", "alignment"}
 ENTRY_KEYS = {"done": ({"stage", "at"}, {"note"}), "gates": ({"after", "by", "at"}, {"passed_by"}),
               "log": ({"at", "what"}, set())}
 NOTE_MAX = 300
@@ -695,7 +750,22 @@ def state_problems(state, item: str) -> list[str]:
     errors += [f"gates holds a gate after {after}, which is not done" for after, _ in passed if after not in stages]
     if "review" in stages and "build" not in stages:
         errors.append("done holds review without build")
-    return errors
+    return errors + sent_back_problems(state["sent_back"]) + alignment_problems(state["alignment"])
+
+
+def sent_back_problems(value) -> list[str]:
+    if not isinstance(value, dict):
+        return ["sent_back is not an object of stage names to counts"]
+    return [f"sent_back.{shown(stage)}: {shown(count)} is not an integer of 1 or more" for stage, count in value.items()
+            if not is_text(stage) or not (is_int(count) and count >= 1)]
+
+
+def alignment_problems(value) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, dict) or set(value) != {"at", "covers"} or not is_text(value["at"]):
+        return ["alignment is neither null nor an object with at and covers"]
+    return [f"alignment.{problem}" for problem in covers_problems(value["covers"])]
 
 
 def read_state(folder: Path, item: str) -> dict | None:
@@ -754,12 +824,17 @@ def next_step(data: dict, base: Path, state: dict, folder: Path) -> dict:
             "file": str(folder / STATE_FILE)}
     waiting = [gate for name in names for gate in entry["gates"]
                if gate["after"] == name and (gate["after"], gate["who"]) not in passed]
+    aligning = alignment_gate(entry)
+
+    def gate(found: dict) -> dict:
+        return {"action": "gate", **head, "after": found["after"], "who": found["who"],
+                "alignment": (found["after"], found["who"]) == aligning, **tail}
     for index, stage in enumerate(stages):
         if stage["stage"] in done:
             continue
         before = [gate for gate in waiting if names.index(gate["after"]) < index]
         if before:
-            return {"action": "gate", **head, "after": before[0]["after"], "who": before[0]["who"], **tail}
+            return gate(before[0])
         if state["rounds"] > entry["review_rounds"] + state["extra_rounds"] and "review" not in done:
             return {"action": "rounds-exhausted", **head, "rounds": state["rounds"], **rounds,
                     "after_last_round": entry["after_last_round"], **tail}
@@ -770,11 +845,14 @@ def next_step(data: dict, base: Path, state: dict, folder: Path) -> dict:
             values, source = pick(data["roles"][rid], dispatch, class_of(data, level))
             rows.append({"role": rid, "display": data["roles"][rid]["display"], **values, "source": source,
                          "vars": needs_from_var(data, base, rid)})
+        reviewed = reviewed_stage(stage["stage"])
+        extra = {"sent_back": state["sent_back"].get(reviewed, 0)} if reviewed is not None else {}
         return {"action": "run", **head, "text_only": state["text_only"], "stage": stage["stage"], "roles": rows,
                 "panel": stage.get("panel", False), "n": state["seq"] + 1,
-                "round": state["rounds"] + 1 if stage["stage"] in ("build", "review") else 1, **rounds, **tail}
+                "round": state["rounds"] + 1 if stage["stage"] in ("build", "review") else 1, **rounds, **extra,
+                **tail}
     if waiting:
-        return {"action": "gate", **head, "after": waiting[0]["after"], "who": waiting[0]["who"], **tail}
+        return gate(waiting[0])
     return {"action": "finished", **head, **tail}
 
 
@@ -811,6 +889,14 @@ def changing(args):
         yield data, path.parent, folder, state
 
 
+def drop_stale_alignment(entry: dict, state: dict) -> None:
+    """Forget the page once its gate is no longer passed: a yes given later was not given to that page."""
+    gate = alignment_gate(entry)
+    passed = {(item["after"], item["by"]) for item in state["gates"]}
+    if state["alignment"] is not None and (gate is None or gate not in passed):
+        state["alignment"] = None
+
+
 def reopen_from(state: dict, names: list[str], stage: str) -> None:
     """Take out of done the stage and every stage after it in the level's order, and the gates passed after them."""
     dropped = set(names[names.index(stage):])
@@ -831,7 +917,7 @@ def command_start(args) -> dict:
             raise Refused(f"roles: {args.item} already has a pipeline in {folder / STATE_FILE}; use next, or "
                           f"relevel to change its level")
         state = {"version": 1, "item": args.item, "level": args.level, "text_only": args.text_only, "rounds": 0,
-                 "extra_rounds": 0, "seq": 0, "done": [], "gates": [], "log": []}
+                 "extra_rounds": 0, "seq": 0, "done": [], "gates": [], "log": [], "sent_back": {}, "alignment": None}
         log(state, f"started at level {args.level}" + (", text-only" if args.text_only else ""))
         write_state(folder, state)
     return next_step(data, path.parent, state, folder)
@@ -871,10 +957,18 @@ def command_done(args) -> dict:
         step = next_step(data, base, state, folder)
         if step["action"] != "run" or step["stage"] != args.stage:
             raise Refused(f"roles: {expected(step)}, not done {args.stage}")
-        if args.fail and args.stage != "review":
-            raise Refused(f"roles: --fail is only for the stage named review, not {args.stage}")
+        reviewed = reviewed_stage(args.stage)
+        if args.fail and args.stage != "review" and reviewed is None:
+            raise Refused(f"roles: --fail is only for the stage named review or a stage named <stage>-review, not "
+                          f"{args.stage}")
         state["seq"] += 1
-        if args.fail:
+        if args.fail and reviewed is not None:
+            names = [stage["stage"] for stage in data["levels"][str(state["level"])]["stages"]]
+            reopen_from(state, names, reviewed)
+            drop_stale_alignment(data["levels"][str(state["level"])], state)
+            state["sent_back"][reviewed] = state["sent_back"].get(reviewed, 0) + 1
+            log(state, f"{args.stage} failed", note)
+        elif args.fail:
             state["rounds"] += 1
             names = [stage["stage"] for stage in data["levels"][str(state["level"])]["stages"]]
             reopen_from(state, names, "build")
@@ -910,6 +1004,7 @@ def command_reopen(args) -> dict:
             raise Refused(f"roles: {args.stage} is not a done stage of level {state['level']}; done there: "
                           f"{', '.join(name for name in names if name in done) or 'none'}")
         reopen_from(state, names, args.stage)
+        drop_stale_alignment(data["levels"][str(state["level"])], state)
         log(state, f"reopened {args.stage}", note)
         write_state(folder, state)
     return next_step(data, base, state, folder)
@@ -944,8 +1039,236 @@ def command_relevel(args) -> dict:
     return next_step(data, base, state, folder)
 
 
+# The alignment page: what the user reads before saying yes, written beside the item's pipeline.json.
+
+TEMPLATE = MOD_DIR / "templates" / "alignment.html"
+STDIN_MAX = 1 << 20  # bytes
+ENTRY_MAX = 400
+NAME_MAX = 200
+REVIEWERS_MAX = 10
+LINE_BREAKS = set("\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")  # every break str.splitlines() knows, as threads.py
+ALIGN_LISTS = {"summary": (1, 5), "decisions": (0, 30), "risks": (0, 30), "out": (0, 30), "validation": (0, 30)}
+COVERS = {"push": ("branch", "remote"), "pr": ("base",), "review": ("reviewers",)}  # in the order they happen
+SECTIONS = (("decisions", "Decisions"), ("risks", "Risks"), ("out", "What stays out"),
+            ("validation", "How it will be validated"), ("covers", "What your yes covers"))
+NO_COVER = "A yes covers nothing beyond going on."
+SLOT = re.compile(r"\{\{([a-z_]+)\}\}")
+
+
+def read_alignment(raw: bytes) -> dict:
+    """The checked content of the page from the bytes on stdin; anything off is refused, never trimmed."""
+    if len(raw) > STDIN_MAX:
+        raise Refused(f"roles: stdin holds more than {STDIN_MAX} bytes")
+    if not raw.strip():
+        raise Refused("roles: align reads one JSON object on stdin, and stdin is empty")
+    try:
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=no_duplicates)
+    except RecursionError:
+        raise Refused("roles: stdin is nested too deep")
+    except UnicodeDecodeError as error:
+        raise Refused(f"roles: stdin is not UTF-8 ({error.reason})")
+    except ValueError as error:
+        raise Refused(f"roles: stdin is not JSON ({error})")
+    if not isinstance(data, dict):
+        raise Refused("roles: stdin must be one JSON object")
+    errors = [f"unknown key {key}" for key in sorted(set(data) - set(ALIGN_LISTS) - {"covers"})]
+    errors += [f"{key} is missing" for key in ALIGN_LISTS if key not in data]
+    for key, (fewest, most) in ALIGN_LISTS.items():
+        value = data.get(key, [])
+        if not isinstance(value, list):
+            errors.append(f"{key} must be a list")
+        elif not fewest <= len(value) <= most:
+            errors.append(f"{key} holds {len(value)} entries; it takes {fewest} to {most}")
+        else:
+            errors += [f"{key}.{index}: {problem}" for index, entry in enumerate(value)
+                       for problem in [text_problem(entry, ENTRY_MAX)] if problem]
+    covers = data.get("covers", {})
+    errors += covers_problems(covers)
+    if errors:
+        raise Refused("\n".join(f"roles: stdin: {error}; nothing was written" for error in errors))
+    return {**{key: data[key] for key in ALIGN_LISTS}, "covers": covers}
+
+
+def text_problem(entry, most: int) -> str | None:
+    """Why a text is not one non-blank line of at most `most` characters of valid Unicode, or None."""
+    if not isinstance(entry, str):
+        return f"must be a string, not {shown(entry)}"
+    try:
+        entry.encode("utf-8")
+    except UnicodeEncodeError:
+        return "holds a lone surrogate, which is not valid Unicode"
+    if not entry.strip():
+        return "is blank"
+    if LINE_BREAKS.intersection(entry):
+        return "must be one line, with no line break"
+    if len(entry) > most:
+        return f"has {len(entry)} characters; at most {most}"
+    return None
+
+
+def covers_problems(covers) -> list[str]:
+    """What is wrong with a covers object: {"push": {branch, remote}, "pr": {base}, "review": {reviewers}}."""
+    if not isinstance(covers, dict):
+        return ["covers must be an object with push, pr, and review, each optional"]
+    errors = [f"covers: unknown key {key}" for key in sorted(set(covers) - set(COVERS))]
+    if "pr" in covers and "push" not in covers:
+        errors.append("covers: pr needs push: a pull request is opened from the pushed branch")
+    if "review" in covers and "pr" not in covers:
+        errors.append("covers: review needs pr: review is requested on the pull request")
+    for key, names in COVERS.items():
+        if key not in covers:
+            continue
+        value = covers[key]
+        if not isinstance(value, dict):
+            errors.append(f"covers.{key} must be an object with {', '.join(names)}")
+            continue
+        errors += [f"covers.{key}: unknown key {name}" for name in sorted(set(value) - set(names))]
+        errors += [f"covers.{key}.{name} is missing" for name in names if name not in value]
+        for name in (name for name in names if name in value):
+            if name != "reviewers":
+                problem = text_problem(value[name], NAME_MAX)
+                errors += [f"covers.{key}.{name}: {problem}"] if problem else []
+            elif not isinstance(value[name], list) or not 1 <= len(value[name]) <= REVIEWERS_MAX:
+                errors.append(f"covers.review.reviewers must name 1 to {REVIEWERS_MAX} reviewers")
+            else:
+                errors += [f"covers.review.reviewers.{index}: {problem}" for index, entry in enumerate(value[name])
+                           for problem in [text_problem(entry, NAME_MAX)] if problem]
+    return errors
+
+
+def covers_lines(covers: dict) -> list[str]:
+    """What the yes allows, one line per key given, in the order the steps happen; the one line when none."""
+    lines = []
+    if "push" in covers:
+        lines.append(f"push the branch {covers['push']['branch']} to {covers['push']['remote']}, once the "
+                     f"repository's tests pass on it")
+    if "pr" in covers:
+        lines.append(f"open a pull request from it into {covers['pr']['base']}")
+    if "review" in covers:
+        lines.append(f"request review from {', '.join(covers['review']['reviewers'])}, once the checks on the "
+                     f"pull request are green")
+    return lines or [NO_COVER]
+
+
+def fill_template(template: str, values: dict[str, str]) -> str:
+    """Put each value in its {{slot}}. The template must hold every slot of values and no other: a slot missing
+    or one left unfilled is refused. One pass, so a value holding {{x}} stays as it is."""
+    found = set(SLOT.findall(template))
+    if found != set(values):
+        missing, unknown = sorted(set(values) - found), sorted(found - set(values))
+        raise Refused(f"roles: {TEMPLATE.name}: " + "; ".join(
+            part for part in (f"no slot for {', '.join(missing)}" if missing else "",
+                              f"no value for {', '.join(unknown)}" if unknown else "") if part))
+    return SLOT.sub(lambda match: values[match.group(1)], template)
+
+
+def page_html(template: str, item: str, level: int, page: dict) -> str:
+    def items(entries: list[str]) -> str:
+        if not entries:
+            return '<p class="none">none</p>'
+        return "<ul>\n" + "\n".join(f"<li>{html.escape(entry)}</li>" for entry in entries) + "\n</ul>"
+    values = {key: items(page[key]) for key, _ in SECTIONS if key != "covers"}
+    lines = covers_lines(page["covers"])
+    values["covers"] = f"<p>{html.escape(NO_COVER)}</p>" if lines == [NO_COVER] else items(lines)
+    values.update(item=html.escape(item), level=str(level),
+                  summary="\n".join(f"<p>{html.escape(line)}</p>" for line in page["summary"]))
+    return fill_template(template, values)
+
+
+def page_markdown(item: str, level: int, page: dict) -> str:
+    lines = [f"{item} · level {level}", "", "# Alignment", ""]
+    lines += [part for line in page["summary"] for part in (f"> {line}", ">")][:-1]
+    for key, title in SECTIONS:
+        lines += ["", f"## {title}", ""]
+        if key == "covers":
+            built = covers_lines(page["covers"])
+            lines += built if built == [NO_COVER] else [f"- {line}" for line in built]
+        else:
+            lines += [f"- {entry}" for entry in page[key]] or ["none"]
+    return "\n".join(lines) + "\n"
+
+
+def temp_file(folder: Path, name: str, text: str) -> str:
+    """A 0600 temp file beside folder/name holding text, written and synced; its path."""
+    handle, temp = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=folder)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temp, 0o600)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temp)
+        raise
+    return temp
+
+
+def write_pair(folder: Path, texts: dict[str, str]) -> None:
+    """Write both files or neither: both temp files first, then the renames. When the second rename fails, the
+    first file is put back as it was, or removed when there was none, and the error goes on."""
+    for name in texts:
+        if (folder / name).is_dir():
+            raise Refused(f"roles: {folder / name} is a folder; nothing was written")
+    temps = {}
+    try:
+        for name, text in texts.items():
+            temps[name] = temp_file(folder, name, text)
+        renamed = []
+        for name, temp in temps.items():
+            target = folder / name
+            old = target.read_bytes() if target.is_file() else None
+            try:
+                os.replace(temp, target)
+            except BaseException:
+                for done_name, done_old in renamed:
+                    if done_old is None:
+                        with contextlib.suppress(OSError):
+                            os.unlink(folder / done_name)
+                    else:
+                        os.replace(temp_bytes(folder, done_name, done_old), folder / done_name)
+                raise
+            renamed.append((name, old))
+    finally:
+        for temp in temps.values():
+            with contextlib.suppress(OSError):
+                os.unlink(temp)
+
+
+def temp_bytes(folder: Path, name: str, data: bytes) -> str:
+    handle, temp = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=folder)
+    with os.fdopen(handle, "wb") as stream:
+        stream.write(data)
+    return temp
+
+
+def command_align(args) -> dict:
+    page = read_alignment(sys.stdin.buffer.read(STDIN_MAX + 1))
+    try:
+        template = TEMPLATE.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise Refused(f"roles: {TEMPLATE} cannot be read ({error})")
+    with changing(args) as (data, base, folder, state):
+        step = next_step(data, base, state, folder)
+        if step["action"] != "gate" or not step["alignment"]:
+            raise Refused(f"roles: align writes the page only while the alignment gate waits; {expected(step)}; "
+                          f"nothing was written")
+        if page["covers"] and not options_of(data)["alignment_covers_pr"]:
+            raise Refused("roles: stdin: covers must be empty: the map's alignment_covers_pr is off, so the yes "
+                          "covers nothing; nothing was written")
+        texts = {"alignment.md": page_markdown(args.item, state["level"], page),
+                 "alignment.html": page_html(template, args.item, state["level"], page)}
+        write_pair(folder, texts)
+        state["alignment"] = {"at": now(), "covers": page["covers"]}
+        log(state, "alignment page written")
+        write_state(folder, state)
+    return {"md": str(folder / "alignment.md"), "html": str(folder / "alignment.html"),
+            "covers": covers_lines(page["covers"])}
+
+
 STATE_COMMANDS = {"start": command_start, "next": command_next, "done": command_done, "gate": command_gate,
-                  "reopen": command_reopen, "relevel": command_relevel, "status": command_status}
+                  "reopen": command_reopen, "relevel": command_relevel, "status": command_status,
+                  "align": command_align}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -994,6 +1317,7 @@ def main(argv: list[str] | None = None) -> int:
     kind.add_argument("--code", dest="kind", action="store_const", const="code")
     relevel.add_argument("--more-rounds", type=int, metavar="N", help="give N more review rounds (1 to 5)")
     commands.add_parser("status", parents=[item], help="print the item's state and what it does now")
+    commands.add_parser("align", parents=[item], help="write the item's alignment page from JSON on stdin")
     args = parser.parse_args(argv)
     try:
         if args.command == "check":

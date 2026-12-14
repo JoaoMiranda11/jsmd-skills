@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alignment: {{item}}</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #fbfaf7;
+    --text: #1f1e1b;
+    --quiet: #5f5c55;
+    --panel: #efece4;
+    --edge: #d6d1c4;
+    --mark: #8a5a00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #171614;
+      --text: #ebe8e1;
+      --quiet: #a9a59b;
+      --panel: #24221e;
+      --edge: #3b3832;
+      --mark: #e0b25c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text);
+    font: 1.0625rem/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 68ch; margin: 0 auto; padding: 2.5rem 1rem 4rem; }
+  .item { margin: 0; color: var(--quiet); font-size: 0.9rem; letter-spacing: 0.02em; }
+  h1 { margin: 0.25rem 0 1.25rem; font-size: 1.6rem; line-height: 1.25; }
+  .summary {
+    margin: 0 0 2rem;
+    padding: 1rem 1.25rem;
+    background: var(--panel);
+    border-left: 4px solid var(--mark);
+    border-radius: 6px;
+  }
+  .summary p { margin: 0.25rem 0; overflow-wrap: anywhere; }
+  h2 {
+    margin: 2rem 0 0.5rem;
+    padding-bottom: 0.25rem;
+    font-size: 1.15rem;
+    border-bottom: 1px solid var(--edge);
+  }
+  ul { margin: 0; padding-left: 1.25rem; }
+  li { margin: 0.35rem 0; overflow-wrap: anywhere; }
+  .none { margin: 0; color: var(--quiet); font-style: italic; }
+</style>
+</head>
+<body>
+<main>
+<p class="item">{{item}} · level {{level}}</p>
+<h1>Alignment</h1>
+<section class="summary" aria-label="Summary">
+{{summary}}
+</section>
+<h2>Decisions</h2>
+{{decisions}}
+<h2>Risks</h2>
+{{risks}}
+<h2>What stays out</h2>
+{{out}}
+<h2>How it will be validated</h2>
+{{validation}}
+<h2>What your yes covers</h2>
+{{covers}}
+</main>
+</body>
+</html>

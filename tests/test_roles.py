@@ -1,4 +1,6 @@
+import html
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -79,7 +81,7 @@ def refused(result, text):
 def test_check_passes_on_the_shipped_map(roles):
     result = roles("check")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == f"ok: 9 roles, levels 1-5, map {MOD / 'roles.json'}"
+    assert result.stdout.strip() == f"ok: 10 roles, levels 1-5, map {MOD / 'roles.json'}"
 
 
 def test_check_fails_on_a_role_with_no_prompt_file(roles, copy):
@@ -149,11 +151,11 @@ BROKEN = {
                             "levels.1.stages.build.roles: the stage names no role"),
     "stage_unknown_role": (set_in("levels", "1", "stages", 0, "roles", value=["builder"]),
                            "levels.1.stages.build.roles: no role builder"),
-    "text_only_unknown_role": (set_in("levels", "3", "stages", 3, "text_only", value=["auditor"]),
+    "text_only_unknown_role": (set_in("levels", "3", "stages", 4, "text_only", value=["auditor"]),
                                "levels.3.stages.review.text_only: no role auditor"),
-    "text_only_not_subset": (set_in("levels", "3", "stages", 3, "text_only", value=["dev"]),
+    "text_only_not_subset": (set_in("levels", "3", "stages", 4, "text_only", value=["dev"]),
                              "levels.3.stages.review.text_only: dev is not in the stage's roles"),
-    "panel_not_boolean": (set_in("levels", "5", "stages", 4, "panel", value="yes"),
+    "panel_not_boolean": (set_in("levels", "5", "stages", 5, "panel", value="yes"),
                           "levels.5.stages.review.panel: must be true or false"),
     "gate_unknown_who": (set_in("levels", "3", "gates", 0, "who", value="boss"),
                          "levels.3.gates.0.who: must be user or a role id, not boss"),
@@ -244,10 +246,11 @@ def test_check_lists_every_error_not_only_the_first(roles, copy):
 def test_list_level_1_and_level_4_follow_the_map(roles):
     one, four = out(roles("list", "--level", 1)), out(roles("list", "--level", 4))
     assert [s["stage"] for s in one["stages"]] == ["build", "review"]
-    assert [s["stage"] for s in four["stages"]] == ["situate", "scope", "plan", "build", "review", "ship", "watch",
-                                                    "close"]
+    assert [s["stage"] for s in four["stages"]] == ["situate", "scope", "plan", "plan-review", "build", "review",
+                                                    "ship", "watch", "close"]
     assert (one["review_rounds"], four["review_rounds"]) == (1, 3)
-    assert one["gates"] == [] and four["gates"] == [{"after": "plan", "who": "user"}, {"after": "ship", "who": "user"}]
+    assert one["gates"] == [] and four["gates"] == [{"after": "plan-review", "who": "user"},
+                                                   {"after": "ship", "who": "user"}]
 
 
 def test_list_class_picks_the_level_the_class_starts_at(roles):
@@ -265,18 +268,18 @@ def test_list_without_level_prints_every_level(roles):
 
 
 def test_list_text_only_keeps_only_the_text_only_roles(roles):
-    review = out(roles("list", "--level", 3, "--text-only"))["stages"][3]
+    review = out(roles("list", "--level", 3, "--text-only"))["stages"][4]
     assert [r["role"] for r in review["roles"]] == ["reviewer"]
 
 
 def test_list_without_text_only_keeps_every_role_and_shows_text_only(roles):
-    review = out(roles("list", "--level", 3))["stages"][3]
+    review = out(roles("list", "--level", 3))["stages"][4]
     assert [r["role"] for r in review["roles"]] == ["reviewer", "qa"]
     assert review["text_only"] == ["reviewer"] and review["panel"] is False
 
 
 def test_list_a_stage_without_text_only_runs_every_role_for_text_only_items(roles):
-    review = out(roles("list", "--level", 5, "--text-only"))["stages"][4]
+    review = out(roles("list", "--level", 5, "--text-only"))["stages"][5]
     assert [r["role"] for r in review["roles"]] == ["reviewer", "qa"] and review["panel"] is True
 
 
@@ -568,9 +571,9 @@ NEW_RULES = {
                                     "levels.1.stages.review.roles: dev is the worker of the build stage"),
     "gate_who_a_role_outside_the_level": (set_in("levels", "1", "gates", value=[{"after": "build", "who": "watch"}]),
                                           "levels.1.gates.0.who: watch runs in no stage of level 1"),
-    "text_only_empty": (set_in("levels", "3", "stages", 3, "text_only", value=[]),
+    "text_only_empty": (set_in("levels", "3", "stages", 4, "text_only", value=[]),
                         "levels.3.stages.review.text_only: must be a non-empty list of role ids"),
-    "text_only_twice": (set_in("levels", "3", "stages", 3, "text_only", value=["reviewer", "reviewer"]),
+    "text_only_twice": (set_in("levels", "3", "stages", 4, "text_only", value=["reviewer", "reviewer"]),
                         "levels.3.stages.review.text_only: reviewer is listed twice"),
     "returns_not_a_field_name": (set_in("roles", "qa", "returns", value=["verdict", "Not Checked"]),
                                  "roles.qa.returns: entry 1 (Not Checked) is not a field name"),
@@ -590,7 +593,7 @@ NEW_RULES = {
     "prompt_blank": (set_in("roles", "dev", "prompt", value=" "), "roles.dev.prompt: missing"),
     "roles_entry_blank": (set_in("levels", "1", "stages", 1, "roles", value=["reviewer", " "]),
                           "levels.1.stages.review.roles: entry 1 (' ') must be a role id"),
-    "text_only_entry_blank": (set_in("levels", "3", "stages", 3, "text_only", value=[" "]),
+    "text_only_entry_blank": (set_in("levels", "3", "stages", 4, "text_only", value=[" "]),
                               "levels.3.stages.review.text_only: entry 0 (' ') must be a role id"),
     "returns_entry_blank": (set_in("roles", "qa", "returns", value=[" "]),
                             "roles.qa.returns: entry 0 (' ') is not a field name"),
@@ -600,7 +603,7 @@ NEW_RULES = {
                                "roles.dev.prompt: prompt path holds a NUL byte"),
     "stage_roles_nested_list": (set_in("levels", "1", "stages", 0, "roles", value=[["dev"]]),
                                 "levels.1.stages.build.roles: entry 0 (a list) must be a role id"),
-    "text_only_an_object": (set_in("levels", "3", "stages", 3, "text_only", value={"reviewer": True}),
+    "text_only_an_object": (set_in("levels", "3", "stages", 4, "text_only", value={"reviewer": True}),
                             "levels.3.stages.review.text_only: must be a non-empty list of role ids"),
     "gate_after_an_object": (set_in("levels", "3", "gates", 0, "after", value={"stage": "plan"}),
                              "levels.3.gates.0.after: the level has no stage an object"),
@@ -626,14 +629,14 @@ MISSING = {
     "effort_missing": (delete_in("roles", "dev", "effort"), "roles.dev.effort: missing"),
     "writes_missing": (delete_in("roles", "dev", "writes"), "roles.dev.writes: must be a list"),
     "gates_missing": (delete_in("levels", "1", "gates"), "levels.1.gates: must be a list"),
-    "role_twice_in_a_stage": (set_in("levels", "3", "stages", 3, "roles", value=["reviewer", "qa", "qa"]),
+    "role_twice_in_a_stage": (set_in("levels", "3", "stages", 4, "roles", value=["reviewer", "qa", "qa"]),
                               "levels.3.stages.review.roles: qa is listed twice"),
     "returns_entry_empty": (set_in("roles", "qa", "returns", value=["verdict", ""]),
                             "roles.qa.returns: entry 1 ('') is not a field name"),
     "writes_entry_empty": (set_in("roles", "dev", "writes", value=[""]), "roles.dev.writes: entry 0 ('')"),
     "roles_entry_empty": (set_in("levels", "1", "stages", 1, "roles", value=[""]),
                           "levels.1.stages.review.roles: entry 0 ('') must be a role id"),
-    "text_only_entry_empty": (set_in("levels", "3", "stages", 3, "text_only", value=[""]),
+    "text_only_entry_empty": (set_in("levels", "3", "stages", 4, "text_only", value=[""]),
                               "levels.3.stages.review.text_only: entry 0 ('') must be a role id"),
 }
 
@@ -716,7 +719,7 @@ def test_brief_peers_follows_the_text_only_set(roles):
 
 def test_brief_peers_names_a_shared_display_once(roles, copy):
     path = copy(both(add_role("qa_two", "QA"),
-                     set_in("levels", "3", "stages", 3, "roles", value=["reviewer", "qa", "qa_two"])))
+                     set_in("levels", "3", "stages", 4, "roles", value=["reviewer", "qa", "qa_two"])))
     assert "Other reviewers at this stage: QA." in review_brief(roles, 3, "--map", path)
 
 
@@ -792,17 +795,19 @@ def test_done_moves_to_the_next_stage_of_the_map(team):
 
 def test_the_gate_after_plan_waits_for_the_user_before_build(team):
     out(team("start", "ABC-12", "--level", 3))
-    found = walk(team, "ABC-12", ("done", "scope"), ("done", "plan"))
-    assert {k: found[k] for k in ("action", "after", "who")} == {"action": "gate", "after": "plan", "who": "user"}
-    refused(team("done", "ABC-12", "build"), "next for ABC-12 is the gate after plan, passed by user, not done build")
-    found = out(team("gate", "ABC-12", "plan", "--by", "user"))
+    found = walk(team, "ABC-12", ("done", "scope"), ("done", "plan"), ("done", "plan-review"))
+    assert {k: found[k] for k in ("action", "after", "who")} == {"action": "gate", "after": "plan-review",
+                                                                 "who": "user"}
+    refused(team("done", "ABC-12", "build"),
+            "next for ABC-12 is the gate after plan-review, passed by user, not done build")
+    found = out(team("gate", "ABC-12", "plan-review", "--by", "user"))
     assert (found["action"], found["stage"], found["round"]) == ("run", "build", 1)
 
 
 def test_gate_refuses_a_wrong_who(team):
-    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"))
-    refused(team("gate", "ABC-12", "plan", "--by", "qa"),
-            "the gate after plan, passed by user, not the gate after plan by qa")
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("done", "plan-review"))
+    refused(team("gate", "ABC-12", "plan-review", "--by", "qa"),
+            "the gate after plan-review, passed by user, not the gate after plan-review by qa")
 
 
 def test_gate_refuses_a_gate_that_is_not_waiting(team):
@@ -823,8 +828,8 @@ def test_a_refused_done_leaves_the_state_file_as_it_was(team):
 
 
 def test_the_walk_of_level_3_ends_finished(team):
-    found = walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("gate", "plan",
-                 "--by", "user"), ("done", "build"), ("done", "review"), ("done", "ship"),
+    found = walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("done", "plan-review"),
+                 ("gate", "plan-review", "--by", "user"), ("done", "build"), ("done", "review"), ("done", "ship"),
                  ("gate", "ship", "--by", "user"))
     assert (found["action"], found["item"], found["level"]) == ("finished", "ABC-12", 3)
 
@@ -875,7 +880,8 @@ def test_more_rounds_never_takes_rounds_below_0(team):
 
 def test_more_rounds_count_from_where_the_item_stands_after_a_level_was_lowered(team):
     walk(team, "ABC-12", ("start", "--level", 5), ("done", "situate"), ("done", "scope"),
-         ("gate", "scope", "--by", "user"), ("done", "plan"), ("gate", "plan", "--by", "user"))
+         ("gate", "scope", "--by", "user"), ("done", "plan"), ("done", "plan-review"),
+         ("gate", "plan-review", "--by", "user"))
     for _ in range(3):
         walk(team, "ABC-12", ("done", "build"), ("done", "review", "--fail"))
     assert out(team("relevel", "ABC-12", "--level", 1))["action"] == "rounds-exhausted"
@@ -886,28 +892,30 @@ def test_more_rounds_count_from_where_the_item_stands_after_a_level_was_lowered(
 
 
 def test_a_passed_gate_stays_in_the_log_when_its_stage_is_reopened(team):
-    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("gate", "plan", "--by", "user"),
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("done", "plan-review"),
+         ("gate", "plan-review", "--by", "user"),
          ("reopen", "plan", "--note", "a smaller plan"))
     assert state_of(team)["gates"] == []
     lines = [entry["what"] for entry in state_of(team)["log"]]
-    assert "gate after plan passed by user" in lines and lines[-1] == "reopened plan: a smaller plan"
+    assert "gate after plan-review passed by user" in lines and lines[-1] == "reopened plan: a smaller plan"
 
 
 def test_fail_on_a_stage_other_than_review_is_refused(team):
     out(team("start", "ABC-12", "--level", 1))
-    refused(team("done", "ABC-12", "build", "--fail"), "--fail is only for the stage named review, not build")
+    refused(team("done", "ABC-12", "build", "--fail"),
+            "--fail is only for the stage named review or a stage named <stage>-review, not build")
 
 
 def test_a_text_only_item_is_reviewed_by_the_text_only_roles(team):
     found = walk(team, "ABC-12", ("start", "--level", 3, "--text-only"), ("done", "scope"), ("done", "plan"),
-                 ("gate", "plan", "--by", "user"), ("done", "build"))
+                 ("done", "plan-review"), ("gate", "plan-review", "--by", "user"), ("done", "build"))
     assert found["stage"] == "review" and found["text_only"] is True
     assert [r["role"] for r in found["roles"]] == ["reviewer"]
 
 
 def test_relevel_code_brings_the_other_reviewers_back(team):
     walk(team, "ABC-12", ("start", "--level", 3, "--text-only"), ("done", "scope"), ("done", "plan"),
-         ("gate", "plan", "--by", "user"), ("done", "build"))
+         ("done", "plan-review"), ("gate", "plan-review", "--by", "user"), ("done", "build"))
     found = out(team("relevel", "ABC-12", "--code"))
     assert [r["role"] for r in found["roles"]] == ["reviewer", "qa"] and found["text_only"] is False
     assert state_of(team)["log"][-1]["what"] == "now changes code"
@@ -947,7 +955,8 @@ def test_next_prints_a_model_changed_in_the_map_between_calls(team, copy):
 
 
 def test_relevel_from_3_to_4_keeps_what_is_done_and_runs_the_new_first_stage(team):
-    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("gate", "plan", "--by", "user"))
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("done", "plan-review"),
+         ("gate", "plan-review", "--by", "user"))
     found = out(team("relevel", "ABC-12", "--level", 4))
     assert (found["level"], found["stage"]) == (4, "situate")
     found = out(team("done", "ABC-12", "situate"))
@@ -1033,6 +1042,7 @@ BAD_STATES = {
     "nested_too_deep": ("[" * 100000 + "]" * 100000, "nested too deep"),
 }
 VALID = {"version": 1, "item": "ABC-12", "level": 3, "text_only": False, "rounds": 0, "extra_rounds": 0, "seq": 2,
+         "sent_back": {}, "alignment": None,
          "done": [{"stage": "scope", "at": "2026-01-02T03:04:05Z"}, {"stage": "plan", "at": "2026-01-02T03:04:05Z"}],
          "gates": [{"after": "plan", "by": "user", "at": "2026-01-02T03:04:05Z"}], "log": []}
 CHANGES = {"wrong_version": {"version": 2}, "another_item": {"item": "ABC-13"}, "level_9": {"level": 9},
@@ -1139,8 +1149,8 @@ def test_next_at_build_asks_for_workdir(team):
 
 def test_next_at_watch_asks_for_signals(team):
     found = walk(team, "ABC-12", ("start", "--level", 4), ("done", "situate"), ("done", "scope"), ("done", "plan"),
-                 ("gate", "plan", "--by", "user"), ("done", "build"), ("done", "review"), ("done", "ship"),
-                 ("gate", "ship", "--by", "user"))
+                 ("done", "plan-review"), ("gate", "plan-review", "--by", "user"), ("done", "build"),
+                 ("done", "review"), ("done", "ship"), ("gate", "ship", "--by", "user"))
     assert found["stage"] == "watch" and "signals" in found["roles"][0]["vars"]
 
 
@@ -1181,7 +1191,8 @@ def test_every_done_is_logged_with_its_note(team):
 
 
 def test_reopen_takes_the_stage_and_every_later_one_out_with_their_gates(team):
-    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("gate", "plan", "--by", "user"),
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("done", "plan-review"),
+         ("gate", "plan-review", "--by", "user"),
          ("done", "build"))
     found = out(team("reopen", "ABC-12", "plan", "--note", "the plan missed the export"))
     assert (found["action"], found["stage"]) == ("run", "plan")
@@ -1227,7 +1238,8 @@ def test_a_role_gate_passed_by_its_role_has_no_passed_by(team, copy):
 
 
 def test_relevel_text_only_on_a_code_item_keeps_only_the_text_only_reviewers(team):
-    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("gate", "plan", "--by", "user"),
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("done", "plan-review"),
+         ("gate", "plan-review", "--by", "user"),
          ("done", "build"))
     found = out(team("relevel", "ABC-12", "--text-only"))
     assert found["text_only"] is True and [r["role"] for r in found["roles"]] == ["reviewer"]
@@ -1285,17 +1297,20 @@ def test_help_names_reopen_and_lists_workdir_with_the_prompt_variables():
 
 
 def test_team_md_walk_of_level_5_runs_every_stage_once_per_round_and_never_repeats_n(team):
-    """The calls modes/team.md makes, on level 5 of the shipped map: four failed reviews, one more round after
-    the rounds run out, and a no at the gate after review, up to finished."""
+    """The calls modes/team.md and orchestrate.md make, on level 5 of the shipped map: one failed plan review,
+    the page at the alignment gate, four failed reviews, one more round after the rounds run out, and a no at the
+    gate after review, up to finished."""
     assert out(team("status", "ABC-12"))["started"] is False
     step = out(team("start", "ABC-12", "--level", 5))
-    ran, fails, said_no = [], 4, False
-    while step["action"] != "finished":
+    ran, fails, said_no, gates, pages = [], 4, False, [], 0
+    for _ in range(80):  # the walk takes about 30 answers; a loop that never ends fails here instead
+        if step["action"] == "finished":
+            break
         assert out(team("next", "ABC-12")) == step
         if step["action"] == "run":
             ran.append((step["stage"], step["n"]))
-            fail = step["stage"] == "review" and fails > 0
-            fails -= fail
+            fail = (step["stage"] == "review" and fails > 0) or step.get("sent_back") == 0
+            fails -= step["stage"] == "review" and fail
             step = out(team("done", "ABC-12", step["stage"], "--n", step["n"], *(["--fail"] if fail else []),
                             "--note", f"{step['stage']} replied"))
         elif step["action"] == "rounds-exhausted":
@@ -1305,12 +1320,21 @@ def test_team_md_walk_of_level_5_runs_every_stage_once_per_round_and_never_repea
             said_no = True
             step = out(team("reopen", "ABC-12", "build", "--note", "the user wants the error message changed"))
         else:
+            gates.append((step["after"], step["alignment"]))
+            if step["alignment"]:
+                pages += 1
+                aligned(team, "ABC-12", PAGE)
             step = out(team("gate", "ABC-12", step["after"], "--by", "user"))
+    assert step["action"] == "finished", step
     stages = [stage for stage, _ in ran]
-    assert stages == ["situate", "scope", "plan"] + ["build", "review"] * 6 + ["ship", "watch", "close"]
-    assert [n for _, n in ran] == list(range(1, 19))
+    assert stages == (["situate", "scope", "plan", "plan-review", "plan", "plan-review"] + ["build", "review"] * 6
+                      + ["ship", "watch", "close"])
+    assert [n for _, n in ran] == list(range(1, 22))
+    assert gates == [("scope", False), ("plan-review", True), ("review", False), ("ship", False)] and pages == 1
+    state = state_of(team)
+    assert state["sent_back"] == {"plan": 1} and state["alignment"]["covers"] == {}
     assert said_no and "reopened build: the user wants the error message changed" in [
-        line["what"] for line in state_of(team)["log"]]
+        line["what"] for line in state["log"]]
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX modes")
@@ -1329,3 +1353,595 @@ def test_a_folder_another_start_made_meanwhile_is_used_and_its_mode_left_alone(t
     folder = module.item_folder("ABC-1", None, create=True)
     assert folder.is_dir() and folder.stat().st_mode & 0o777 == 0o700
     assert (state / "items").stat().st_mode & 0o777 == 0o751
+
+
+# the map's options, the plan-review stage, and the alignment page
+
+TEMPLATE = MOD / "templates" / "alignment.html"
+PAGE = {"summary": ["Add an export of the monthly report as CSV.", "Only the totals table; the charts stay out."],
+        "decisions": ["CSV, not a spreadsheet file: decided in the scope stage"],
+        "risks": ["Large months could time out: guarded by streaming the rows"],
+        "out": ["Charts", "Scheduled exports"],
+        "validation": ["A test exports a known month and compares it byte by byte"]}
+HEADINGS_MD = ["# Alignment", "## Decisions", "## Risks", "## What stays out", "## How it will be validated",
+               "## What your yes covers"]
+HEADINGS_HTML = ["<h1>Alignment</h1>", "<h2>Decisions</h2>", "<h2>Risks</h2>", "<h2>What stays out</h2>",
+                 "<h2>How it will be validated</h2>", "<h2>What your yes covers</h2>"]
+
+
+def align(team, item, payload, *args):
+    """roles.py align with payload on stdin: a dict is sent as JSON, str and bytes as they are."""
+    data = json.dumps(payload) if isinstance(payload, dict) else payload
+    data = data.encode("utf-8") if isinstance(data, str) else data
+    return subprocess.run([sys.executable, str(SCRIPT), "align", item, *map(str, args)], input=data,
+                          capture_output=True, env=team.env, timeout=20)
+
+
+def aligned(team, item, payload, *args):
+    result = align(team, item, payload, *args)
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    return json.loads(result.stdout)
+
+
+def in_order(text, parts):
+    places = [text.index(part) for part in parts]
+    return places == sorted(places)
+
+
+def at_alignment_gate(team, item="ABC-12", *args):
+    """Walk level 3 of the map to its alignment gate, the gate after plan-review, where align may write."""
+    step = walk(team, item, ("start", "--level", 3, *args), ("done", "scope", *args), ("done", "plan", *args),
+                ("done", "plan-review", *args))
+    assert (step["action"], step["after"], step["alignment"]) == ("gate", "plan-review", True)
+    return step
+
+
+def covering_map(copy):
+    return copy(set_in("options", value={"alignment_covers_pr": True}))
+
+
+@pytest.mark.parametrize("options, error", [
+    (["alignment_covers_pr"], "options: must be an object"),
+    ({"alignment_covers_pr": True, "colour": "red"}, "options.colour: unknown option"),
+    ({"alignment_covers_pr": "yes"}, "options.alignment_covers_pr: must be true or false"),
+    ({"alignment_covers_pr": 1}, "options.alignment_covers_pr: must be true or false"),
+])
+def test_check_refuses_a_bad_options_key(roles, copy, options, error):
+    refused(roles("check", "--map", copy(set_in("options", value=options))), f"roles: {error}")
+
+
+def test_list_prints_the_option_off_when_the_map_leaves_it_out(roles, copy):
+    path = copy(drop("options"))
+    assert out(roles("list", "--level", 3, "--map", path))["options"] == {"alignment_covers_pr": False}
+    assert out(roles("list", "--map", path))["options"] == {"alignment_covers_pr": False}
+
+
+def test_list_prints_the_option_on_when_the_map_sets_it(roles, copy):
+    path = covering_map(copy)
+    assert out(roles("list", "--level", 1, "--map", path))["options"] == {"alignment_covers_pr": True}
+    assert out(roles("list", "--map", path))["options"] == {"alignment_covers_pr": True}
+
+
+def test_next_runs_plan_review_after_plan_then_asks_the_gate(team):
+    found = walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"))
+    assert found["stage"] == "plan-review" and [r["role"] for r in found["roles"]] == ["plan_reviewer"]
+    assert found["roles"][0]["vars"] == ["plan", "request_source", "rules"]
+    found = out(team("done", "ABC-12", "plan-review"))
+    assert (found["action"], found["after"], found["who"]) == ("gate", "plan-review", "user")
+
+
+def test_brief_plan_reviewer_needs_the_plan(roles):
+    refused(roles("brief", "plan_reviewer", "--level", 3, "--item", "ABC-12", *VARS), "needs --var for: plan")
+    found = out(roles("brief", "plan_reviewer", "--level", 3, "--item", "ABC-12", *VARS, "--var", "plan=stages/3.json"))
+    assert "The plan: stages/3.json." in found["prompt"]
+
+
+def test_align_writes_both_files_with_every_section_in_order(team):
+    at_alignment_gate(team)
+    found = aligned(team, "ABC-12", PAGE)
+    md, page = Path(found["md"]).read_text(encoding="utf-8"), Path(found["html"]).read_text(encoding="utf-8")
+    assert Path(found["md"]).parent == Path(state_file(team)).parent
+    assert found["covers"] == ["A yes covers nothing beyond going on."]
+    assert md.startswith("ABC-12 · level 3\n\n# Alignment\n") and in_order(md, HEADINGS_MD)
+    assert in_order(md, [PAGE["summary"][0], *HEADINGS_MD[1:]])
+    assert in_order(page, ["ABC-12 · level 3", "<h1>Alignment</h1>", PAGE["summary"][0], *HEADINGS_HTML[1:]])
+    for entries in PAGE.values():
+        assert all(entry in md and html_escape(entry) in page for entry in entries)
+
+
+def state_file(team, item="ABC-12"):
+    return out(team("status", item))["file"]
+
+
+def html_escape(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace(
+        "'", "&#x27;")
+
+
+def test_align_writes_none_in_an_empty_section(team):
+    at_alignment_gate(team)
+    found = aligned(team, "ABC-12", {**PAGE, "risks": []})
+    md, page = Path(found["md"]).read_text(encoding="utf-8"), Path(found["html"]).read_text(encoding="utf-8")
+    assert "## Risks\n\nnone\n" in md
+    assert '<h2>Risks</h2>\n<p class="none">none</p>' in page
+
+
+def test_align_says_the_yes_covers_nothing_when_covers_is_empty(team):
+    at_alignment_gate(team)
+    found = aligned(team, "ABC-12", PAGE)
+    assert "## What your yes covers\n\nA yes covers nothing beyond going on.\n" in Path(found["md"]).read_text(
+        encoding="utf-8")
+    assert "<p>A yes covers nothing beyond going on.</p>" in Path(found["html"]).read_text(encoding="utf-8")
+
+
+def test_align_refuses_covers_while_the_option_is_off(team):
+    at_alignment_gate(team)
+    result = align(team, "ABC-12", {**PAGE, "covers": {"push": {"branch": "team/ABC-12", "remote": "origin"}}})
+    assert result.returncode == 1 and b"alignment_covers_pr is off" in result.stderr
+    assert not (Path(state_file(team)).parent / "alignment.html").exists()
+
+
+def test_align_lists_covers_when_the_option_is_on(team, copy):
+    path = covering_map(copy)
+    at_alignment_gate(team, "ABC-12", "--map", path)
+    given = {"push": {"branch": "team/ABC-12", "remote": "origin"}, "pr": {"base": "main"},
+             "review": {"reviewers": ["reviewer-a", "reviewer-b"]}}
+    covers = ["push the branch team/ABC-12 to origin, once the repository's tests pass on it",
+              "open a pull request from it into main",
+              "request review from reviewer-a, reviewer-b, once the checks on the pull request are green"]
+    found = aligned(team, "ABC-12", {**PAGE, "covers": given}, "--map", path)
+    assert found["covers"] == covers and state_of(team)["alignment"]["covers"] == given
+    md, page = Path(found["md"]).read_text(encoding="utf-8"), Path(found["html"]).read_text(encoding="utf-8")
+    assert all(f"- {line}" in md and f"<li>{html_escape(line)}</li>" in page for line in covers)
+    assert "nothing beyond going on" not in md
+
+
+BAD_PAGES = {
+    "six_summary_lines": ({**PAGE, "summary": ["a"] * 6}, "summary holds 6 entries; it takes 1 to 5"),
+    "thirty_one_validation_entries": ({**PAGE, "validation": ["v"] * 31},
+                                      "validation holds 31 entries; it takes 0 to 30"),
+    "a_401_character_line": ({**PAGE, "out": ["x" * 401]}, "out.0: has 401 characters; at most 400"),
+    "two_lines_in_one_entry": ({**PAGE, "decisions": ["one\ntwo"]},
+                               "decisions.0: must be one line, with no line break"),
+    "an_unknown_key": ({**PAGE, "notes": ["x"]}, "unknown key notes"),
+    "a_key_twice": ('{"summary": ["a"], "summary": ["b"], "decisions": [], "risks": [], "out": [], '
+                    '"validation": ["v"]}', "key used twice: summary"),
+    "not_json": ('{"summary": ["a"], "decisions": [', "stdin is not JSON"),
+    "empty_stdin": ("", "stdin is empty"),
+    "a_missing_key": ({key: value for key, value in PAGE.items() if key != "risks"}, "risks is missing"),
+    "an_entry_that_is_not_text": ({**PAGE, "risks": [{"risk": "x"}]}, "risks.0: must be a string, not an object"),
+    "a_list_that_is_not_a_list": ({**PAGE, "out": "charts"}, "out must be a list"),
+    "a_blank_entry": ({**PAGE, "summary": ["  "]}, "summary.0: is blank"),
+    "a_lone_surrogate": ('{"summary": ["\\ud800"], "decisions": [], "risks": [], "out": [], "validation": ["v"]}',
+                         "summary.0: holds a lone surrogate"),
+    "bytes_that_are_not_utf_8": (b'{"summary": ["\xff"], "validation": ["v"]}', "stdin is not UTF-8"),
+    "nested_too_deep": ("[" * 100000 + "]" * 100000, "stdin is nested too deep"),
+    "more_than_1_mib": ({**PAGE, "out": ["x" * 400] * 30, "risks": ["y" * (1 << 20)]}, "more than 1048576 bytes"),
+    "eleven_reviewers": ({**PAGE, "covers": {"push": {"branch": "b", "remote": "r"}, "pr": {"base": "main"},
+                                             "review": {"reviewers": ["r"] * 11}}},
+                         "covers.review.reviewers must name 1 to 10 reviewers"),
+    "not_an_object": ('[["a"]]', "stdin must be one JSON object"),
+}
+
+
+@pytest.mark.parametrize("name", BAD_PAGES)
+def test_align_refuses_a_bad_page_and_writes_nothing(team, name):
+    payload, error = BAD_PAGES[name]
+    at_alignment_gate(team)
+    result = align(team, "ABC-12", payload)
+    assert result.returncode == 1 and error in result.stderr.decode("utf-8"), result.stderr
+    assert result.stdout == b"" and b"Traceback" not in result.stderr
+    folder = Path(state_file(team)).parent
+    assert not (folder / "alignment.md").exists() and not (folder / "alignment.html").exists()
+
+
+@pytest.mark.parametrize("name", BAD_PAGES)
+def test_align_refused_leaves_an_earlier_page_as_it_was(team, name):
+    at_alignment_gate(team)
+    found = aligned(team, "ABC-12", PAGE)
+    before = {path: Path(found[path]).read_bytes() for path in ("md", "html")}
+    log = state_of(team)["log"]
+    assert align(team, "ABC-12", BAD_PAGES[name][0]).returncode == 1
+    assert {path: Path(found[path]).read_bytes() for path in ("md", "html")} == before
+    assert state_of(team)["log"] == log
+
+
+def test_align_escapes_every_text_from_stdin_and_the_item_id(team):
+    at_alignment_gate(team, "AB#12")
+    hostile = ["<script>alert(1)</script>", "Tom & Jerry", "say \"yes\" or 'no'"]
+    found = aligned(team, "AB#12", {**PAGE, "summary": hostile, "decisions": hostile, "out": hostile})
+    page = Path(found["html"]).read_text(encoding="utf-8")
+    assert "<script" not in page and "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+    assert "Tom &amp; Jerry" in page and "say &quot;yes&quot; or &#x27;no&#x27;" in page
+    assert "Tom & Jerry" not in page and "\"yes\"" not in page
+    assert "<title>Alignment: AB#12</title>" in page and "AB#12 · level 3" in page
+
+
+def test_align_escapes_a_value_shaped_like_a_template_slot(team):
+    at_alignment_gate(team)
+    found = aligned(team, "ABC-12", {**PAGE, "risks": ["{{summary}}"]})
+    assert "<li>{{summary}}</li>" in Path(found["html"]).read_text(encoding="utf-8")
+
+
+def test_align_without_a_pipeline_is_refused(team, tmp_path):
+    result = align(team, "ABC-12", PAGE)
+    assert result.returncode == 1 and b"ABC-12 has no pipeline; run start first" in result.stderr
+    assert not team.state.exists()
+
+
+def test_align_logs_the_page(team):
+    at_alignment_gate(team)
+    aligned(team, "ABC-12", PAGE)
+    assert state_of(team)["log"][-1]["what"] == "alignment page written"
+
+
+def test_align_again_replaces_both_files(team):
+    at_alignment_gate(team)
+    aligned(team, "ABC-12", PAGE)
+    found = aligned(team, "ABC-12", {**PAGE, "summary": ["A second, shorter summary."]})
+    for key in ("md", "html"):
+        text = Path(found[key]).read_text(encoding="utf-8")
+        assert "A second, shorter summary." in text and PAGE["summary"][0] not in text
+    assert sorted(p.name for p in Path(found["md"]).parent.iterdir() if p.name.startswith("alignment")) == [
+        "alignment.html", "alignment.md"]
+
+
+def test_align_writes_in_a_dir_folder(team, tmp_path):
+    folder = tmp_path / "item"
+    folder.mkdir()
+    at_alignment_gate(team, "ABC-12", "--dir", folder)
+    found = aligned(team, "ABC-12", PAGE, "--dir", folder)
+    assert (found["md"], found["html"]) == (str(folder / "alignment.md"), str(folder / "alignment.html"))
+
+
+def test_the_alignment_page_exists_in_the_items_folder_before_the_session_asks_for_the_yes(team):
+    step = walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("done", "plan-review"))
+    assert (step["action"], step["after"], step["who"]) == ("gate", "plan-review", "user")
+    found = aligned(team, "ABC-12", PAGE)
+    folder = Path(step["file"]).parent
+    assert Path(found["html"]) == folder / "alignment.html" and (folder / "alignment.html").is_file()
+    assert (folder / "alignment.md").is_file() and state_of(team)["gates"] == []
+    assert out(team("next", "ABC-12")) == step
+    assert out(team("gate", "ABC-12", "plan-review", "--by", "user"))["stage"] == "build"
+
+
+def test_the_template_is_self_contained_and_reads_in_both_schemes():
+    text = TEMPLATE.read_text(encoding="utf-8")
+    assert len(text.splitlines()) <= 120
+    assert "<script" not in text.lower() and "http://" not in text and "https://" not in text
+    assert '<meta charset="utf-8">' in text and "prefers-color-scheme" in text
+    assert "<link" not in text.lower() and "<img" not in text.lower() and "@import" not in text
+    assert "max-width" in text and "url(" not in text and "http" not in text
+    light = set(re.findall(r"(--[a-z]+):", text.split("@media (prefers-color-scheme: dark)")[0]))
+    dark = set(re.findall(r"(--[a-z]+):", text.split("@media (prefers-color-scheme: dark)")[1].split("}\n  }")[0]))
+    assert light and light == dark
+    assert re.search(r"\.summary p \{[^}]*overflow-wrap: anywhere", text)
+
+
+def load_roles_module():
+    spec = importlib.util.spec_from_file_location("roles_under_test", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+SLOT_VALUES = {"item": "ABC-12", "level": "3", "summary": "<p>s</p>", "decisions": "d", "risks": "r", "out": "o",
+               "validation": "v", "covers": "c"}
+
+
+@pytest.mark.parametrize("slot", sorted(SLOT_VALUES))
+def test_a_template_missing_a_slot_is_refused(slot):
+    module = load_roles_module()
+    broken = TEMPLATE.read_text(encoding="utf-8").replace("{{" + slot + "}}", "")
+    with pytest.raises(module.Refused, match=f"no slot for {slot}"):
+        module.fill_template(broken, SLOT_VALUES)
+
+
+def test_a_template_with_a_slot_nothing_fills_is_refused():
+    module = load_roles_module()
+    broken = TEMPLATE.read_text(encoding="utf-8").replace("</main>", "{{footer}}\n</main>")
+    with pytest.raises(module.Refused, match="no value for footer"):
+        module.fill_template(broken, SLOT_VALUES)
+
+
+def test_align_with_a_broken_template_is_refused_and_writes_nothing(team, tmp_path, monkeypatch, capsys):
+    module = load_roles_module()
+    broken = tmp_path / "alignment.html"
+    broken.write_text(TEMPLATE.read_text(encoding="utf-8").replace("{{risks}}", ""), encoding="utf-8")
+    folder = tmp_path / "item"
+    folder.mkdir()
+    for key in ("JSMD_CONFIG", "XDG_STATE_HOME", "HOME"):
+        monkeypatch.setenv(key, team.env[key])
+    for call in (["start", "ABC-12", "--level", "3"], ["done", "ABC-12", "scope"], ["done", "ABC-12", "plan"],
+                 ["done", "ABC-12", "plan-review"]):
+        assert module.main([*call, "--dir", str(folder)]) == 0
+    monkeypatch.setattr(module, "TEMPLATE", broken)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(PAGE).encode("utf-8"))))
+    assert module.main(["align", "ABC-12", "--dir", str(folder)]) == 1
+    assert "no slot for risks" in capsys.readouterr().err
+    assert not (folder / "alignment.html").exists() and not (folder / "alignment.md").exists()
+
+
+def test_help_names_align_and_options():
+    text = run("--help").stdout
+    assert "  align ITEM" in text and "  options " in text and "alignment_covers_pr" in text
+
+
+# after the second review: <x>-review stages, the alignment gate, the covers object, and paired writes
+
+HOSTILE = "</li><script>alert(1)</script> & \"q\" 'a'"
+FULL_COVERS = {"push": {"branch": "team/ABC-12", "remote": "origin"}, "pr": {"base": "main"},
+               "review": {"reviewers": ["reviewer-a"]}}
+
+
+def plan_review_of(team, item="ABC-12", level=3):
+    stages = [("done", "situate")] * (level >= 4) + [("done", "scope")]
+    stages += [("gate", "scope", "--by", "user")] * (level == 5) + [("done", "plan")]
+    return walk(team, item, ("start", "--level", level), *stages)
+
+
+def test_check_refuses_a_review_stage_whose_stage_is_not_before_it(roles, copy):
+    path = copy(lambda d: d["levels"]["2"]["stages"].insert(0, {"stage": "scope-review", "roles": ["plan_reviewer"]}))
+    refused(roles("check", "--map", path),
+            "roles: levels.2.stages.scope-review: reviews stage scope, which the level does not have before it")
+
+
+def test_check_refuses_a_review_stage_whose_stage_the_level_lacks(roles, copy):
+    path = copy(lambda d: d["levels"]["1"]["stages"].insert(0, {"stage": "scope-review", "roles": ["plan_reviewer"]}))
+    refused(roles("check", "--map", path), "roles: levels.1.stages.scope-review: reviews stage scope")
+
+
+def test_a_failed_plan_review_sends_the_plan_back_once_counted(team):
+    step = plan_review_of(team)
+    assert (step["stage"], step["sent_back"]) == ("plan-review", 0)
+    found = out(team("done", "ABC-12", "plan-review", "--fail", "--note", "step 2 has no check"))
+    assert (found["stage"], "sent_back" in found) == ("plan", False)
+    state = state_of(team)
+    assert [d["stage"] for d in state["done"]] == ["scope"] and state["sent_back"] == {"plan": 1}
+    assert state["rounds"] == 0 and state["seq"] == 3
+    assert state["log"][-1]["what"] == "plan-review failed: step 2 has no check"
+    assert out(team("done", "ABC-12", "plan"))["sent_back"] == 1
+
+
+def test_a_failed_plan_review_keeps_the_gates_before_the_plan(team):
+    plan_review_of(team, level=5)
+    out(team("done", "ABC-12", "plan-review", "--fail"))
+    assert [g["after"] for g in state_of(team)["gates"]] == ["scope"]
+
+
+def test_the_users_no_at_the_gate_does_not_count_as_a_plan_sent_back(team):
+    at_alignment_gate(team)
+    walk(team, "ABC-12", ("reopen", "plan", "--note", "the user wants a smaller plan"), ("done", "plan"))
+    assert out(team("next", "ABC-12"))["sent_back"] == 0 and state_of(team)["sent_back"] == {}
+
+
+def test_status_in_a_new_session_shows_how_often_a_stage_was_sent_back(team):
+    plan_review_of(team)
+    out(team("done", "ABC-12", "plan-review", "--fail"))
+    assert out(team("status", "ABC-12"))["sent_back"] == {"plan": 1}
+
+
+def test_a_run_of_the_review_stage_has_no_sent_back(team):
+    found = walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"))
+    assert found["stage"] == "review" and "sent_back" not in found
+
+
+def test_the_alignment_gate_of_each_level_of_the_shipped_map():
+    module = load_roles_module()
+    data = json.loads((MOD / "roles.json").read_text(encoding="utf-8"))
+    found = {name: module.alignment_gate(level) for name, level in data["levels"].items()}
+    assert found == {"1": None, "2": None, "3": ("plan-review", "user"), "4": ("plan-review", "user"),
+                     "5": ("plan-review", "user")}
+
+
+def test_only_the_alignment_gate_is_marked_alignment(team):
+    step = walk(team, "ABC-12", ("start", "--level", 5), ("done", "situate"), ("done", "scope"))
+    assert (step["after"], step["alignment"]) == ("scope", False)
+    step = walk(team, "ABC-12", ("gate", "scope", "--by", "user"), ("done", "plan"), ("done", "plan-review"))
+    assert (step["after"], step["alignment"]) == ("plan-review", True)
+
+
+@pytest.mark.parametrize("moment", ["before_any_gate", "at_the_gate_after_scope", "after_the_gate_passed",
+                                    "at_the_gate_after_ship"])
+def test_align_is_refused_unless_the_alignment_gate_waits(team, moment):
+    if moment == "before_any_gate":
+        out(team("start", "ABC-12", "--level", 3))
+    elif moment == "at_the_gate_after_scope":
+        walk(team, "ABC-12", ("start", "--level", 5), ("done", "situate"), ("done", "scope"))
+    else:
+        at_alignment_gate(team)
+        aligned(team, "ABC-12", PAGE)
+        out(team("gate", "ABC-12", "plan-review", "--by", "user"))
+        if moment == "at_the_gate_after_ship":
+            assert walk(team, "ABC-12", ("done", "build"), ("done", "review"), ("done", "ship"))["after"] == "ship"
+    folder = Path(state_file(team)).parent
+    before = {name: (folder / name).read_bytes() for name in ("alignment.md", "alignment.html")
+              if (folder / name).exists()}
+    result = align(team, "ABC-12", {**PAGE, "summary": ["A page written at the wrong moment."]})
+    assert result.returncode == 1 and b"only while the alignment gate waits" in result.stderr
+    assert {name: (folder / name).read_bytes() for name in ("alignment.md", "alignment.html")
+            if (folder / name).exists()} == before
+
+
+def test_align_is_allowed_again_when_a_reopen_brings_the_gate_back(team):
+    at_alignment_gate(team)
+    aligned(team, "ABC-12", PAGE)
+    out(team("gate", "ABC-12", "plan-review", "--by", "user"))
+    step = walk(team, "ABC-12", ("reopen", "plan"), ("done", "plan"), ("done", "plan-review"))
+    assert step["alignment"] is True
+    found = aligned(team, "ABC-12", {**PAGE, "summary": ["The plan, smaller."]})
+    assert "The plan, smaller." in Path(found["md"]).read_text(encoding="utf-8")
+
+
+def test_a_reopen_that_brings_the_alignment_gate_back_forgets_the_page_and_its_covers(team, copy):
+    path = covering_map(copy)
+    at_alignment_gate(team, "ABC-12", "--map", path)
+    covers = {"push": {"branch": "team/ABC-12", "remote": "origin"}}
+    aligned(team, "ABC-12", {**PAGE, "covers": covers}, "--map", path)
+    out(team("gate", "ABC-12", "plan-review", "--by", "user", "--map", path))
+    assert state_of(team)["alignment"]["covers"] == covers
+    out(team("done", "ABC-12", "build", "--map", path))
+    assert state_of(team)["alignment"]["covers"] == covers, "a later stage keeps the page the yes was given to"
+    out(team("reopen", "ABC-12", "plan", "--map", path))
+    assert state_of(team)["alignment"] is None, "the gate is back: a yes given now is not a yes to that page"
+
+
+def test_align_records_the_alignment_in_the_state(team, copy):
+    path = covering_map(copy)
+    assert out(team("start", "ABC-12", "--level", 3, "--map", path))["action"] == "run"
+    assert state_of(team)["alignment"] is None
+    walk(team, "ABC-12", ("done", "scope", "--map", path), ("done", "plan", "--map", path),
+         ("done", "plan-review", "--map", path))
+    aligned(team, "ABC-12", {**PAGE, "covers": {"push": {"branch": "b", "remote": "r"}}}, "--map", path)
+    found = out(team("status", "ABC-12", "--map", path))["alignment"]
+    assert set(found) == {"at", "covers"} and found["covers"] == {"push": {"branch": "b", "remote": "r"}}
+
+
+def test_align_takes_an_empty_covers_object_with_the_option_off(team):
+    at_alignment_gate(team)
+    assert aligned(team, "ABC-12", {**PAGE, "covers": {}})["covers"] == ["A yes covers nothing beyond going on."]
+
+
+def test_align_lists_only_the_covers_given(team, copy):
+    path = covering_map(copy)
+    at_alignment_gate(team, "ABC-12", "--map", path)
+    found = aligned(team, "ABC-12", {**PAGE, "covers": {"push": {"branch": "b", "remote": "r"}}}, "--map", path)
+    assert found["covers"] == ["push the branch b to r, once the repository's tests pass on it"]
+
+
+def test_align_takes_an_empty_validation(team):
+    at_alignment_gate(team)
+    found = aligned(team, "ABC-12", {**PAGE, "validation": []})
+    assert "## How it will be validated\n\nnone\n" in Path(found["md"]).read_text(encoding="utf-8")
+
+
+BAD_COVERS = {
+    "a_list": (["push"], "covers must be an object"),
+    "an_unknown_key": ({"merge": {}}, "covers: unknown key merge"),
+    "an_unknown_inner_key": ({"push": {"branch": "b", "remote": "r", "force": "yes"}},
+                             "covers.push: unknown key force"),
+    "pr_without_push": ({"pr": {"base": "main"}}, "covers: pr needs push"),
+    "review_without_pr": ({"push": {"branch": "b", "remote": "r"}, "review": {"reviewers": ["x"]}},
+                          "covers: review needs pr"),
+    "a_missing_name": ({"push": {"branch": "b"}}, "covers.push.remote is missing"),
+    "a_blank_name": ({"push": {"branch": " ", "remote": "r"}}, "covers.push.branch: is blank"),
+    "eleven_reviewers": (dict(FULL_COVERS, review={"reviewers": ["x"] * 11}), "must name 1 to 10 reviewers"),
+    "no_reviewers": (dict(FULL_COVERS, review={"reviewers": []}), "must name 1 to 10 reviewers"),
+    "a_201_character_name": ({"push": {"branch": "b" * 201, "remote": "r"}}, "has 201 characters; at most 200"),
+    "a_name_on_two_lines": ({"push": {"branch": "b\nc", "remote": "r"}}, "must be one line"),
+    "a_name_that_is_not_text": ({"pr": {"base": 3}, "push": {"branch": "b", "remote": "r"}},
+                                "covers.pr.base: must be a string, not 3"),
+    "a_reviewer_with_a_lone_surrogate": (dict(FULL_COVERS, review={"reviewers": ["\ud800"]}), "lone surrogate"),
+    "push_not_an_object": ({"push": "origin"}, "covers.push must be an object with branch, remote"),
+}
+
+
+@pytest.mark.parametrize("name", BAD_COVERS)
+def test_align_refuses_a_bad_covers_object_and_writes_nothing(team, copy, name):
+    path = covering_map(copy)
+    at_alignment_gate(team, "ABC-12", "--map", path)
+    covers, error = BAD_COVERS[name]
+    payload = json.dumps({**PAGE, "covers": covers}).encode("utf-8", "surrogatepass")
+    result = align(team, "ABC-12", payload, "--map", path)
+    assert result.returncode == 1 and error in result.stderr.decode("utf-8"), result.stderr
+    assert not (Path(state_file(team)).parent / "alignment.md").exists() and state_of(team)["alignment"] is None
+
+
+@pytest.mark.parametrize("entry", ["a\n", "a\r", "a\u2028b", "a\x0bb"])
+def test_align_refuses_an_entry_with_any_line_break(team, entry):
+    at_alignment_gate(team)
+    result = align(team, "ABC-12", {**PAGE, "risks": [entry]})
+    assert result.returncode == 1 and b"risks.0: must be one line, with no line break" in result.stderr
+
+
+def test_align_escapes_a_hostile_string_everywhere_it_goes(team, copy):
+    path = covering_map(copy)
+    at_alignment_gate(team, "ABC-12", "--map", path)
+    covers = {"push": {"branch": HOSTILE, "remote": HOSTILE}, "pr": {"base": HOSTILE},
+              "review": {"reviewers": [HOSTILE]}}
+    lists = {key: [HOSTILE] for key in ("summary", "decisions", "risks", "out", "validation")}
+    found = aligned(team, "ABC-12", {**lists, "covers": covers}, "--map", path)
+    page = Path(found["html"]).read_text(encoding="utf-8")
+    escaped = html.escape(HOSTILE)
+    assert HOSTILE not in page and "<script" not in page and "</li><script" not in page
+    assert page.count(escaped) == 9
+    sections = re.split(r"<h2>", page)
+    assert all(escaped in part for part in sections[1:]) and escaped in sections[0].split("<h1>")[1]
+
+
+def test_align_refuses_when_a_target_is_a_folder_and_writes_neither(team):
+    step = at_alignment_gate(team)
+    folder = Path(step["file"]).parent
+    (folder / "alignment.html").mkdir()
+    result = align(team, "ABC-12", PAGE)
+    assert result.returncode == 1 and b"is a folder; nothing was written" in result.stderr
+    assert not (folder / "alignment.md").exists() and state_of(team)["alignment"] is None
+
+
+@pytest.mark.parametrize("earlier", [True, False])
+def test_a_failed_second_rename_puts_the_first_file_back(team, tmp_path, monkeypatch, capsys, earlier):
+    module = load_roles_module()
+    folder = tmp_path / "item"
+    folder.mkdir()
+    for key in ("JSMD_CONFIG", "XDG_STATE_HOME", "HOME"):
+        monkeypatch.setenv(key, team.env[key])
+    for call in (["start", "ABC-12", "--level", "3"], ["done", "ABC-12", "scope"], ["done", "ABC-12", "plan"],
+                 ["done", "ABC-12", "plan-review"]):
+        assert module.main([*call, "--dir", str(folder)]) == 0
+
+    def page(summary):
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps({**PAGE, "summary": [summary]})
+                                                                          .encode("utf-8"))))
+    if earlier:
+        page("The first page.")
+        assert module.main(["align", "ABC-12", "--dir", str(folder)]) == 0
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    real_replace = os.replace
+
+    def failing(source, target):
+        if Path(target).name == "alignment.html":
+            raise OSError("disk full")
+        return real_replace(source, target)
+    monkeypatch.setattr(module.os, "replace", failing)
+    page("The second page.")
+    assert module.main(["align", "ABC-12", "--dir", str(folder)]) == 1
+    assert "disk full" in capsys.readouterr().err
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
+
+
+def test_the_plan_role_returns_signals_and_watch_still_asks_for_them():
+    data = json.loads((MOD / "roles.json").read_text(encoding="utf-8"))
+    assert "signals" in data["roles"]["plan"]["returns"]
+    assert "{signals}" in (MOD / "prompts" / "watch.md").read_text(encoding="utf-8")
+
+
+MORE_STATES = {
+    "sent_back_a_list": ({"sent_back": ["plan"]}, "sent_back is not an object of stage names to counts"),
+    "sent_back_zero": ({"sent_back": {"plan": 0}}, "sent_back.plan: 0 is not an integer of 1 or more"),
+    "sent_back_text": ({"sent_back": {"plan": "1"}}, "sent_back.plan: 1 is not an integer of 1 or more"),
+    "sent_back_missing": (None, "sent_back is missing"),
+    "alignment_a_list": ({"alignment": []}, "alignment is neither null nor an object with at and covers"),
+    "alignment_without_at": ({"alignment": {"covers": {}}}, "alignment is neither null nor an object"),
+    "alignment_bad_covers": ({"alignment": {"at": "t", "covers": {"pr": {"base": "main"}}}},
+                             "alignment.covers: pr needs push"),
+    "alignment_missing": (None, "alignment is missing"),
+}
+
+
+@pytest.mark.parametrize("name", MORE_STATES)
+def test_the_state_check_refuses_a_bad_sent_back_or_alignment(team, tmp_path, name):
+    change, error = MORE_STATES[name]
+    state = {**VALID, **(change or {})}
+    if change is None:
+        del state[name.removesuffix("_missing")]
+    path = tmp_path / "pipeline.json"
+    path.write_text(json.dumps(state), encoding="utf-8")
+    before = path.read_bytes()
+    refused(team("status", "ABC-12", "--dir", tmp_path), error)
+    assert path.read_bytes() == before
+
+
+def test_the_state_check_takes_a_recorded_alignment(team, tmp_path):
+    state = {**VALID, "sent_back": {"plan": 2}, "alignment": {"at": "t", "covers": FULL_COVERS}}
+    (tmp_path / "pipeline.json").write_text(json.dumps(state), encoding="utf-8")
+    assert out(team("status", "ABC-12", "--dir", tmp_path))["alignment"]["covers"] == FULL_COVERS
