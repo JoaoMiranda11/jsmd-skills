@@ -1,0 +1,263 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import pytest
+
+HEADER = "| Session | Dir | Model · effort | Kind | State | Blocker | Next | Last contact | Nudges | Links |\n"
+RULE = "|---|---|---|---|---|---|---|---|---|---|\n"
+EMPTY = f"# Lead 2026-12-14\n\n{HEADER}{RULE}\n## Asks for the user\n\n## Decisions today\n"
+NAME = "[Billing] ABC-12: retry the export"
+
+
+@pytest.fixture
+def lead(run_script, tmp_path):
+    """Run lead.py against a throwaway routine dir; returns (code, parsed stdout, stderr)."""
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"version": 1, "routine": {"dir": str(tmp_path / "routine"), "sources": []}}),
+                      encoding="utf-8")
+
+    def run(*args, at="2026-12-14T09:30:00-03:00"):
+        result = run_script("lead.py", "--config", config, "--now", at, *args)
+        out = json.loads(result.stdout) if result.stdout.strip() else None
+        return result.returncode, out, result.stderr
+
+    run.config = config
+    run.file = tmp_path / "routine" / "lead" / "2026-12-14.md"
+    return run
+
+
+def add(lead, name=NAME, *extra, at="2026-12-14T09:30:00-03:00"):
+    return lead("row", "add", name, "--path", "~/src/billing", "--model", "opus · high", "--kind", "agent", *extra,
+                at=at)
+
+
+def write(lead, text):
+    lead.file.parent.mkdir(parents=True, exist_ok=True)
+    lead.file.write_bytes(text.encode("utf-8") if isinstance(text, str) else text)
+    return lead.file
+
+
+@pytest.mark.parametrize("verb", [[], ["day"], ["row"], ["row", "add"], ["row", "set"], ["decide"]])
+def test_help_explains_every_verb(run_script, verb):
+    result = run_script("lead.py", *verb, "--help")
+    assert result.returncode == 0 and "usage:" in result.stdout
+    if not verb:
+        assert all(word in result.stdout for word in ("row add", "row set", "decide", "day", "Last contact", "|"))
+
+
+def test_the_template_shows_the_table_and_headings_the_script_writes():
+    template = (Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "templates" / "lead.md").read_text(
+        encoding="utf-8")
+    assert HEADER + RULE in template
+    assert "\n## Asks for the user\n" in template and "\n## Decisions today\n" in template
+
+
+def test_row_add_creates_the_day_from_the_template_shape_and_appends_one_row(lead):
+    code, out, err = add(lead)
+    assert (code, err) == (0, "") and out["row"] == {
+        "session": NAME, "dir": "~/src/billing", "model": "opus · high", "kind": "agent", "state": "working",
+        "blocker": "none", "next": "-", "contact": "09:30", "nudges": "0", "links": "-", "line": 5}
+    assert lead.file.read_text(encoding="utf-8") == EMPTY.replace(
+        RULE, RULE + f"| {NAME} | ~/src/billing | opus · high | agent | working | none | - | 09:30 | 0 | - |\n")
+    assert sorted(p.name for p in lead.file.parent.iterdir()) == [".todo.lock", "2026-12-14.md"]
+    code, out, _ = add(lead, "Ação no café", "--state", "needs-user", "--next", "read the spec")
+    assert code == 0 and out["row"]["line"] == 6
+    assert [row["session"] for row in lead("day")[1]["rows"]] == [NAME, "Ação no café"]
+
+
+def test_a_draft_left_by_a_killed_create_is_removed_by_the_next_one(lead):
+    lead.file.parent.mkdir(parents=True)
+    (lead.file.parent / ".lead.x1y2.tmp").write_text("half a ledger", encoding="utf-8")
+    assert add(lead)[0] == 0
+    assert sorted(p.name for p in lead.file.parent.iterdir()) == [".todo.lock", "2026-12-14.md"]
+
+
+def test_the_day_flag_and_the_clock_pick_the_file(lead):
+    assert add(lead, at="2026-12-15T00:10:00-03:00")[1]["file"].endswith("lead/2026-12-15.md")
+    code, out, _ = lead("--day", "2026-12-14", "day", at="2026-12-15T00:10:00-03:00")
+    assert code == 0 and out["exists"] is False and out["rows"] == [] and out["file"].endswith("2026-12-14.md")
+
+
+def test_row_add_refuses_a_name_already_in_the_table_outer_spaces_ignored(lead):
+    add(lead)
+    before = lead.file.read_bytes()
+    code, _, err = add(lead, f"  {NAME} ")
+    assert code == 1 and err.startswith("refused: ") and "already in the ledger (line 5)" in err
+    assert lead.file.read_bytes() == before
+
+
+@pytest.mark.parametrize("args", [
+    ["row", "add", "a | b", "--path", "x", "--model", "m", "--kind", "you"],
+    ["row", "add", "two\nlines", "--path", "x", "--model", "m", "--kind", "you"],
+    ["row", "add", "ok", "--path", "x", "--model", "m", "--kind", "you", "--links", "PR 1 | PR 2"],
+    ["row", "add", "ok", "--path", "x", "--model", "m", "--kind", "you", "--next", "a\r\nb"],
+    ["row", "add", "   ", "--path", "x", "--model", "m", "--kind", "you"],
+    ["decide", "two\nlines"],
+    ["decide", "ok", "--told", "nobody"],
+])
+def test_a_value_that_would_break_the_file_is_refused_before_anything_is_written(lead, args):
+    code, _, err = lead(*args)
+    assert code == 1 and err.startswith("refused: ") and len(err.strip().splitlines()) == 1
+    assert not lead.file.parent.exists()
+
+
+@pytest.mark.parametrize("args", [["--state", "busy"], ["--nudges", "-1"], ["--nudges", "two"], ["--contact", "9:30"]])
+def test_an_unknown_state_or_a_bad_number_or_time_exits_with_usage(lead, args):
+    add(lead)
+    before = lead.file.read_bytes()
+    code, _, err = lead("row", "set", NAME, *args)
+    assert code == 2 and "error:" in err and lead.file.read_bytes() == before
+
+
+def test_row_set_replaces_only_the_cells_given_and_stamps_last_contact(lead):
+    padded = EMPTY.replace(RULE, RULE + "| other  |  /o | m · e | you | working | none | - | 08:00 | 0 |  - |\n"
+                                 f"|  {NAME}   | ~/src/billing  | opus · high | agent | working | none | ship it  "
+                                 "| 08:00 | 2 | PR 7 \\| draft |\n")
+    write(lead, padded)
+    code, out, err = lead("row", "set", NAME, "--state", "blocked", "--blocker", "waits on the API owner",
+                          at="2026-12-14T11:05:00-03:00")
+    assert (code, err) == (0, "") and out["row"]["contact"] == "11:05" and out["row"]["nudges"] == "2"
+    assert lead.file.read_text(encoding="utf-8") == padded.replace(
+        "| agent | working | none | ship it  | 08:00 |", "| agent | blocked | waits on the API owner | ship it  | 11:05 |")
+    code, out, _ = lead("row", "set", NAME, "--contact", "10:40", "--nudges", "0")
+    assert code == 0 and out["row"]["contact"] == "10:40" and out["row"]["nudges"] == "0"
+    assert out["row"]["links"] == "PR 7 \\| draft", "an escaped pipe stays inside its cell"
+
+
+def test_row_set_matches_the_whole_session_cell_only(lead):
+    add(lead)
+    add(lead, "ABC-1")
+    code, out, _ = lead("row", "set", "ABC-1", "--state", "done")
+    assert code == 0 and out["row"]["line"] == 6
+    code, _, err = lead("row", "set", "ABC", "--state", "done")
+    assert code == 1 and "no row named 'ABC'" in err and NAME in err and "row add" in err
+
+
+def test_row_set_refuses_two_rows_with_one_name_and_a_row_with_the_wrong_cell_count(lead):
+    row = f"| {NAME} | d | m | agent | working | none | - | 08:00 | 0 | - |\n"
+    write(lead, EMPTY.replace(RULE, RULE + row + row))
+    code, _, err = lead("row", "set", NAME, "--state", "done")
+    assert code == 1 and "2 rows are named" in err and "lines 5, 6" in err
+    broken = EMPTY.replace(RULE, RULE + row.replace("| 08:00 |", "| 08:00 | 09:00 |"))
+    write(lead, broken)
+    code, _, err = lead("row", "set", NAME, "--state", "done")
+    assert code == 1 and "line 5" in err and "11 cells and the header 10" in err
+    assert lead.file.read_text(encoding="utf-8") == broken
+    out = lead("day")[1]
+    assert out["rows"] == [] and out["broken"] == [{"line": 5, "cells": 11, "session": NAME}]
+
+
+def test_row_set_without_a_ledger_for_the_day_is_refused_and_creates_nothing(lead):
+    code, _, err = lead("row", "set", NAME, "--state", "done")
+    assert code == 1 and "no ledger for 2026-12-14" in err and not lead.file.parent.exists()
+
+
+def test_a_file_without_the_ledger_table_is_refused(lead):
+    write(lead, "# Lead\n\n| Session | State |\n|---|---|\n")
+    code, _, err = add(lead)
+    assert code == 1 and "no table with the header" in err
+
+
+def test_decide_puts_the_newest_first_found_by_the_heading(lead):
+    add(lead)
+    assert lead("decide", "drop ABC-9 today", "--told", NAME, at="2026-12-14T09:40:00-03:00")[0] == 0
+    text = lead.file.read_text(encoding="utf-8").replace("· drop ABC-9 today", "· drop ABC-9 (edited by hand)")
+    lead.file.write_text(text.replace("## Decisions today\n", "## Decisions today\n\n"), encoding="utf-8")
+    code, out, _ = lead("decide", "ship behind the flag", at="2026-12-14T10:15:00-03:00")
+    assert code == 0 and out["decision"] == "10:15 · ship behind the flag"
+    assert lead("day")[1]["decisions"] == ["10:15 · ship behind the flag",
+                                           f"09:40 · drop ABC-9 (edited by hand) · {NAME}"]
+    assert lead.file.read_text(encoding="utf-8").endswith(
+        f"## Decisions today\n\n- 10:15 · ship behind the flag\n- 09:40 · drop ABC-9 (edited by hand) · {NAME}\n")
+
+
+def test_decide_refuses_a_ledger_without_its_heading(lead):
+    write(lead, EMPTY.replace("## Decisions today\n", ""))
+    code, _, err = lead("decide", "x")
+    assert code == 1 and "0 `## Decisions today` headings" in err
+
+
+def test_day_reads_rows_asks_and_decisions(lead):
+    add(lead)
+    text = lead.file.read_text(encoding="utf-8").replace(
+        "## Asks for the user\n", f"## Asks for the user\n- {NAME} · merge PR 7? · since 09:00\n")
+    lead.file.write_text(text, encoding="utf-8")
+    out = lead("day")[1]
+    assert out["exists"] is True and out["asks"] == [f"{NAME} · merge PR 7? · since 09:00"] and out["broken"] == []
+    assert out["rows"][0]["session"] == NAME and out["rows"][0]["line"] == 5
+
+
+def test_line_endings_and_a_missing_final_newline_are_kept(lead):
+    write(lead, EMPTY.replace("\n", "\r\n").rstrip("\r\n").encode("utf-8"))
+    assert add(lead)[0] == 0 and lead("decide", "go")[0] == 0
+    data = lead.file.read_bytes().decode("utf-8")
+    assert "\n" not in data.replace("\r\n", "") and not data.endswith("\n")
+    assert data.endswith("## Decisions today\r\n- 09:30 · go")
+    assert f"| {NAME} |" in data.split("\r\n")[4]
+
+
+def test_refusals_from_the_shared_write_path_say_ledger_not_board(lead, tmp_path):
+    path = write(lead, EMPTY)
+    os.link(path, tmp_path / "other-name.md")
+    code, _, err = add(lead)
+    assert code == 1 and "has a hard link" in err and "the ledger was not changed" in err and "board" not in err
+    (tmp_path / "other-name.md").unlink()
+    if os.geteuid() != 0:
+        os.chmod(path, 0o444)
+        code, _, err = add(lead)
+        assert code == 1 and "is read-only; the ledger was not changed" in err
+        assert path.read_text(encoding="utf-8") == EMPTY
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs flock")
+def test_a_lock_held_too_long_is_refused(lead):
+    import fcntl
+    write(lead, EMPTY)
+    with (lead.file.parent / ".todo.lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        code, _, err = add(lead)
+    assert code == 1 and "another lead.py has held the ledger's lock" in err
+    assert lead.file.read_text(encoding="utf-8") == EMPTY
+
+
+def test_no_routine_directory_is_refused(run_script, tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"version": 1}), encoding="utf-8")
+    result = run_script("lead.py", "--config", config, "day")
+    assert result.returncode == 1 and result.stderr.startswith("refused: no routine directory")
+
+
+def finish(running):
+    """Wait for each process; the stderr of those that failed."""
+    failed = []
+    for process in running:
+        error = process.stderr.read().decode()
+        process.stderr.close()
+        if process.wait(timeout=60) != 0:
+            failed.append(error)
+    return failed
+
+
+def test_writers_at_the_same_time_all_land(lead, script_command):
+    """Sessions reporting at once: every add and every set lands once, and the first writer creates the file."""
+    names = [f"s{n} · tarefa {n}" for n in range(10)]
+    for round_number in range(3):
+        if lead.file.exists():
+            lead.file.unlink()
+        base = [*script_command("lead.py", "--config", lead.config, "--now", "2026-12-14T09:00:00-03:00")]
+        running = [subprocess.Popen(base + ["row", "add", name, "--path", "d", "--model", "m", "--kind", "agent"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for name in names]
+        failed = finish(running)
+        running = [subprocess.Popen(base + ["row", "set", name, "--next", f"r{round_number}-{n}"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                   for n, name in enumerate(names)]
+        running.append(subprocess.Popen(base + ["decide", f"d{round_number}"], stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.PIPE))
+        failed += finish(running)
+        assert not failed, failed[:1]
+        rows = {row["session"]: row["next"] for row in json.loads(subprocess.run(
+            base + ["day"], capture_output=True, encoding="utf-8", check=True).stdout)["rows"]}
+        assert rows == {name: f"r{round_number}-{n}" for n, name in enumerate(names)}
+        assert lead.file.read_text(encoding="utf-8").count(f"· d{round_number}\n") == 1

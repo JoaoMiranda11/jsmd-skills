@@ -190,11 +190,13 @@ another path instead. A name in a mode file, such as
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
-  brainstorm, todo, day, week, lead ledger, backlog, brief, security-review checklist, review report, review panel) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
+  brainstorm, todo, day, week, lead ledger and report line, backlog, brief, security-review checklist, review report, review panel) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
 - `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
 - `scripts/todo.py`: records todo events, moves an item or sets its next step in `todo.md` under a lock (a done
   item to the day file), and prints states, working days, nudge steps, limits, and the overview rows, with which
   items need the user and why, as JSON.
+- `scripts/lead.py`: the `lead` ledger: adds a session's row, replaces cells of the row a session name keys, adds
+  a decision, and prints the day's ledger as JSON, under `todo.py`'s lock.
 - `scripts/deployed.py`: reads code at the deployed sha only (`ref`, `show`, `grep`, `log`), cited as
   `path:line@sha`; `lock` is the hook in `templates/agents/investigator.md` that holds that subagent to it.
 - `scripts/metrics.py`: the user's clock, time and tokens per item, and rework, read from session transcripts.

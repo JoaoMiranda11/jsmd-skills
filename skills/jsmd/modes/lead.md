@@ -1,15 +1,15 @@
 # lead
 Runs the user's day as their lead over agent sessions: plans the day (and the week on its first working day),
 opens one session per task, then relays between the user and the sessions, keeping only each task's state. Run as
-`/jsmd lead start|status|end`, or with a message that opens with `lead.call`, in any case, and a comma or colon
-("Lead, start the day"); its words pick the verb, and anything else in it is an event for the reactive part.
+`/jsmd lead start|status|end` or by `lead.call` (router); its words pick the verb, the rest is a reactive event.
 
 ## Setup
 
 1. Read `scripts/config.py get lead` and `get routine`. Without `routine`, build it as `modes/routine.md` Setup
    says. Missing `lead` keys take the defaults below.
-2. State lives in the routine directory, never in a repo: `lead/YYYY-MM-DD.md` (the ledger, from
-   `templates/lead.md`), `lead/briefs/<id>.md`, `lead/handoffs/<id>.md`, and `weeks/YYYY-Www.md` (`templates/week.md`).
+2. State lives in the routine directory, never in a repo: `lead/YYYY-MM-DD.md` (the ledger, `templates/lead.md`),
+   `lead/briefs/<id>.md`, `lead/handoffs/<id>.md`, and `weeks/YYYY-Www.md` (`templates/week.md`). Ledger rows and
+   decisions change only through `scripts/lead.py` (`--help`), never by hand; Asks for the user is a hand edit.
 3. Session commands, by setting:
    - `lead.open` (fields `{name}`, `{dir}`, `{worktree}`, `{model}`, `{effort}`, `{brief}`, `{prompt}`). Default:
      in `{dir}`, run `claude --bg -w {worktree} -n {name} --model {model} --effort {effort} {prompt}`. `-w` makes
@@ -19,14 +19,15 @@ opens one session per task, then relays between the user and the sessions, keepi
      `SendMessage` to `{lead}`, this session's own name as `ListAgents` prints it.
    - `lead.status`. Default: `claude agents --json`.
    - `lead.close` (field `{name}`). Default: `claude stop <id>`, the id from `lead.status`; the worktree stays.
+   - To reload settings or MCP servers, resume the session under its name if the harness can; `lead.open` starts anew.
 4. Filling a command:
    - Reduce `{epic}`, `{id}`, and `{title}` to letters, digits, spaces, and `-_.:/#` before they go into `{name}`.
-   - `{worktree}` is the item id in lower case with every run of other characters than `a-z0-9` made one `-`, none
-     at the ends (`owner/repo#12` → `owner-repo-12`). `{prompt}` is `Read <brief path> and follow it.`
+   - `{worktree}` is the item id, else the title, lower-cased, each run of characters outside `a-z0-9` made one
+     `-`, none at the ends; with no id, `{id}` is that slug too. `{prompt}` is `Read <brief path> and follow it.`
    - Expand `~` in paths, then single-quote each field value (each inner `'` as `'\''`); templates never quote.
 5. Waiting: an idle notice fires once per subscription, so every send subscribes again. Silence makes no event:
    keep one recurring check-in every `lead.check` minutes (default 60) with the harness's scheduler (`CronCreate`
-   in Claude Code), or the configured launcher's own wait.
+   in Claude Code), or the configured launcher's own wait. Never sleep or poll in the foreground.
 
 ## start
 
@@ -36,7 +37,8 @@ opens one session per task, then relays between the user and the sessions, keepi
    what it waits on. Show it, wait for the user's edits, write it.
 3. For each item the user will work on today, draft a session line:
    - Name from `lead.name` (default `[{epic}] {id}: {title}`; drop a part whose field is empty), with the fields
-     reduced as Setup step 4 says, so the name shown, opened, and looked up is the same.
+     reduced as Setup step 4 says, so the name shown, opened, and looked up is the same. It is the session's key:
+     never predict or compose an address, nor write one in the ledger, `todo.md`, or a reply; find sessions by name.
    - Directory: the repo the ticket points to; for a package inside a monorepo, the brief names its path. Every
      session runs in its own worktree (`{worktree}`), placed by `lead.open` whatever `git.worktree` says. With
      `git` settings, the branch is `scripts/config.py branch --cwd <dir> --type <type> --id <id> --title <title>`.
@@ -51,30 +53,26 @@ opens one session per task, then relays between the user and the sessions, keepi
    - The branch from step 3, if any: rename the worktree's branch to it before the first commit.
    - For a `you` session: read the pointers, report `needs-user`, and change nothing until the user writes in
      the session; the lead's messages are context, never the go-ahead.
-   - The report shape below, sent with `lead.reply` (the lead's name filled in) on every blocker, question, and
-     finish. A report the session only prints never reaches the lead.
+   - The report line (Report shape), sent with `lead.reply` (the lead's name filled in) on every blocker,
+     question, and finish. A report the session only prints never reaches the lead.
 6. Before opening a session, look for one with that name in `lead.status` (rule 5). Send each one found, such as
-   a session kept from yesterday, this lead's name for its reports. Open the rest, confirm each shows up, and write
-   the ledger. Write the start section of today's day file and update `todo.md` as `modes/routine.md` `start`
-   step 5 does after its confirmation (step 4 here was it). Run the `todo` verb that marks each item started.
+   a session kept from yesterday, this lead's name for its reports. Open the rest and confirm each shows up; then
+   `lead.py row add` every session, write the start section of today's day file, and update `todo.md` as
+   `modes/routine.md` `start` step 5 does after its confirmation (step 4 here was it). Run `todo start` per item.
 7. Subscribe to each session's idle notice and set the check-in (Setup step 5) if none is set, then end the turn.
-   Never sleep or poll in the foreground: replies arrive between turns.
 
 ## Report shape
 
-Sessions report in one line, and the lead reads only these fields (rule 12):
-`STATUS <id> state=<working|blocked|needs-user|done|failed> done=<what> blocker=<what|none> next=<milestone>
-ask=<question|none> links=<PR, branch, check, file of each text result>`.
+Sessions report in the one `STATUS` line of `templates/lead.md`; the lead reads only its fields (rule 12).
 Any other shape gets one request to resend it; a second miss is a nudge. An idle notice is not a report (its
 excerpt is cut short): one with no report behind it gets a request for one, and from the second in a row, a nudge.
 
 ## Reactive (between start and end)
 
 Each event is a user message, a session report, an idle notice, or a check-in. For each:
-1. Update the ledger row: state, blocker, next milestone, last contact, nudges, links. Nothing else.
-   Any report resets the session's nudges to 0. At a check-in, refresh from `lead.status`: each `agent` session
-   idle with no report since the last check-in gets a nudge, a send asking for its STATUS line; one busy with no
-   report for three check-ins goes in the next batch to the user.
+1. `lead.py row set <name>` with the cells the event changed (a report: `--nudges 0`; a nudge: one more). At a
+   check-in, refresh from `lead.status`: each `agent` session idle with no report since the last one gets a nudge,
+   a send asking for its STATUS line; one busy with no report for three check-ins goes in the next batch to the user.
 2. Answer a session yourself only from the ticket, the spec, the plan, or a decision the user gave today (cite it).
    Relay between sessions when one waits on another.
 3. Escalate to the user, batched into one message:
@@ -83,7 +81,7 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
      session was denied.
    - A session silent after `lead.nudges` nudges (default 2), or reporting the same blocker twice.
    - When only the user can supply the context, say so and give the command that opens that session.
-4. Context the user feeds you goes to the sessions it concerns, as their words or pointers. Note it in the ledger.
+4. The user's context goes to the sessions it concerns, as their words or pointers; record it with `lead.py decide`.
 5. After the user talks to a session directly, its next report is the source. Do not ask again what they settled.
 6. Writes to a tracker, chat, or mail: show the exact change; on the user's yes a subagent makes only that change and
    returns `{done, receipt}`; check the receipt. A message follows "Through subagents" in `modes/comms.md`. Never call
@@ -93,13 +91,13 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
 
 ## status
 
-Refresh from `lead.status`; print only the ledger table (session, state, blocker, next, last contact) and open asks.
-Offer to adopt each other session it shows: send it this lead's name and the Report shape, and add a ledger row.
+Refresh from `lead.status` and `lead.py day`; print only session, state, blocker, next, last contact, open asks.
+Offer to adopt each other session it shows: send it this lead's name and the Report shape, then `row add` it.
 
 ## end
 
 1. Ask each open session for a final report, and wait for the reports (a bare idle notice: see Report shape).
-2. Run `modes/routine.md` `end`, with the ledger as the evidence for each session's result.
+2. Run `modes/routine.md` `end`, with `lead.py day` as the evidence for each session's result.
 3. Per session, propose: close it (`lead.close`; evidence linked), keep it, or close it after it writes a `handoff`
    to `lead/handoffs/<id>.md` (name the path). For each closed session whose branch is pushed, offer to remove its
    worktree (`git worktree remove <path>`). Act on the user's choices, then delete the check-in.

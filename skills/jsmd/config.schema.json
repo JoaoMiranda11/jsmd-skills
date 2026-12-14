@@ -460,7 +460,7 @@
           "pattern": "^\\w[\\w .-]*$"
         },
         "name": {
-          "description": "Session name template. Fields: {epic}, {id}, {title}; a part whose field is empty is dropped. Default: '[{epic}] {id}: {title}'.",
+          "description": "Session name template. Fields: {epic}, {id}, {title}; an item with no id takes its title's slug as {id}, and a part whose field is still empty is dropped. The name is the session's key in the ledger and in replies, found in the session list by name, never an address the launcher assigned. Default: '[{epic}] {id}: {title}'.",
           "type": "string",
           "minLength": 1
         },

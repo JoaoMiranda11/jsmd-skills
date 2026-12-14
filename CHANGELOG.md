@@ -58,6 +58,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   gets one line, `Outside the task: <what>, <path:line>.`, with no cause, fix, or offer.
 - `go-on start`: the sweep for open decisions always runs in one read-only subagent, even for a short list the
   agent already read; before, it could read the files itself and skip the sweep.
+- `lead`: the session name is the key. With no item id, `{id}` and `{worktree}` take the slug of the title, so
+  neither is ever empty. The lead never predicts or composes a session's address, never writes one into the
+  ledger, `todo.md`, or a reply, and finds sessions by name. To reload a session's settings or MCP servers it
+  resumes the session under its name when the harness can, since `lead.open` starts a new conversation. The
+  `STATUS` report line moved to `templates/lead.md`; `## Report shape` points to it.
 - Router: a message right after a mode ended that asks to build or carry out what it decided ("start building
   it") counts as asking what comes next, when that mode's `Next:` names a mode. The agent does any plain part of
   the message, names that `Next:` mode in one line, and ends the reply, instead of writing code with no mode. After
@@ -117,6 +122,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   handling, security, accessibility, or anything asked. It does not lower the rigor `implement` sets. With
   `reply.lean: true` (`/jsmd lean always`), the session-start hook loads its rules in every session, as for
   `focus`; "stop lean" turns it off for one session.
+- `lead.py` writes the `lead` ledger, which the lead edited by hand before: `row add` (refuses a name already
+  in the table), `row set` (finds the one row whose Session cell is the name, replaces only the cells given, and
+  stamps Last contact), `decide` (puts the decision first under `## Decisions today`, found by its heading), and
+  `day` (the ledger as JSON, with rows whose cell count is wrong listed by line). `row set` refuses a name with no
+  row or with two, and a row whose cell count differs from the header's; both row verbs refuse a `|` or line break
+  in a cell. Writes go through `todo.py`'s lock and single rename.
 
 ### Fixed
 
