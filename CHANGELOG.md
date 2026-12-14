@@ -8,19 +8,25 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
-- `go-on`: a check taken from a ticket's `Check:` line ran before the user had seen it. `start` ran every check
-  before it showed the plan, so a tickets folder from a cloned repo or a contributor's PR could run any command as
-  the user. `plan --tickets` now lists those checks in `checks_to_confirm`, each with its ticket file; the lead
-  shows them and runs none before the user's yes.
+- `go-on`: a check taken from a ticket's `Check:` line ran before the user had seen it. `start` ran every check before
+  it showed the plan, so a tickets folder from a cloned repo or a contributor's PR could run any command as the user.
+  `plan --tickets` now lists those checks in `checks_to_confirm`, each with its ticket file; the lead shows them and
+  runs none before the user's yes. A command written in a ticket's blocker (`<NN> deployed to <env>, checked by
+  <cmd>`) is shown the same way, with its `blocker_conditions` line, before it reaches a check.
 - `go-on`: a retry after a rejection started from the run branch's tip unless the lead passed `--from` and `--base`
-  by hand, and its worker was told to fix findings in code it did not have. `dispatch` now keeps the rejected
-  attempt's work by default: its sha as `--from`, its base as `--base`, the KEPT line in the brief, and `kept` in
-  the output. `--fresh` starts from the run branch instead; an explicit `--from` or `--base` still wins.
+  by hand, and its worker was told to fix findings in code it did not have. `dispatch` now keeps the latest
+  rejected attempt's work by default: its sha as `--from`, its base as `--base`, the KEPT line in the brief, and
+  `kept` in the output, also after a later retry that failed or was lost before committing; a later attempt with a
+  sha of its own keeps nothing, and the lead picks with `--from`. `--fresh` starts from the run branch instead; an
+  explicit `--from` or `--base` still wins. The brief says "Fix every finding in <file>" only when the rejected
+  work is in the worker's tree; otherwise it says the attempt was rejected, its work is not there, and where its
+  findings are.
 - `go-on`: `plan --tickets` dropped a blocker written as the ticket template teaches (`02 deployed to staging,
   checked by ...`) with the false reason "names no ticket in the folder", so the item could run beside the ticket it
-  waits for. A blocker that starts with a ticket number or id now goes into `after` and is also listed in
-  `blocker_conditions`, since the merge alone does not meet it. The lead asks the user about each
-  `unresolved_blockers` line and carries each condition into the item's row or its check.
+  waits for. A blocker in that form (a ticket number or id, then `deployed to`) now goes into `after` and is also
+  listed in `blocker_conditions`, since the merge alone does not meet it. Other prose that only starts with a number
+  or id (`2 weeks of soak on staging`) stays in `unresolved_blockers`, with a reason that says so. The lead asks the
+  user about each `unresolved_blockers` line and carries each condition into the item's row or its check.
 - `go_on.py dispatch`: when another event was written while a slow setup ran and the setup then failed, the release
   that undoes the dispatch was refused ("time cannot run backwards"), and the attempt held a slot until the printed
   command was pasted. The release is now dated at the failure, never before the run's last event.
@@ -29,6 +35,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go_on.py dispatch` and `check` on SIGTERM: the setup or check went on running in its own process group, and
   `dispatch` left its work tree, branch, and claimed attempt behind. SIGTERM now takes the path Ctrl-C takes: the
   process group is killed, `dispatch` undoes what it made and releases the attempt, and the command exits 143.
+  That holds during `git worktree add` too: git and its hooks run in their own process group, the undo removes the
+  work tree git lists at the path and its folder, and one it cannot remove is named under `kept:`.
 - `go_on.py leftovers --in REF` refused the whole call when REF was missing from one repository of the run, so a run
   over repositories that merge into different branches listed nothing. That repository's branches are now listed
   with `contained: null`, not offered, and a reason that names REF; the call is refused only when REF resolves in no

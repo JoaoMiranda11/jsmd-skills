@@ -115,11 +115,13 @@ one, or the template's <placeholder> give null and list the id in missing_check 
 dangle). Every check taken from a ticket is listed in checks_to_confirm as {id, file}: a command nobody in the run
 wrote, for the user to see before anything runs it. A bullet (`- ` or `* `) under `## Blocked by` is a blocker. It
 names a ticket only as a bare `NN` or `#NN` (the number of the heading `Ticket <NN>:`; 7 equals 07) or as an id or
-file stem, as the whole bullet or as its first word (less a trailing , ; : or .), the template's `<NN> deployed to
-<env>, ...`. A blocker that names an item becomes `after`; one that names a ticket with `Status: done` is dropped; a
-first-word one also goes to blocker_conditions as {blocker, ticket, reason}, since the merge alone does not meet the
-rest of the line. Every other blocker goes to unresolved_blockers as {blocker, reason}: it names no ticket (or does
-not start with one), several, the ticket itself, a ticket not done, or an item left out by --only. Items hold id,
+file stem, either as the whole bullet or as the first word (less a trailing , ; : or .) of the template's form
+`<NN> deployed to <env>, ...`, where `deployed to` follows that word. A blocker that names an item becomes `after`;
+one that names a ticket with `Status: done` is dropped; a `deployed to` one also goes to blocker_conditions as
+{blocker, ticket, reason}, since the merge alone does not meet the rest of the line. Every other blocker goes to
+unresolved_blockers as {blocker, reason}: it names no ticket (or does not start with one), several, the ticket
+itself, a ticket not done, or an item left out by --only, or it is other prose whose first word looks like a ticket
+(a number, #NN, or an id) but is not the `deployed to` form (`2 weeks of soak`), so the user is asked. Items hold id,
 title, check, and after only: dir, judge, class, model, and effort are for the manager to add; no check is taken
 from prose.
 
@@ -135,26 +137,30 @@ group, killed when it ends, times out, or this script gets Ctrl-C or SIGTERM. No
 or the tree changed while the check ran, when the attempt stopped running, or when the final check is no longer due
 (a question opened meanwhile).
 
-Dispatch: before the claim, writing nothing, it refuses an unknown item, notes it cannot read, --fresh with --from
-or --base, and for an item in git a missing run branch, a branch go-on/RUN/<item>-<n> that exists, and a work tree
-path that exists (an empty folder aside) or git lists. When the item's latest attempt that was not released was
-rejected at a sha, and neither --from, --base, nor --fresh is given, the retry keeps that work: --from is that sha
-and --base that attempt's base (refused if the sha is gone), and the output's kept names the attempt (else null);
---fresh starts from the run branch's tip instead. Then it claims as `claim` does and runs `git worktree add -b
-<branch> <path> <start>`. <path> is --worktree, else git.worktree.dir of the settings in effect in the item's dir
-when git.worktree.use is not never, else ../{repo}-worktrees/{branch}; both from the main checkout, {branch} with
-'/' as '-'. --setup, else the plan's worktree_setup, runs at the top of the new work tree, killed with its process
-group after 600 seconds. The brief is templates/go-on-brief.md filled into briefs/<attempt>.md: class, model, and
-effort from the plan row; NOTES holds --change, the findings file of the item's last rejected attempt, and the run
-notes (--notes FILE, else notes.md in the run's dir); KEPT is there when --from or --base was given or work was
-kept. It prints attempt, item, base, start, branch, worktree, setup (the command run, or null), brief, fill (the
-<slots> left for the manager), description (`implementer: <item>`, the worker's name), and kept. If the work tree,
-the setup, or the brief fails, or a SIGTERM or Ctrl-C comes, it kills the setup's process group, removes the work
-tree, deletes the branch unless it holds a commit, releases the attempt (no attempt or breaker point spent) dated at
+Dispatch: before the claim, writing nothing, it refuses an unknown item, notes it cannot read, --fresh with --from or
+--base, and for an item in git a missing run branch, a branch go-on/RUN/<item>-<n> that exists, and a work tree path
+that exists (an empty folder aside) or git lists. When the item's latest rejected attempt was rejected at a sha, no
+later attempt that was not released has a sha of its own (one that failed or was lost before a check recorded a sha
+does not count), and neither --from, --base, nor --fresh is given, the retry keeps that work: --from is that sha and
+--base that attempt's base (refused if the sha is gone), and the output's kept names the attempt (else null); --fresh
+starts from the run branch's tip instead. Then it claims as `claim` does and runs `git worktree add -b <branch> <path>
+<start>`. <path> is --worktree, else git.worktree.dir of the settings in effect in the item's dir when
+git.worktree.use is not never, else ../{repo}-worktrees/{branch}; both from the main checkout, {branch} with '/' as
+'-'. --setup, else the plan's worktree_setup, runs at the top of the new work tree, killed with its process group
+after 600 seconds. The brief is templates/go-on-brief.md filled into briefs/<attempt>.md: class, model, and effort
+from the plan row; NOTES holds --change, then, after a rejection, "Fix every finding in <file>" of the last rejected
+attempt when its work is in the new tree (kept, --from given, or an item outside git), else that the attempt was
+rejected, its work is not in this tree, and where its findings are, then the run notes (--notes FILE, else notes.md in
+the run's dir); KEPT is there when --from or --base was given or work was kept. It prints attempt, item, base, start,
+branch, worktree, setup (the command run, or null), brief, fill (the <slots> left for the manager), description
+(`implementer: <item>`, the worker's name), and kept. If the work tree, the setup, or the brief fails, or a SIGTERM or
+Ctrl-C comes, it kills the process group of the setup or of `git worktree add` (its hooks too), removes the work tree
+git lists at the path and then the folder (from the moment the add started; one it cannot remove is named under
+kept:), deletes the branch unless it holds a commit, releases the attempt (no attempt or breaker point spent) dated at
 the failure, or at the run's last event if one was written meanwhile, and prints "failed: ..." and exits 1 (143 on
 SIGTERM); if that release fails too, it says the attempt may still be reserved and prints, shell-quoted, the release
-command to run. --no-worktree adds no work tree and, for an item in git, puts `git switch -c <branch> <start>` and
-the setup in the brief. Outside git: no work tree, no branch, no setup.
+command to run. --no-worktree adds no work tree and, for an item in git, puts `git switch -c <branch> <start>` and the
+setup in the brief. Outside git: no work tree, no branch, no setup.
 
 Mutation: `mutate` reads sha and cwd from the attempt's passing receipt and base from its claim, and lists
 `git diff --name-status --no-renames -z base sha`. Tests (a tests/ or test/ folder, test_*.py, conftest.py, *_test.py,
@@ -1183,17 +1189,28 @@ def write_atomic(path: Path, text: str) -> None:
         raise
 
 
-def git_text(cwd: Path, *args: str) -> str:
-    """Stdout of a git command that must succeed; paths pass through undecoded bytes as surrogates."""
+def git_text(cwd: Path, *args: str, group: bool = False) -> str:
+    """Stdout of a git command that must succeed; paths pass through undecoded bytes as surrogates. With `group`,
+    git runs in its own process group, killed with the hooks it started on a timeout, Ctrl-C, or SIGTERM."""
     verb = next((arg for arg in args if not arg.startswith("-") and "=" not in arg), args[0])
-    try:
-        found = subprocess.run(["git", *args], cwd=cwd, capture_output=True, timeout=120)  # bytes: text mode turns
-        # a \r in a path into \n
-    except (OSError, subprocess.TimeoutExpired) as error:
+    try:  # bytes: text mode turns a \r in a path into \n
+        process = subprocess.Popen(["git", *args], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   start_new_session=group and os.name == "posix")
+    except OSError as error:
         raise Refused(f"git {verb} did not run: {error}") from None
-    if found.returncode != 0:
-        raise Refused(f"git {verb} failed: {os.fsdecode(found.stderr).strip()[-300:]}")
-    return os.fsdecode(found.stdout)
+    try:
+        stdout, stderr = process.communicate(timeout=120)
+    except BaseException as error:
+        end_group(process) if group else process.kill()
+        process.wait()  # not communicate: a hook left alive could hold the pipes open
+        process.stdout.close()
+        process.stderr.close()
+        if isinstance(error, subprocess.TimeoutExpired):
+            raise Refused(f"git {verb} did not run: {error}") from None
+        raise
+    if process.returncode != 0:
+        raise Refused(f"git {verb} failed: {os.fsdecode(stderr).strip()[-300:]}")
+    return os.fsdecode(stdout)
 
 
 def is_code(path: str) -> bool:
@@ -1693,10 +1710,15 @@ def fill_brief(block: str, values: dict, only: dict) -> tuple[str, list[str]]:
 
 
 def kept_attempt(state: State, iid: str) -> dict | None:
-    """The attempt whose work a retry keeps by default: the item's latest attempt that was not released, when a
-    reviewer rejected it at a sha."""
-    last = next((a for a in reversed(state.tries[iid]) if a["state"] != "released"), None)
-    return last if last is not None and last["state"] == "rejected" and last["sha"] else None
+    """The attempt whose work a retry keeps by default: the item's latest rejected attempt, when it was rejected at a
+    sha and no later attempt (released ones aside) has a sha of its own. A later attempt that failed or was lost
+    before any check recorded a sha does not hide the reviewed work."""
+    for attempt in reversed(state.tries[iid]):
+        if attempt["state"] == "rejected":
+            return attempt if attempt["sha"] else None
+        if attempt["state"] != "released" and attempt["sha"]:
+            return None
+    return None
 
 
 def dispatch(run: Run, plan: dict, args, now: datetime, clock: bool = False) -> dict:
@@ -1766,9 +1788,9 @@ def dispatch_steps(run: Run, plan: dict, args, now: datetime, clock: bool, guard
             if commit_of(home, f"refs/heads/{branch}") is not None:
                 raise Refused(f"branch {branch} already exists")
             if path is not None:
-                made["branch"] = True  # -b makes it first; git may leave it when the checkout fails
-                git_text(home, "worktree", "add", "-q", "-b", branch, str(path), start)
-                made["worktree"] = True
+                # -b makes the branch first, and an interrupted add can leave both: the undo looks for them
+                made["branch"] = made["worktree"] = True
+                git_text(home, "worktree", "add", "-q", "-b", branch, str(path), start, group=True)
         if path is not None and setup is not None:
             stage, ran = "the setup", setup
             code, output, _ = execute(setup, path, SETUP_SECONDS)
@@ -1776,10 +1798,13 @@ def dispatch_steps(run: Run, plan: dict, args, now: datetime, clock: bool, guard
                 raise Refused(f"exit {code}: {last_line(output)}" if code != "timeout"
                               else f"no end in {SETUP_SECONDS} seconds")
         stage = "the brief"
-        before = state.tries[args.item]
-        findings = next((a.get("findings_file") for a in reversed(before) if a["state"] == "rejected"), None)
+        rejected = next((a for a in reversed(state.tries[args.item]) if a["state"] == "rejected"), None)
+        findings = rejected.get("findings_file") if rejected else None
+        in_tree = not in_git or kept is not None or args.start is not None  # the rejected work is in the worker's tree
         parts = [f"This retry changes: {args.change}" if is_text(args.change) else None,
-                 f"Fix every finding in {findings}." if findings else None,
+                 None if not findings else f"Fix every finding in {findings}." if in_tree else
+                 f"{rejected['attempt']} was rejected, and its work is not in this tree; its findings are in "
+                 f"{findings}.",
                  f"Run notes ({notes_file}):\n{notes}" if notes else None]
         session = bool(args.no_worktree)
         values = {"run": run.name, "attempt": attempt, "item id": args.item, "title": item["title"],
@@ -1812,16 +1837,31 @@ def dispatch_steps(run: Run, plan: dict, args, now: datetime, clock: bool, guard
             "description": f"implementer: {args.item}", "kept": kept["attempt"] if kept else None}
 
 
+def listed_at(home: Path, path: Path) -> bool | None:
+    """Whether git lists a work tree of home's repository at path; None when git cannot say."""
+    try:
+        return path in [Path(tree["path"]).resolve() for tree in worktrees(home)]
+    except (Refused, OSError):
+        return None
+
+
 def undo_dispatch(run: Run, plan: dict, now: datetime, attempt: str, home: Path, path: Path | None,
                   branch: str | None, start: str | None, made: dict, what: str) -> "Failed":
     """Take out the work tree, the branch while it holds nothing new, and the attempt; return the Failed that says
-    what is left. It raises nothing. The release is dated `now`, the time of the failure, or the run's last event
-    when one was written later while the dispatch ran."""
+    what is left. It raises nothing. The work tree counts as made once `git worktree add` started: whatever git lists
+    at the path is removed, then the folder (empty or missing before the add). The release is dated `now`, the time
+    of the failure, or the run's last event when one was written later while the dispatch ran."""
     left = []
-    if made["worktree"]:
-        removed = git(home, "worktree", "remove", "--force", "--force", str(path))
-        if removed is None or removed.returncode != 0:
-            left.append(f"the work tree {path}")
+    if made["worktree"] and path is not None:
+        if listed_at(home, path) is not False:
+            removed = git(home, "worktree", "remove", "--force", "--force", str(path))
+            if (removed is None or removed.returncode != 0) and listed_at(home, path) is not False:
+                left.append(f"the work tree {path}")
+        if not left and path.exists():
+            try:
+                shutil.rmtree(path)
+            except OSError:
+                left.append(f"the folder {path}")
     if made["branch"] and branch is not None:
         tip = commit_of(home, f"refs/heads/{branch}")
         if tip is not None and tip == start:
@@ -1844,6 +1884,7 @@ def undo_dispatch(run: Run, plan: dict, now: datetime, attempt: str, home: Path,
 
 
 TICKET_NUMBER = re.compile(r"Ticket\s+#?([^\s:]+)\s*:\s*(.*)", re.IGNORECASE)
+DEPLOYED = re.compile(r"deployed\s+to\s", re.IGNORECASE)  # what follows the ticket in the template's blocker form
 
 
 def ticket_lines(text: str) -> list[str]:
@@ -1941,13 +1982,18 @@ def draft_plan(folder: Path, only: list[str] | None) -> dict:
             continue
         after = []
         for text in one["blockers"]:
-            hit, more = named_tickets(tickets, text), False
-            if not hit and len(text.split()) > 1:  # `<NN> deployed to <env>, checked by ...`: the template's form
-                hit, more = named_tickets(tickets, text.split()[0].rstrip(",;:.")), True
-            if len(hit) != 1:
-                why = (f"matches {', '.join(t['id'] for t in hit)}" if hit else
-                       "does not start with a ticket number or id of the folder" if more or len(text.split()) > 1
-                       else "names no ticket in the folder")
+            hit, more, why = named_tickets(tickets, text), False, None
+            first, rest = (text.split(None, 1) + [""])[:2]
+            first = first.rstrip(",;:.")
+            if not hit and rest and DEPLOYED.match(rest):  # the template's `<NN> deployed to <env>, ...`
+                hit, more = named_tickets(tickets, first), True
+            elif not hit and rest and (named_tickets(tickets, first) or re.fullmatch(r"#?[0-9]+", first)):
+                why = (f"starts with {first!r}, which looks like a ticket, but is not the form `<NN> deployed to "
+                       "<env>, ...`")
+            if why is not None or len(hit) != 1:
+                why = why or (f"matches {', '.join(t['id'] for t in hit)}" if hit else
+                              "does not start with a ticket number or id of the folder" if rest
+                              else "names no ticket in the folder")
             elif hit[0]["id"] == iid:
                 why = "is the ticket itself"
             elif state[hit[0]["id"]] == "done":

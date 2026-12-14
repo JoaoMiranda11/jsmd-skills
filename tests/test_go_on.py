@@ -2765,25 +2765,43 @@ def test_a_blocker_written_as_the_template_teaches_resolves_to_its_ticket(go, tm
     write_ticket(folder, "02-b.md", "02", "b", check="true")
     write_ticket(folder, "03-c.md", "03", "c", check="true", blockers=[
         "02 deployed to staging, checked by `curl -sf https://staging.example/health`",
-        "01-a, deployed to prod", "#2: smoke test green", "the 02 API is stable", "9 deployed", "03 reviewed"])
+        "01-a, deployed to prod", "the 02 API is stable", "9 deployed to prod", "03 deployed to prod"])
     out = go("plan", "--tickets", folder)[1]
     assert {row["id"]: row["after"] for row in out["items"]} == {"02-b": [], "03-c": ["02-b"]}
     conditions = out["blocker_conditions"]["03-c"]
     assert [(c["blocker"], c["ticket"]) for c in conditions] == [
         ("02 deployed to staging, checked by `curl -sf https://staging.example/health`", "02-b"),
-        ("01-a, deployed to prod", "01-a"), ("#2: smoke test green", "02-b")]
+        ("01-a, deployed to prod", "01-a")]
     assert "02-b" in conditions[0]["reason"] and "merge" in conditions[0]["reason"]
     assert "done" in conditions[1]["reason"]
     unresolved = {u["blocker"]: u["reason"] for u in out["unresolved_blockers"]["03-c"]}
     assert unresolved == {"the 02 API is stable": "does not start with a ticket number or id of the folder",
-                          "9 deployed": "does not start with a ticket number or id of the folder",
-                          "03 reviewed": "is the ticket itself"}
+                          "9 deployed to prod": "does not start with a ticket number or id of the folder",
+                          "03 deployed to prod": "is the ticket itself"}
     assert all(u["reason"] != "names no ticket in the folder" for u in out["unresolved_blockers"]["03-c"])
 
 
-def kept_world(go, tmp_path):
+def test_prose_that_starts_with_a_number_or_id_is_asked_about_not_taken_as_a_ticket(go, tmp_path):
+    folder = tmp_path / "t"
+    write_ticket(folder, "01-a.md", "01", "a", check="true")
+    write_ticket(folder, "02-b.md", "02", "b", check="true")
+    lines = ["2 weeks of soak on staging", "#2: smoke test green", "01-a reviewed by ops", "02, then a sign-off",
+             "2 Deployed to staging"]
+    write_ticket(folder, "03-c.md", "03", "c", check="true", blockers=lines)
+    out = go("plan", "--tickets", folder)[1]
+    assert {row["id"]: row["after"] for row in out["items"]}["03-c"] == ["02-b"]  # only the deployed-to form
+    assert [c["blocker"] for c in out["blocker_conditions"]["03-c"]] == ["2 Deployed to staging"]
+    unresolved = {u["blocker"]: u["reason"] for u in out["unresolved_blockers"]["03-c"]}
+    form = "which looks like a ticket, but is not the form `<NN> deployed to <env>, ...`"
+    assert unresolved == {"2 weeks of soak on staging": f"starts with '2', {form}",
+                          "#2: smoke test green": f"starts with '#2', {form}",
+                          "01-a reviewed by ops": f"starts with '01-a', {form}",
+                          "02, then a sign-off": f"starts with '02', {form}"}
+
+
+def kept_world(go, tmp_path, check="true"):
     """A run whose T1@1 passed its check and was rejected by its reviewer."""
-    repo = dispatch_world(go, tmp_path, item("T1", judge="a code review"))
+    repo = dispatch_world(go, tmp_path, item("T1", check=check, judge="a code review"))
     first = go("dispatch", "r1", "T1")[1]
     go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", first["worktree"])
     commit(Path(first["worktree"]), "work")
@@ -2804,14 +2822,51 @@ def test_a_retry_after_a_rejection_keeps_the_reviewed_work(go, tmp_path):
     assert code == 0 and (out["start"], out["kept"]) == (sha, "T1@1"), err
 
 
+def test_a_kept_retry_that_fails_before_committing_does_not_lose_the_reviewed_work(go, tmp_path):
+    repo, first, sha = kept_world(go, tmp_path)
+    found = (tmp_path / "findings.md").resolve()
+    go("dispatch", "r1", "T1", "--change", "fix the findings")
+    go("fail", "r1", "T1@2", "--reason", "worker crashed before its first commit")
+    code, out, err = go("dispatch", "r1", "T1", "--change", "fix the findings again")
+    assert code == 0, err
+    assert (out["start"], out["base"], out["kept"]) == (sha, first["base"], "T1@1")
+    assert head(Path(out["worktree"])) == sha
+    text = brief_of(tmp_path, "T1@3")
+    assert "KEPT:      <kept>" in text and f"Fix every finding in {found}." in text
+
+
+def test_a_later_attempt_with_its_own_sha_keeps_nothing_and_the_notes_say_so(go, tmp_path):
+    repo, first, sha = kept_world(go, tmp_path, check="test ! -f broken")
+    found = (tmp_path / "findings.md").resolve()
+    tip = git(repo, "rev-parse", "go-on/r1/run")
+    second = go("dispatch", "r1", "T1", "--change", "fix the findings")[1]
+    go("attach", "r1", "T1@2", "--worker", "w2", "--worktree", second["worktree"])
+    commit(Path(second["worktree"]), "broken")
+    assert go("check", "r1", "T1@2")[0] == 0 and go.states() == {"T1": "ready"}  # failed, with a sha
+    code, out, err = go("dispatch", "r1", "T1", "--change", "start from the run branch")
+    assert code == 0, err
+    assert (out["start"], out["kept"]) == (tip, None) and "<kept>" not in out["fill"]
+    text = brief_of(tmp_path, "T1@3")
+    assert "KEPT" not in text and "Fix every finding" not in text
+    assert f"T1@1 was rejected, and its work is not in this tree; its findings are in {found}." in text
+    go("release", "r1", "T1@3", "--reason", "redo")
+    code, out, err = go("dispatch", "r1", "T1", "--change", "on the reviewed work", "--from", sha,
+                        "--base", first["base"])
+    assert code == 0 and out["kept"] is None, err
+    assert f"Fix every finding in {found}." in brief_of(tmp_path, "T1@4")
+
+
 def test_fresh_starts_a_rejected_item_over_and_explicit_refs_still_win(go, tmp_path):
     repo, first, sha = kept_world(go, tmp_path)
+    found = (tmp_path / "findings.md").resolve()
     tip = git(repo, "rev-parse", "go-on/r1/run")
     assert "--fresh" in go("dispatch", "r1", "T1", "--change", "x", "--fresh", "--from", sha)[2]
     code, out, err = go("dispatch", "r1", "T1", "--change", "start over", "--fresh")
     assert code == 0, err
     assert (out["start"], out["base"], out["kept"]) == (tip, tip, None) and "<kept>" not in out["fill"]
-    assert "KEPT" not in brief_of(tmp_path, "T1@2") and "Fix every finding in" in brief_of(tmp_path, "T1@2")
+    text = brief_of(tmp_path, "T1@2")
+    assert "KEPT" not in text and "Fix every finding in" not in text
+    assert f"T1@1 was rejected, and its work is not in this tree; its findings are in {found}." in text
     go("release", "r1", "T1@2", "--reason", "redo")
     code, out, err = go("dispatch", "r1", "T1", "--change", "from the tip", "--from", tip)
     assert code == 0 and (out["start"], out["base"], out["kept"]) == (tip, tip, None), err
@@ -2868,6 +2923,57 @@ def test_sigterm_during_the_dispatch_setup_kills_it_and_undoes_the_dispatch(go, 
     assert_gone(pid)
     assert worktree_count(repo) == 1 and not branch_exists(repo, "go-on/r1/T1-1") and not place_of(repo).exists()
     assert go.states() == {"T1": "ready"}
+
+
+def slow_post_checkout(repo, pids):
+    """A post-checkout hook that leaves a child running and waits for it, so `git worktree add` hangs in it."""
+    hook = repo / ".git" / "hooks" / "post-checkout"
+    hook.write_text(f"#!/bin/sh\nsleep 60 &\necho $! > {shlex.quote(str(pids))}\nwait\n", encoding="utf-8")
+    hook.chmod(0o755)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups")
+def test_sigterm_during_git_worktree_add_removes_the_listed_worktree_and_kills_the_hook(go, tmp_path,
+                                                                                         script_command):
+    pids = tmp_path / "hook.pid"
+    repo = dispatch_world(go, tmp_path)
+    slow_post_checkout(repo, pids)
+    process = subprocess.Popen(
+        script_command("go_on.py", "--dir", tmp_path / "state", "--now", T0.isoformat(), "dispatch", "r1", "T1"),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        pid = wait_for(pids)
+        assert worktree_count(repo) == 2  # git already lists the new work tree
+        process.send_signal(signal.SIGTERM)
+        _, err = process.communicate(timeout=20)
+    finally:
+        process.kill()
+    assert process.returncode == 143 and "the attempt was released" in err.decode() and "kept:" not in err.decode()
+    assert_gone(pid)
+    assert worktree_count(repo) == 1 and not place_of(repo).exists() and not branch_exists(repo, "go-on/r1/T1-1")
+    assert go.states() == {"T1": "ready"}
+
+
+def test_an_interrupted_worktree_add_that_cannot_be_removed_is_named(go, go_on_mod, tmp_path, monkeypatch, capsys):
+    repo = dispatch_world(go, tmp_path)
+    real_text, real_git = go_on_mod.git_text, go_on_mod.git
+
+    def git_text(cwd, *args, **options):
+        out = real_text(cwd, *args, **options)
+        if args[:2] == ("worktree", "add"):
+            raise KeyboardInterrupt  # after git registered the work tree
+        return out
+
+    def git(cwd, *args):
+        return None if args[:2] == ("worktree", "remove") else real_git(cwd, *args)
+
+    monkeypatch.setattr(go_on_mod, "git_text", git_text)
+    monkeypatch.setattr(go_on_mod, "git", git)
+    with pytest.raises(KeyboardInterrupt):
+        go_on_mod.main(["--dir", str(tmp_path / "state"), "--now", T0.isoformat(), "dispatch", "r1", "T1"])
+    err = capsys.readouterr().err
+    assert f"kept: the work tree {place_of(repo)}, the branch go-on/r1/T1-1" in err and "was released" in err
+    assert worktree_count(repo) == 2 and place_of(repo).exists()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups")
