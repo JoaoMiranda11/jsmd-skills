@@ -6,6 +6,16 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+## 0.8.0 (2026-12-14)
+
+One new mod, `roles`, off by default: a map of who runs each stage of an item at each risk level, with the role
+prompts, the gates where you say yes, and the review rounds. Two modes come with it: `team` takes one item through
+the stages of its level with one fresh subagent per role, and `orchestrate` opens the day and runs each item that
+way in one chat, with an alignment page before your yes and a plan review before you see the plan. The mod also
+keeps an index of the chat threads you write in, so a second draft reads only the new replies. While on, `go-on`
+and `lead` take the worker's model and effort from the map, and `go-on` its reviewers. Nothing changes with the mod
+off, but for one line of `go-on`. 38 modes, plus the mod's two.
+
 ### Added
 
 - `roles` mod (off by default): a map of who runs each stage of an item at each risk level, with the role's model,
@@ -35,9 +45,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   are read from disk at every run, so a session open for hours follows today's map. `roles.py start | next | done |
   gate | reopen | relevel | status` keep what happened to the item (in the taskdocs folder when that mod has one at
   the start, else under `mods.roles.settings.state_dir`) and compute what comes next from the map at each call, so an
-  item resumes where it stopped. `/jsmd team who [level]` prints who is on the team at a level. The shipped map now
-  asks for your yes after `ship` at level 3 too, and the `remote` mod's rule against starting a conductor names
-  `team`.
+  item resumes where it stopped. `/jsmd team who [level]` prints who is on the team at a level. The `remote` mod's
+  rule against starting a conductor names `team`.
 
 - `roles` mod: the mode `orchestrate`, and a plan review in the map. `/jsmd orchestrate` opens the day as `routine
   start` does and takes each item to delivery in the one chat, with `team`'s role agents and no session per task;
@@ -53,11 +62,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   this much: no `covers` with the option off, nothing but those three actions, and a page written only while that gate
   waits; no hook blocks a push. The shipped map has a new stage `plan-review` at levels 3 to 5, also run by `team`: a
   plan reviewer who gets the plan's steps, files, and checks with the request and its scope, never the planner's
-  risks, questions, or notes, tries to break it; a failed plan goes back to the plan role once, and the gate that was
-  after `plan` is now after `plan-review`, where you see the plan and its review. It costs one more subagent per plan,
-  not measured yet (role `plan_reviewer` in `metrics --group role`); a map of your own without the stage skips it. The
-  plan role now also lists what to look at after the release, which the watch role receives. The `remote` mod's rule
-  against starting a conductor names `orchestrate`.
+  risks, questions, or notes, tries to break it; a failed plan goes back to the plan role once, and your gate comes
+  after `plan-review`, where you see the plan and its review. It costs one more subagent per plan, not measured yet
+  (role `plan_reviewer` in `metrics --group role`); a map of your own without the stage skips it. The plan role also
+  lists what to look at after the release, which the watch role receives. The `remote` mod's rule against starting a
+  conductor names `orchestrate`.
 
 ### Fixed
 
