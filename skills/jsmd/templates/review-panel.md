@@ -47,7 +47,9 @@ TARGET: <repo path> at <sha>, base <base sha> (`git diff <base> <sha>`); or: wor
 SPEC: <the criteria, verbatim, or a link; or none>
 RULES: <paths of AGENTS.md, CLAUDE.md, review-criteria files>
 
-Read at the target, never at another checkout. Run any read-only command; change nothing.
+Read at the target, never at another checkout. Run any read-only command; change nothing. For scratch, make your
+own folder with `mktemp -d`, never write to or delete one you did not make, and remove yours before you reply.
+Run nothing in the background, not even a monitor: background work holds your reply until it ends.
 A finding needs a failure scenario: starting state or input → action → wrong result. Without one, drop it.
 
 Reply with this JSON and nothing else:
@@ -68,7 +70,9 @@ TARGET: <repo path> at <sha>, base <base sha>.
 CLAIMS:
 1. <file:line> · <claim> · <scenario>
 
-Read at the target. Run any read-only command and any test; change nothing outside a temp dir.
+Read at the target. Run any read-only command and any test; change nothing outside your own `mktemp -d` folder.
+Never write to or delete a temporary folder you did not make, and remove yours before you reply.
+Run nothing in the background, not even a monitor: background work holds your reply until it ends.
 
 Reply with this JSON and nothing else, one entry per claim, in order:
 {"verdicts": [{"claim": <n>, "verdict": "holds" | "refuted" | "unsure",

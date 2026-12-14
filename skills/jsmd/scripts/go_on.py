@@ -49,9 +49,15 @@ and exits 1):
                                          after a passing check: revert the diff's code files (not tests, not .md or
                                          .rst) to the attempt's base in a throwaway copy and run the check there;
                                          --if-missing waits for the lock and prints an existing result. See Mutation
-  verdict RUN ATTEMPT (--pass | --fail) --by NAME [--note TEXT]
+  verdict RUN ATTEMPT (--pass | --fail) --by NAME [--note TEXT] [--findings FILE] [--sha SHA]
                                          a reviewer decides a judged attempt; the attempt needs an attached worker
-                                         and NAME must differ from it (ignoring case and outer spaces)
+                                         and NAME must differ from it (ignoring case and outer spaces). --findings
+                                         (required with --fail) is a non-empty text file; the event keeps its first
+                                         4000 characters, `next` shows them in last_attempts, and the failed
+                                         attempt's reason names the file. --sha is the
+                                         commit the reviewer read (7 to 64 hex digits, resolved by git, so a prefix
+                                         must name one commit); unless it is the attempt's sha the report is stale
+                                         and refused. --sha needs an item in git
   fail RUN ATTEMPT --reason TEXT         give up on a running or judging attempt
   release RUN ATTEMPT --reason TEXT      end a running or judging attempt without failing it: the worker was lost
                                          before attach, the user stopped the run, or the manager closed the worker
@@ -142,6 +148,7 @@ LIMITS = {  # key: (low, high or None, default or None when required)
     "attempt_minutes": (1, None, 60), "breaker": (1, 10, 3),
 }
 HEX = re.compile(r"[0-9a-f]{7,64}")
+FINDINGS_MAX = 4000  # characters of a --findings file a verdict event keeps
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|e2e|testdata|__snapshots__|fixtures)/|(^|/)(test_[^/]*|conftest)\.py$"
                        r"|_test\.(py|go)$|_spec\.rb$|\.(spec|test)\.(ts|tsx|js|jsx|mjs|cjs)$")
 DOC_SUFFIXES = (".md", ".rst")
@@ -409,7 +416,7 @@ class State:
             attempt = {"attempt": event["attempt"], "item": event["item"], "n": event["n"], "state": "running",
                        "worker": None, "claimed": at, "contact": at, "ended": None, "reason": None,
                        "receipt": None, "sha": None, "base": base, "start": event.get("start", base),
-                       "change": event.get("change"), "worktree": None}
+                       "change": event.get("change"), "worktree": None, "findings": None}
             self.attempts[attempt["attempt"]] = attempt
             self.tries[event["item"]].append(attempt)
             self.claims += 1
@@ -431,7 +438,11 @@ class State:
             if event["pass"]:
                 self.end(attempt, "passed", at)
             else:
-                self.end(attempt, "failed", at, f"judge: {event.get('note') or 'failed'}")
+                reason = f"judge: {event.get('note') or 'failed'}"
+                if event.get("findings"):
+                    attempt["findings"] = event["findings"]
+                    reason += f"; findings: {event.get('findings_file')}"
+                self.end(attempt, "failed", at, reason)
         elif kind == "fail":
             self.end(attempt, "failed", at, event["reason"])
         elif kind == "release":
@@ -573,7 +584,7 @@ class State:
             overdue = not self.open_asks(attempt["item"]) and quiet > self.limits["attempt_minutes"] * 60
             rows.append({"attempt": attempt["attempt"], "item": attempt["item"], "worker": attempt["worker"],
                          "minutes": int(seconds // 60), "quiet": int(quiet // 60), "overdue": overdue})
-        last_attempts = {iid: {key: attempts[-1][key] for key in ("attempt", "base", "sha", "receipt")}
+        last_attempts = {iid: {key: attempts[-1][key] for key in ("attempt", "base", "sha", "receipt", "reason", "findings")}
                          for iid, attempts in self.tries.items() if attempts}
         return {
             "run": name, "dir": str(self.where) if self.where else None, "goal": self.plan["goal"], "stop": stop,
@@ -1168,6 +1179,37 @@ def start(run: Run, plan_file: Path, now: datetime) -> dict:
         return run.state(plan, now).next(run.name)
 
 
+def read_sha(item: dict, attempt: dict, given: str) -> str:
+    """The full sha a reviewer says it read; refused unless it is the sha the judging attempt is at."""
+    if attempt["sha"] is None:
+        raise Refused(f"--sha needs an item in git; {attempt['attempt']} has no sha")
+    if not HEX.fullmatch(given.strip().lower()):
+        raise Refused(f"--sha {given[:80]!r} is not a commit id (7 to 64 hex digits)")
+    home = item_dir(item)[0]
+    sha = commit_of(home, given.strip().lower())
+    if sha is None:
+        raise Refused(f"--sha {given.strip()} is not one commit of the repository at {home} (unknown or ambiguous)")
+    if sha != attempt["sha"]:
+        raise Refused(f"stale report (read {given.strip()}, attempt is at {attempt['sha'][:12]})")
+    return sha
+
+
+def read_findings(path: Path | None) -> tuple[str, str]:
+    """The path and text of a reviewer's findings, the text cut at FINDINGS_MAX characters."""
+    if path is None:
+        raise Refused("a failing verdict needs --findings FILE: the reviewer's findings, for the retry")
+    path = path.expanduser().resolve()
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError as error:
+        raise Refused(f"cannot read --findings {path}: {error.strerror or error}") from None
+    if not text:
+        raise Refused(f"--findings {path} is empty: write the reviewer's findings in it")
+    if len(text) > FINDINGS_MAX:
+        text = text[:FINDINGS_MAX] + f" [cut at {FINDINGS_MAX} characters]"
+    return str(path), text
+
+
 def change(run: Run, plan: dict, args, now: datetime) -> dict:
     """Every verb that appends one event, decided under the lock."""
     with run.lock():
@@ -1232,8 +1274,12 @@ def change(run: Run, plan: dict, args, now: datetime) -> dict:
                 raise Refused("--by must name the reviewer")
             if args.by.strip().casefold() == found["worker"].strip().casefold():
                 raise Refused(f"a worker cannot judge its own attempt ({args.by} ran {args.attempt})")
-            run.append(now, "verdict", {"attempt": args.attempt, "pass": args.verdict, "by": args.by,
-                                        "note": args.note})
+            fields = {"attempt": args.attempt, "pass": args.verdict, "by": args.by, "note": args.note}
+            if args.sha is not None:
+                fields["sha"] = read_sha(state.items[found["item"]], found, args.sha)
+            if args.findings is not None or not args.verdict:
+                fields["findings_file"], fields["findings"] = read_findings(args.findings)
+            run.append(now, "verdict", fields)
         elif verb == "fail":
             found = state.attempt(args.attempt, "running", "judging")
             run.append(now, "fail", {"attempt": args.attempt, "reason": args.reason})
@@ -1351,6 +1397,11 @@ def main(argv: list[str] | None = None) -> int:
     choice.add_argument("--fail", dest="verdict", action="store_const", const=False)
     sub.add_argument("--by", required=True, help="the reviewer; not the attempt's worker")
     sub.add_argument("--note")
+    sub.add_argument("--findings", type=Path, metavar="FILE",
+                     help=f"the reviewer's findings, a non-empty text file (required with --fail; the first "
+                          f"{FINDINGS_MAX} characters are kept)")
+    sub.add_argument("--sha", help="the commit the reviewer read; refused as a stale report unless it is the "
+                                   "attempt's sha")
     sub = commands.add_parser("fail", help="give up on an attempt")
     sub.add_argument("run")
     sub.add_argument("attempt")
