@@ -44,14 +44,16 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   repository.
 - `go_on.py verdict --pass --findings` kept the findings in the event but never showed them. `next` and `status`
   now show them in `last_attempts`, as for a failing verdict.
-- `lead`: an open earlier day no longer stops the lead or ends the check-in at midnight. `rollover` from `lead.py
-  day` now carries `days` (how long ago that day was) and `working` (the day before, with its ledger's `agent` row
-  working within the nudge limit; an older day is never working); `checkin_needed` is true while `working` is. While
-  that day still works, the lead keeps writing to its ledger with `--day <that day>`, and `row set` and `decide`
-  without `--day` say so. Once it stops working, or is older, the lead offers `end` for that date, then `start`; a
-  `start` the user asked for offers `end` either way, and after the answer writes today's ledger. A user who declines
-  gets `start` alone, and the old day is not offered again. Before, a ledger never closed, even weeks old, blocked
-  every event until it was closed, and the check-in was deleted at midnight while yesterday's sessions still worked.
+- `lead`: an open earlier day no longer stops the lead or ends the check-in at midnight. `rollover` from `lead.py day`
+  now carries `days` (how long ago that day was) and `working` (the day before, with its ledger's `agent` row working
+  within the nudge limit; an older day is never working); `checkin_needed` is true while `working` is. While that day
+  still works, the lead keeps writing to its ledger with `--day <that day>`, and `row set` and `decide` without
+  `--day` say so. Once it stops working, or is older, the lead offers `end` for that date, then `start`; a `start` the
+  user asked for offers `end` either way, and after the answer writes today's ledger. A user who declines gets `start`
+  alone, and the old day is not offered again. Before, a ledger never closed, even weeks old, blocked every event
+  until it was closed, and the check-in was deleted at midnight while yesterday's sessions still worked. `row add`
+  takes `--contact`, so a carried row keeps the Last contact it had, and a `start` after the user declined does not
+  offer `end` again.
 - `lead status` prints a `rollover` first and, when that day is not working, adopts no session before the user
   decides about it (when it is, it adopts into that day's ledger with `--day`). Before, adopting one with `row add`
   created today's ledger and silently dropped the open day.
