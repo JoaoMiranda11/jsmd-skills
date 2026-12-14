@@ -1711,21 +1711,25 @@ def fill_brief(block: str, values: dict, only: dict) -> tuple[str, list[str]]:
 
 
 def kept_attempt(state: State, iid: str, home: Path) -> dict | None:
-    """The attempt whose work a retry keeps by default, with `from`, the commit the retry starts at: the item's
-    latest rejected attempt, when it was rejected at a sha, no later attempt has a sha of its own, and every later
-    attempt started from that sha or from a commit that holds it. `from` is where the latest of those started (the
-    lead may have put commits on top), else the rejected sha. A later attempt that failed or was lost before any
-    check recorded a sha does not hide the reviewed work; one started elsewhere (`--fresh`, or a `--from` without
-    it) shows the lead left it, so nothing is kept."""
-    later = []  # the start commits of later attempts that recorded no sha, latest first
+    """The attempt whose work a retry keeps by default, with `from` and `base`, the commits the retry starts at and
+    is reviewed against: the item's latest rejected attempt, when it was rejected at a sha, no later attempt has a
+    sha of its own, and every later attempt started from that sha or from a commit that holds it. `from` and `base`
+    are those of the latest of those later attempts (the lead may have put commits on top, or moved the base), else
+    the rejected sha and its base. A later attempt that failed or was lost before any check recorded a sha does not
+    hide the reviewed work; one started elsewhere (`--fresh`, or a `--from` without it) shows the lead left it, so
+    nothing is kept."""
+    later = []  # later attempts that recorded no sha, latest first
     for attempt in reversed(state.tries[iid]):
         if attempt["state"] == "rejected":
             sha = attempt["sha"]
-            keeps = sha and all(start and (start == sha or builds_on(home, sha, start)) for start in later)
-            return {**attempt, "from": later[0] if later else sha} if keeps else None
+            keeps = sha and all(a["start"] and (a["start"] == sha or builds_on(home, sha, a["start"])) for a in later)
+            if not keeps:
+                return None
+            last = later[0] if later else {"start": sha, "base": attempt["base"]}
+            return {**attempt, "from": last["start"], "base": last["base"]}
         if attempt["sha"] and attempt["state"] != "released":
             return None
-        later.append(attempt["start"])
+        later.append(attempt)
     return None
 
 

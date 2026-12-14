@@ -2894,6 +2894,22 @@ def test_a_retry_that_built_on_the_rejected_work_and_failed_before_committing_st
     code, out, err = go("dispatch", "r1", "T1", "--change", "again")
     assert code == 0, err
     assert (out["start"], out["kept"]) == (above, "T1@1")  # the lead's commit on top is not dropped
+    assert out["base"] == first["base"]
+
+
+def test_a_kept_retry_takes_the_base_the_lead_gave_the_attempt_it_continues(go, tmp_path):
+    repo, first, sha = kept_world(go, tmp_path)
+    work = Path(first["worktree"])
+    commit(work, "one more by the lead")
+    above = head(work)
+    second = go("dispatch", "r1", "T1", "--change", "reviewed from the rejected sha on", "--from", above,
+                "--base", sha)[1]
+    assert (second["start"], second["base"]) == (above, sha)
+    go("attach", "r1", "T1@2", "--worker", "w2", "--worktree", second["worktree"])
+    assert go("fail", "r1", "T1@2", "--reason", "worker crashed")[0] == 0
+    code, out, err = go("dispatch", "r1", "T1", "--change", "again")
+    assert code == 0, err
+    assert (out["start"], out["base"], out["kept"]) == (above, sha, "T1@1")
 
 
 def test_fresh_starts_a_rejected_item_over_and_explicit_refs_still_win(go, tmp_path):

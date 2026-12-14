@@ -144,6 +144,9 @@ def test_row_add_takes_a_last_contact_for_a_row_carried_from_the_day_before(lead
                           at="2026-12-14T09:00:00-03:00")
     assert (code, err) == (0, "") and out["row"]["contact"] == "14:10"
     assert "| 14:10 | 2 |" in lead.file.read_text(encoding="utf-8")
+    out = lead("row", "set", "carried", "--nudges", "2", "--contact", "2026-12-13 14:10")[1]
+    assert out["row"]["contact"] == "2026-12-13 14:10", "a time from another day carries its date"
+    assert lead("row", "set", "carried", "--contact", "2026-13-40 14:10")[0] == 2
 
 
 def test_row_set_matches_the_whole_session_cell_only(lead):

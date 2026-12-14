@@ -27,7 +27,8 @@ Commands (all print JSON; a refusal prints "refused: <reason>" on stderr, change
           [--links L] [--contact HH:MM]
                                   add one row; creates the day's file when missing. Refused: a name already in the
                                   table. Defaults: state working, blocker none, next -, nudges 0, links -, Last
-                                  contact now (--contact: the time a row carried from the day before had there)
+                                  contact now (--contact: the time a row carried from the day before had there,
+                                  as "YYYY-MM-DD HH:MM")
   row set NAME [--state S] [--blocker B] [--next N] [--contact HH:MM] [--nudges N] [--links L] [--path DIR]
           [--model TEXT] [--kind K]
                                   replace only the cells given in the one row named NAME; Last contact is set to
@@ -190,8 +191,13 @@ def checked(cells: dict) -> dict:
 
 
 def clock(text: str) -> str:
-    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", text):
-        raise argparse.ArgumentTypeError(f"not a HH:MM time: {text!r}")
+    """HH:MM, or YYYY-MM-DD HH:MM for a time on another day (a row carried from the day before)."""
+    match = re.fullmatch(r"(?:(\d{4}-\d{2}-\d{2}) )?(?:[01]\d|2[0-3]):[0-5]\d", text)
+    try:
+        if not match or (match.group(1) and not date.fromisoformat(match.group(1))):
+            raise ValueError
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a HH:MM time, or YYYY-MM-DD HH:MM: {text!r}") from None
     return text
 
 

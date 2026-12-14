@@ -59,7 +59,7 @@ that `day`, how many `days` ago it was, and whether it is still `working` (only 
 - The user asked for `start`: offer `end` for that date first, whatever `working` says, unless they already declined
   it. After the answer, yes or no, today's ledger is the one to write: no `--day`. On a no for a day with `days` 1,
   start step 6 also adds to today's ledger that day's agent rows that are not `done` or `failed`, with their cells,
-  Last contact included (`row add --contact`); for an older day it adds none.
+  Last contact included, with its date (`row add --contact "<date> HH:MM"`); for an older day it adds none.
 
 ## Report line
 
