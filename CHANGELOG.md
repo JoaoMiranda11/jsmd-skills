@@ -98,10 +98,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   attempt and a breaker point. A comms log with `wrong` lines written by 0.6.0 itself makes an older `stats` fail
   until those lines are removed; `wrong` now writes elsewhere, so no new ones appear, and the 0.6.0 notes did not
   say any of this.
-- `metrics`: the recipe for measuring a `go-on` run is now `range <start date> <end date> --group role --from
-  <from> --to <to>` with the two instants from `go_on.py status`, and the mode compares the printed `window` with
-  them as instants, to the minute, and reports it only when the window starts later or ends earlier than the run by
-  a minute or more (the window has no seconds and may be in another zone). The old `day` recipe cut a run that crossed midnight in half and measured nothing for one on an earlier day.
+- `metrics`: the recipe for measuring a `go-on` run is now `range <start date> <end date> --group role --from <from>
+  --to <to>` with the two instants from `go_on.py status`, and the mode compares the printed `window` with them as
+  instants, to the minute, and reports it only when the window starts later or ends earlier than the run by a minute
+  or more (the window has no seconds and may be in another zone). The old `day` recipe cut a run that crossed midnight
+  in half and measured nothing for one on an earlier day.
 - `metrics day` and `range` refuse a `--from`/`--to` window that, inside the days asked for, is empty or inverted
   (`refused: --from/--to do not overlap the days asked for`), instead of exiting 0 with zeros.
 - `metrics` skips a session by modification time as a whole: it is read when its main transcript or any subagent
