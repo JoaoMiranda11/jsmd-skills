@@ -98,6 +98,30 @@ def test_stats_count_decisions_reasons_and_reviewer_misses(comms, tmp_path):
     assert comms("stats", "--log", str(log), "--since", "2026-12-01")[1]["messages"] == 0
 
 
+def test_wrong_lines_count_per_audience_and_leave_the_other_stats_alone(comms, tmp_path):
+    log = tmp_path / "state" / "comms.jsonl"
+    old = {"ts": "2026-11-30T10:00:00-03:00", "audience": "dev", "place": "#x", "circle": "org",
+           "reviewer": "approved", "decision": "approved", "output": "sent"}
+    log.parent.mkdir()
+    log.write_text(json.dumps(old) + "\n" + json.dumps({**old, "audience": "lead", "reviewer": "skipped"}) + "\n",
+                   encoding="utf-8")
+    before = comms("stats", "--log", str(log))[1]
+    assert before["found_wrong"] == {"count": 0, "reviewer_ran": 0, "by_audience": {}}
+    base = ["wrong", "--log", str(log), "--place", "#x"]
+    assert comms(*base, "--audience", "dev", "--reviewer", "approved")[0] == 0
+    assert comms(*base, "--audience", "lead", "--reviewer", "skipped")[0] == 0
+    assert comms(*base, "--audience", "lead", "--reviewer", "skipped")[0] == 0
+    line = json.loads(log.read_text(encoding="utf-8").splitlines()[2])
+    assert set(line) == {"ts", "kind", "audience", "place", "reviewer"} and line["kind"] == "wrong"
+    out = comms("stats", "--log", str(log))[1]
+    assert {k: v for k, v in out.items() if k != "found_wrong"} == {k: v for k, v in before.items()
+                                                                     if k != "found_wrong"}
+    assert out["found_wrong"] == {"count": 3, "reviewer_ran": 1, "by_audience": {
+        "lead": {"count": 2, "of": 1, "reviewer_ran": 0}, "dev": {"count": 1, "of": 1, "reviewer_ran": 1}}}
+    assert comms("stats", "--log", str(log), "--since", "2020-01-01")[1]["found_wrong"]["count"] == 3
+    assert comms("wrong", "--log", str(log), "--audience", "dev", "--place", "#x")[0] == 2  # --reviewer is required
+
+
 def test_guard_ignores_tools_it_does_not_know(comms):
     assert guard(comms, "read_channel", channel_id="#general") == (None, "")
 

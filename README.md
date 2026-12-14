@@ -121,7 +121,7 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd pr             write the PR body
 /jsmd comms client   tell the client the release moved, in my voice
 /jsmd comms learn    learn how I write from my commits and PRs
-/jsmd comms retro    what I approved, edited, or refused, and what to change
+/jsmd comms retro    what I approved, edited, or refused, what went out wrong, and what to change
 /jsmd focus always   action-first replies in every session
 /jsmd lean always    the smallest complete code change, in every session
 /jsmd config git     set worktrees, branch names, and commit style, one question at a time
