@@ -6,6 +6,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+## 0.6.1 (2026-12-14)
+
+Closes the findings of a level-5 review of 0.6.0: a panel in five roles, the security review, and an independent
+reviewer on another provider, with a refuter for each finding, and five re-reviews of the fixes. `go-on` shows a
+command taken from a ticket before running it, keeps the reviewed work on a retry after a rejection, and undoes an
+interrupted `dispatch`. `lead` handles an earlier day left open in one place, keeps the check-in while yesterday's
+sessions still work, and no longer shows a nudged session as contacted. `metrics`, `comms`, `lean`, and the eval
+runner get smaller fixes. No new mode: 37 modes.
+
 ### Fixed
 
 - `go-on`: a check taken from a ticket's `Check:` line ran before the user had seen it. `start` ran every check before
