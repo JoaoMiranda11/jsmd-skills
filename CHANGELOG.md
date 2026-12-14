@@ -6,6 +6,17 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Fixed
+
+- `metrics`: the recipe for measuring a `go-on` run is now `range <start date> <end date> --group role --from
+  <from> --to <to>` with the two instants from `go_on.py status`, and the mode compares the printed `window` with
+  them. The old `day` recipe cut a run that crossed midnight in half and measured nothing for one on an earlier day.
+- `metrics day` and `range` refuse a `--from`/`--to` window that, inside the days asked for, is empty or inverted
+  (`refused: --from/--to do not overlap the days asked for`), instead of exiting 0 with zeros.
+- `metrics` skips a session by modification time as a whole: it is read when its main transcript or any subagent
+  file was written inside the period. A subagent that ran inside the window was dropped when the main transcript was
+  older than the window start.
+
 ## 0.6.0 (2026-12-14)
 
 `go-on` reviews with findings and a round limit that costs no attempt, and gets `dispatch` (claim, work tree, setup,
