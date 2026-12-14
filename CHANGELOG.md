@@ -169,6 +169,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   handling, security, accessibility, or anything asked. It does not lower the rigor `implement` sets. With
   `reply.lean: true` (`/jsmd lean always`), the session-start hook loads its rules in every session, as for
   `focus`; "stop lean" turns it off for one session.
+- `go_on.py leftovers <run> --in <ref>`: read-only list of the run's `go-on/<run>/` branches in each repository of
+  its items, with the work tree that holds each, whether it has uncommitted work, whether its tip is in the ref, and
+  `offer` (in the ref and clean). When the user says a finished run is merged, `go-on status` has the lead fetch,
+  run it, and offer one confirmation to remove each `offer: true` work tree and branch, with a subagent doing the
+  removal (never `--force`) and the rest listed with their reason. A squash merge reads as not contained, so
+  nothing from it is offered.
 - `metrics item` adds `by_agent`: one row per subagent and one for the lead, with tokens, first and last reply,
   and `wall_minutes`. `--group role` adds `by_role` to `day`, `range`, and `item`: tokens and each role's share of
   output tokens, the role read from a subagent description named `<role>: <item>`, else `other`. `--from` and

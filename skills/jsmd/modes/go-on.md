@@ -91,17 +91,17 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
 
 ## status
 
-`go_on.py status <run>`: items (id, state, attempts, send-backs, worker, base, sha, reason, last `change`, notes), asks.
+`go_on.py status <run>`: print items (no `title`, `attempt`, `receipt`) and asks. A finished run the user calls merged:
+fetch, `leftovers <run> --in <merged ref>`, offer to remove the `offer: true` entries, list the rest by `reason`. On yes
+a subagent runs `git worktree remove <path>` (no `--force`), then `git branch -D <branch>`; report what git refuses.
 
 ## resume
 
 1. After a crash, a compaction, or in a new session: `go_on.py list`, then `status <run>`; cite `answered`.
-2. Each `running` attempt with no worker: find a worker with that brief before anything (rule 5) and attach it, or
-   `release --reason "lost before attach"`. Ask attached `running` workers for STATUS; if unreachable, `release
-   --reason "worker lost"`, then, after step 3, Loop step 5 for their last commits, if any. Take `judging` attempts to
-   Loop step 3 and set the check-in again.
-3. `go_on.py resume <run> --ack [--minutes N]` clears a stop, the breaker, or a budget stop with the minutes the user
-   chose; run it only on the user's yes. Then run the loop.
+2. Each `running` attempt with no worker: find one with that brief first (rule 5) and attach it, or `release --reason
+   "lost before attach"`. Ask attached workers for STATUS; if unreachable, `release --reason "worker lost"`; after
+   step 3, Loop step 5 for their last commits, if any. Take `judging` attempts to Loop step 3 and reset the check-in.
+3. `go_on.py resume <run> --ack [--minutes N]` only on the user's yes (N: the minutes they chose). Then run the loop.
 
 ## stop
 

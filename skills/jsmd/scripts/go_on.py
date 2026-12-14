@@ -84,6 +84,10 @@ and exits 1):
                                          answered questions, and the notes on no item
   list                                   every run: name, goal, stop, reached_user total (or error for a run that
                                          cannot be read)
+  leftovers RUN --in REF                 read-only: every branch go-on/RUN/* in each repository of the run's items
+                                         that is in git, with its work tree, whether that has uncommitted work,
+                                         whether the tip is an ancestor of REF, and offer (contained and clean);
+                                         writes nothing; a squash merge reads as not contained, the safe side
 
 Checks: when the item's dir is in a git work tree, the attached work tree must still be one of the same repository,
 with no uncommitted changes to tracked files, and its HEAD must descend from the attempt's start commit;
@@ -897,6 +901,70 @@ def final_place(name: str, state: State, cwd: Path) -> None:
         raise Refused(f"HEAD of {cwd} does not hold the merged work of {', '.join(missing)}")
 
 
+def worktrees(cwd: Path) -> list[dict]:
+    """The work trees of cwd's repository (path, branch ref or None, locked), the main one first."""
+    listed = git(cwd, "worktree", "list", "--porcelain")
+    if listed is None or listed.returncode != 0:
+        raise Refused(f"cannot list the work trees of {cwd}")
+    trees = []
+    for line in listed.stdout.splitlines():
+        if line.startswith("worktree "):
+            trees.append({"path": line[len("worktree "):], "branch": None, "locked": False})
+        elif trees and line.startswith("branch "):
+            trees[-1]["branch"] = line[len("branch "):]
+        elif trees and (line == "locked" or line.startswith("locked ")):
+            trees[-1]["locked"] = True
+    return trees
+
+
+def leftovers(name: str, plan: dict, ref: str) -> dict:
+    """Every go-on/<run>/ branch of each repository the run's items live in; reads only."""
+    branches, seen = [], set()
+    for item in plan["items"]:
+        home, in_git = item_dir(item)
+        common = common_dir(home) if in_git else None
+        if common is None or common in seen:
+            continue
+        seen.add(common)
+        target = commit_of(home, ref)
+        if target is None:
+            raise Refused(f"--in {ref!r} is not a commit in the repository of {home}")
+        trees = worktrees(home)
+        listed = git(home, "for-each-ref", "--format=%(refname) %(objectname)", f"refs/heads/go-on/{name}/")
+        if listed is None or listed.returncode != 0:
+            raise Refused(f"cannot list the branches of {home}")
+        for line in listed.stdout.splitlines():
+            full, tip = line.split(" ")
+            tree = next((one for one in trees if one["branch"] == full), None)
+            where = Path(tree["path"]) if tree else None
+            dirty = None
+            if where is not None and where.is_dir():
+                status = git(where, "--no-optional-locks", "status", "--porcelain")
+                if status is not None and status.returncode == 0:
+                    dirty = bool(status.stdout.strip())
+            contained = builds_on(home, tip, target)
+            if not contained:
+                reason = f"not contained in {ref}"
+            elif tree is not None and tree is trees[0]:
+                reason = "checked out in the main work tree"
+            elif tree is not None and where is not None and not where.is_dir():
+                reason = "work tree missing on disk"
+            elif tree is not None and dirty is None:
+                reason = "cannot read the work tree's status"
+            elif dirty:
+                reason = "uncommitted changes in the work tree"
+            elif tree is not None and tree["locked"]:
+                reason = "work tree locked"
+            else:
+                reason = None
+            branch = full[len("refs/heads/"):]
+            branches.append({"repo": trees[0]["path"], "branch": branch,
+                             "kind": "run" if branch == run_branch(name) else "attempt", "tip": tip,
+                             "worktree": tree["path"] if tree else None, "dirty": dirty,
+                             "contained": contained, "offer": reason is None, "reason": reason})
+    return {"run": name, "in": ref, "branches": branches}
+
+
 def check(run: Run, plan: dict, attempt: str | None, final: bool, cwd: Path | None, now: datetime,
           untracked_ok: bool = False, clock: bool = False) -> dict:
     if final == bool(attempt):
@@ -1543,6 +1611,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--ack", action="store_true", required=True, help="the user confirmed going on")
     sub.add_argument("--minutes", type=int, default=0, help="minutes to add to the budget")
     commands.add_parser("list", help="every run")
+    sub = commands.add_parser("leftovers", help="list a run's branches and work trees, and which are safe to remove")
+    sub.add_argument("run")
+    sub.add_argument("--in", dest="into", required=True, metavar="REF",
+                     help="the ref the tips must be in, e.g. origin/main after a fetch (required: no default branch "
+                          "is guessed; a squash merge reads as not contained)")
     args = parser.parse_args(argv)
 
     try:
@@ -1575,6 +1648,8 @@ def main(argv: list[str] | None = None) -> int:
                     result = run.state(plan, now).next(run.name)
                 elif args.command == "status":
                     result = run.state(plan, now).status(run.name)
+                elif args.command == "leftovers":
+                    result = leftovers(run.name, plan, args.into)
                 elif args.command == "mutate":
                     result = mutate(run, plan, args.attempt, args.setup, now, if_missing=args.if_missing)
                 elif args.command == "check":
