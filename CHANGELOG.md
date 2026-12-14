@@ -131,6 +131,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   handling, security, accessibility, or anything asked. It does not lower the rigor `implement` sets. With
   `reply.lean: true` (`/jsmd lean always`), the session-start hook loads its rules in every session, as for
   `focus`; "stop lean" turns it off for one session.
+- `metrics item` adds `by_agent`: one row per subagent and one for the lead, with tokens, first and last reply,
+  and `wall_minutes`. `--group role` adds `by_role` to `day`, `range`, and `item`: tokens and each role's share of
+  output tokens, the role read from a subagent description named `<role>: <item>`, else `other`. `--from` and
+  `--to` count only one window, such as a `go-on` run inside a longer session. A message a fork replays stays
+  with its first reader, so the rows add up to the session totals, which do not change. The `review` panel names
+  its reviewers `<role>: <target>` and its refuters `refuter: <target>`.
 - `lead.py` writes the `lead` ledger, which the lead edited by hand before: `row add` (refuses a name already
   in the table), `row set` (finds the one row whose Session cell is the name, replaces only the cells given, and
   stamps Last contact), `decide` (puts the decision first under `## Decisions today`, found by its heading), and
@@ -140,6 +146,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `metrics` skips a transcript link whose target was moved or deleted; it stopped with a traceback before.
 - `implement` without `git` settings starts from the tip of the local default branch. Its name comes from
   `refs/remotes/<remote>/HEAD`, or, when that ref is missing, from `git ls-remote --symref`, and only when the
   local branch exists; otherwise it asks. It warns that the PR will carry unpushed commits only when the local

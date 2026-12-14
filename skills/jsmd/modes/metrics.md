@@ -1,8 +1,8 @@
 # metrics
 
 Shows where time and tokens went, measured from the session transcripts rather than from anything marked by
-hand: the user's clock, time and tokens per item, sessions with no item, and rework. Run as
-`/jsmd metrics [day [YYYY-MM-DD] | range FROM TO | item ID]`.
+hand: the user's clock, time and tokens per item, subagent, and role, sessions with no item, and rework. Run as
+`/jsmd metrics [day [YYYY-MM-DD] | range FROM TO | item ID] [--group role] [--from DT --to DT]`.
 
 ## Steps
 
@@ -10,6 +10,10 @@ hand: the user's clock, time and tokens per item, sessions with no item, and rew
    - Take every number from its output. Never add, convert, or estimate one yourself.
    - On `refused:`, relay the reason.
    - For today, say the clock stops at the last message written so far; this session counts too.
+   - Add `--group role` when the user asks what each role (lead, implementer, reviewer) cost, and `--from` and
+     `--to` (ISO 8601) to measure one run inside a longer session.
+   - For a multi-item `go-on` run, use `day --group role --from <run start> --to <run end>`, never `item`: its
+     workers are subagents of the lead's session, which has no item, so `item <id>` does not find them.
 2. Show, for `day` and `range`:
    - The clock in hours and minutes, and for `range` one line per day. When `agent_minutes` is above the clock,
      show both and say sessions ran in parallel.
@@ -18,7 +22,9 @@ hand: the user's clock, time and tokens per item, sessions with no item, and rew
      so the groups add up to more than the clock.
    - Items as a table: item, minutes (agent time), sessions, output tokens, and `usd` when present.
    - Unassigned sessions by project, then rework.
-3. Show, for `item`: one row per session (start, minutes, branch, tokens), the totals, and rework.
+   - With `by_role`: role, agents, output tokens, and `output_pct`.
+3. Show, for `item`: one row per session (start, minutes, branch, tokens), one row per `by_agent` entry (role,
+   description, output tokens, `wall_minutes`), the totals, and rework.
 4. Point out at most three things the numbers show, each tied to a row:
    - An item whose agent time is far above its clock share: parallel sessions on it.
    - Much unassigned time: suggest naming branches or first messages with the item id.
@@ -37,5 +43,7 @@ The tables are shown with the script's numbers, and each pointed-out thing names
 - A session with no item id in its branch or first message lands under its project, not under an item, even when
   the work was for one. Do not move it by guessing.
 - Transcripts from other harnesses are not read. A day worked mostly elsewhere shows little here.
+- A role comes from a subagent description named `<role>: <item>`; any other description, or a harness that
+  writes none, shows as `other`. `wall_minutes` runs from first to last reply, idle time included.
 
 Next: usually none. To plan from it, `routine start`.

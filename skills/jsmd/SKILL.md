@@ -200,7 +200,8 @@ another path instead. A name in a mode file, such as
   was left open, under `todo.py`'s lock.
 - `scripts/deployed.py`: reads code at the deployed sha only (`ref`, `show`, `grep`, `log`), cited as
   `path:line@sha`; `lock` is the hook in `templates/agents/investigator.md` that holds that subagent to it.
-- `scripts/metrics.py`: the user's clock, time and tokens per item, and rework, read from session transcripts.
+- `scripts/metrics.py`: the user's clock, time and tokens per item, subagent, and role, and rework, read from
+  session transcripts.
 - `scripts/estimate.py`: p50 and p85 dates for ready and in production, from a delivery history, in working days.
 - `scripts/drift.py`: which docs the commits that reached production touched, by each doc's Source of truth globs.
 - `scripts/go_on.py`: a `go-on` run's frozen plan, attempts, check receipts, asks, budgets, and breaker; no task
