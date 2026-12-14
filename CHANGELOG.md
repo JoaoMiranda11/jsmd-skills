@@ -18,6 +18,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   In `go-on` a gate after `review` holds that item's merge for your yes; the other gates are listed and not run, and
   the run takes the highest review rounds among its levels. `mods.roles.settings.map` names a map of your own.
 
+- `roles` mod: a thread index, `threads.py get | put | list | drop`. For each chat thread you write in, it keeps the
+  link, when the thread was last read whole, the points you already made or asked there, and what is pending and from
+  whom: an index, never the messages' text, in a folder used for nothing else (`threads_dir`, mode 0700, files 0600,
+  file names hashed). While a record is fresh (`threads_max_age`, 240 minutes by default), `comms` reads only the
+  replies that came after it before drafting, instead of the whole thread again, and still reads in the thread any
+  fact, date, owner, or commitment the message states. Only what is in the thread is recorded as said, so an unsent
+  draft is not. A channel post does not use the index, and the reviewer of the message, when one runs, still reads the
+  whole thread.
+
 ### Fixed
 
 - `go-on`: Setup step 3 now says to start a `subagent` worker with its row's model and effort, and to say so when
