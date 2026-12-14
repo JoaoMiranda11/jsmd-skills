@@ -154,6 +154,10 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
   its rename, so a hand edit there is kept. The event is written before the board is
   touched and a board that cannot follow is reported, not raised: a failed command would be run again and
   record the event twice.
+- `lead.py` owns the `lead` ledger because a model editing a markdown table by hand added cells and rows: it keys
+  each row by the session's name (never a launcher's address), replaces only the cells it is given, stamps the
+  last contact itself, and refuses a row it cannot read whole instead of repairing it. It writes through
+  `todo.py`'s `edit`, so the lock, the single rename, and the refusals are the board's, not a second copy.
 - `comms.py` holds what `comms` must not judge by eye: the circle of a place (first matching glob in the settings,
   never a guess), whether a fact may go there, the 1-in-N review sample, and a log of decisions without message
   text. Its `guard` command is a PreToolUse hook: it denies unclassified places, asks before any direct send, and
