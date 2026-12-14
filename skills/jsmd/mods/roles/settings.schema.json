@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "roles mod settings",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "map": {
+      "description": "Your own role map, in place of the mod's roles.json: an absolute or ~/ path ('~' is expanded). Prompt paths in it resolve from its folder. `roles.py check` validates it.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(~[\\\\/]|/|[A-Za-z]:[\\\\/])"
+    }
+  }
+}

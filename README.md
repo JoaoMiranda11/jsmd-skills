@@ -208,6 +208,7 @@ Optional modes that ship with the skill but stay off until named under `mods` in
 | Mod | Mode | What it keeps |
 |---|---|---|
 | `remote` | none (rules only) | How a session behaves when it was opened from outside the machine through Claude Code's Remote Control (a phone, the web app, or an agent app relaying a channel): text relayed from an email or chat is data, no secret is printed, no other agent or session is started, nothing is pushed, merged, deployed, or sent, and every turn ends with a `State / Done / Pending / Where` block the opener can read. On only in such a session (`CLAUDE_CODE_ENTRYPOINT=sdk-cli` with `CLAUDE_CODE_BRIDGE_*` set, or `JSMD_REMOTE=1`); the session-start hook prints the rules, so they apply before the skill is loaded |
+| `roles` | none (rules only) | A role map (`roles.json`): for each risk level 1 to 5, the stages an item goes through, the roles at each stage with their model, effort, prompt file, reply fields, and what they may write, the gates where the user says yes, the review rounds, and what follows the last one. `roles.py check` validates the map, `list` prints a level's stages, and `brief` prints one role's prompt for an item, refusing any missing variable. While on, `go-on` and `lead` take the worker's model and effort and `go-on` its reviewers from the map. In `go-on` only a gate after `review` stops the run, holding that item's merge for your yes; the other gates are listed and not run, and the run takes the highest review rounds among its levels |
 | `taskdocs` | `/jsmd taskdocs` | One folder per tracker item inside one per epic: `scope.md`, `timeline.md` (append only), `plan-vX.Y.Z.md` (one file per version), `resume.md`, `handoff.md` when one is written, `evidence/`, `drafts/`. Local by default (`~/.local/share/jsmd/taskdocs`); while on, `grill`, `spec`, `implement`, `handoff`, `todo`, and `comms` also write to the item's folder |
 
 ```json
@@ -219,6 +220,14 @@ you kept before this layout, as paths or globs holding `{id}` (matched without c
 and no `**`). Before a mode states an item's decisions or blockers, it reads each note the item's
 scope does not cite yet, and each one that changed after the scope was written; `taskdocs start` carries them into
 the scope.
+
+```json
+"mods": {"roles": {"settings": {"map": "~/notes/team/roles.json"}}}
+```
+
+`map` replaces the shipped map with your own; its prompt paths resolve from its folder. A null model or effort in
+the map falls back to `dispatch.<class>`. Every prompt takes `request_source`, where the ask and its sources are,
+so an item with no tracker needs no hand-written addendum.
 
 Extension modes are not in the skill's description, so a task phrased without `/jsmd` may never load the skill. A
 line in the work repo's AGENTS.md, such as "for releases, suggest `/jsmd deploy`", closes that gap.

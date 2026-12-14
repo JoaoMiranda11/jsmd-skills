@@ -664,7 +664,7 @@ def test_mod_honours_only_in(run_script, tmp_path):
 
 def test_unknown_mod_fails_check_and_is_skipped_by_modes(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "mods": {"nope": {}}, "conduct": {"asks": "thread"}})
-    error = "mods/nope: no such mod (available: remote, taskdocs)"
+    error = "mods/nope: no such mod (available: remote, roles, taskdocs)"
     result = run_script("config.py", "--file", path, "check")
     assert result.returncode == 1 and error in result.stderr
     out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)

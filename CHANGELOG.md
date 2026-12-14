@@ -6,6 +6,24 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Added
+
+- `roles` mod (off by default): a map of who runs each stage of an item at each risk level, with the role's model,
+  effort, prompt, reply fields, and what it may write, plus the gates, the review rounds, and what follows the last
+  one. `roles.py check` lists every error in the map, `list` prints a level or a class's stages with each model's
+  source (the map or `dispatch.<class>`), and `brief` prints a role's prompt for an item, refusing a missing, empty,
+  or unused variable instead of guessing. Every prompt takes where the request and its sources are, not a tracker
+  issue. While on, `go-on` and `lead` take the worker's model and effort from the map, and `go-on` its reviewers: one
+  per role of the level's review stage, one verdict for all of them, and the review panel where the level asks for it.
+  In `go-on` a gate after `review` holds that item's merge for your yes; the other gates are listed and not run, and
+  the run takes the highest review rounds among its levels. `mods.roles.settings.map` names a map of your own.
+
+### Fixed
+
+- `go-on`: Setup step 3 now says to start a `subagent` worker with its row's model and effort, and to say so when
+  the tool refuses one. Before, it named only the `description`, so the worker could run on the session's model
+  whatever the plan said.
+
 ## 0.7.0 (2026-12-14)
 
 One new mode and one change to `go-on`. `compact` writes the block a harness compaction keeps, so the same work
