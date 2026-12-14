@@ -8,6 +8,16 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Changed
 
+- `go-on start`: the read-only subagent that swept the items for open decisions now reviews the plan before you see
+  it. It is fresh (never a fork of the conversation) and gets the rows as drafted, what you already settled, and the
+  repositories' rule files, but nothing of how the rows were reached. For every row, and for the plan as a whole, it
+  tries to show a flaw: an assumption nothing backs, a file, doc, or caller the change breaks that no row or check
+  covers, a check that would pass with the row not done, a row that needs another's result or changes the same file
+  with no order, a part of the goal no row delivers, a broken project rule, a class too low, a row too large for one
+  check. The lead changes the rows a flaw is shown for, under the same rules as any row, and the plan you confirm
+  lists each row the review changed, each flaw it left, and what the reviewer could not read, beside the questions; a
+  product or scope choice stays a question for you. A plan the reviewer could not review is shown as not reviewed.
+  Before, that subagent only listed open decisions.
 - `handoff`: work that stays in this session is sent to `/jsmd compact`, including mid-task. Before, it
   suggested compacting only when the phase was done.
 
