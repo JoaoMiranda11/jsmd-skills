@@ -221,8 +221,9 @@ another path instead. A name in a mode file, such as
   (`modes`).
 - `mods/<name>/`: optional modes, each in the shape of an extension, turned on under `mods` in the settings.
   `mods/remote/` holds only rules, on only in a session opened through Remote Control.
-  `mods/roles/` holds rules, the role map `roles.json`, its `prompts/`, `scripts/roles.py`, which checks the
-  map, lists a level's stages, and prints a role's brief, and `scripts/threads.py`, the index of chat threads.
+  `mods/roles/` holds rules, the role map `roles.json`, its `prompts/`, the mode `team`, `scripts/roles.py`,
+  which checks the map, lists a level's stages, prints a role's brief, and keeps an item's pipeline state, and
+  `scripts/threads.py`, the index of chat threads.
 - `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
 - `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.
 

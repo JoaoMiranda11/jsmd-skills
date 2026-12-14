@@ -26,6 +26,18 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   fact, date, owner, or commitment the message states. Only what is in the thread is recorded as said, so an unsent
   draft is not. A channel post does not use the index, and the reviewer of the message, when one runs, still reads the
   whole thread.
+- `roles` mod: the mode `team`. `/jsmd team <item>` takes one item through the stages its risk level asks for, one
+  fresh subagent per role, from the map: it opens in at most six lines, waits at each gate (a `no` reopens the stage
+  you name), sends a failed review back to the build role until the level's rounds run out, and answers a request
+  about the day or the queue with one line pointing to `lead`. The delivery is yours: the ship role only plans, and
+  each push, pull request, merge, or deploy is made on your yes to that exact change. Your answers and what the roles
+  leave open are kept in the item's folder for the roles that follow, which never see the chat. The map and the rules
+  are read from disk at every run, so a session open for hours follows today's map. `roles.py start | next | done |
+  gate | reopen | relevel | status` keep what happened to the item (in the taskdocs folder when that mod has one at
+  the start, else under `mods.roles.settings.state_dir`) and compute what comes next from the map at each call, so an
+  item resumes where it stopped. `/jsmd team who [level]` prints who is on the team at a level. The shipped map now
+  asks for your yes after `ship` at level 3 too, and the `remote` mod's rule against starting a conductor names
+  `team`.
 
 ### Fixed
 

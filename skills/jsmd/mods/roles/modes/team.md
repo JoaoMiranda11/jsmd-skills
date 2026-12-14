@@ -1,0 +1,103 @@
+# team
+
+Takes one item through the stages its risk level asks for, one fresh subagent per role, from the role map. Run as
+`/jsmd team <item>` or `/jsmd team who [level]`. No day view and no queue: those are `lead`'s.
+
+## Setup
+
+1. At the start of every run, even in a session open for hours, read from disk again: `scripts/config.py modes`
+   (the skill's folder) for the rules in force, and `scripts/roles.py check` (this mod's folder) for the map.
+   Never work from what an earlier turn read, nor from a list of roles, stages, or gates copied anywhere.
+2. Every stage, role, gate, model, effort, variable, and round comes from `roles.py`. An error it prints (`roles:
+   ...`) is shown as it is and stops the run. A null model or effort is your pick: say which in the opening lines.
+3. The item's folder is where its `pipeline.json` is (`file` in every answer); you write only under `stages/`
+   there. Find it with `roles.py status <item>`: `started: true` means every state command (`start`, `next`,
+   `done`, `gate`, `reopen`, `relevel`, `status`) runs with no `--dir`. Else, with the taskdocs mod on and a folder
+   for the item (`taskdocs.py where <item>`), those commands take `--dir <that folder>`. `check`, `list`, and
+   `brief` never take `--dir`.
+4. You conduct and never do a role's work: you do not read the code, judge a diff, or settle a technical point.
+   Each role is a subagent with no access to this conversation.
+
+## <item>
+
+1. `status` says `started: false`: the item is new.
+   - Read the request where it is. Rate the five axes of `modes/review.md` and the class as `modes/implement.md`
+     step 1 rates it, without that step's wait. `roles.py list --class <class>` gives the level; `--level 5` for a
+     `critical` item with two or more axes high. An item asking only for `.md` or `.rst` changes is text-only.
+   - `scripts/todo.py limits` (the skill's folder): a count at or over its limit, say which and ask before
+     starting. When it refuses for want of a routine folder, skip the check and say so.
+   - `roles.py start <item> --level <n> [--text-only]`. A request that exists only in the chat: save the user's
+     words to `stages/request.md`.
+2. Open with at most six lines: what the item is; for a new item the axes, class, and level, for a resumed one
+   the level and what `status` holds as done (the user may change the level at any time: `roles.py relevel <item>
+   --level <n>`); who is in (`roles.py list --level <n>`: each `display` once); the next step. Then go on
+   without waiting.
+3. Loop on `roles.py next <item>` until `finished`. On `run`, for each role listed:
+   - `roles.py brief <role> --level <n> --item <item> --stage <stage> [--text-only]`, with one `--var` for each
+     name in the role's `vars` and no other: `request_source` is the request and `stages/notes.md`, plus the
+     `stages/` replies of earlier stages, by path; `rules` the repository's rule files, or `none`; `diff` and
+     `workdir` come from `stages/build.json`; `signals` is where to look after release, as the request, the ship
+     plan, or the user names it (unknown: ask at the gate after `ship`).
+   - Start one fresh subagent with that call's `prompt`, `description`, `model`, and `effort`; the roles of one
+     stage start together. Save each reply as it came to `stages/<n>-<stage>-<role>.json`, `<n>` from `next`. A
+     reply that is not the JSON `brief` asked for is started again once; a second one stops the item, naming the
+     role. With a reply already saved for this `<n>`, do not start that role again.
+   - `build`: one worktree and branch for the item, kept across rounds. With `git` set (`config.py git --cwd
+     <repo>`), the branch and its base are the ones `config.py branch --cwd <repo> --type <type> --id <item>
+     --title <title>` prints; else `team/<item>` from the default branch's tip. Make it with `git worktree add`.
+     Before the role starts, write `stages/build.json` (`repo`, `worktree`, `branch`, `base`); after its
+     reply add `sha`, the branch's tip. `workdir` is the worktree; `diff` is `<base>..<sha>`. A text-only item
+     whose diff changes a file that is not `.md` or `.rst`: `roles.py relevel <item> --code` before `review`.
+   - Then `roles.py done <item> <stage> --n <n>`, with `--note` in one line. A refusal that says another session
+     recorded it: run `next` again.
+   - `review`: add `--fail` when any role's `verdict` is `fail`, after writing what failed (`findings`,
+     `criteria_failed`) to `stages/<n>-findings.md`, each line starting with its role; the next `build` gets that
+     file in `request_source`. With `panel: true`, a fresh subagent, described `panel: <item>`, also runs
+     `templates/review-panel.md` (the skill's folder) on the same range; save its report to
+     `stages/<n>-review-panel.md`; a `critical` or `high` finding it keeps fails the stage and joins the findings
+     file under `panel`, and a question it leaves is the user's (step 4).
+   - `watch` is recorded `done` only once its colour is settled. `green`: record it. `yellow`: tell the user and
+     ask whether to watch again (start the role again; its new reply replaces the saved one) or go on (record
+     it). `red`: tell the user at once and wait, with nothing recorded: what to do about a release is theirs,
+     and their decision is the `--note` of `done`, or a `reopen` of the stage they name.
+   - `rounds-exhausted`: `ask-user` asks the user for one more round (`roles.py relevel <item> --more-rounds 1`
+     on a yes), a change to the item, or a stop; `stop` ends the item there and says so. Never run past it.
+   - `gate`: show what the stage before it produced, by path and in at most six lines, and wait. On the user's
+     yes, `roles.py gate <item> <after> --by user`; an ambiguous reply is not a yes: ask again in one line. On a
+     no, write their reason whole to `stages/notes.md`, then `roles.py reopen <item> <stage> --note <it in one
+     line>` for the stage they want done again. A gate whose `who` is a role passes with `--by <role>` when that
+     role's last reply has `verdict: pass`; otherwise ask the user.
+   - The gate after `ship` is the delivery: the `ship` role only plans. Each push, pull request, merge, and
+     deploy is the user's to do, or yours on their yes to that exact change, made by a subagent that makes only
+     that change and returns `{done, receipt}`. Pass that gate once the user says the change is out, or says to go
+     on without releasing it.
+4. What a role leaves open (`questions`, `unknown`, `not_checked`, `not_verified`, `deviations`, `blocked_by`):
+   - A product, scope, or priority decision, a production risk, or a cost beyond what was agreed goes to the user
+     at once, numbered, each with your recommendation, before `done` for that stage; append each answer, in their
+     words, to `stages/notes.md`.
+   - Anything else you append to `stages/notes.md` as open, for the next role to settle or the reviewers to check.
+5. Writes to a tracker, chat, or mail are made as `modes/lead.md` "Reactive" step 6 says. The map's gates are the
+   stops: add none and skip none; shared rule 7 still holds on top of them.
+6. A request that is not about the item (the day, the queue, another item) gets one line pointing to `lead`, and
+   the item goes on.
+
+## who [level]
+
+`roles.py list [--level <n>]`, printed as one table per level: stage, plain name (`display`), role, model · effort
+(with `source` when it is `dispatch`), then one line each for the review lenses (the `review` stage's roles, its
+text-only roles, the panel), the gates, and the review rounds with what follows the last one. Read it from the
+script each time; this file holds no copy.
+
+## Stop when
+
+- `<item>`: `next` says `finished`, and you said where the change is (branch, pushed, merged, released, or none of
+  them) and showed the last role's account; or a gate, a question, a `red` watch, or exhausted rounds waits for
+  the user; or an error stopped the run, shown as it came.
+- `who`: the table is printed.
+
+## Pitfalls
+
+- A role that replies "done" proves nothing: record `done` only with the reply saved and, for `build`, the `sha`.
+- The session that planned or built never reviews: every role is a new subagent, and you are none of them.
+
+Next: none.

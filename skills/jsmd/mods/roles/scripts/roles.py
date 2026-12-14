@@ -36,6 +36,47 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
                        --stage is needed when the role runs in two stages of the level. The prompt file is
                        read at every call
 
+An item's pipeline (each of these takes [--dir PATH] [--map PATH]; all but status print what next prints, and all
+but start and status refuse an item with no pipeline, saying to run start):
+  start ITEM --level N [--text-only]
+                       create the item's state; refused when it has one (use next, or relevel)
+  next ITEM            what the item does now, from the map read at this call:
+                       {"action": "run", stage, roles, panel, n, round, review_rounds, extra_rounds}: each role
+                       with display, model, effort, source, and vars (the names its prompt takes from brief's
+                       --var, in order); a text-only item gets the stage's text-only roles; n is the number to
+                       pass to done --n; round grows with each failed review and never repeats
+                       {"action": "gate", after, who}
+                       {"action": "rounds-exhausted", rounds, review_rounds, extra_rounds, after_last_round}
+                       {"action": "finished"}
+                       Each also has item, level, ignored (done stages the level no longer has), and file. The
+                       first stage not done runs, after any gate waiting behind a stage before it; once rounds
+                       is past review_rounds + extra_rounds, with review not done, the rounds are exhausted
+  done ITEM STAGE [--n N] [--fail] [--note TEXT]
+                       record that STAGE, the one next says to run, has run. --n: the n of that next; refused
+                       when another session recorded something since. --fail, only for review: one more failed
+                       round, and everything from build on goes back, as reopen build does. Logged either way
+  gate ITEM AFTER --by WHO
+                       record that the gate next names, after AFTER, was passed. WHO is its who, or user, who
+                       passes any gate (the entry then keeps the gate's who as by and adds passed_by: user)
+  reopen ITEM STAGE [--note TEXT]
+                       take a done STAGE of the level, every stage after it, and the gates after them out of
+                       done, to run again; not a failed review round. Logged
+  relevel ITEM [--level N] [--text-only | --code] [--more-rounds N]
+                       change the level or the kind of item (done stages and gates are kept by name), or give N
+                       (1 to 5) more review rounds, at most 20 in all; at least one of them. Each change is logged
+  status ITEM          {"item", "started": false, "file"} when the item has no pipeline (nothing is made);
+                       else the state as stored, plus "started": true, "file", and "next"
+--note is one non-blank line of at most 300 characters.
+
+The state is <folder>/pipeline.json and holds only what happened: version 1, item, level, text_only, rounds (failed
+reviews, never lowered), extra_rounds, seq (one more at every done), done ({stage, at, note?}), gates ({after, by,
+at, passed_by?}), and log ({at, what}). <folder> is --dir (an existing folder, its mode left alone), else
+<state_dir>/items/<id>-<8 hex of its sha256>, made 0700, with every character of the id outside [A-Za-z0-9._-]
+written as -. state_dir is mods.roles.settings.state_dir, else $XDG_STATE_HOME/jsmd/roles when that is absolute,
+else ~/.local/state/jsmd/roles. The file is written whole (0600, a temp file renamed over it) under a lock. A state
+file that is not JSON, not version 1, another item's, with a level outside 1 to 5, a stage done twice, a gate after
+a stage not done, or review done without build is refused and left as it is.
+
 Prompt variables: brief fills these itself:
   {item} {level} {stage} {role} {display}
   {peers}              the display names of the other roles of the same stage (with --text-only, of its
@@ -46,17 +87,28 @@ stays as typed. Write a literal brace as {{ or }}. The shipped prompts take:
   every role           {request_source}  where the ask and its sources are (a ticket link, a spec path, a saved
                                          message), never the text itself
                        {rules}           the paths of the repository's rule files, or none
+  dev                  {workdir}         the worktree, on the item's own branch, where the role works and commits
   reviewer, qa, ship   {diff}            how to see the change: a commit range, a branch, or a diff file's path
   watch                {signals}         where to look after release: dashboards, log queries, alert names
 """
 
 import argparse
+import contextlib
+import datetime
+import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import stat
 import subprocess
 import sys
+import tempfile
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
@@ -526,6 +578,376 @@ def command_brief(args) -> dict:
             "writes": role["writes"]}
 
 
+# An item's pipeline state: only what happened to it. What comes next is computed from the map at every call.
+
+STATE_FILE = "pipeline.json"
+LOCK_FILE = ".pipeline.lock"
+STATE_KEYS = {"version", "item", "level", "text_only", "rounds", "extra_rounds", "seq", "done", "gates", "log"}
+ENTRY_KEYS = {"done": ({"stage", "at"}, {"note"}), "gates": ({"after", "by", "at"}, {"passed_by"}),
+              "log": ({"at", "what"}, set())}
+NOTE_MAX = 300
+MAX_EXTRA_ROUNDS = 20  # the most review rounds relevel --more-rounds may add, in all
+
+
+def now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def slug(item: str) -> str:
+    """The item's folder name: its safe characters, then 8 hex of its sha256, so ids that differ only in a
+    replaced character never share a folder."""
+    return re.sub(r"[^A-Za-z0-9._-]", "-", item) + "-" + hashlib.sha256(item.encode("utf-8")).hexdigest()[:8]
+
+
+def state_dir() -> Path:
+    """mods.roles.settings.state_dir, else $XDG_STATE_HOME/jsmd/roles (when absolute), else ~/.local/state/."""
+    given = (config_get("mods.roles.settings") or {}).get("state_dir")
+    if given:
+        try:
+            path = Path(given).expanduser()
+        except RuntimeError as error:
+            raise Refused(f"roles: state_dir {given} cannot be used ({error})")
+        if not path.is_absolute():
+            raise Refused(f"roles: state_dir {given} is not an absolute path")
+        return path
+    xdg = os.environ.get("XDG_STATE_HOME", "")
+    base = Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".local" / "state"
+    return base / "jsmd" / "roles"
+
+
+def item_folder(item: str, given: str | None, create: bool) -> Path:
+    """The folder of the item's pipeline.json. A --dir folder must exist and keeps its mode; a folder this call
+    makes under state_dir is 0700, and one another call made meanwhile is left as it is."""
+    if not ITEM_ID.fullmatch(item):
+        raise Refused(f"roles: {item!r} is not an item id")
+    if given is not None:
+        if not given.strip():
+            raise Refused("roles: --dir is empty; give the item's folder or leave --dir out")
+        folder = Path(given).expanduser()
+        if not folder.is_dir():
+            raise Refused(f"roles: --dir {given} is not an existing folder")
+        return folder
+    folder = state_dir() / "items" / slug(item)
+    if create:
+        missing = [part for part in (folder, *folder.parents) if not part.exists()]
+        try:
+            for part in reversed(missing):
+                try:
+                    part.mkdir(mode=0o700)
+                except FileExistsError:
+                    continue
+                os.chmod(part, 0o700)
+        except OSError as error:
+            raise Refused(f"roles: cannot make the item's folder {folder} ({error})")
+    return folder
+
+
+@contextlib.contextmanager
+def state_lock(folder: Path):
+    """Hold <folder>/.pipeline.lock while a command reads, changes, and writes the state. The system frees it
+    when a call dies. Where Python has no fcntl, as on Windows, it does not lock."""
+    handle = os.open(folder / LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)
+
+
+def state_problems(state, item: str) -> list[str]:
+    """What is wrong with a parsed state file for this item; empty when it can be used."""
+    if not isinstance(state, dict):
+        return ["not a JSON object"]
+    errors = [f"unknown key {key}" for key in sorted(set(state) - STATE_KEYS)]
+    errors += [f"{key} is missing" for key in sorted(STATE_KEYS - set(state))]
+    if errors:
+        return errors
+    if not (is_int(state["version"]) and state["version"] == 1):
+        return [f"version {shown(state['version'])} is not 1"]
+    if state["item"] != item:
+        return [f"it is the state of {shown(state['item'])}, not of {item}"]
+    if not (is_int(state["level"]) and str(state["level"]) in LEVELS):
+        return [f"level {shown(state['level'])} is not one of 1 to 5"]
+    if not isinstance(state["text_only"], bool):
+        errors.append("text_only is not true or false")
+    for key in ("rounds", "seq"):
+        if not (is_int(state[key]) and state[key] >= 0):
+            errors.append(f"{key} {shown(state[key])} is not an integer of 0 or more")
+    if not (is_int(state["extra_rounds"]) and 0 <= state["extra_rounds"] <= MAX_EXTRA_ROUNDS):
+        errors.append(f"extra_rounds {shown(state['extra_rounds'])} is not an integer from 0 to {MAX_EXTRA_ROUNDS}")
+    for key, (required, optional) in ENTRY_KEYS.items():
+        if not isinstance(state[key], list):
+            errors.append(f"{key} is not a list")
+            continue
+        for index, entry in enumerate(state[key]):
+            if not isinstance(entry, dict) or not required <= set(entry) <= required | optional:
+                errors.append(f"{key}.{index} must be an object with {', '.join(sorted(required))}"
+                              + (f" and optionally {', '.join(sorted(optional))}" if optional else ""))
+            elif not all(is_text(entry[field]) for field in entry):
+                errors.append(f"{key}.{index}: every field must be a non-empty string")
+    if errors:
+        return errors
+    stages = [entry["stage"] for entry in state["done"]]
+    errors += [f"done holds stage {name} twice" for name in twice(stages)]
+    passed = [(entry["after"], entry["by"]) for entry in state["gates"]]
+    errors += [f"gates holds the gate after {after} by {by} twice" for after, by in twice(passed)]
+    errors += [f"gates holds a gate after {after}, which is not done" for after, _ in passed if after not in stages]
+    if "review" in stages and "build" not in stages:
+        errors.append("done holds review without build")
+    return errors
+
+
+def read_state(folder: Path, item: str) -> dict | None:
+    """The item's checked state, or None when it has none. A file that cannot be used stops here, untouched."""
+    path = folder / STATE_FILE
+    data, errors = load(path)
+    if errors and errors[0] == f"{path}: no such file":
+        return None
+    if errors:
+        raise Refused(f"roles: {errors[0]}; the file is left as it is")
+    try:
+        found = state_problems(data, item)
+    except RecursionError:
+        found = ["nested too deep"]
+    if found:
+        raise Refused("\n".join(f"roles: {path}: {error}; the file is left as it is" for error in found))
+    return data
+
+
+def write_state(folder: Path, state: dict) -> None:
+    """Write pipeline.json whole: a 0600 temp file in the same folder, then a rename over the old one."""
+    handle, temp = tempfile.mkstemp(prefix=".pipeline.", suffix=".tmp", dir=folder)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temp, 0o600)
+        os.replace(temp, folder / STATE_FILE)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temp)
+        raise
+
+
+def needs_from_var(data: dict, base: Path, rid: str) -> list[str]:
+    """The names a role's prompt takes from --var, in the order it uses them."""
+    text, problem = read_prompt(base, data["roles"][rid]["prompt"])
+    if problem:
+        raise Refused(f"roles: roles.{rid}.prompt: {problem}")
+    return [name for name in placeholders(text)[0] if name not in FILLED]
+
+
+def next_step(data: dict, base: Path, state: dict, folder: Path) -> dict:
+    """What the item does now, from the map as it is: run a stage, pass a gate, ask past the last review round,
+    or nothing left. base is the map's folder."""
+    level = state["level"]
+    entry = data["levels"][str(level)]
+    stages = entry["stages"]
+    names = [stage["stage"] for stage in stages]
+    done = {item["stage"] for item in state["done"]}
+    passed = {(item["after"], item["by"]) for item in state["gates"]}
+    head = {"item": state["item"], "level": level}
+    rounds = {"review_rounds": entry["review_rounds"], "extra_rounds": state["extra_rounds"]}
+    tail = {"ignored": [item["stage"] for item in state["done"] if item["stage"] not in names],
+            "file": str(folder / STATE_FILE)}
+    waiting = [gate for name in names for gate in entry["gates"]
+               if gate["after"] == name and (gate["after"], gate["who"]) not in passed]
+    for index, stage in enumerate(stages):
+        if stage["stage"] in done:
+            continue
+        before = [gate for gate in waiting if names.index(gate["after"]) < index]
+        if before:
+            return {"action": "gate", **head, "after": before[0]["after"], "who": before[0]["who"], **tail}
+        if state["rounds"] > entry["review_rounds"] + state["extra_rounds"] and "review" not in done:
+            return {"action": "rounds-exhausted", **head, "rounds": state["rounds"], **rounds,
+                    "after_last_round": entry["after_last_round"], **tail}
+        members = stage.get("text_only", stage["roles"]) if state["text_only"] else stage["roles"]
+        dispatch = config_get("dispatch") or {}
+        rows = []
+        for rid in members:
+            values, source = pick(data["roles"][rid], dispatch, class_of(data, level))
+            rows.append({"role": rid, "display": data["roles"][rid]["display"], **values, "source": source,
+                         "vars": needs_from_var(data, base, rid)})
+        return {"action": "run", **head, "text_only": state["text_only"], "stage": stage["stage"], "roles": rows,
+                "panel": stage.get("panel", False), "n": state["seq"] + 1,
+                "round": state["rounds"] + 1 if stage["stage"] in ("build", "review") else 1, **rounds, **tail}
+    if waiting:
+        return {"action": "gate", **head, "after": waiting[0]["after"], "who": waiting[0]["who"], **tail}
+    return {"action": "finished", **head, **tail}
+
+
+def expected(step: dict) -> str:
+    """What next asks for, in words, for a refusal."""
+    if step["action"] == "run":
+        return f"next for {step['item']} is to run stage {step['stage']}"
+    if step["action"] == "gate":
+        return f"next for {step['item']} is the gate after {step['after']}, passed by {step['who']}"
+    if step["action"] == "rounds-exhausted":
+        return (f"{step['item']} is past its last review round ({step['rounds']} failed, review_rounds "
+                f"{step['review_rounds']}, extra_rounds {step['extra_rounds']}); relevel --more-rounds gives more")
+    return f"{step['item']} is finished"
+
+
+def no_pipeline(item: str) -> Refused:
+    return Refused(f"roles: {item} has no pipeline; run start first")
+
+
+@contextlib.contextmanager
+def changing(args):
+    """The checked map, its folder, the item's folder, and its state, held under the lock while a command changes
+    it. An item with no pipeline is refused before anything is made, the lock file included."""
+    data, path = read_map(args.map)
+    folder = item_folder(args.item, args.dir, create=False)
+    if not (folder / STATE_FILE).is_file():
+        if (folder / STATE_FILE).exists():
+            raise Refused(f"roles: {folder / STATE_FILE}: not a regular file; the file is left as it is")
+        raise no_pipeline(args.item)
+    with state_lock(folder):
+        state = read_state(folder, args.item)
+        if state is None:
+            raise no_pipeline(args.item)
+        yield data, path.parent, folder, state
+
+
+def reopen_from(state: dict, names: list[str], stage: str) -> None:
+    """Take out of done the stage and every stage after it in the level's order, and the gates passed after them."""
+    dropped = set(names[names.index(stage):])
+    state["done"] = [entry for entry in state["done"] if entry["stage"] not in dropped]
+    state["gates"] = [entry for entry in state["gates"] if entry["after"] not in dropped]
+
+
+def log(state: dict, what: str, note: str | None = None) -> None:
+    state["log"].append({"at": now(), "what": what + (f": {note}" if note else "")})
+
+
+def command_start(args) -> dict:
+    level_arg(args.level)
+    data, path = read_map(args.map)
+    folder = item_folder(args.item, args.dir, create=True)
+    with state_lock(folder):
+        if read_state(folder, args.item) is not None:
+            raise Refused(f"roles: {args.item} already has a pipeline in {folder / STATE_FILE}; use next, or "
+                          f"relevel to change its level")
+        state = {"version": 1, "item": args.item, "level": args.level, "text_only": args.text_only, "rounds": 0,
+                 "extra_rounds": 0, "seq": 0, "done": [], "gates": [], "log": []}
+        log(state, f"started at level {args.level}" + (", text-only" if args.text_only else ""))
+        write_state(folder, state)
+    return next_step(data, path.parent, state, folder)
+
+
+def command_next(args) -> dict:
+    data, path = read_map(args.map)
+    folder = item_folder(args.item, args.dir, create=False)
+    state = read_state(folder, args.item)
+    if state is None:
+        raise no_pipeline(args.item)
+    return next_step(data, path.parent, state, folder)
+
+
+def command_status(args) -> dict:
+    data, path = read_map(args.map)
+    folder = item_folder(args.item, args.dir, create=False)
+    state = read_state(folder, args.item)
+    if state is None:
+        return {"item": args.item, "started": False, "file": str(folder / STATE_FILE)}
+    return {**state, "started": True, "file": str(folder / STATE_FILE),
+            "next": next_step(data, path.parent, state, folder)}
+
+
+def one_line(note: str | None) -> str | None:
+    if note is not None and (not note.strip() or len(note.splitlines()) != 1 or len(note) > NOTE_MAX):
+        raise Refused(f"roles: --note must be one non-blank line of at most {NOTE_MAX} characters")
+    return note
+
+
+def command_done(args) -> dict:
+    note = one_line(args.note)
+    with changing(args) as (data, base, folder, state):
+        if args.n is not None and args.n != state["seq"] + 1:
+            raise Refused(f"roles: --n {args.n} is not {state['seq'] + 1}: another session already recorded "
+                          f"something for {args.item}; run next again")
+        step = next_step(data, base, state, folder)
+        if step["action"] != "run" or step["stage"] != args.stage:
+            raise Refused(f"roles: {expected(step)}, not done {args.stage}")
+        if args.fail and args.stage != "review":
+            raise Refused(f"roles: --fail is only for the stage named review, not {args.stage}")
+        state["seq"] += 1
+        if args.fail:
+            state["rounds"] += 1
+            names = [stage["stage"] for stage in data["levels"][str(state["level"])]["stages"]]
+            reopen_from(state, names, "build")
+            log(state, f"review failed, round {state['rounds']}", note)
+        else:
+            state["done"].append({"stage": args.stage, "at": now(), **({"note": note} if note else {})})
+            log(state, f"done {args.stage}", note)
+        write_state(folder, state)
+    return next_step(data, base, state, folder)
+
+
+def command_gate(args) -> dict:
+    with changing(args) as (data, base, folder, state):
+        step = next_step(data, base, state, folder)
+        if (step["action"] != "gate" or step["after"] != args.after
+                or (args.by != "user" and step["who"] != args.by)):
+            raise Refused(f"roles: {expected(step)}, not the gate after {args.after} by {args.by}")
+        passing = {"after": args.after, "by": step["who"], "at": now()}
+        if args.by != step["who"]:
+            passing["passed_by"] = args.by
+        state["gates"].append(passing)
+        log(state, f"gate after {args.after} passed by {args.by}")
+        write_state(folder, state)
+    return next_step(data, base, state, folder)
+
+
+def command_reopen(args) -> dict:
+    note = one_line(args.note)
+    with changing(args) as (data, base, folder, state):
+        names = [stage["stage"] for stage in data["levels"][str(state["level"])]["stages"]]
+        done = [entry["stage"] for entry in state["done"]]
+        if args.stage not in names or args.stage not in done:
+            raise Refused(f"roles: {args.stage} is not a done stage of level {state['level']}; done there: "
+                          f"{', '.join(name for name in names if name in done) or 'none'}")
+        reopen_from(state, names, args.stage)
+        log(state, f"reopened {args.stage}", note)
+        write_state(folder, state)
+    return next_step(data, base, state, folder)
+
+
+def command_relevel(args) -> dict:
+    if args.level is None and args.kind is None and args.more_rounds is None:
+        raise Refused("roles: relevel needs --level, --text-only or --code, or --more-rounds")
+    level_arg(args.level)
+    if args.more_rounds is not None and not 1 <= args.more_rounds <= MAX_ROUNDS:
+        raise Refused(f"roles: --more-rounds must be from 1 to {MAX_ROUNDS}")
+    with changing(args) as (data, base, folder, state):
+        if args.more_rounds is not None and state["extra_rounds"] + args.more_rounds > MAX_EXTRA_ROUNDS:
+            raise Refused(f"roles: {args.item} already has {state['extra_rounds']} extra review rounds; at most "
+                          f"{MAX_EXTRA_ROUNDS} in all")
+        if args.level is not None and args.level != state["level"]:
+            log(state, f"level {state['level']} to {args.level}")
+            state["level"] = args.level
+        if args.kind is not None and (args.kind == "text") != state["text_only"]:
+            state["text_only"] = args.kind == "text"
+            log(state, "now text-only" if state["text_only"] else "now changes code")
+        if args.more_rounds is not None:
+            # N rounds past where the item stands: a level lowered after failed rounds may sit far past its limit
+            limit = data["levels"][str(state["level"])]["review_rounds"]
+            extra = max(state["extra_rounds"] + args.more_rounds, state["rounds"] - limit + args.more_rounds - 1)
+            if extra > MAX_EXTRA_ROUNDS:
+                raise Refused(f"roles: {args.item} would have {extra} extra review rounds; at most "
+                              f"{MAX_EXTRA_ROUNDS} in all")
+            log(state, f"{args.more_rounds} more review rounds: extra_rounds {state['extra_rounds']} to {extra}")
+            state["extra_rounds"] = extra
+        write_state(folder, state)
+    return next_step(data, base, state, folder)
+
+
+STATE_COMMANDS = {"start": command_start, "next": command_next, "done": command_done, "gate": command_gate,
+                  "reopen": command_reopen, "relevel": command_relevel, "status": command_status}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
@@ -546,15 +968,47 @@ def main(argv: list[str] | None = None) -> int:
     brief.add_argument("--stage")
     brief.add_argument("--var", action="append", default=[], metavar="KEY=VALUE")
     brief.add_argument("--text-only", action="store_true", help="refuse a role the stage leaves out for text-only")
+    item = argparse.ArgumentParser(add_help=False, parents=[shared])
+    item.add_argument("item", metavar="ITEM")
+    item.add_argument("--dir", help="the item's folder, instead of one under state_dir")
+    start = commands.add_parser("start", parents=[item], help="start the item's pipeline at a level")
+    start.add_argument("--level", type=int, required=True)
+    start.add_argument("--text-only", action="store_true", help="the item changes only text, no code")
+    commands.add_parser("next", parents=[item], help="print what the item does now")
+    done = commands.add_parser("done", parents=[item], help="record that the stage next named has run")
+    done.add_argument("stage", metavar="STAGE")
+    done.add_argument("--fail", action="store_true", help="the review stage failed: build runs again")
+    done.add_argument("--note", help=f"one line of at most {NOTE_MAX} characters")
+    done.add_argument("--n", type=int, metavar="N", help="the n next gave; refused when the item moved on since")
+    gate = commands.add_parser("gate", parents=[item], help="record that the gate next named was passed")
+    gate.add_argument("after", metavar="AFTER")
+    gate.add_argument("--by", required=True, metavar="WHO")
+    reopen = commands.add_parser("reopen", parents=[item], help="take a done stage, and every stage after it, "
+                                                               "out of done")
+    reopen.add_argument("stage", metavar="STAGE")
+    reopen.add_argument("--note", help=f"one line of at most {NOTE_MAX} characters")
+    relevel = commands.add_parser("relevel", parents=[item], help="change the level, the kind, or the rounds left")
+    relevel.add_argument("--level", type=int)
+    kind = relevel.add_mutually_exclusive_group()
+    kind.add_argument("--text-only", dest="kind", action="store_const", const="text")
+    kind.add_argument("--code", dest="kind", action="store_const", const="code")
+    relevel.add_argument("--more-rounds", type=int, metavar="N", help="give N more review rounds (1 to 5)")
+    commands.add_parser("status", parents=[item], help="print the item's state and what it does now")
     args = parser.parse_args(argv)
     try:
         if args.command == "check":
             data, path = read_map(args.map)
             print(f"ok: {len(data['roles'])} roles, levels 1-5, map {path}")
             return 0
-        result = command_list(args) if args.command == "list" else command_brief(args)
+        if args.command in STATE_COMMANDS:
+            result = STATE_COMMANDS[args.command](args)
+        else:
+            result = command_list(args) if args.command == "list" else command_brief(args)
     except Refused as refusal:
         print(refusal, file=sys.stderr)
+        return 1
+    except OSError as error:  # a folder or file the state commands cannot read or write
+        print(f"roles: {error}", file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0
