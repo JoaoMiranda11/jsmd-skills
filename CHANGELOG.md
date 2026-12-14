@@ -15,12 +15,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   <cmd>`) is shown the same way, with its `blocker_conditions` line, before it reaches a check.
 - `go-on`: a retry after a rejection started from the run branch's tip unless the lead passed `--from` and `--base` by
   hand, and its worker was told to fix findings in code it did not have. `dispatch` now keeps the latest rejected
-  attempt's work by default: its sha as `--from`, its base as `--base`, the KEPT line in the brief, and `kept` in the
-  output, also after a later retry that failed or was lost before committing; a later attempt with a sha of its own
-  keeps nothing, and the lead picks with `--from`. `--fresh` starts from the run branch instead; an explicit `--from`
-  or `--base` still wins. The brief says "Fix every finding in <file>" only when the rejected work is in the worker's
-  tree; otherwise it says the attempt was rejected, its work is not there, and where its findings are. A later attempt
-  started elsewhere (`--fresh`, or another `--from`) also ends the keeping, even when it left no commit.
+  attempt's work by default: its sha as `--from` (or the commit a later attempt on that work started at, so commits
+  the lead put on top stay), its base as `--base`, the KEPT line in the brief, and `kept` in the output, also after a
+  later retry that failed or was lost before committing; a later attempt with a sha of its own keeps nothing, and the
+  lead picks with `--from`. `--fresh` starts from the run branch instead; an explicit `--from` or `--base` still wins.
+  The brief says "Fix every finding in <file>" only when the rejected work is in the worker's tree; otherwise it says
+  the attempt was rejected, its work is not there, and where its findings are. A later attempt started elsewhere
+  (`--fresh`, or another `--from`) also ends the keeping, even when it left no commit.
 - `go-on`: `plan --tickets` dropped a blocker written as the ticket template teaches (`02 deployed to staging,
   checked by ...`) with the false reason "names no ticket in the folder", so the item could run beside the ticket it
   waits for. A blocker in that form (a ticket number or id, then `deployed to`) now goes into `after` and is also
