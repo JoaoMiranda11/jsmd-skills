@@ -28,4 +28,6 @@ last line `VERDICT <attempt> <sha> pass|fail <reason>`, where `<sha>` is the com
 Record it: write the findings to `reviews/<attempt>.md` in the run's `dir`, then `verdict <run> <attempt>
 --pass|--fail --by <reviewer> --sha <its sha> --findings <that file> --note <reason>`. A fail needs `--findings`;
 a pass with no findings omits it; drop `--sha` outside git. Refused as a `stale report` or as not `judging`: the
-reply is for an older commit or attempt; drop it. A retry's brief points to the findings file in NOTES.
+reply is for an older commit or attempt; drop it. A fail rejects the attempt: the item is `ready` again without
+spending an attempt or a breaker point, and its retry keeps the work. Past `review_rounds` the output also has an
+`ask`, and the item is `needs-user` until the user answers it. A retry's brief points to the findings file in NOTES.

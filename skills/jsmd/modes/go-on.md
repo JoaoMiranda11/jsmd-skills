@@ -55,8 +55,9 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    - `working`: `seen <run> <attempt>`. `failed`: `fail <run> <attempt> --reason <the worker's words>`.
    - `blocked` or `needs-user`: answer from the plan, the item's pointers, or a decision the user gave in this run,
      citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.
-   Record a reviewer's `VERDICT` reply as `templates/go-on-review.md` says. Close ended session workers with
-   `lead.close`. A finished background `mutate` (a file in the run's `dir`) hands the attempt to step 3's reviewer.
+   Record a reviewer's `VERDICT` reply as `templates/go-on-review.md` says. Past `review_rounds`, `verdict --fail` asks
+   the user itself: send that question and claim nothing for the item until it is answered. Close ended session workers
+   with `lead.close`. A finished background `mutate` (a file in the run's `dir`) hands the attempt to step 3's reviewer.
 3. `go_on.py next <run>`. Each `judging` attempt with no reviewer out: mutate and review it as
    `templates/go-on-review.md` says. For each `merge` entry in turn, merge its sha with `git merge --no-ff` on the run
    branch, then `merged <run> <id>`. On conflict, `git merge --abort`, `ask` without `--item` naming the item, and
@@ -64,17 +65,17 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    the run branch, then `merged`.
 4. `go_on.py next <run>` again. A worker listed `overdue`: one request for its STATUS line; still silent at the next
    check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`:
-   - `final`: `check <run> --final --cwd <the agreed directory>`; a worktree on `go-on/<run>/run` only when some item
-     is in git.
+   - `final`: `check <run> --final --cwd <the agreed directory>` (on `go-on/<run>/run` only when an item is in git).
    - `finished`: no item failed or held, and the final check passed, absent, or failing only what `baseline.log`
      fails: push each run branch and open its PR, if `allow` has them. Send the report (see `stop`; a final check
      with new failures as a question), delete the check-in, Stop.
    - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict, send
      the report (see `stop`) so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
 5. Claim up to `slots` of `ready`, in order: `claim <run> <id> --from <run branch tip>` (omit `--from` outside git).
-   Name what a retry changes with `--change` (receipt failure, model, or brief). To keep work: `--from <last sha>
-   --base <previous base>` from `next`; recover a missing sha from worker commits. A missing step that the plan or
-   an `answer` settles goes, with its done-when, into the spec before the claim and into `--change`; else `ask`.
+   Name what a retry changes with `--change` (receipt failure, model, or brief). A rejection spends no attempt: its
+   retry keeps the work and fixes every finding. To keep work: `--from <last sha> --base <previous base>` from
+   `next`; recover a missing sha from worker commits. A missing step that the plan or an `answer` settles goes, with
+   its done-when, into the spec before the claim and into `--change`; else `ask`.
 6. Write `briefs/<attempt>.md` in the run's `dir` (from `next`) from `templates/go-on-brief.md`, every slot filled.
 7. Open the worker and `attach <run> <attempt> --worker <name> --worktree <worktree>`. Send the new asks together.
 
@@ -90,7 +91,7 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
 
 ## status
 
-`go_on.py status <run>`: print items (id, state, attempts, worker, base, sha, reason, last `change`, notes) and asks.
+`go_on.py status <run>`: items (id, state, attempts, send-backs, worker, base, sha, reason, last `change`, notes), asks.
 
 ## resume
 
@@ -106,9 +107,9 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
 
 `go_on.py stop <run>`, ask running workers for final reports, check what reports done, and run Loop step 3 for each
 judging attempt (`release` it if the user will not wait for a reviewer). `release` any still running, close workers,
-keep worktrees, delete the check-in, and report per item: state, sha, receipt path, branch, and notes; then failed and
-held items with reasons, open asks, notes on no item, run branches with PR links when allowed, the final check (with a
-`baseline.log`, only failing names it lacks are failures), busy minutes against the budget, and `reached_user`.
+keep worktrees, delete the check-in, and report per item: state, sha, receipt path, branch, send-backs, and notes; then
+failed and held items with reasons, open asks, notes on no item, run branches with PR links when allowed, the final
+check (with a `baseline.log`, only failing names it lacks are failures), busy and budget minutes, and `reached_user`.
 
 ## Stop when
 

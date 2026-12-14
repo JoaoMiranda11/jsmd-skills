@@ -97,7 +97,8 @@
   "go_on": {
     "workers": "subagent",
     "check": 30,
-    "limits": {"max_minutes": 240, "parallel": 2, "attempts": 2, "attempt_minutes": 60, "breaker": 3}
+    "limits": {"max_minutes": 240, "parallel": 2, "attempts": 2, "attempt_minutes": 60, "breaker": 3,
+               "review_rounds": 2}
   },
   "backlog": {
     "dir": ".jsmd",

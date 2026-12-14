@@ -523,7 +523,8 @@
             "parallel": {"description": "Workers at the same time, 1 to 8. Default: 2.", "type": "integer", "enum": [1, 2, 3, 4, 5, 6, 7, 8]},
             "attempts": {"description": "Attempts per task, 1 to 3. Default: 2.", "type": "integer", "enum": [1, 2, 3]},
             "attempt_minutes": {"description": "Minutes before a worker counts as overdue. Default: 60.", "type": "integer", "minimum": 1},
-            "breaker": {"description": "Failed attempts in a row, across tasks, that stop the run. Default: 3.", "type": "integer", "enum": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}
+            "breaker": {"description": "Failed attempts in a row, across tasks, that stop the run. Default: 3.", "type": "integer", "enum": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]},
+            "review_rounds": {"description": "Times a reviewer may send a task back before the user is asked, 0 to 5. A send-back spends no attempt and no breaker point. Default: 2.", "type": "integer", "enum": [0, 1, 2, 3, 4, 5]}
           }
         }
       }

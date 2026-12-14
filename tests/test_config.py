@@ -68,11 +68,20 @@ def test_example_matches_the_schema():
      "/routine/todo/local_prefix: does not match"),
     ({"version": 1, "go_on": {"limits": {"max_minutes": 0}}}, "/go_on/limits/max_minutes: must be at least 1"),
     ({"version": 1, "go_on": {"limits": {"parallel": 9}}}, "/go_on/limits/parallel: must be one of"),
+    ({"version": 1, "go_on": {"limits": {"review_rounds": 6}}}, "/go_on/limits/review_rounds: must be one of"),
+    ({"version": 1, "go_on": {"limits": {"review_rounds": -1}}}, "/go_on/limits/review_rounds: must be one of"),
+    ({"version": 1, "go_on": {"limits": {"review_rounds": "2"}}}, "/go_on/limits/review_rounds: expected integer"),
 ])
 def test_invalid_settings_name_the_failing_path(run_script, tmp_path, data, error):
     result = run_script("config.py", "--file", write(tmp_path, data), "check")
     assert result.returncode == 1
     assert error in result.stderr
+
+
+@pytest.mark.parametrize("rounds", [0, 5])
+def test_go_on_review_rounds_takes_zero_to_five(run_script, tmp_path, rounds):
+    data = {"version": 1, "go_on": {"limits": {"review_rounds": rounds}}}
+    assert run_script("config.py", "--file", write(tmp_path, data), "check").returncode == 0
 
 
 def test_get_prints_a_dotted_value_and_fails_when_absent(run_script, tmp_path):

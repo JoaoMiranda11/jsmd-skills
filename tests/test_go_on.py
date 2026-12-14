@@ -99,7 +99,8 @@ def test_start_writes_a_normalized_plan_and_prints_next(go, tmp_path):
     assert code == 0 and out["ready"] == ["T1"] and out["slots"] == 2 and out["stop"] is None
     assert out["dir"] == str(tmp_path / "state" / "r1")
     saved = json.loads((tmp_path / "state" / "r1" / "plan.json").read_text(encoding="utf-8"))
-    assert saved["limits"] == {"max_minutes": 240, "parallel": 2, "attempts": 2, "attempt_minutes": 60, "breaker": 3}
+    assert saved["limits"] == {"max_minutes": 240, "parallel": 2, "attempts": 2, "attempt_minutes": 60, "breaker": 3,
+                               "review_rounds": 2}
     assert saved["allow"] == ["commit"] and saved["items"][0]["after"] == [] and saved["final_check"] is None
 
 
@@ -140,6 +141,8 @@ def test_start_refuses_a_bad_name_and_an_existing_run(go):
     (plan(limits={"attempts": 4}), "limits.attempts"),
     (plan(limits={"attempt_minutes": 0}), "limits.attempt_minutes"),
     (plan(limits={"breaker": 11}), "limits.breaker"),
+    (plan(limits={"review_rounds": 6}), "limits.review_rounds: an integer from 0 to 5"),
+    (plan(limits={"review_rounds": -1}), "limits.review_rounds"),
     (plan(limits={"retries": 1}), "limits: unknown key(s): retries"),
 ])
 def test_invalid_plans_are_refused_with_the_reason(go, tmp_path, the_plan, error):
@@ -1260,14 +1263,156 @@ def test_an_item_below_the_top_checks_at_the_same_place(go, repo, tmp_path):
     assert out["pass"] is True and out["cwd"] == str((side / "pkg").resolve())
 
 
-def test_a_failing_verdict_adds_to_the_breaker(go, plain, tmp_path):
+def old_shape(tmp_path, name="r1"):
+    """Drop review_rounds from a started run's plan, as every run started before that limit has it."""
+    path = tmp_path / "state" / name / "plan.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    del saved["limits"]["review_rounds"]
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+
+def test_a_failing_verdict_adds_to_the_breaker_in_a_run_without_review_rounds(go, plain, tmp_path):
+    go.start(plan(item("T1", judge="reads well"), limits={"breaker": 1}))
+    old_shape(tmp_path)
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1")
+    go("check", "r1", "T1@1")
+    out = go("verdict", "r1", "T1@1", "--fail", "--by", "rev", "--note", "vague", "--findings", findings(tmp_path))[1]
+    assert out["state"] == "failed" and "ask" not in out
+    out = go("next", "r1")[1]
+    assert out["used"]["breaker"] == 1 and out["stop"] == "breaker"
+
+
+def test_a_failing_verdict_does_not_add_to_the_breaker(go, plain, tmp_path):
     go.start(plan(item("T1", judge="reads well"), limits={"breaker": 1}))
     go("claim", "r1", "T1")
     go("attach", "r1", "T1@1", "--worker", "w1")
     go("check", "r1", "T1@1")
-    go("verdict", "r1", "T1@1", "--fail", "--by", "rev", "--note", "vague", "--findings", findings(tmp_path))
+    out = go("verdict", "r1", "T1@1", "--fail", "--by", "rev", "--note", "vague", "--findings", findings(tmp_path))[1]
+    assert out == {"attempt": "T1@1", "state": "rejected", "item_state": "ready", "send_backs": 1}
     out = go("next", "r1")[1]
-    assert out["used"]["breaker"] == 1 and out["stop"] == "breaker"
+    assert out["used"]["breaker"] == 0 and out["stop"] is None and out["ready"] == ["T1"]
+
+
+def review_round(go, tmp_path, n, verdict="--fail", m=0):
+    """Claim attempt n of a judged T1 (a retry names its change), check it, and give it a verdict."""
+    retry = ["--change", f"fix the findings of round {n - 1}"] if n > 1 else []
+    assert go("claim", "r1", "T1", *retry, m=m)[0] == 0
+    go("attach", "r1", f"T1@{n}", "--worker", f"w{n}", m=m)
+    assert go("check", "r1", f"T1@{n}", m=m)[1]["item_state"] == "judging"
+    extra = ["--findings", findings(tmp_path, f"a.py:{n} still wrong\n")] if verdict == "--fail" else []
+    code, out, err = go("verdict", "r1", f"T1@{n}", verdict, "--by", "rev", *extra, m=m)
+    assert code == 0, err
+    return out
+
+
+def test_a_rejected_attempt_does_not_count_toward_attempts(go, plain, tmp_path):
+    go.start(plan(item("T1", judge="reads well"), limits={"attempts": 1, "review_rounds": 2}))
+    assert review_round(go, tmp_path, 1)["item_state"] == "ready"
+    assert review_round(go, tmp_path, 2)["item_state"] == "ready"
+    assert review_round(go, tmp_path, 3, "--pass")["item_state"] == "done"
+    status = go("status", "r1")[1]
+    row = status["items"][0]
+    assert row["state"] == "done" and row["attempts"] == 3 and row["send_backs"] == 2
+    assert status["used"]["breaker"] == 0 and status["asks"] == [] and status["reached_user"]["total"] == 0
+
+
+def test_a_retry_after_a_rejection_needs_change_and_keeps_the_findings(go, plain, tmp_path):
+    go.start(plan(item("T1", judge="reads well")))
+    review_round(go, tmp_path, 1)
+    assert "a retry after a failed or rejected attempt must say what differs" in go("claim", "r1", "T1")[2]
+    last = go("next", "r1")[1]["last_attempts"]["T1"]
+    assert last["findings"] == "a.py:1 still wrong" and last["reason"].startswith("judge: failed; findings: ")
+
+
+def test_past_review_rounds_the_verdict_asks_the_user_once_per_rejection(go, plain, tmp_path):
+    go.start(plan(item("T1", judge="reads well"), limits={"attempts": 1, "review_rounds": 1}))
+    assert "ask" not in review_round(go, tmp_path, 1)
+    out = review_round(go, tmp_path, 2)
+    assert out == {"attempt": "T1@2", "state": "rejected", "item_state": "needs-user", "send_backs": 2, "ask": "Q1"}
+    events = [json.loads(line) for line in events_file(tmp_path).read_text(encoding="utf-8").splitlines()]
+    assert [e["event"] for e in events[-2:]] == ["verdict", "ask"] and events[-1]["at"] == events[-2]["at"]
+    path = str((tmp_path / "findings.md").resolve())
+    assert events[-1] == {"at": events[-1]["at"], "event": "ask", "q": "Q1", "item": "T1", "kind": "question",
+                          "text": f"Review sent T1 (task T1) back 2 times, past review_rounds 1. Findings: {path}. "
+                                  "Allow one more round, change the item, or skip it?"}
+    assert go.states() == {"T1": "needs-user"}
+    code, _, err = go("claim", "r1", "T1", "--change", "x")
+    assert code == 1 and "T1 is needs-user, not ready" in err
+    nxt = go("next", "r1")[1]
+    assert nxt["ready"] == [] and nxt["pause"] == "waiting_user" and nxt["reached_user"]["questions"] == 1
+    go("answer", "r1", "Q1", "--text", "one more round")
+    assert go.states() == {"T1": "ready"}
+    assert review_round(go, tmp_path, 3)["ask"] == "Q2"
+    asks = [e for e in map(json.loads, events_file(tmp_path).read_text(encoding="utf-8").splitlines())
+            if e["event"] == "ask"]
+    assert [a["q"] for a in asks] == ["Q1", "Q2"] and "back 3 times, past review_rounds 1" in asks[-1]["text"]
+    assert go("status", "r1")[1]["reached_user"] == {"questions": 2, "confirmations": 0, "budget_stops": 0,
+                                                     "breaker_stops": 0, "total": 2}
+
+
+def test_a_question_that_cannot_be_written_says_the_verdict_is_recorded(go, go_on_mod, plain, tmp_path, monkeypatch,
+                                                                        capsys):
+    go.start(plan(item("T1", judge="reads well"), limits={"review_rounds": 0}))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1")
+    go("check", "r1", "T1@1")
+
+    def full(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(go_on_mod, "open_ask", full)
+    code = go_on_mod.main(["--dir", str(tmp_path / "state"), "--now", T0.isoformat(), "verdict", "r1", "T1@1",
+                           "--fail", "--by", "rev", "--findings", str(findings(tmp_path))])
+    err = capsys.readouterr().err
+    assert code == 1 and "the failing verdict on T1@1 is recorded (T1 is ready)" in err
+    assert "No space left on device" in err and "ask it with `ask --item T1`" in err
+    assert json.loads(events_file(tmp_path).read_text(encoding="utf-8").splitlines()[-1])["event"] == "verdict"
+
+
+def test_review_rounds_zero_asks_on_every_rejection(go, plain, tmp_path):
+    go.start(plan(item("T1", judge="reads well"), limits={"review_rounds": 0}))
+    assert review_round(go, tmp_path, 1)["ask"] == "Q1"
+    go("answer", "r1", "Q1", "--text", "go on")
+    assert review_round(go, tmp_path, 2)["ask"] == "Q2"
+    go("answer", "r1", "Q2", "--text", "go on")
+    assert review_round(go, tmp_path, 3, "--pass")["item_state"] == "done"
+
+
+def test_a_failing_verdict_on_a_run_without_review_rounds_never_asks(go, plain, tmp_path):
+    go.start(plan(item("T1", judge="reads well"), limits={"attempts": 3}))
+    old_shape(tmp_path)
+    for n in (1, 2):
+        assert review_round(go, tmp_path, n)["state"] == "failed"
+    out = review_round(go, tmp_path, 3)
+    assert out["item_state"] == "failed" and "ask" not in out
+    row = go("status", "r1")[1]["items"][0]
+    assert row["send_backs"] == 3 and row["state"] == "failed"
+
+
+def test_send_backs_count_failing_verdicts_in_old_and_new_runs(go, plain, tmp_path):
+    for name, old in (("r1", True), ("r2", False)):
+        go.start(plan(item("T1", judge="reads well"), item("T2")), name=name)
+        if old:
+            old_shape(tmp_path, name)
+        go("claim", name, "T1")
+        go("attach", name, "T1@1", "--worker", "w1")
+        go("check", name, "T1@1")
+        go("verdict", name, "T1@1", "--fail", "--by", "rev", "--findings", findings(tmp_path))
+        go("claim", name, "T1", "--change", "fix it")
+        go("attach", name, "T1@2", "--worker", "w1")
+        go("check", name, "T1@2")
+        go("verdict", name, "T1@2", "--pass", "--by", "rev")
+        rows = {row["id"]: row["send_backs"] for row in go("status", name)[1]["items"]}
+        assert rows == {"T1": 1, "T2": 0}, name
+
+
+def test_status_gives_the_run_window(go, tmp_path):
+    go.start(plan(item("T1"), item("T2")))
+    go("claim", "r1", "T1", m=5)
+    go("note", "r1", "--text", "read the step as optional", m=17)
+    status = go("status", "r1", m=60)[1]
+    assert status["from"] == T0.isoformat() and status["to"] == (T0 + timedelta(minutes=17)).isoformat()
 
 
 def test_a_check_that_outlasts_its_time_is_a_timeout(plain):
