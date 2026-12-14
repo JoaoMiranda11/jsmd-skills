@@ -32,11 +32,16 @@ here.
    An item with `stale: true` is still active from an earlier day: that day's `end` did not run. List those in one
    line and offer `todo.py stop <item>` for each; stop them only on the user's yes, one item per call (a bare
    `stop` would also close what was started today).
+   Before listing again an entry of that day file that only the user can do (a first action, a carry-over, a
+   tracker fix), check where its effect would land: drop it when done, and show one you cannot read as
+   `not checked`, never as pending. State the time of that read.
 2. Read every source (Setup step 3). List as proposed drops, for step 5, the `todo.md` items whose tracker says
    done and those whose change is already on its base branch (a merged PR or commit that names the id, even one
    a bot or a colleague made); remove none yet. For each of the user's open PRs in a repo cloned here, fetch its
    head and run the checks of `modes/pr.md` step 1 (Pre-flight) on it, against the PR's own base and with that
    head in place of `HEAD`, without writing a body; list its blockers, and a PR with no clone as not checked.
+   Call a PR ready to merge only with the approvals it needs, no change requests, no conflicts, and passing checks on its
+   current head commit; otherwise list it as `fix first: <step>`.
 3. Propose **Now** within `todo.py limits` (default three items, one P1), ordered by: a deadline or a promise to
    someone today → work that blocks someone else (reviews requested, people waiting) → work already in progress
    (finish before starting) → tracker priority → fit with the free time between today's meetings. One line per
@@ -73,6 +78,9 @@ here.
 Any time of day. Read the clock first, and today's meetings from the `calendar` source, else ask the user for them.
 Cover what happened since the last day file, today's plan, and blockers, with only tracker ids and the user's own
 words. Mark what is already past (a meeting that has happened, a deadline gone) as such, never as still to come.
+When the user pastes or names the board's columns, order the items by those columns, left to right, with one short
+spoken line per item. Work not on the board comes after, then the plan and the questions for the meeting. With no
+order given, group by topic; a standing preference belongs in a `conduct.rules` entry.
 
 ## Stop when
 
