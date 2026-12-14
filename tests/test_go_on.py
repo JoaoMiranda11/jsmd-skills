@@ -2867,6 +2867,20 @@ def test_an_explicit_from_without_the_rejected_work_does_not_say_to_fix_it_in_pl
     assert f"T1@1 was rejected, and its work is not in this tree; its findings are in {found}." in text
 
 
+def test_a_fresh_attempt_that_fails_before_committing_does_not_bring_the_rejected_work_back(go, tmp_path):
+    repo, first, sha = kept_world(go, tmp_path)
+    found = (tmp_path / "findings.md").resolve()
+    tip = git(repo, "rev-parse", "go-on/r1/run")
+    second = go("dispatch", "r1", "T1", "--change", "a new design", "--fresh")[1]
+    assert second["start"] == tip
+    go("attach", "r1", "T1@2", "--worker", "w2", "--worktree", second["worktree"])
+    assert go("fail", "r1", "T1@2", "--reason", "worker crashed")[0] == 0
+    code, out, err = go("dispatch", "r1", "T1", "--change", "retry the new design")
+    assert code == 0, err
+    assert (out["start"], out["kept"]) == (tip, None)
+    assert f"T1@1 was rejected, and its work is not in this tree; its findings are in {found}." in brief_of(tmp_path, "T1@3")
+
+
 def test_fresh_starts_a_rejected_item_over_and_explicit_refs_still_win(go, tmp_path):
     repo, first, sha = kept_world(go, tmp_path)
     found = (tmp_path / "findings.md").resolve()

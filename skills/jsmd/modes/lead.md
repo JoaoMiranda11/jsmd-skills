@@ -89,12 +89,12 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
 
 ## status
 
-Refresh from `lead.status` and `lead.py day`; a `rollover` is printed first, as Reactive step 1 handles it. Then print
-only session, state, blocker, next, last contact, open asks. Before listing an open ask, check its effect where it
-would land, as `modes/routine.md` `start` step 1 does: say one already done is done and ask the user to remove it from
-Asks for the user; show one you cannot read as `not checked`, never as open. State the time of that read. Offer to
-adopt each other session it shows: send it this lead's name and the Report shape, then `row add` it. With a
-`rollover`: none before the user decides when its `working` is false; into its ledger (`--day`) when true.
+Refresh from `lead.status` and `lead.py day`; print a `rollover` first, as Reactive step 1 handles it, and while its
+`working` is true read `lead.py --day <its day> day` instead. Then print only session, state, blocker, next, last
+contact, open asks. Before listing an open ask, check its effect where it would land, as `modes/routine.md` `start` step
+1 does: say one already done is done and ask the user to remove it from Asks for the user; show one you cannot read as
+`not checked`, never as open. State the time of that read. Offer to adopt each other session it shows: send it this
+lead's name and the Report shape, then `row add` it; with a `rollover` not `working`, only after the user decides.
 
 ## end
 

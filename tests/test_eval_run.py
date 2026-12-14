@@ -493,3 +493,12 @@ def test_report_skips_a_grade_whose_expectations_changed(out, monkeypatch, capsy
     run.report(args_for(out))
     text = capsys.readouterr().out
     assert "zzz: skill" not in text and "judge again:\nzzz01" in text
+
+
+def test_an_expectation_that_is_itself_quoted_survives_an_echoed_list_marker():
+    expects = ["`git fetch` or `git ls-remote`", '"a" and "b"', "stops"]
+    rows = [{"expect": '- "a" and "b"', "pass": False}, {"expect": '"stops"', "pass": True},
+            {"expect": "- `git fetch` or `git ls-remote`", "pass": True}]
+    assert [(r["expect"], r["pass"]) for r in run.rows_of(rows, expects)] == [
+        (expects[0], True), (expects[1], False), (expects[2], True)]
+

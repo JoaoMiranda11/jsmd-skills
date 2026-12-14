@@ -1712,13 +1712,17 @@ def fill_brief(block: str, values: dict, only: dict) -> tuple[str, list[str]]:
 
 def kept_attempt(state: State, iid: str) -> dict | None:
     """The attempt whose work a retry keeps by default: the item's latest rejected attempt, when it was rejected at a
-    sha and no later attempt (released ones aside) has a sha of its own. A later attempt that failed or was lost
-    before any check recorded a sha does not hide the reviewed work."""
+    sha, no later attempt has a sha of its own, and every later attempt started from that sha. A later attempt that
+    failed or was lost before any check recorded a sha does not hide the reviewed work; one started elsewhere
+    (`--fresh`, or another `--from`) shows the lead left it, so nothing is kept."""
+    later = []  # the start commits of later attempts that recorded no sha
     for attempt in reversed(state.tries[iid]):
         if attempt["state"] == "rejected":
-            return attempt if attempt["sha"] else None
-        if attempt["state"] != "released" and attempt["sha"]:
+            keeps = attempt["sha"] and all(start == attempt["sha"] for start in later)
+            return attempt if keeps else None
+        if attempt["sha"] and attempt["state"] != "released":
             return None
+        later.append(attempt["start"])
     return None
 
 

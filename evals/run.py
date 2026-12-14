@@ -838,14 +838,18 @@ def run_record(case_dir: Path) -> dict | None:
         return None
 
 
-def echoed(text) -> str:
-    """A verdict's `expect` as the judge may have echoed it: whitespace collapsed, then one leading list marker
-    (`- `, `* `, `N. `) and one pair of wrapping quotes or backticks dropped."""
-    text = " ".join(str(text).split())
-    text = re.sub(r"^(?:[-*]|\d+\.)\s+", "", text)
-    if len(text) > 1 and text[0] == text[-1] and text[0] in "\"'`":
-        text = text[1:-1].strip()
-    return text
+def echoed(text, exact: set[str] = frozenset()) -> str:
+    """A verdict's `expect` as the judge may have echoed it. Whitespace is collapsed; then, in this order, the text
+    as it is, without one leading list marker (`- `, `* `, `N. `), and each of those without one pair of wrapping
+    quotes or backticks: the first form that is in `exact` wins, so an expectation that is itself quoted or starts
+    with a marker is not stripped further. With none in `exact`, the most stripped form."""
+    plain = " ".join(str(text).split())
+    bare = re.sub(r"^(?:[-*]|\d+\.)\s+", "", plain)
+    forms = [plain, bare]
+    for form in (bare, plain):
+        if len(form) > 1 and form[0] == form[-1] and form[0] in "\"'`":
+            forms.append(form[1:-1].strip())
+    return next((form for form in forms if form in exact), forms[2] if len(forms) > 2 else bare)
 
 
 def rows_of(rows, expects: list[str]) -> list[dict]:
@@ -857,7 +861,7 @@ def rows_of(rows, expects: list[str]) -> list[dict]:
     if not all(isinstance(r, dict) and isinstance(r.get("pass"), bool) for r in rows):
         raise ValueError("a verdict without a true/false pass")
     exact = {" ".join(e.split()) for e in expects}
-    keys = [t if t in exact else echoed(t) for t in (" ".join(str(r.get("expect", "")).split()) for r in rows)]
+    keys = [echoed(r.get("expect", ""), exact) for r in rows]
     by_text = dict(zip(keys, rows))
     if len(by_text) != len(rows) or set(by_text) != exact:
         raise ValueError("the verdicts do not name the case's expectations, each once")
