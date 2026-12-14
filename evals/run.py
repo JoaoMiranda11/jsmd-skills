@@ -28,7 +28,7 @@ opus); --bundled keeps bundled skills, to test routing against them; --competito
 
 Case fields beyond prompt/expect/setup (see evals/README.md): `fixture` names a setup below, `context` and `append`
 are text sent before and after the prompt to both arms (a fixture may fill a mark such as `<older sha>` in them), `followups` are later user turns sent with --resume.
-Needs `claude` and `git` on PATH. Costs real tokens: one full run is about 100 sessions plus 50 judge calls.
+Needs `claude` and `git` on PATH. Costs real tokens: one full run is about 240 sessions plus 120 judge calls.
 """
 from __future__ import annotations
 
