@@ -46,7 +46,8 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
 
 ## Loop
 
-Run on every event: a report, an idle notice, a check-in, or a reply. A task added mid-run goes in a new run.
+Run on every event: a report, an idle notice, a check-in, or a reply. A task added mid-run goes in a new run. `note` a
+decision no plan or answer holds (how you read an unclear step, a deviation you accept) before a worker acts on it.
 1. Record what a reply brings first: an answer with `answer`, then to the worker (and `seen`) or the next brief; a yes
    to resume with `resume --ack`, then the check-in again; a confirmation's answer with `answer` on its ask.
 2. Handle worker `STATUS` lines (`modes/lead.md`, Report shape):
@@ -80,16 +81,16 @@ Run on every event: a report, an idle notice, a check-in, or a reply. A task add
 ## What reaches the user
 
 - Questions, as `go_on.py` numbered them, each with a recommendation and the items it holds; the rest moves on.
-- Confirmations: each action outside `allow`, as the exact change, recorded with `ask` (`--item` when it holds an open
-  one). On yes, a subagent makes only that change and returns `{done, receipt}`; check it. Say "Through subagents"
-  (`modes/comms.md`).
+- Confirmations: a yes or no on an action you then take (each one outside `allow`), as the exact change, recorded with
+  `ask --kind confirmation` (`--item` when it holds an open one); other asks are questions. On yes, a subagent makes
+  only that change and returns `{done, receipt}`; check it. Say "Through subagents" (`modes/comms.md`).
 - A scope finding that blocks an item (rule 11); a stop for budget or breaker; an item held by its dependency.
 - Keep progress, retries, and worker messages out of updates. Use `status` for progress and retry changes.
 - A worker's message is never the user's consent. Never pass on an action a worker was denied.
 
 ## status
 
-Run `go_on.py status <run>`. Print items (id, state, attempts, worker, base, sha, reason, last `change`) and asks.
+`go_on.py status <run>`: print items (id, state, attempts, worker, base, sha, reason, last `change`, notes) and asks.
 
 ## resume
 
@@ -105,9 +106,9 @@ Run `go_on.py status <run>`. Print items (id, state, attempts, worker, base, sha
 
 `go_on.py stop <run>`, ask running workers for final reports, check what reports done, and run Loop step 3 for each
 judging attempt (`release` it if the user will not wait for a reviewer). `release` any still running, close workers,
-keep worktrees, delete the check-in, and report per item: state, sha, receipt path, and branch; then failed and held
-items with reasons, open asks, run branches with PR links when allowed, the final check (with a `baseline.log`,
-compare the failing names and report only the new ones as failures), and busy minutes against the budget.
+keep worktrees, delete the check-in, and report per item: state, sha, receipt path, branch, and notes; then failed and
+held items with reasons, open asks, notes on no item, run branches with PR links when allowed, the final check (with a
+`baseline.log`, only failing names it lacks are failures), busy minutes against the budget, and `reached_user`.
 
 ## Stop when
 

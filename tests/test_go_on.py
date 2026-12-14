@@ -90,6 +90,8 @@ def test_help_explains_usage(run_script):
     result = run_script("go_on.py", "--help")
     assert result.returncode == 0 and "events.jsonl" in result.stdout and "verdict" in result.stdout
     assert "release" in result.stdout and "seen" in result.stdout and "no-command" in result.stdout
+    assert "note RUN" in result.stdout and "--kind question|confirmation" in result.stdout
+    assert "Reached the user" in result.stdout
 
 
 def test_start_writes_a_normalized_plan_and_prints_next(go, tmp_path):
@@ -839,14 +841,14 @@ def test_a_broken_plan_is_refused_and_list_reports_it(go, tmp_path):
     assert code == 1 and "plan.json is not valid JSON" in err and "Traceback" not in err
     code, out, _ = go("list")
     assert code == 0 and out[0]["run"] == "one" and "not valid JSON" in out[0]["error"]
-    assert out[1] == {"run": "two", "goal": "ship the thing", "stop": None}
+    assert out[1] == {"run": "two", "goal": "ship the thing", "stop": None, "reached_user": {"total": 0}}
 
 
 def test_list_and_unknown_runs(go):
     go.start(plan(), name="one")
     go.start(plan(), name="two")
-    assert go("list")[1] == [{"run": "one", "goal": "ship the thing", "stop": None},
-                             {"run": "two", "goal": "ship the thing", "stop": None}]
+    assert go("list")[1] == [{"run": "one", "goal": "ship the thing", "stop": None, "reached_user": {"total": 0}},
+                             {"run": "two", "goal": "ship the thing", "stop": None, "reached_user": {"total": 0}}]
     assert "no run 'absent'" in go("next", "absent")[2]
     assert "no run 'absent'" in go("status", "absent")[2]
 
@@ -1028,7 +1030,132 @@ def test_status_lists_the_answered_questions(go):
     go("answer", "r1", "Q1", "--text", "SQLite")
     out = go("status", "r1")[1]
     assert out["asks"] == [] and out["answered"] == [
-        {"q": "Q1", "item": None, "text": "Which database?", "answer": "SQLite"}]
+        {"q": "Q1", "item": None, "kind": "question", "text": "Which database?", "answer": "SQLite"}]
+
+
+def test_notes_on_an_item_are_listed_in_order_with_the_path_read_from_the_item_dir(go, plain):
+    (plain / "spec.md").write_text("spec\n", encoding="utf-8")
+    go.start(plan(item("T1"), item("T2")))
+    code, out, _ = go("note", "r1", "--item", "T1", "--text", "read step 2 as per-user", "--path", "spec.md:12", m=1)
+    assert code == 0 and out == {"note": 1, "item": "T1", "path": f"{plain.resolve() / 'spec.md'}:12"}
+    go("note", "r1", "--item", "T1", "--text", "accepted the slower parser", m=2)
+    status = go("status", "r1", m=2)[1]
+    first, second = status["items"]
+    assert first["notes"] == [
+        {"at": (T0 + timedelta(minutes=1)).isoformat(), "text": "read step 2 as per-user",
+         "path": f"{plain.resolve() / 'spec.md'}:12"},
+        {"at": (T0 + timedelta(minutes=2)).isoformat(), "text": "accepted the slower parser", "path": None}]
+    assert "notes" not in second and status["notes"] == []
+
+
+def test_a_note_on_no_item_reads_a_relative_path_from_the_current_dir(go, tmp_path, monkeypatch):
+    (tmp_path / "decisions.md").write_text("x\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    go.start(plan())
+    go("note", "r1", "--text", "one run branch per repo", "--path", "decisions.md")
+    status = go("status", "r1")[1]
+    assert status["notes"] == [{"at": T0.isoformat(), "text": "one run branch per repo",
+                                "path": str((tmp_path / "decisions.md").resolve())}]
+    assert "notes" not in status["items"][0]
+
+
+@pytest.mark.parametrize(("args", "error"), [
+    (("--item", "T9", "--text", "x"), "no item 'T9'"),
+    (("--text", "  "), "--text must say the decision"),
+    (("--text", "x", "--path", "absent.md:3"), "no file at"),
+    (("--item", "T1", "--text", "x", "--path", "here.md"), "no file at"),  # in the current dir, not the item's
+    (("--text", "x", "--path", "."), "no file at"),
+])
+def test_a_refused_note_writes_nothing(go, tmp_path, monkeypatch, args, error):
+    (tmp_path / "here.md").write_text("x\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    go.start(plan())
+    before = events_file(tmp_path).read_bytes()
+    code, _, err = go("note", "r1", *args)
+    assert code == 1 and error in err and events_file(tmp_path).read_bytes() == before
+
+
+def test_a_note_changes_nothing_in_next(go):
+    go.start(plan(item("T1"), item("T2"), limits={"max_minutes": 30, "parallel": 1}))
+    go("claim", "r1", "T1", m=0)
+    go("attach", "r1", "T1@1", "--worker", "w1", m=0)
+    before = go("next", "r1", m=29)[1]
+    go("note", "r1", "--item", "T1", "--text", "kept the old field name", m=29)
+    go("note", "r1", "--text", "run-level decision", m=29)
+    assert go("next", "r1", m=29)[1] == before
+    after = go("next", "r1", m=31)[1]
+    assert after["stop"] == "budget" and after["running"][0]["quiet"] == 31 and after["reached_user"]["total"] == 1
+
+
+def test_ask_kind_is_recorded_and_shown(go, tmp_path):
+    go.start(plan())
+    assert go("ask", "r1", "--kind", "confirmation", "--text", "Delete branch x?")[1] == {"q": "Q1"}
+    go("ask", "r1", "--item", "T1", "--text", "Which format?")
+    events = [json.loads(line) for line in events_file(tmp_path).read_text(encoding="utf-8").splitlines()]
+    assert [e["kind"] for e in events if e["event"] == "ask"] == ["confirmation", "question"]
+    assert [(a["q"], a["kind"]) for a in go("next", "r1")[1]["asks"]] == [("Q1", "confirmation"), ("Q2", "question")]
+    before = events_file(tmp_path).read_bytes()
+    code, _, err = go("ask", "r1", "--kind", "approval", "--text", "x")
+    assert code == 2 and "invalid choice" in err and events_file(tmp_path).read_bytes() == before
+
+
+def test_the_ask_helper_records_a_kind_without_the_command_line(go, go_on_mod, tmp_path):
+    go.start(plan())
+    run = go_on_mod.Run(tmp_path / "state", "r1")
+    with run.lock():
+        state = run.state(run.plan(), T0)
+        with pytest.raises(go_on_mod.Refused, match="ask kind"):
+            go_on_mod.open_ask(run, state, T0, "T1", "x", "approval")
+        assert go_on_mod.open_ask(run, state, T0, "T1", "Out of review rounds: go on?", "confirmation") == {"q": "Q1"}
+    assert go("next", "r1")[1]["asks"][0]["kind"] == "confirmation"
+
+
+@pytest.mark.parametrize("stop", ["budget", "breaker"])
+def test_resume_keeps_the_stop_it_cleared(go, tmp_path, stop):
+    go.start(plan(item("T1"), item("T2"), limits={"max_minutes": 30, "breaker": 1}))
+    go("claim", "r1", "T1", m=0)
+    if stop == "breaker":
+        go("fail", "r1", "T1@1", "--reason", "red", m=1)
+    m = 31 if stop == "budget" else 1
+    assert go("next", "r1", m=m)[1]["stop"] == stop
+    assert go("resume", "r1", "--ack", "--minutes", "60", m=m)[0] == 0
+    last = json.loads(events_file(tmp_path).read_text(encoding="utf-8").splitlines()[-1])
+    assert last["event"] == "resume" and last["was"] == stop
+    go("stop", "r1", m=m)
+    go("resume", "r1", "--ack", m=m)
+    reached = go("next", "r1", m=m)[1]["reached_user"]
+    assert reached[f"{stop}_stops"] == 1 and reached["total"] == 1  # the user's own stop is not counted
+
+
+def test_reached_user_counts_asks_by_kind_and_each_budget_stop_once(go):
+    go.start(plan(item("T1"), item("T2"), limits={"max_minutes": 30}))
+    go("ask", "r1", "--item", "T1", "--text", "Which format?")
+    go("ask", "r1", "--text", "Which database?")
+    go("ask", "r1", "--kind", "confirmation", "--text", "Delete branch old?")
+    go("claim", "r1", "T2", m=0)
+    expected = {"questions": 2, "confirmations": 1, "budget_stops": 1, "breaker_stops": 0, "total": 4}
+    assert go("next", "r1", m=31)[1]["reached_user"] == expected
+    go("resume", "r1", "--ack", "--minutes", "60", m=31)
+    go("answer", "r1", "Q1", "--text", "CSV", m=31)
+    status = go("status", "r1", m=31)[1]
+    assert status["stop"] is None and status["reached_user"] == expected
+    assert go("list", m=31)[1][0]["reached_user"] == {"total": 4}
+
+
+def test_events_from_before_kinds_and_was_replay_as_questions_and_no_stop(go, tmp_path):
+    go.start(plan(item("T1"), item("T2"), limits={"max_minutes": 30}))
+    old = [{"event": "claim", "attempt": "T2@1", "item": "T2", "n": 1, "change": None, "base": None, "start": None},
+           {"event": "ask", "q": "Q1", "item": "T1", "text": "Which format?"},
+           {"event": "answer", "q": "Q1", "text": "CSV"},
+           {"event": "resume", "minutes": 60}]
+    with events_file(tmp_path).open("a", encoding="utf-8") as handle:
+        for minute, event in zip((0, 1, 2, 40), old):
+            handle.write(json.dumps({"at": (T0 + timedelta(minutes=minute)).isoformat(), **event}) + "\n")
+    status = go("status", "r1", m=40)[1]
+    assert status["stop"] is None and status["used"]["budget_minutes"] == 90
+    assert status["answered"][0]["kind"] == "question" and status["notes"] == []
+    assert status["reached_user"] == {"questions": 1, "confirmations": 0, "budget_stops": 0, "breaker_stops": 0,
+                                      "total": 1}
 
 
 def test_a_check_on_the_clock_is_dated_when_it_ends(run_script, tmp_path):
