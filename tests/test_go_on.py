@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import importlib.util
 import json
 import os
+from pathlib import Path
 import shlex
 import shutil
 import signal
@@ -22,6 +23,12 @@ def item(iid, check="true", **extra):
 def plan(*items, limits=None, **top):
     return {"goal": "ship the thing", "items": list(items) or [item("T1")],
             "limits": {"max_minutes": 240, **(limits or {})}, **top}
+
+
+@pytest.fixture(autouse=True)
+def no_settings(tmp_path, monkeypatch):
+    """`dispatch` reads git.worktree from the settings: keep the user's own file out of every test."""
+    monkeypatch.setenv("JSMD_CONFIG", str(tmp_path / "no-settings.json"))
 
 
 @pytest.fixture
@@ -93,6 +100,7 @@ def test_help_explains_usage(run_script):
     assert "note RUN" in result.stdout and "--kind question|confirmation" in result.stdout
     assert "Reached the user" in result.stdout
     assert "leftovers RUN --in REF" in result.stdout and "squash merge reads as not contained" in result.stdout
+    assert "dispatch RUN ITEM" in result.stdout and "worktree_setup" in result.stdout
 
 
 def test_start_writes_a_normalized_plan_and_prints_next(go, tmp_path):
@@ -145,6 +153,8 @@ def test_start_refuses_a_bad_name_and_an_existing_run(go):
     (plan(limits={"review_rounds": 6}), "limits.review_rounds: an integer from 0 to 5"),
     (plan(limits={"review_rounds": -1}), "limits.review_rounds"),
     (plan(limits={"retries": 1}), "limits: unknown key(s): retries"),
+    (plan(worktree_setup=""), "worktree_setup: a shell command, or leave it out"),
+    (plan(worktree_setup=["npm", "ci"]), "worktree_setup: a shell command"),
 ])
 def test_invalid_plans_are_refused_with_the_reason(go, tmp_path, the_plan, error):
     code, _, err = go.start(the_plan)
@@ -2255,3 +2265,254 @@ def test_leftovers_with_no_go_on_branch_is_an_empty_list(go, repo, plain):
 def test_leftovers_of_an_unknown_run_is_refused(go):
     code, _, err = go("leftovers", "nope", "--in", "main")
     assert code == 1 and "no run 'nope'" in err
+
+
+def dispatch_world(go, tmp_path, *items, name="my repo", **top):
+    """A repository (a space in its path) with the run branch, and a run whose items live in it."""
+    repo = make_repo(tmp_path / name)
+    git(repo, "branch", "go-on/r1/run")
+    commit(repo, "later")  # the main branch moves on: dispatch starts from the run branch, not from HEAD
+    rows = [{**row, "dir": str(repo) if row["dir"] == PLACEHOLDER else row["dir"]} for row in items or [item("T1")]]
+    assert go.start(plan(*rows, **top))[0] == 0
+    return repo
+
+
+def brief_of(tmp_path, attempt="T1@1"):
+    return (tmp_path / "state" / "r1" / "briefs" / f"{attempt}.md").read_text(encoding="utf-8")
+
+
+def place_of(repo, n=1, iid="T1"):
+    return (repo.parent / f"{repo.name}-worktrees" / f"go-on-r1-{iid}-{n}").resolve()
+
+
+def worktree_count(repo):
+    return git(repo, "worktree", "list", "--porcelain").count("worktree ")
+
+
+def branch_exists(repo, branch):
+    return subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], cwd=repo,
+                          capture_output=True).returncode == 0
+
+
+def test_dispatch_claims_adds_the_worktree_at_the_run_branch_tip_and_writes_the_brief(go, go_on_mod, tmp_path,
+                                                                                       monkeypatch):
+    settings = tmp_path / "settings.json"  # a dispatch.<class> setting that differs from the row must not win
+    settings.write_text(json.dumps({"version": 1, "dispatch": {"standard": {"model": "m-settings",
+                                                                            "effort": "low"}}}), encoding="utf-8")
+    monkeypatch.setenv("JSMD_CONFIG", str(settings))
+    repo = dispatch_world(go, tmp_path, item("T1", **{"class": "standard", "model": "m-row", "effort": "high"}))
+    tip = git(repo, "rev-parse", "go-on/r1/run")
+    code, out, err = go("dispatch", "r1", "T1")
+    assert code == 0, err
+    where = place_of(repo)
+    assert out == {"attempt": "T1@1", "item": "T1", "base": tip, "start": tip, "branch": "go-on/r1/T1-1",
+                   "worktree": str(where), "setup": None,
+                   "brief": str(tmp_path / "state" / "r1" / "briefs" / "T1@1.md"),
+                   "fill": ["<goal>", "<done when>", "<spec>", "<decisions>"], "description": "implementer: T1"}
+    assert git(where, "symbolic-ref", "--short", "HEAD") == "go-on/r1/T1-1" and head(where) == tip
+    assert go.states() == {"T1": "running"}
+    text = brief_of(tmp_path)
+    assert "CLASS:     standard · MODEL: m-row · EFFORT: high" in text and "m-settings" not in text
+    assert f"WORKTREE: {where} · BRANCH: go-on/r1/T1-1" in text and f"BASE:      {tip}" in text
+    assert "attempt T1@1" in text and "STATUS T1@1 state=" in text and "to the lead, in your final message" in text
+    assert "NOTES:     none" in text and "KEPT" not in text and "git switch" not in text and "<only" not in text
+    left = sorted(f"<{name}>" for name in go_on_mod.SLOT.findall(text))
+    assert left == sorted(out["fill"])  # the brief holds no other slot
+    code, _, err = go("attach", "r1", "T1@1", "--worker", "implementer: T1", "--worktree", out["worktree"])
+    assert code == 0, err
+
+
+def test_dispatch_places_the_worktree_where_the_git_settings_say(go, tmp_path, monkeypatch):
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"version": 1, "git": {"worktree": {"use": "always", "dir": "../placed/{branch}"}}}),
+                        encoding="utf-8")
+    monkeypatch.setenv("JSMD_CONFIG", str(settings))
+    repo = dispatch_world(go, tmp_path)
+    code, out, err = go("dispatch", "r1", "T1")
+    assert code == 0, err
+    assert out["worktree"] == str((tmp_path / "placed" / "go-on-r1-T1-1").resolve())
+
+
+def test_dispatch_from_and_base_keep_work_on_a_retry(go, tmp_path):
+    repo = dispatch_world(go, tmp_path)
+    first = go("dispatch", "r1", "T1")[1]
+    commit(Path(first["worktree"]), "work")
+    sha = head(Path(first["worktree"]))
+    go("fail", "r1", "T1@1", "--reason", "check broke")
+    assert "must say what differs" in go("dispatch", "r1", "T1", "--from", sha)[2]
+    code, out, err = go("dispatch", "r1", "T1", "--change", "add the missing step", "--from", sha,
+                        "--base", first["base"])
+    assert code == 0, err
+    assert out["attempt"] == "T1@2" and out["branch"] == "go-on/r1/T1-2" and out["base"] == first["base"]
+    assert out["start"] == sha and head(Path(out["worktree"])) == sha
+    assert out["fill"] == ["<goal>", "<done when>", "<spec>", "<decisions>", "<kept>"]
+    text = brief_of(tmp_path, "T1@2")
+    assert "KEPT:      <kept>" in text and "NOTES:     This retry changes: add the missing step" in text
+
+
+def test_a_retry_after_a_rejection_points_to_the_findings(go, tmp_path):
+    repo = dispatch_world(go, tmp_path, item("T1", judge="a code review"))
+    first = go("dispatch", "r1", "T1")[1]
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", first["worktree"])
+    commit(Path(first["worktree"]), "work")
+    go("check", "r1", "T1@1")
+    found = findings(tmp_path)
+    go("verdict", "r1", "T1@1", "--fail", "--by", "reviewer", "--findings", found)
+    code, out, err = go("dispatch", "r1", "T1", "--change", "fix the findings")
+    assert code == 0, err
+    assert f"Fix every finding in {found.resolve()}." in brief_of(tmp_path, "T1@2")
+
+
+def test_dispatch_runs_the_plan_setup_in_the_worktree_and_setup_overrides_it(go, tmp_path):
+    repo = dispatch_world(go, tmp_path, item("T1"), item("T2"), worktree_setup="pwd > setup.txt")
+    code, out, err = go("dispatch", "r1", "T1")
+    assert code == 0 and out["setup"] == "pwd > setup.txt", err
+    where = Path(out["worktree"])
+    assert Path((where / "setup.txt").read_text(encoding="utf-8").strip()).resolve() == where
+    assert not (repo / "setup.txt").exists()
+    code, out, err = go("dispatch", "r1", "T2", "--setup", "touch other.txt")
+    assert code == 0 and out["setup"] == "touch other.txt", err
+    assert (Path(out["worktree"]) / "other.txt").exists() and not (Path(out["worktree"]) / "setup.txt").exists()
+
+
+def test_a_failing_setup_undoes_the_dispatch_and_releases_the_attempt(go, tmp_path):
+    repo = dispatch_world(go, tmp_path, worktree_setup="echo half installed; exit 3", limits={"attempts": 1})
+    code, out, err = go("dispatch", "r1", "T1")
+    assert code == 1 and out is None
+    assert err.startswith("failed: dispatch of T1@1: the setup failed (exit 3: half installed)")
+    assert "the attempt was released" in err
+    assert not place_of(repo).exists() and worktree_count(repo) == 1 and not branch_exists(repo, "go-on/r1/T1-1")
+    status = go("status", "r1")[1]
+    assert status["items"][0]["state"] == "ready" and status["used"]["breaker"] == 0
+    release = json.loads(events_file(tmp_path).read_text(encoding="utf-8").splitlines()[-1])
+    assert release["event"] == "release" and "half installed" in release["reason"]
+    code, out, err = go("dispatch", "r1", "T1", "--setup", "true")  # attempts is 1: the release spent none
+    assert code == 0 and out["attempt"] == "T1@2", err
+
+
+def test_a_branch_that_got_a_commit_before_the_failure_is_kept(go, tmp_path):
+    repo = dispatch_world(go, tmp_path, worktree_setup="git commit -q --allow-empty -m setup && exit 4")
+    code, _, err = go("dispatch", "r1", "T1")
+    assert code == 1 and "kept: the branch go-on/r1/T1-1 (it has commits)" in err and "released" in err
+    assert branch_exists(repo, "go-on/r1/T1-1") and not place_of(repo).exists()
+    assert go.states() == {"T1": "ready"}
+
+
+def test_a_release_that_fails_prints_a_command_safe_to_paste(go, go_on_mod, tmp_path, monkeypatch, capsys):
+    repo = dispatch_world(go, tmp_path, worktree_setup="echo 'bad `touch tick` $(touch pwned)'; exit 3")
+    real = go_on_mod.change
+
+    def change(run, the_plan, args, now):
+        if args.command == "release":
+            raise go_on_mod.Refused("the disk is full")
+        return real(run, the_plan, args, now)
+
+    monkeypatch.setattr(go_on_mod, "change", change)
+    state = tmp_path / "state"
+    code = go_on_mod.main(["--dir", str(state), "--now", T0.isoformat(), "dispatch", "r1", "T1"])
+    err = capsys.readouterr().err
+    assert code == 1 and "the attempt may still be reserved" in err and "was released" not in err
+    command = err.split("Release it with: ", 1)[1].strip()
+    words = shlex.split(command)
+    assert words[:7] == [sys.executable, str(Path(go_on_mod.__file__).resolve()), "--dir", str(state), "release",
+                         "r1", "T1@1"]
+    reason = words[8]
+    assert words[7] == "--reason" and len(words) == 9 and len(reason) <= 300
+    assert "`touch tick`" in reason and "$(touch pwned)" in reason and "\n" not in reason
+    assert not place_of(repo).exists() and not branch_exists(repo, "go-on/r1/T1-1")
+    assert go.states() == {"T1": "running"}  # still reserved, as the message says
+    pasted = subprocess.run(["sh", "-c", command], cwd=tmp_path, capture_output=True, text=True)
+    assert not (tmp_path / "pwned").exists() and not (tmp_path / "tick").exists()
+    assert pasted.returncode == 0, pasted.stderr
+    assert go.states() == {"T1": "ready"}
+
+
+@pytest.mark.parametrize("case", ["unknown item", "no run branch", "branch taken", "path taken", "path listed",
+                                  "unreadable notes", "worktree outside git", "bad from"])
+def test_a_refusal_before_the_claim_writes_nothing(go, tmp_path, plain, case):
+    repo = dispatch_world(go, tmp_path, item("T1"), item("P1", dir=str(plain)))
+    if case == "worktree outside git":
+        args, error = ["P1", "--worktree", tmp_path / "elsewhere"], "--worktree needs an item in git"
+    elif case == "bad from":
+        args, error = ["T1", "--from", "no-such-ref"], "--from 'no-such-ref' is not a commit"
+    elif case == "unknown item":
+        args, error = ["T9"], "no item 'T9'"
+    elif case == "no run branch":
+        git(repo, "branch", "-D", "go-on/r1/run")
+        args, error = ["T1"], "no branch go-on/r1/run"
+    elif case == "branch taken":
+        git(repo, "branch", "go-on/r1/T1-1")
+        args, error = ["T1"], "branch go-on/r1/T1-1 already exists"
+    elif case == "path taken":
+        place_of(repo).mkdir(parents=True)
+        (place_of(repo) / "keep.txt").write_text("mine\n", encoding="utf-8")
+        args, error = ["T1"], f"the work tree path {place_of(repo)} is taken"
+    elif case == "path listed":
+        git(repo, "worktree", "add", "-q", "--detach", str(tmp_path / "listed"))
+        shutil.rmtree(tmp_path / "listed")  # gone from disk, still in git's list
+        args, error = ["T1", "--worktree", tmp_path / "listed"], "is taken"
+    else:
+        args, error = ["T1", "--notes", tmp_path / "no such notes.md"], "cannot read the run notes"
+    before = events_file(tmp_path).read_bytes()
+    trees = worktree_count(repo)
+    code, out, err = go("dispatch", "r1", *args)
+    assert code == 1 and out is None and err.startswith("refused: ") and error in err
+    assert events_file(tmp_path).read_bytes() == before and worktree_count(repo) == trees
+    assert not (tmp_path / "state" / "r1" / "briefs").exists()
+
+
+def test_no_free_slot_leaves_no_worktree(go, tmp_path):
+    repo = dispatch_world(go, tmp_path, item("T1"), item("T2"), limits={"parallel": 1})
+    assert go("dispatch", "r1", "T1")[0] == 0
+    code, _, err = go("dispatch", "r1", "T2")
+    assert code == 1 and "no free slot" in err
+    assert not place_of(repo, iid="T2").exists() and not branch_exists(repo, "go-on/r1/T2-1")
+    assert worktree_count(repo) == 2
+
+
+def test_dispatch_includes_the_run_notes_and_notes_overrides_them(go, tmp_path):
+    dispatch_world(go, tmp_path, item("T1"), item("T2"))
+    (tmp_path / "state" / "r1" / "notes.md").write_text("No tracker issue.\nGuide: docs/style.md\n", encoding="utf-8")
+    go("dispatch", "r1", "T1")
+    assert "Run notes" in brief_of(tmp_path) and "No tracker issue.\nGuide: docs/style.md\n" in brief_of(tmp_path)
+    other = tmp_path / "run notes" / "other.md"
+    other.parent.mkdir()
+    other.write_text("Only this one.\n", encoding="utf-8")
+    code, _, err = go("dispatch", "r1", "T2", "--notes", other)
+    assert code == 0, err
+    text = brief_of(tmp_path, "T2@1")
+    assert f"Run notes ({other}):\nOnly this one." in text and "No tracker issue." not in text
+
+
+def test_dispatch_outside_git_claims_and_writes_the_brief_only(go, plain, tmp_path):
+    go.start(plan(item("P1", dir=str(plain)), worktree_setup="touch setup-ran"))
+    code, out, err = go("dispatch", "r1", "P1")
+    assert code == 0, err
+    assert out["worktree"] is None and out["branch"] is None and out["base"] is None and out["setup"] is None
+    assert not (plain / "setup-ran").exists() and go.states() == {"P1": "running"}
+    text = brief_of(tmp_path, "P1@1")
+    assert f"WORKTREE: {plain.resolve()} · BRANCH: none" in text and "BASE:      none" in text
+
+
+def test_dispatch_without_a_worktree_briefs_the_session_to_make_its_branch(go, go_on_mod, tmp_path):
+    repo = dispatch_world(go, tmp_path, worktree_setup="make deps")
+    tip = git(repo, "rev-parse", "go-on/r1/run")
+    code, out, err = go("dispatch", "r1", "T1", "--no-worktree")
+    assert code == 0, err
+    assert out["worktree"] is None and out["setup"] is None and out["branch"] == "go-on/r1/T1-1"
+    assert worktree_count(repo) == 1 and not branch_exists(repo, "go-on/r1/T1-1")
+    text = brief_of(tmp_path)
+    assert text.startswith(f"First run `git switch -c go-on/r1/T1-1 {tip}`.\nThen run `make deps` in your worktree.\n")
+    assert out["fill"] == ["<goal>", "<done when>", "<spec>", "<decisions>", "<reply>"]
+    assert sorted(f"<{name}>" for name in go_on_mod.SLOT.findall(text)) == sorted(out["fill"])
+
+
+def test_an_old_plan_without_worktree_setup_still_dispatches(go, tmp_path):
+    repo = dispatch_world(go, tmp_path)
+    path = tmp_path / "state" / "r1" / "plan.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    del saved["worktree_setup"]
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    code, out, err = go("dispatch", "r1", "T1")
+    assert code == 0 and out["setup"] is None, err
+    assert go.states() == {"T1": "running"}

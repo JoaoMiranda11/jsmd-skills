@@ -904,6 +904,13 @@ def main_root(cwd: Path) -> Path:
     return common.parent if result.returncode == 0 and common.name == ".git" else repo_root(cwd)
 
 
+def worktree_path(pattern: str, name: str, cwd: Path) -> str:
+    """The worktree folder a git.worktree.dir pattern gives for branch NAME, from the main checkout of cwd."""
+    root = main_root(cwd)
+    relative = pattern.replace("{repo}", root.name).replace("{branch}", name.replace("/", "-"))
+    return str((root / Path(relative).expanduser()).resolve())
+
+
 def command_branch(habits: dict, kind: str | None, title: str | None, ticket: str | None, cwd: Path,
                    chosen: str | None = None) -> int:
     name = chosen
@@ -921,10 +928,7 @@ def command_branch(habits: dict, kind: str | None, title: str | None, ticket: st
     use = worktree.get("use", "never")
     path = None
     if use != "never" and name:
-        root = main_root(cwd)
-        pattern = worktree.get("dir", DEFAULT_WORKTREE_DIR)
-        relative = pattern.replace("{repo}", root.name).replace("{branch}", name.replace("/", "-"))
-        path = str(((root / Path(relative).expanduser())).resolve())
+        path = worktree_path(worktree.get("dir", DEFAULT_WORKTREE_DIR), name, cwd)
     print(json.dumps({"branch": name, "base": habits.get("base"), "worktree_use": use, "worktree": path},
                      indent=2, ensure_ascii=False))
     return 0

@@ -14,9 +14,10 @@ in `last_attempts` of `go_on.py next <run>`.
 
 ## Reviewer
 
-Start a fresh, read-only reviewer, never the lead. It gets the attempt, the criterion, the file's `line`, and the
-`<base>..<sha>` diff with the diff of its tests; outside git (`no-git`), the artifact paths and the receipt instead of
-a diff. `no-command` means the check did not run after the revert. Tell it also:
+Start a fresh, read-only reviewer, never the lead, with the description `reviewer: <item id>`. It gets the attempt,
+the criterion, the file's `line`, and the `<base>..<sha>` diff with the diff of its tests; outside git (`no-git`),
+the artifact paths and the receipt instead of a diff. `no-command` means the check did not run after the revert.
+Tell it also:
 - Make your own temporary folder with `mktemp -d` and work only there; never write to or delete a temporary folder
   you did not make; remove yours before you reply.
 - Run nothing in the background, not even a monitor: background work holds your reply until it ends.
@@ -30,4 +31,4 @@ Record it: write the findings to `reviews/<attempt>.md` in the run's `dir`, then
 a pass with no findings omits it; drop `--sha` outside git. Refused as a `stale report` or as not `judging`: the
 reply is for an older commit or attempt; drop it. A fail rejects the attempt: the item is `ready` again without
 spending an attempt or a breaker point, and its retry keeps the work. Past `review_rounds` the output also has an
-`ask`, and the item is `needs-user` until the user answers it. A retry's brief points to the findings file in NOTES.
+`ask`, and the item is `needs-user` until the user answers it. `dispatch` puts the findings file in the retry's NOTES.

@@ -205,7 +205,8 @@ another path instead. A name in a mode file, such as
 - `scripts/estimate.py`: p50 and p85 dates for ready and in production, from a delivery history, in working days.
 - `scripts/drift.py`: which docs the commits that reached production touched, by each doc's Source of truth globs.
 - `scripts/go_on.py`: a `go-on` run's frozen plan, attempts, check receipts, asks, budgets, and breaker; no task
-  becomes done without a receipt from a check it ran.
+  becomes done without a receipt from a check it ran. `dispatch` claims, adds the worktree, runs its setup, and
+  writes the brief in one call.
 - `scripts/watch.py`: a rollout watch's plan, round colours from thresholds, the next round's time, and the close
   check.
 - `scripts/comms.py`: circles of places, the review sample, the decision log, `approved`, which notes a call the

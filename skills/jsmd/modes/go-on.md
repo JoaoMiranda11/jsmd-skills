@@ -4,15 +4,14 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
 ## Setup
 
 1. Change the run only via `scripts/go_on.py`. Use its counts, times, slots, and stop reasons. Honor `refused:` and
-   read `--help` for the plan shape.
+   read `--help` for the plan shape. On `failed:`, run the release command it prints, if any.
 2. In each git repo, use a local `go-on/<run>/run` worktree from `config.py git --cwd <repo>` or the default branch.
    Start `go-on/<run>/<id>-<n>` at its tip. Merge to the run branch without confirmation. Ask to merge elsewhere.
 3. Read `scripts/config.py get go_on`; missing keys take the defaults named below. Workers, by `go_on.workers`:
-   - `subagent` (default): use `Agent` with `run_in_background: true`. In git, add its branch worktree at `start` from
-     `claim`. Take its final message as its report. Use `SendMessage` to reach it.
-   - `session`: the session commands and filling rules of `modes/lead.md` Setup steps 3 and 4, with the `lead`
-     settings, `<run>-<id>-<n>` as the id in `{worktree}`; the name is `go-on <run> <attempt>`. Its brief starts with
-     `git switch -c <worker branch> <start>` in git. Find its worktree with `git -C <dir> worktree list`.
+   - `subagent` (default): use `Agent` with `run_in_background: true` and the `description` that `dispatch` prints.
+     Take its final message as its report. Use `SendMessage` to reach it.
+   - `session`: `dispatch --no-worktree`, then `modes/lead.md` Setup steps 3 and 4 with the `lead` settings, the id
+     `<run>-<id>-<n>` in `{worktree}`, the name `go-on <run> <attempt>`. Its worktree: `git -C <dir> worktree list`.
 4. End the turn after dispatch. Use replies, notices, and a harness check-in every `go_on.check` minutes (default 30)
    to wake up. Run long checks in the background. Wait without sleeping or polling.
 
@@ -31,7 +30,8 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
 3. Always sweep for open decisions with one read-only subagent (`Agent`), even for a short list you read yourself: it
    reads every item's pointers and returns only lines `Q <id> | <question> | <options> | <recommendation>`.
 4. Show in one message: the table, every column of step 2 on every row, even when rows share a model; the questions,
-   each with your recommendation; `allow`; the limits; the final check. Wait. One confirmation covers it.
+   each with your recommendation; `allow`; the limits; the final check; `worktree_setup` (what a new worktree must
+   run before its check: an install), if any. Wait. One confirmation covers it.
    - `allow`: `commit` always; `push` and `pr` if the user ticks them, done by you once the run finishes. Merge
      (outside the run branch), delete, tracker, chat, and mail are each a confirmation during the run.
    - Limits from `go_on.limits`, else `max_minutes` 240 and the defaults `go_on.py --help` shows.
@@ -39,7 +39,8 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
      git, a worktree on `go-on/<run>/run` of an item's repo whose HEAD holds that repo's merged items. The check may
      `cd` into others. Ask for one that runs every stage even when one fails (as `make -k` does), not one that stops.
 5. Write the plan to the system temp dir; `go_on.py start <run> --plan <file>` (`<run>`: a slug of the goal); `ask`
-   and `answer` each question the user answered (`status` lists them); create the run branches.
+   and `answer` each question the user answered (`status` lists them); create the run branches. Write `notes.md` in
+   the run's `dir` once: what every worker must know that no profile holds (which guide, where not to write).
 6. With a final check, run it on the base in the agreed directory before any claim. Red: `ask` to fix it first or
    accept it as the baseline, naming what fails, and claim nothing until answered; accepted, save its output as
    `baseline.log` in the run's `dir`. Then run the loop.
@@ -71,17 +72,15 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
      with new failures as a question), delete the check-in, Stop.
    - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict, send
      the report (see `stop`) so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
-5. Claim up to `slots` of `ready`, in order: `claim <run> <id> --from <run branch tip>` (omit `--from` outside git).
-   Name what a retry changes with `--change` (receipt failure, model, or brief). A rejection spends no attempt: its
-   retry keeps the work and fixes every finding. To keep work: `--from <last sha> --base <previous base>` from
-   `next`; recover a missing sha from worker commits. A missing step that the plan or an `answer` settles goes, with
-   its done-when, into the spec before the claim and into `--change`; else `ask`.
-6. Write `briefs/<attempt>.md` in the run's `dir` (from `next`) from `templates/go-on-brief.md`, every slot filled.
-7. Open the worker and `attach <run> <attempt> --worker <name> --worktree <worktree>`. Send the new asks together.
+5. For up to `slots` of `ready`, in order: `dispatch <run> <id>`. Name what a retry changes with `--change` (receipt
+   failure, model, or brief). A rejection spends no attempt: its retry keeps the work and fixes every finding. To keep
+   work: `--from <last sha> --base <previous base>` from `next`; recover a missing sha from worker commits. A missing
+   step that the plan or an `answer` settles goes, with its done-when, into the spec, then into `--change`; else `ask`.
+6. Fill the brief's `fill` slots, open the worker on it, `attach <run> <attempt> --worker <name> --worktree <path>`.
 
 ## What reaches the user
 
-- Questions, as `go_on.py` numbered them, each with a recommendation and the items it holds; the rest moves on.
+- Questions, numbered by `go_on.py` and sent together, each with a recommendation and its held items; the rest moves on.
 - Confirmations: a yes or no on an action you then take (each one outside `allow`), as the exact change, recorded with
   `ask --kind confirmation` (`--item` when it holds an open one); other asks are questions. On yes, a subagent makes
   only that change and returns `{done, receipt}`; check it. Say "Through subagents" (`modes/comms.md`).
