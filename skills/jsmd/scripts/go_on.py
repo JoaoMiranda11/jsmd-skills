@@ -65,13 +65,22 @@ and exits 1):
                                          repo (REF: a commit on that branch, default its tip); until then its
                                          dependents wait and the run neither reaches final nor finishes (`next`
                                          lists such items under `merge`)
-  ask RUN [--item ID] --text TEXT        record a question for the user (an item's only while it is open)
+  ask RUN [--item ID] --text TEXT [--kind question|confirmation]
+                                         record a question for the user (an item's only while it is open);
+                                         confirmation: a yes or no on an action the manager then takes
   answer RUN Q --text TEXT               record the user's answer
+  note RUN [--item ID] --text TEXT [--path FILE[:LINE]]
+                                         record a decision the manager took mid-run; FILE must exist (a relative
+                                         one is read from the item's dir with --item, else from the current dir)
+                                         and is kept resolved, with its :LINE. A note changes no state
   skip RUN ITEM [--reason TEXT]          drop an item; its dependents become held
   stop RUN [--reason TEXT]               refuse claims until resume
-  resume RUN --ack [--minutes N]         clear a stop, reset the breaker, add N minutes to the budget
-  status RUN                             next, plus one entry per item with its last change, and answered questions
-  list                                   every run: name, goal, stop (or error for a run that cannot be read)
+  resume RUN --ack [--minutes N]         clear a stop, reset the breaker, add N minutes to the budget; the event
+                                         keeps the stop it cleared
+  status RUN                             next, plus one entry per item with its last change and its notes, the
+                                         answered questions, and the notes on no item
+  list                                   every run: name, goal, stop, reached_user total (or error for a run that
+                                         cannot be read)
 
 Checks: when the item's dir is in a git work tree, the attached work tree must still be one of the same repository,
 with no uncommitted changes to tracked files, and its HEAD must descend from the attempt's start commit;
@@ -117,6 +126,11 @@ max_minutes plus resumed minutes), final (every item done or skipped, every done
 the final check pending), finished (nothing left to do; final reports passed, failed, blocked, or none). An open ask
 on an item that is done, failed, skipped, or held no longer holds the run; a run-level open ask holds both final and
 finished.
+
+Reached the user: `next` counts what the run put before the user, as far as the manager recorded it: every ask by
+kind, answered or not (an ask recorded before kinds existed is a question), and every budget or breaker stop: those
+a resume cleared (each resume keeps the stop it cleared; one recorded before that counts no stop) and the current
+one. The resume that answers a stop is not counted again. What the manager never recorded is not counted.
 """
 
 import argparse
@@ -152,6 +166,8 @@ FINDINGS_MAX = 4000  # characters of a --findings file a verdict event keeps
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|e2e|testdata|__snapshots__|fixtures)/|(^|/)(test_[^/]*|conftest)\.py$"
                        r"|_test\.(py|go)$|_spec\.rb$|\.(spec|test)\.(ts|tsx|js|jsx|mjs|cjs)$")
 DOC_SUFFIXES = (".md", ".rst")
+ASK_KINDS = ("question", "confirmation")
+LINE_SUFFIX = re.compile(r"(.+):(\d+)")
 STATES = ("done", "failed", "skipped", "held", "ready", "running", "judging", "waiting", "needs-user")
 TERMINAL = ("done", "skipped", "failed", "held")
 
@@ -391,6 +407,7 @@ class State:
         self.items = {item["id"]: item for item in plan["items"]}
         self.attempts, self.tries = {}, {iid: [] for iid in self.items}
         self.skips, self.asks, self.finals, self.merged = {}, {}, [], {}
+        self.notes, self.cleared = [], []  # cleared: the stop each resume cleared (None when not recorded)
         self.stopped, self.breaker, self.extra, self.claims, self.last = None, 0, 0, 0, None
         self.tripped = False
         for event in events:
@@ -449,7 +466,8 @@ class State:
             self.end(attempt, "released", at, event["reason"])
         elif kind == "ask":
             self.asks[event["q"]] = {"q": event["q"], "item": event.get("item"), "text": event["text"],
-                                     "since": event["at"], "opened": at, "answer": None, "answered": None}
+                                     "kind": event.get("kind") or "question", "since": event["at"], "opened": at,
+                                     "answer": None, "answered": None}
         elif kind == "answer":
             self.asks[event["q"]].update(answer=event["text"], answered=at)
         elif kind == "merged":
@@ -461,6 +479,10 @@ class State:
         elif kind == "resume":
             self.stopped, self.breaker, self.tripped = None, 0, False
             self.extra += event.get("minutes") or 0
+            self.cleared.append(event.get("was"))
+        elif kind == "note":
+            self.notes.append({"at": event["at"], "item": event.get("item"), "text": event["text"],
+                               "path": event.get("path")})
 
     def open_asks(self, iid=False) -> list[dict]:
         return [q for q in self.asks.values() if q["answer"] is None and (iid is False or q["item"] == iid)]
@@ -570,6 +592,14 @@ class State:
             return "finished"
         return None
 
+    def reached_user(self, stop: str | None) -> dict:
+        """What the run put before the user, as recorded: asks by kind, and the budget and breaker stops."""
+        kinds = [q["kind"] for q in self.asks.values()]
+        stops = self.cleared + [stop]
+        counts = {"questions": kinds.count("question"), "confirmations": kinds.count("confirmation"),
+                  "budget_stops": stops.count("budget"), "breaker_stops": stops.count("breaker")}
+        return {**counts, "total": sum(counts.values())}
+
     def next(self, name: str) -> dict:
         stop = self.stop()
         ready = [] if stop == "finished" else [iid for iid, (s, _) in self.states.items() if s == "ready"]
@@ -592,10 +622,12 @@ class State:
             "ready": ready, "slots": max(0, self.limits["parallel"] - len(running) - len(judging)),
             "running": rows, "judging": [a["attempt"] for a in judging], "merge": self.unmerged(),
             "last_attempts": last_attempts,
-            "asks": [{"q": q["q"], "item": q["item"], "text": q["text"], "since": q["since"]} for q in asks],
+            "asks": [{"q": q["q"], "item": q["item"], "kind": q["kind"], "text": q["text"], "since": q["since"]}
+                     for q in asks],
             "counts": counts, "final": self.final(),
             "used": {"busy_minutes": int(self.busy_minutes()), "budget_minutes": self.budget(), "claims": self.claims,
                      "breaker": self.breaker, "breaker_max": self.limits["breaker"]},
+            "reached_user": self.reached_user(stop),
         }
 
     def status(self, name: str) -> dict:
@@ -607,10 +639,17 @@ class State:
                    "base": last.get("base"), "sha": last.get("sha"), "reason": reason}
             if last.get("change"):
                 row["change"] = last["change"]
+            notes = self.notes_on(iid)
+            if notes:
+                row["notes"] = notes
             rows.append(row)
-        answered = [{"q": q["q"], "item": q["item"], "text": q["text"], "answer": q["answer"]}
+        answered = [{"q": q["q"], "item": q["item"], "kind": q["kind"], "text": q["text"], "answer": q["answer"]}
                     for q in self.asks.values() if q["answer"] is not None]
-        return {**self.next(name), "items": rows, "answered": answered}
+        return {**self.next(name), "items": rows, "answered": answered, "notes": self.notes_on(None)}
+
+    def notes_on(self, iid: str | None) -> list[dict]:
+        """The notes on item iid (None: on no item), oldest first."""
+        return [{"at": n["at"], "text": n["text"], "path": n["path"]} for n in self.notes if n["item"] == iid]
 
     def attempt(self, attempt: str, *allowed: str) -> dict:
         found = self.attempts.get(attempt)
@@ -1210,6 +1249,33 @@ def read_findings(path: Path | None) -> tuple[str, str]:
     return str(path), text
 
 
+def open_ask(run: Run, state: State, now: datetime, iid: str | None, text: str, kind: str = "question") -> dict:
+    """Record one ask; call it from change(), under the lock, after state.forward(). Refuses before appending."""
+    if kind not in ASK_KINDS:
+        raise Refused(f"ask kind {kind!r} must be one of {', '.join(ASK_KINDS)}")
+    if iid is not None:
+        state.item(iid)
+        if state.states[iid][0] in TERMINAL:
+            raise Refused(f"item {iid} is {state.states[iid][0]}; ask without --item if the question still matters")
+    q = f"Q{len(state.asks) + 1}"
+    run.append(now, "ask", {"q": q, "item": iid, "text": text, "kind": kind})
+    return {"q": q}
+
+
+def note_path(given: str, item: dict | None) -> str:
+    """An existing file named by a note, resolved (a relative one from the item's dir, else the current dir),
+    with the :LINE it was given."""
+    match = LINE_SUFFIX.fullmatch(given)
+    name, line = (match.group(1), f":{match.group(2)}") if match else (given, "")
+    path = Path(name).expanduser()
+    if not path.is_absolute() and item is not None:
+        path = Path(item["dir"]).expanduser() / path
+    path = path.resolve()
+    if not path.is_file():
+        raise Refused(f"--path {given!r}: no file at {path}")
+    return f"{path}{line}"
+
+
 def change(run: Run, plan: dict, args, now: datetime) -> dict:
     """Every verb that appends one event, decided under the lock."""
     with run.lock():
@@ -1287,14 +1353,14 @@ def change(run: Run, plan: dict, args, now: datetime) -> dict:
             found = state.attempt(args.attempt, "running", "judging")
             run.append(now, "release", {"attempt": args.attempt, "reason": args.reason})
         elif verb == "ask":
-            if args.item is not None:
-                state.item(args.item)
-                if state.states[args.item][0] in TERMINAL:
-                    raise Refused(f"item {args.item} is {state.states[args.item][0]}; ask without --item if the "
-                                  "question still matters")
-            q = f"Q{len(state.asks) + 1}"
-            run.append(now, "ask", {"q": q, "item": args.item, "text": args.text})
-            return {"q": q}
+            return open_ask(run, state, now, args.item, args.text, args.kind)
+        elif verb == "note":
+            item = state.item(args.item) if args.item is not None else None
+            if not is_text(args.text):
+                raise Refused("--text must say the decision")
+            path = note_path(args.path, item) if args.path is not None else None
+            run.append(now, "note", {"item": args.item, "text": args.text, "path": path})
+            return {"note": len(state.notes) + 1, "item": args.item, "path": path}
         elif verb == "answer":
             if args.q not in state.asks:
                 raise Refused(f"no question {args.q!r} in this run")
@@ -1341,7 +1407,7 @@ def change(run: Run, plan: dict, args, now: datetime) -> dict:
         elif verb == "resume":
             if args.minutes < 0:
                 raise Refused("--minutes must not be negative")
-            run.append(now, "resume", {"minutes": args.minutes})
+            run.append(now, "resume", {"minutes": args.minutes, "was": state.stop()})
             return run.state(plan, now).next(run.name)
         after = run.state(plan, now)
         return {"attempt": args.attempt, "state": after.attempts[args.attempt]["state"],
@@ -1418,10 +1484,19 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("run")
     sub.add_argument("--item")
     sub.add_argument("--text", required=True)
+    sub.add_argument("--kind", choices=ASK_KINDS, default="question",
+                     help="confirmation: a yes or no on an action the manager then takes (default: %(default)s)")
     sub = commands.add_parser("answer", help="record the user's answer")
     sub.add_argument("run")
     sub.add_argument("q")
     sub.add_argument("--text", required=True)
+    sub = commands.add_parser("note", help="record a decision the manager took mid-run")
+    sub.add_argument("run")
+    sub.add_argument("--item")
+    sub.add_argument("--text", required=True)
+    sub.add_argument("--path", metavar="FILE[:LINE]",
+                     help="an existing file the decision changed or rests on (relative: from the item's dir with "
+                          "--item, else from the current dir)")
     sub = commands.add_parser("skip", help="drop an item")
     sub.add_argument("run")
     sub.add_argument("item")
@@ -1450,7 +1525,10 @@ def main(argv: list[str] | None = None) -> int:
                     run = Run(root, path.parent.name)
                     try:
                         plan = run.plan()
-                        result.append({"run": run.name, "goal": plan["goal"], "stop": run.state(plan, now).stop()})
+                        state = run.state(plan, now)
+                        stop = state.stop()
+                        result.append({"run": run.name, "goal": plan["goal"], "stop": stop,
+                                       "reached_user": {"total": state.reached_user(stop)["total"]}})
                     except Refused as error:
                         result.append({"run": run.name, "error": str(error)})
         else:

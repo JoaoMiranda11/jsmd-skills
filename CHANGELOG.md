@@ -119,6 +119,16 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Added
 
+- `go_on.py note <run> [--item <id>] --text <decision> [--path <file[:line]>]` records a decision the lead took
+  mid-run that no plan or answer holds. The file must exist (a relative path is read from the item's dir with
+  `--item`) and is kept resolved with its line. `status` lists notes under their item, oldest first, and notes on
+  no item apart; a note changes no state. The `go-on` loop notes such a decision before a worker acts on it, and
+  the end report lists the notes.
+- `go_on.py ask --kind question|confirmation` (default `question`), and `reached_user` in `next` and `status`:
+  questions, confirmations, and budget and breaker stops the run put before the user, with a total; `list` shows
+  each run's total. A `resume` event now keeps the stop it cleared, so a cleared stop still counts. Runs recorded
+  before count their asks as questions and their resumes as no stop. `go-on` records an action outside `allow` as a
+  confirmation and states `reached_user` in the end report.
 - `go_on.py verdict --findings FILE --sha SHA`. `--findings` is a non-empty text file, required with `--fail`;
   the `verdict` event keeps its first 4000 characters, `next` shows them (`last_attempts` now carries `reason`
   and `findings`), and the failed attempt's reason names the file. `--sha` is the commit the reviewer read, as a
