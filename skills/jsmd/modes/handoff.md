@@ -5,8 +5,8 @@ Produces one markdown file that lets another agent or person continue the work, 
 ## Steps
 
 1. Name where the work goes, from the user's words: another harness, another directory or repo, another person,
-   or a side task forked to a parallel agent. When they have not said, ask in one line and wait. If it stays here
-   and the phase is done, suggest compacting instead and stop.
+   or a side task forked to a parallel agent. When they have not said, ask in one line and wait. If it stays in
+   this session, suggest `/jsmd compact` and stop.
 2. Fill `templates/handoff.md`:
    - Goal and current state, with where each piece lives.
    - Verified: each item with the command that checked it. Assumed: everything else, labelled as unverified.
