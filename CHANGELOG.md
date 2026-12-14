@@ -8,6 +8,33 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `go-on`: a check taken from a ticket's `Check:` line ran before the user had seen it. `start` ran every check
+  before it showed the plan, so a tickets folder from a cloned repo or a contributor's PR could run any command as
+  the user. `plan --tickets` now lists those checks in `checks_to_confirm`, each with its ticket file; the lead
+  shows them and runs none before the user's yes.
+- `go-on`: a retry after a rejection started from the run branch's tip unless the lead passed `--from` and `--base`
+  by hand, and its worker was told to fix findings in code it did not have. `dispatch` now keeps the rejected
+  attempt's work by default: its sha as `--from`, its base as `--base`, the KEPT line in the brief, and `kept` in
+  the output. `--fresh` starts from the run branch instead; an explicit `--from` or `--base` still wins.
+- `go-on`: `plan --tickets` dropped a blocker written as the ticket template teaches (`02 deployed to staging,
+  checked by ...`) with the false reason "names no ticket in the folder", so the item could run beside the ticket it
+  waits for. A blocker that starts with a ticket number or id now goes into `after` and is also listed in
+  `blocker_conditions`, since the merge alone does not meet it. The lead asks the user about each
+  `unresolved_blockers` line and carries each condition into the item's row or its check.
+- `go_on.py dispatch`: when another event was written while a slow setup ran and the setup then failed, the release
+  that undoes the dispatch was refused ("time cannot run backwards"), and the attempt held a slot until the printed
+  command was pasted. The release is now dated at the failure, never before the run's last event.
+- `go_on.py dispatch --no-worktree` no longer puts the setup line in the brief of an item outside git, where no
+  setup runs.
+- `go_on.py dispatch` and `check` on SIGTERM: the setup or check went on running in its own process group, and
+  `dispatch` left its work tree, branch, and claimed attempt behind. SIGTERM now takes the path Ctrl-C takes: the
+  process group is killed, `dispatch` undoes what it made and releases the attempt, and the command exits 143.
+- `go_on.py leftovers --in REF` refused the whole call when REF was missing from one repository of the run, so a run
+  over repositories that merge into different branches listed nothing. That repository's branches are now listed
+  with `contained: null`, not offered, and a reason that names REF; the call is refused only when REF resolves in no
+  repository.
+- `go_on.py verdict --pass --findings` kept the findings in the event but never showed them. `next` and `status`
+  now show them in `last_attempts`, as for a failing verdict.
 - `lead`: an open earlier day no longer stops the lead or ends the check-in at midnight. `rollover` from `lead.py
   day` now carries `days` (how long ago that day was) and `working` (its ledger still has an `agent` row working
   within the nudge limit); `checkin_needed` is true while `working` is. While that day still works, the lead keeps

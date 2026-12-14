@@ -30,5 +30,7 @@ Record it: write the findings to `reviews/<attempt>.md` in the run's `dir`, then
 --pass|--fail --by <reviewer> --sha <its sha> --findings <that file> --note <reason>`. A fail needs `--findings`;
 a pass with no findings omits it; drop `--sha` outside git. Refused as a `stale report` or as not `judging`: the
 reply is for an older commit or attempt; drop it. A fail rejects the attempt: the item is `ready` again without
-spending an attempt or a breaker point, and its retry keeps the work. Past `review_rounds` the output also has an
-`ask`, and the item is `needs-user` until the user answers it. `dispatch` puts the findings file in the retry's NOTES.
+spending an attempt or a breaker point, and `dispatch` starts its retry from the rejected sha, keeping the work, unless
+given `--fresh`. Past `review_rounds`, `verdict --fail` asks the user itself: the output has an `ask`, and the item is
+`needs-user`. Send that question and claim nothing for the item until it is answered. `dispatch` puts the findings
+file in the retry's NOTES.
