@@ -838,15 +838,28 @@ def run_record(case_dir: Path) -> dict | None:
         return None
 
 
+def echoed(text) -> str:
+    """A verdict's `expect` as the judge may have echoed it: whitespace collapsed, then one leading list marker
+    (`- `, `* `, `N. `) and one pair of wrapping quotes or backticks dropped."""
+    text = " ".join(str(text).split())
+    text = re.sub(r"^(?:[-*]|\d+\.)\s+", "", text)
+    if len(text) > 1 and text[0] == text[-1] and text[0] in "\"'`":
+        text = text[1:-1].strip()
+    return text
+
+
 def rows_of(rows, expects: list[str]) -> list[dict]:
     """One verdict per expectation, in the case's order, or ValueError. Verdicts that do not name the case's
-    expectations, each once, are never paired by position: a grade would be saved for one never graded."""
+    expectations, each once, are never paired by position: a grade would be saved for one never graded. The text
+    is compared after `echoed`, so a judge that repeats the list marker or quotes the text is still read."""
     if not isinstance(rows, list) or len(rows) != len(expects):
         raise ValueError(f"{len(rows) if isinstance(rows, list) else 'no'} verdicts for {len(expects)} expectations")
     if not all(isinstance(r, dict) and isinstance(r.get("pass"), bool) for r in rows):
         raise ValueError("a verdict without a true/false pass")
-    by_text = {" ".join(str(r.get("expect", "")).split()): r for r in rows}
-    if len(by_text) != len(rows) or set(by_text) != {" ".join(e.split()) for e in expects}:
+    exact = {" ".join(e.split()) for e in expects}
+    keys = [t if t in exact else echoed(t) for t in (" ".join(str(r.get("expect", "")).split()) for r in rows)]
+    by_text = dict(zip(keys, rows))
+    if len(by_text) != len(rows) or set(by_text) != exact:
         raise ValueError("the verdicts do not name the case's expectations, each once")
     return [{**by_text[" ".join(e.split())], "expect": e} for e in expects]
 

@@ -98,39 +98,86 @@ def test_stats_count_decisions_reasons_and_reviewer_misses(comms, tmp_path):
     assert comms("stats", "--log", str(log), "--since", "2026-12-01")[1]["messages"] == 0
 
 
-def test_wrong_lines_count_per_audience_and_leave_the_other_stats_alone(comms, tmp_path):
-    log = tmp_path / "state" / "comms.jsonl"
+def write_old_log(log):
     old = {"ts": "2026-11-30T10:00:00-03:00", "audience": "dev", "place": "#x", "circle": "org",
            "reviewer": "approved", "decision": "approved", "output": "sent"}
-    log.parent.mkdir()
+    log.parent.mkdir(exist_ok=True)
     log.write_text(json.dumps(old) + "\n" + json.dumps({**old, "audience": "lead", "reviewer": "skipped"}) + "\n",
                    encoding="utf-8")
+
+
+def test_wrong_goes_to_a_file_beside_the_log_and_leaves_the_log_untouched(comms, tmp_path):
+    log = tmp_path / "state" / "comms.jsonl"
+    write_old_log(log)
+    before_bytes = log.read_bytes()
     before = comms("stats", "--log", str(log))[1]
     assert before["found_wrong"] == {"count": 0, "reviewer_ran": 0, "by_audience": {}}
     base = ["wrong", "--log", str(log), "--place", "#x"]
     assert comms(*base, "--audience", "dev", "--reviewer", "approved")[0] == 0
     assert comms(*base, "--audience", "lead", "--reviewer", "skipped")[0] == 0
     assert comms(*base, "--audience", "lead", "--reviewer", "skipped")[0] == 0
-    line = json.loads(log.read_text(encoding="utf-8").splitlines()[2])
-    assert set(line) == {"ts", "kind", "decision", "audience", "place", "reviewer"} and line["kind"] == "wrong"
+    assert log.read_bytes() == before_bytes  # nothing an older `stats` could misread
+    side = log.with_name("comms-wrong.jsonl")
+    lines = [json.loads(line) for line in side.read_text(encoding="utf-8").splitlines()]
+    assert len(lines) == 3 and all(set(line) == {"ts", "kind", "audience", "place", "reviewer"} for line in lines)
+    assert all(line["kind"] == "wrong" and "decision" not in line for line in lines)
     out = comms("stats", "--log", str(log))[1]
-    assert {k: v for k, v in out.items() if k != "found_wrong"} == {k: v for k, v in before.items()
-                                                                     if k != "found_wrong"}
+    assert out == {**before, "found_wrong": out["found_wrong"]}
     assert out["found_wrong"] == {"count": 3, "reviewer_ran": 1, "by_audience": {
         "lead": {"count": 2, "of": 1, "reviewer_ran": 0}, "dev": {"count": 1, "of": 1, "reviewer_ran": 1}}}
     assert comms("stats", "--log", str(log), "--since", "2020-01-01")[1]["found_wrong"]["count"] == 3
     assert comms("wrong", "--log", str(log), "--audience", "dev", "--place", "#x")[0] == 2  # --reviewer is required
 
 
-def test_a_wrong_line_carries_a_decision_so_an_older_stats_reading_the_log_does_not_crash(comms, tmp_path):
+def test_the_wrong_file_follows_a_comms_log_setting(comms, tmp_path):
+    configured = tmp_path / "elsewhere" / "decisions.log"
+    config = tmp_path / "with-log.json"
+    config.write_text(json.dumps({"version": 1, "comms": {**SETTINGS["comms"], "log": str(configured)}}),
+                      encoding="utf-8")
+    args = ("wrong", "--audience", "dev", "--place", "#x", "--reviewer", "approved")
+    assert comms(*args, settings=config)[0] == 0
+    assert not configured.exists()
+    assert json.loads(configured.with_name("decisions-wrong.log").read_text(encoding="utf-8"))["kind"] == "wrong"
+    assert comms("stats", settings=config)[1]["found_wrong"]["count"] == 1
+
+
+def test_stats_counts_wrong_lines_from_both_files_and_never_as_decisions(comms, tmp_path):
+    """Review 34: a 0.6.0 `wrong` line in the main log still counts as found wrong, in no decision count."""
     log = tmp_path / "comms.jsonl"
-    assert comms("wrong", "--log", str(log), "--audience", "dev", "--place", "#x", "--reviewer", "approved")[0] == 0
-    line = json.loads(log.read_text(encoding="utf-8"))
-    assert line["kind"] == "wrong" and line["decision"] == "wrong"
-    for field in ("ts", "audience", "reviewer"):
-        assert field in line  # what the pre-0.6.0 stats read on every line
+    write_old_log(log)
+    v060 = {"ts": "2026-11-30T11:00:00-03:00", "kind": "wrong", "decision": "wrong", "audience": "dev",
+            "place": "#x", "reviewer": "approved"}
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(v060) + "\n")
+    assert comms("wrong", "--log", str(log), "--audience", "lead", "--place", "#x", "--reviewer", "skipped")[0] == 0
     out = comms("stats", "--log", str(log))[1]
-    assert out["messages"] == 0 and out["decisions"] == {} and out["found_wrong"]["count"] == 1
+    assert out["messages"] == 2 and out["decisions"] == {"approved": 2} and out["reviewed"] == 1
+    assert out["by_audience"] == {"dev": 1, "lead": 1}
+    assert out["found_wrong"]["count"] == 2
+    assert out["found_wrong"]["by_audience"]["dev"] == {"count": 1, "of": 1, "reviewer_ran": 1}
+    assert out["found_wrong"]["by_audience"]["lead"] == {"count": 1, "of": 1, "reviewer_ran": 0}
+
+
+def test_since_applies_to_both_files(comms, tmp_path):
+    log = tmp_path / "comms.jsonl"
+    side = tmp_path / "comms-wrong.jsonl"
+    wrong = {"kind": "wrong", "audience": "dev", "place": "#x", "reviewer": "approved"}
+    log.write_text(json.dumps({**wrong, "ts": "2026-11-01T10:00:00-03:00", "decision": "wrong"}) + "\n"
+                   + json.dumps({**wrong, "ts": "2026-12-05T10:00:00-03:00", "decision": "wrong"}) + "\n",
+                   encoding="utf-8")
+    side.write_text(json.dumps({**wrong, "ts": "2026-11-02T10:00:00-03:00"}) + "\n"
+                    + json.dumps({**wrong, "ts": "2026-12-06T10:00:00-03:00"}) + "\n", encoding="utf-8")
+    assert comms("stats", "--log", str(log))[1]["found_wrong"]["count"] == 4
+    assert comms("stats", "--log", str(log), "--since", "2026-12-01")[1]["found_wrong"]["count"] == 2
+
+
+def test_a_missing_or_bad_wrong_file_is_handled(comms, tmp_path):
+    log = tmp_path / "comms.jsonl"
+    write_old_log(log)
+    assert comms("stats", "--log", str(log))[0] == 0  # no side file
+    (tmp_path / "comms-wrong.jsonl").write_text("{not json\n", encoding="utf-8")
+    code, _, err = comms("stats", "--log", str(log))
+    assert code == 1 and "comms-wrong.jsonl:1" in err
 
 
 def test_stats_set_conduct_rule_approvals_apart_from_the_ones_the_user_decided(comms, tmp_path):

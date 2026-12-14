@@ -65,9 +65,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `approved_by_conduct_rule`, and `approved_unchanged` is now taken over `user_decided`, the messages the user
   decided, without them; it counted them as approvals without edits, which `comms retro` and the 0.6.0 notes said
   it did not. `user_decided` is 0 and the share `null` when every message went out under a rule.
-- `comms.py wrong` writes `"decision": "wrong"` on its line too. A `stats` older than 0.6.0 read a decision on
-  every line of the shared log and failed on the line `wrong` wrote; the new `stats` still tells such a line by
-  its `kind` and leaves it out of the decision counts, and lines already written without it still parse.
+- `comms.py wrong` no longer writes to the decision log: its line goes to a file beside it, the log's path with
+  `-wrong` before the suffix (`comms.jsonl` becomes `comms-wrong.jsonl`). A `stats` older than 0.6.0 read a decision
+  on every line of the log, so a `wrong` line there made it fail (or, with a decision added, count the line as a
+  message). `stats` reads both files: `found_wrong` counts the side file's lines and any `wrong` line 0.6.0 left in
+  the log, `--since` applies to both, and no decision count includes either.
 - `comms learn chat` names the log's path as the script resolves it, with the `~/.local/state` fallback, not only
   `$XDG_STATE_HOME`.
 - `lean`: a finding outside the task that is related and does not block now gets what shared rule 11 gives it
@@ -79,15 +81,18 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `evals/run.py`: a judge reply whose verdicts do not name the case's expectations, each once, is no longer paired
   with them by position, which saved a grade for an expectation never graded (one repeated and another omitted, or
   a reworded text). The case is not judged and the line says why; only the exact set of texts in another order is
-  put back in the case's order.
+  put back in the case's order. A text the judge echoes with a leading list marker (`- `, `* `, `N. `) or inside
+  one pair of quotes or backticks is read as the expectation it repeats.
 - Going back from 0.6.0 to an older version: an install older than 0.6.0 refuses a settings file that has
   `reply.lean`, `go_on.limits.review_rounds`, or `brainstorm` or `lean` in `conduct.start`, so remove them first.
   A `go-on` run started on 0.6.0 or later and read by an older `go_on.py` counts each review rejection as a failed
   attempt and a breaker point. A comms log with `wrong` lines written by 0.6.0 itself makes an older `stats` fail
-  until those lines are removed; the fix above stops new ones, and the 0.6.0 notes did not say any of this.
+  until those lines are removed; `wrong` now writes elsewhere, so no new ones appear, and the 0.6.0 notes did not
+  say any of this.
 - `metrics`: the recipe for measuring a `go-on` run is now `range <start date> <end date> --group role --from
   <from> --to <to>` with the two instants from `go_on.py status`, and the mode compares the printed `window` with
-  them. The old `day` recipe cut a run that crossed midnight in half and measured nothing for one on an earlier day.
+  them as instants, to the minute, and reports it only when the window starts later or ends earlier than the run by
+  a minute or more (the window has no seconds and may be in another zone). The old `day` recipe cut a run that crossed midnight in half and measured nothing for one on an earlier day.
 - `metrics day` and `range` refuse a `--from`/`--to` window that, inside the days asked for, is empty or inverted
   (`refused: --from/--to do not overlap the days asked for`), instead of exiting 0 with zeros.
 - `metrics` skips a session by modification time as a whole: it is read when its main transcript or any subagent

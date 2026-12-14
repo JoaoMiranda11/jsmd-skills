@@ -15,7 +15,8 @@ hand: the user's clock, time and tokens per item, subagent, and role, sessions w
    - For a multi-item `go-on` run, take `from` and `to` from `go_on.py status`, then use
      `range <local date of from> <local date of to> --group role --from <from> --to <to>`, never `item`: its
      workers are subagents of the lead's session, which has no item, so `item <id>` does not find them. Compare
-     the printed `window` with `from` and `to`, and say so when they differ.
+     the printed `window` with `from` and `to` as instants, to the minute (the window has no seconds and may be in
+     another zone), and say so only when it starts later or ends earlier than the run by a minute or more.
 2. Show, for `day` and `range`:
    - The clock in hours and minutes, and for `range` one line per day. When `agent_minutes` is above the clock,
      show both and say sessions ran in parallel.

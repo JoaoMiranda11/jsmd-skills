@@ -338,6 +338,32 @@ def test_the_exact_set_of_texts_in_another_order_is_reordered(out, monkeypatch):
     assert [(x["expect"], x["pass"]) for x in grade[arm_a]] == [("says hi", True), ("stops", False)]
 
 
+@pytest.mark.parametrize("texts", [
+    ["- says hi", "- stops"], ["* says hi", "* stops"], ["1. says hi", "2. stops"],
+    ['"says hi"', "'stops'"], ["`says hi`", "`stops`"], ["- `says hi`", "  -   stops  "],
+], ids=["dash marker", "star marker", "numbered marker", "quotes", "backticks", "marker and backticks"])
+def test_an_echoed_list_marker_or_wrapping_quotes_do_not_refuse_the_grades(out, monkeypatch, texts):
+    """Review 36: a judge that grades every expectation but echoes the marker or quotes the text got no grade."""
+    case, line = judged_with(out, monkeypatch, texts, texts_b=texts)
+    assert "judge error" not in line
+    grade = json.loads((out / "work" / "zzz01.grade.json").read_text())
+    assert all([x["expect"] for x in grade[arm]] == ["says hi", "stops"] for arm in ("skill", "base"))
+    rows = run.rows_of([{"expect": t, "pass": i == 0} for i, t in enumerate(texts)], case["expect"])
+    assert [(r["expect"], r["pass"]) for r in rows] == [("says hi", True), ("stops", False)]
+
+
+@pytest.mark.parametrize("texts", [["- says hello", "stops"], ["- says hi", "- says hi"], ["-- says hi", "stops"],
+                                   ['""says hi""', "stops"], ["says hi stops", "stops"]],
+                         ids=["reworded after the marker", "repeated after the marker", "two markers",
+                              "two pairs of quotes", "merged"])
+def test_normalising_does_not_let_a_reworded_text_through(out, monkeypatch, texts):
+    case, line = judged_with(out, monkeypatch, texts, texts_b=texts)
+    assert "judge error" in line and "expectations" in line
+    assert not (out / "work" / "zzz01.grade.json").exists()
+    with pytest.raises(ValueError, match="expectations"):
+        run.rows_of([{"expect": t, "pass": True} for t in texts], case["expect"])
+
+
 def test_judge_prompt_hides_the_arm_names(out, monkeypatch):
     """E3: the blind judge saw `<id>-skill` and `<id>-base` in paths the transcripts print."""
     case = a_case()
