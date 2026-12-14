@@ -18,11 +18,12 @@ Plan file given to `start` (JSON):
               "judge": "<optional criterion a separate reviewer confirms>",
               "class": "...", "model": "...", "effort": "..."}],
    "allow": ["commit", "push", "pr"],
-   "limits": {"max_minutes": 240, "parallel": 2, "attempts": 2, "attempt_minutes": 60, "breaker": 3},
+   "limits": {"max_minutes": 240, "parallel": 2, "attempts": 2, "attempt_minutes": 60, "breaker": 3,
+              "review_rounds": 2},
    "final_check": "<optional shell command run once on the integrated result>"}
 Only goal, items (each with id, title, dir, check) and limits.max_minutes are required.
 
-An attempt is one worker dispatch, named <item>@<n>; it is running, judging, passed, failed, or released. Item
+An attempt is one worker dispatch, named <item>@<n>; it is running, judging, passed, failed, rejected, or released. Item
 states: ready, running, judging (check passed, a reviewer must confirm), done, failed (no attempts left), skipped,
 held (a dependency failed, was skipped, or is held), needs-user (an open ask), waiting (dependencies not done yet).
 
@@ -33,7 +34,8 @@ and exits 1):
   claim RUN ITEM [--from SHA] [--base COMMIT] [--change TEXT]
                                          open the next attempt of a ready item at --from (default: HEAD of the
                                          item's dir), with --base for the review diff (default: the start commit).
-                                         Both commits are null outside git; a retry after failure needs --change
+                                         Both commits are null outside git; a retry after a failed or rejected
+                                         attempt needs --change
   attach RUN ATTEMPT --worker NAME [--worktree DIR]
                                          record the worker running an attempt and the work tree it commits in
                                          (required in git: the top of a work tree of the item's repo; outside
@@ -53,8 +55,8 @@ and exits 1):
                                          a reviewer decides a judged attempt; the attempt needs an attached worker
                                          and NAME must differ from it (ignoring case and outer spaces). --findings
                                          (required with --fail) is a non-empty text file; the event keeps its first
-                                         4000 characters, `next` shows them in last_attempts, and the failed
-                                         attempt's reason names the file. --sha is the
+                                         4000 characters, `next` shows them in last_attempts, and the rejected
+                                         attempt's reason names the file (see Attempts). --sha is the
                                          commit the reviewer read (7 to 64 hex digits, resolved by git, so a prefix
                                          must name one commit); unless it is the attempt's sha the report is stale
                                          and refused. --sha needs an item in git
@@ -77,7 +79,8 @@ and exits 1):
   stop RUN [--reason TEXT]               refuse claims until resume
   resume RUN --ack [--minutes N]         clear a stop, reset the breaker, add N minutes to the budget; the event
                                          keeps the stop it cleared
-  status RUN                             next, plus one entry per item with its last change and its notes, the
+  status RUN                             next, plus from and to (the first and last event's time), one entry per
+                                         item with its send_backs (failing verdicts), last change, and notes, the
                                          answered questions, and the notes on no item
   list                                   every run: name, goal, stop, reached_user total (or error for a run that
                                          cannot be read)
@@ -113,7 +116,11 @@ removing it is a warning on stderr.
 
 Attempts: a failed attempt counts toward limits.attempts and adds one to the breaker; a passed one resets the
 breaker unless it already tripped (only resume clears a tripped breaker); a released one does neither, and a retry
-after it needs no --change unless an earlier attempt failed.
+after it needs no --change unless an earlier attempt failed or was rejected. A failing verdict ends the attempt
+rejected, which neither counts toward limits.attempts nor touches the breaker; the item is ready again with the
+findings in its reason. Each rejection that takes the item's count past limits.review_rounds (0 to 5) also opens a
+question on the item, in the same call, which holds it until answered. A run whose plan has no review_rounds
+(started before it existed) replays a failing verdict as a failed attempt.
 
 Time: a check's event is dated when the check ends. Busy minutes are the union of the attempts' intervals (claim to
 end, or now), each minus the windows in which an ask on its item was open (from ask to answer). An attempt's quiet
@@ -159,7 +166,7 @@ ITEM_KEYS = ("id", "title", "dir", "check", "after", "judge", "class", "model", 
 ALLOW = ("commit", "push", "pr")
 LIMITS = {  # key: (low, high or None, default or None when required)
     "max_minutes": (1, None, None), "parallel": (1, 8, 2), "attempts": (1, 3, 2),
-    "attempt_minutes": (1, None, 60), "breaker": (1, 10, 3),
+    "attempt_minutes": (1, None, 60), "breaker": (1, 10, 3), "review_rounds": (0, 5, 2),
 }
 HEX = re.compile(r"[0-9a-f]{7,64}")
 FINDINGS_MAX = 4000  # characters of a --findings file a verdict event keeps
@@ -404,11 +411,13 @@ class State:
 
     def __init__(self, plan: dict, events: list[dict], now: datetime, where: Path | None = None):
         self.plan, self.now, self.limits, self.where = plan, now, plan["limits"], where
+        self.review_rounds = self.limits.get("review_rounds")  # None: a plan from before rejected attempts
         self.items = {item["id"]: item for item in plan["items"]}
         self.attempts, self.tries = {}, {iid: [] for iid in self.items}
+        self.send_backs = {iid: 0 for iid in self.items}  # failing verdicts, in old runs and new
         self.skips, self.asks, self.finals, self.merged = {}, {}, [], {}
         self.notes, self.cleared = [], []  # cleared: the stop each resume cleared (None when not recorded)
-        self.stopped, self.breaker, self.extra, self.claims, self.last = None, 0, 0, 0, None
+        self.stopped, self.breaker, self.extra, self.claims, self.first, self.last = None, 0, 0, 0, None, None
         self.tripped = False
         for event in events:
             self.apply(event)
@@ -417,6 +426,7 @@ class State:
             self.item_state(iid)
 
     def end(self, attempt: dict, state: str, at: datetime, reason: str | None = None) -> None:
+        """Rejected and released attempts neither add to nor reset the breaker."""
         attempt.update(state=state, ended=at, reason=reason)
         if state == "failed":
             self.breaker += 1
@@ -426,7 +436,7 @@ class State:
 
     def apply(self, event: dict) -> None:
         at, kind = datetime.fromisoformat(event["at"]), event["event"]
-        self.last = at
+        self.first, self.last = self.first or at, at
         attempt = self.attempts.get(event.get("attempt"))
         if kind == "claim":
             base = event.get("base")
@@ -459,7 +469,8 @@ class State:
                 if event.get("findings"):
                     attempt["findings"] = event["findings"]
                     reason += f"; findings: {event.get('findings_file')}"
-                self.end(attempt, "failed", at, reason)
+                self.send_backs[attempt["item"]] += 1
+                self.end(attempt, "failed" if self.review_rounds is None else "rejected", at, reason)
         elif kind == "fail":
             self.end(attempt, "failed", at, event["reason"])
         elif kind == "release":
@@ -507,8 +518,8 @@ class State:
         if iid in self.states:
             return self.states[iid]
         tries = self.tries[iid]
-        counted = [a for a in tries if a["state"] != "released"]
-        failures = [a["reason"] for a in counted if a["state"] == "failed"]
+        counted = [a for a in tries if a["state"] not in ("released", "rejected")]
+        failures = [a["reason"] for a in tries if a["state"] in ("failed", "rejected")]
         last_failure = failures[-1] if failures else None
         live = [a["state"] for a in tries if a["state"] in ("running", "judging")]
         asks = self.open_asks(iid)
@@ -636,7 +647,8 @@ class State:
             last = self.tries[iid][-1] if self.tries[iid] else {}
             row = {"id": iid, "title": self.items[iid]["title"], "state": state, "attempts": len(self.tries[iid]),
                    "attempt": last.get("attempt"), "worker": last.get("worker"), "receipt": last.get("receipt"),
-                   "base": last.get("base"), "sha": last.get("sha"), "reason": reason}
+                   "base": last.get("base"), "sha": last.get("sha"), "reason": reason,
+                   "send_backs": self.send_backs[iid]}
             if last.get("change"):
                 row["change"] = last["change"]
             notes = self.notes_on(iid)
@@ -645,7 +657,8 @@ class State:
             rows.append(row)
         answered = [{"q": q["q"], "item": q["item"], "kind": q["kind"], "text": q["text"], "answer": q["answer"]}
                     for q in self.asks.values() if q["answer"] is not None]
-        return {**self.next(name), "items": rows, "answered": answered, "notes": self.notes_on(None)}
+        window = {"from": stamp(self.first) if self.first else None, "to": stamp(self.last) if self.last else None}
+        return {**self.next(name), **window, "items": rows, "answered": answered, "notes": self.notes_on(None)}
 
     def notes_on(self, iid: str | None) -> list[dict]:
         """The notes on item iid (None: on no item), oldest first."""
@@ -1262,6 +1275,25 @@ def open_ask(run: Run, state: State, now: datetime, iid: str | None, text: str, 
     return {"q": q}
 
 
+def rejected(run: Run, plan: dict, now: datetime, found: dict, findings_file: str) -> dict:
+    """After a failing verdict, under the same lock: past limits.review_rounds, ask the user on the item."""
+    after, iid = run.state(plan, now), found["item"]
+    result = {"attempt": found["attempt"], "state": after.attempts[found["attempt"]]["state"],
+              "item_state": after.states[iid][0], "send_backs": after.send_backs[iid]}
+    rounds = sum(a["state"] == "rejected" for a in after.tries[iid])
+    if after.review_rounds is None or rounds <= after.review_rounds:
+        return result
+    text = (f"Review sent {iid} ({after.items[iid]['title']}) back {rounds} times, past review_rounds "
+            f"{after.review_rounds}. Findings: {findings_file}. Allow one more round, change the item, or skip it?")
+    try:
+        asked = open_ask(run, after, now, iid, text)
+    except (Refused, OSError) as error:
+        raise Refused(f"the failing verdict on {found['attempt']} is recorded ({iid} is {after.states[iid][0]}), "
+                      f"but the question past review_rounds is not ({error}): ask it with `ask --item {iid}`") \
+            from None
+    return {**result, "item_state": run.state(plan, now).states[iid][0], "ask": asked["q"]}
+
+
 def note_path(given: str, item: dict | None) -> str:
     """An existing file named by a note, resolved (a relative one from the item's dir, else the current dir),
     with the :LINE it was given."""
@@ -1297,8 +1329,8 @@ def change(run: Run, plan: dict, args, now: datetime) -> dict:
                 raise Refused(f"no free slot: {busy} attempt(s) running or judging, parallel is "
                               f"{plan['limits']['parallel']}")
             n = len(state.tries[args.item]) + 1
-            if any(a["state"] == "failed" for a in state.tries[args.item]) and not is_text(args.change):
-                raise Refused("a retry after a failed attempt must say what differs: pass --change")
+            if any(a["state"] in ("failed", "rejected") for a in state.tries[args.item]) and not is_text(args.change):
+                raise Refused("a retry after a failed or rejected attempt must say what differs: pass --change")
             attempt = f"{args.item}@{n}"
             home, in_git = item_dir(item)
             if args.start is not None and not in_git:
@@ -1346,6 +1378,8 @@ def change(run: Run, plan: dict, args, now: datetime) -> dict:
             if args.findings is not None or not args.verdict:
                 fields["findings_file"], fields["findings"] = read_findings(args.findings)
             run.append(now, "verdict", fields)
+            if not args.verdict:
+                return rejected(run, plan, now, found, fields["findings_file"])
         elif verb == "fail":
             found = state.attempt(args.attempt, "running", "judging")
             run.append(now, "fail", {"attempt": args.attempt, "reason": args.reason})

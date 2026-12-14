@@ -81,6 +81,14 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   gets one line, `Outside the task: <what>, <path:line>.`, with no cause, fix, or offer.
 - `go-on start`: the sweep for open decisions always runs in one read-only subagent, even for a short list the
   agent already read; before, it could read the files itself and skip the sweep.
+- `go_on.py verdict --fail` no longer fails the attempt: it ends it `rejected`, which spends none of the item's
+  `attempts` and adds nothing to the breaker. The item is `ready` again with the findings in its reason, and the
+  retry keeps the work. A new limit, `review_rounds` (0 to 5, default 2, also in `go_on.limits`), is how many
+  times a reviewer may send an item back: each rejection past it makes `verdict` itself ask the user on the item,
+  and the item waits for the answer. Runs started before this change replay as before (a failing verdict is a
+  failed attempt).
+- `go_on.py status` shows `send_backs` per item (its failing verdicts, in old runs too) and the run's window,
+  `from` and `to` (the times of its first and last events). The `go-on` end report states send-backs per item.
 - `lead`: the session name is the key. With no item id, `{id}` and `{worktree}` take the slug of the title, so
   neither is ever empty. The lead never predicts or composes a session's address, never writes one into the
   ledger, `todo.md`, or a reply, and finds sessions by name. To reload a session's settings or MCP servers it
@@ -131,7 +139,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   confirmation and states `reached_user` in the end report.
 - `go_on.py verdict --findings FILE --sha SHA`. `--findings` is a non-empty text file, required with `--fail`;
   the `verdict` event keeps its first 4000 characters, `next` shows them (`last_attempts` now carries `reason`
-  and `findings`), and the failed attempt's reason names the file. `--sha` is the commit the reviewer read, as a
+  and `findings`), and the rejected attempt's reason names the file. `--sha` is the commit the reviewer read, as a
   full sha or an
   unambiguous prefix: any other commit is refused as `stale report (read <sha>, attempt is at <sha>)` and nothing is
   written. Runs recorded before replay unchanged.
