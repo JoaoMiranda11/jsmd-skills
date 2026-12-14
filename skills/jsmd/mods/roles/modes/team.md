@@ -10,11 +10,11 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
    Never work from what an earlier turn read, nor from a list of roles, stages, or gates copied anywhere.
 2. Every stage, role, gate, model, effort, variable, and round comes from `roles.py`. An error it prints (`roles:
    ...`) is shown as it is and stops the run. A null model or effort is your pick: say which in the opening lines.
-3. The item's folder is where its `pipeline.json` is (`file` in every answer); you write only under `stages/`
-   there. Find it with `roles.py status <item>`: `started: true` means every state command (`start`, `next`,
-   `done`, `gate`, `reopen`, `relevel`, `status`) runs with no `--dir`. Else, with the taskdocs mod on and a folder
-   for the item (`taskdocs.py where <item>`), those commands take `--dir <that folder>`. `check`, `list`, and
-   `brief` never take `--dir`.
+3. The item's folder is where its `pipeline.json` is (`file` in every answer); you write only under `stages/` there.
+   Find it with `roles.py status <item>`: `started: true` means every state command (`start`, `next`, `done`, `gate`,
+   `reopen`, `relevel`, `status`, `align`) runs with no `--dir`. Else, with the taskdocs mod on and a folder for the
+   item (`taskdocs.py where <item>`), those commands take `--dir <that folder>`. `check`, `list`, and `brief` never
+   take `--dir`.
 4. You conduct and never do a role's work: you do not read the code, judge a diff, or settle a technical point.
    Each role is a subagent with no access to this conversation.
 
@@ -33,15 +33,20 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
    --level <n>`); who is in (`roles.py list --level <n>`: each `display` once); the next step. Then go on
    without waiting.
 3. Loop on `roles.py next <item>` until `finished`. On `run`, for each role listed:
-   - `roles.py brief <role> --level <n> --item <item> --stage <stage> [--text-only]`, with one `--var` for each
-     name in the role's `vars` and no other: `request_source` is the request and `stages/notes.md`, plus the
-     `stages/` replies of earlier stages, by path; `rules` the repository's rule files, or `none`; `diff` and
-     `workdir` come from `stages/build.json`; `signals` is where to look after release, as the request, the ship
-     plan, or the user names it (unknown: ask at the gate after `ship`).
+   - `roles.py brief <role> --level <n> --item <item> --stage <stage> [--text-only]`, with one `--var` for each name
+     in the role's `vars` and no other: `request_source` is the request, `stages/decisions.md`, and `stages/notes.md`,
+     plus the `stages/` replies of earlier stages, by path; `rules` the repository's rule files, or `none`; `diff` and
+     `workdir` come from `stages/build.json`; `signals` is the plan role's `signals`, else what the request or the
+     user names (unknown: ask at the gate after `ship`).
    - Start one fresh subagent with that call's `prompt`, `description`, `model`, and `effort`; the roles of one
      stage start together. Save each reply as it came to `stages/<n>-<stage>-<role>.json`, `<n>` from `next`. A
      reply that is not the JSON `brief` asked for is started again once; a second one stops the item, naming the
      role. With a reply already saved for this `<n>`, do not start that role again.
+   - `plan-review`: its `plan` is `stages/<n>-plan.md`, which you write with only the `steps`, `files`, and `checks`
+     of the plan role's reply; its `request_source` is the request, the `scope` reply, and `stages/decisions.md`,
+     never the plan role's reply or `stages/notes.md`. On a `fail`, write the flaws to `stages/<n>-findings.md`; with
+     `sent_back` 0 in `next`'s answer, `done ... --fail` sends the plan back once, that file in the plan role's
+     `request_source`; otherwise `done` without `--fail`, and the gate shows the flaws left.
    - `build`: one worktree and branch for the item, kept across rounds. With `git` set (`config.py git --cwd
      <repo>`), the branch and its base are the ones `config.py branch --cwd <repo> --type <type> --id <item>
      --title <title>` prints; else `team/<item>` from the default branch's tip. Make it with `git worktree add`.
@@ -62,9 +67,9 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
      and their decision is the `--note` of `done`, or a `reopen` of the stage they name.
    - `rounds-exhausted`: `ask-user` asks the user for one more round (`roles.py relevel <item> --more-rounds 1`
      on a yes), a change to the item, or a stop; `stop` ends the item there and says so. Never run past it.
-   - `gate`: show what the stage before it produced, by path and in at most six lines, and wait. On the user's
-     yes, `roles.py gate <item> <after> --by user`; an ambiguous reply is not a yes: ask again in one line. On a
-     no, write their reason whole to `stages/notes.md`, then `roles.py reopen <item> <stage> --note <it in one
+   - `gate`: show what the stages since the last gate produced, by path and in at most six lines, and wait. On the
+     user's yes, `roles.py gate <item> <after> --by user`; an ambiguous reply is not a yes: ask again in one line. On
+     a no, write their reason whole to `stages/decisions.md`, then `roles.py reopen <item> <stage> --note <it in one
      line>` for the stage they want done again. A gate whose `who` is a role passes with `--by <role>` when that
      role's last reply has `verdict: pass`; otherwise ask the user.
    - The gate after `ship` is the delivery: the `ship` role only plans. Each push, pull request, merge, and
@@ -74,7 +79,7 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
 4. What a role leaves open (`questions`, `unknown`, `not_checked`, `not_verified`, `deviations`, `blocked_by`):
    - A product, scope, or priority decision, a production risk, or a cost beyond what was agreed goes to the user
      at once, numbered, each with your recommendation, before `done` for that stage; append each answer, in their
-     words, to `stages/notes.md`.
+     words, to `stages/decisions.md`, which holds nothing but what the user decided.
    - Anything else you append to `stages/notes.md` as open, for the next role to settle or the reviewers to check.
 5. Writes to a tracker, chat, or mail are made as `modes/lead.md` "Reactive" step 6 says. The map's gates are the
    stops: add none and skip none; shared rule 7 still holds on top of them.

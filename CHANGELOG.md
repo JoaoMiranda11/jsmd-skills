@@ -39,6 +39,26 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   asks for your yes after `ship` at level 3 too, and the `remote` mod's rule against starting a conductor names
   `team`.
 
+- `roles` mod: the mode `orchestrate`, and a plan review in the map. `/jsmd orchestrate` opens the day as `routine
+  start` does and takes each item to delivery in the one chat, with `team`'s role agents and no session per task;
+  `/jsmd orchestrate <item>` runs one item, and `/jsmd orchestrate end` closes the day. At the last gate an item has
+  for you before its build, it first writes an alignment page in the item's folder (`alignment.md` and a
+  self-contained `alignment.html`, from `roles.py align`): a summary of at most five lines, the decisions, the risks
+  (a failed plan review's open flaws among them), what stays out, how it will be validated, and what your yes covers.
+  Only a yes to the page passes that gate, and the page cannot be rewritten once it has. With `"options":
+  {"alignment_covers_pr": true}` in the map, the page may list, by exact branch, remote, base, and reviewers, a push
+  (once the repository's tests pass), the pull request, and its review request (once the host's checks are green), and
+  your yes covers them if those names still hold when the time comes; the merge, a production deploy, and the
+  acceptance stay yours, and a review request sent as a message still goes through `comms`. The script enforces only
+  this much: no `covers` with the option off, nothing but those three actions, and a page written only while that gate
+  waits; no hook blocks a push. The shipped map has a new stage `plan-review` at levels 3 to 5, also run by `team`: a
+  plan reviewer who gets the plan's steps, files, and checks with the request and its scope, never the planner's
+  risks, questions, or notes, tries to break it; a failed plan goes back to the plan role once, and the gate that was
+  after `plan` is now after `plan-review`, where you see the plan and its review. It costs one more subagent per plan,
+  not measured yet (role `plan_reviewer` in `metrics --group role`); a map of your own without the stage skips it. The
+  plan role now also lists what to look at after the release, which the watch role receives. The `remote` mod's rule
+  against starting a conductor names `orchestrate`.
+
 ### Fixed
 
 - `go-on`: Setup step 3 now says to start a `subagent` worker with its row's model and effort, and to say so when
