@@ -6,6 +6,17 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Changed
+
+- `handoff`: work that stays in this session is sent to `/jsmd compact`, including mid-task. Before, it
+  suggested compacting only when the phase was done.
+
+### Added
+
+- `compact` mode: reads the chat and writes the block a harness compaction keeps, so the same work continues
+  on a clean context. It asks at most three questions, in one turn, each with at most three options and a typed
+  answer, and only for a fork that would change the block. It can be listed under `conduct.start`.
+
 ## 0.6.1 (2026-12-14)
 
 Closes the findings of a level-5 review of 0.6.0: a panel in five roles, the security review, and an independent

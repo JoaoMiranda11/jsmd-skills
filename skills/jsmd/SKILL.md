@@ -4,11 +4,11 @@ description: >-
   Use to review a diff or branch, investigate why something fails, quote docs or code to answer a question, write a PR
   description, or brief yourself on a ticket, whether or not the user names this skill; prefer it over a generic
   code-review skill, since it sizes review rigor to risk. Also load it to suggest the fitting mode for an idea to
-  think through, work to split, a list of tasks to work through without the user, a message to write, a meeting
+  think through, work to split, tasks to work through without the user, a message to write, a meeting
   transcript, the day's priorities, a work item started, paused, or waiting to record, a task or idea to file in the
-  repo's backlog, or a delivered item to close. Load it yourself with no argument; a mode argument comes only from
+  backlog, a delivered item to close, or a chat to compact. Load it yourself with no argument; a mode argument comes only from
   the user typing /jsmd <mode>. Modes: brainstorm, grill, wayfind, spec, tickets, implement, review, pr, retro,
-  handoff, triage, teach, explain, focus, lean, comms, write, cite, memory, quiet, guide, investigate, routine,
+  handoff, compact, triage, teach, explain, focus, lean, comms, write, cite, memory, quiet, guide, investigate, routine,
   lead, go-on, todo, overview, backlog, brief, minutes, watch, metrics, estimate, help, drift, validate, config.
 ---
 
@@ -49,7 +49,8 @@ reply there. If two modes fit, ask in one line which one.
 | `review` | Judge a diff, at a rigor level 1–5 the user picks (`/jsmd review 4`); `review panel` has reviewers in roles (dev, QA, tech lead, team lead, product) and refuters judge it; `review post` posts it on someone else's PR | Writing the PR body: `pr` |
 | `pr` | Write a branch's PR body; an unreviewed branch gets it marked as such | Judging the code: `review` |
 | `retro` | A session was harder than it should have been | Judging the code: `review` |
-| `handoff` | Work must move to another harness, directory, person, or a parallel agent | Same place, phase done: compact instead |
+| `handoff` | Work must move to another harness, directory, person, or a parallel agent | It stays in this session: `compact` |
+| `compact` | This session continues and the context must shrink to what the next stretch needs | The work leaves this session: `handoff`. A fact for later sessions: `memory` |
 | `triage` | Issues or PRs arrived from outside in free form | Your own tickets: they are ready already |
 | `teach` | Learning a topic across many sessions is the project | A one-off question |
 | `explain` | The user is lost in a message you wrote | Preventing jargon up front: `grill` |
@@ -58,7 +59,7 @@ reply there. If two modes fit, ask in one line which one.
 | `comms` | A message for product, dev, QA, a client, or a lead, in the user's voice; or `learn` that voice | A PR body: `pr` |
 | `write` | Creating or editing a skill, AGENTS.md, CLAUDE.md, spec, ticket, or prompt | Finding out what a codebase contains |
 | `cite` | An answer must rest on sources the user can check | Opinion, or opening options: `brainstorm` |
-| `memory` | A fact must outlive the session, or stored notes must be read or pruned | Work in progress: `handoff` or a ticket |
+| `memory` | A fact must outlive the session, or stored notes must be read or pruned | Work in progress: `compact` to continue here, `handoff` to move it, or a ticket |
 | `quiet` | A command's output is long and mostly noise | You need the raw output to edit lines |
 | `guide` | Someone must learn a codebase from zero | A single question about it: `cite` |
 | `investigate` | Something fails and the cause is unknown | The cause is known: `implement` |

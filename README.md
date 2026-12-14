@@ -143,6 +143,7 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd overview       the board in one table: ID, state, next step, due, and ✓ where it needs you, those first
 /jsmd backlog        this repo's work: what only I can do, what agents can pick up, tracker work, ideas
 /jsmd backlog add <text>   files it as ready work, tracker work, an action for me, or an idea
+/jsmd compact        what this chat must keep so the same work continues after a compaction
 ```
 
 | Group | Modes |
@@ -150,7 +151,7 @@ Name a mode, or describe the task and let the agent pick one:
 | Plan | `brainstorm`, `grill`, `wayfind`, `spec`, `tickets`, `estimate` |
 | Build and ship | `implement`, `lean`, `review`, `pr`, `validate`, `triage` |
 | Improve | `retro`, `write`, `metrics`, `drift` |
-| Move and remember | `handoff`, `memory`, `routine` (start and end the day), `lead` (run the day's agent sessions), `go-on` (work through a task list without you), `todo` (personal priorities and item state), `overview` (the board in one table), `backlog` (a repo's task files), `minutes` |
+| Move and remember | `handoff`, `compact` (continue here on a clean context), `memory`, `routine` (start and end the day), `lead` (run the day's agent sessions), `go-on` (work through a task list without you), `todo` (personal priorities and item state), `overview` (the board in one table), `backlog` (a repo's task files), `minutes` |
 | Learn and read | `teach`, `guide`, `explain` |
 | Talk | `focus`, `comms`, `help` |
 | Set up | `config` |
