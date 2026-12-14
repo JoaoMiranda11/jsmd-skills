@@ -41,8 +41,8 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
    - Run `comms.py circle <place>`. On `null`, ask the user for the circle, listing the four with no pick of your
      own: a channel's name does not show who reads it. After the answer, offer the rule for `comms.places`, then
      run `config.py check`.
-3. Fill the card. Every fact keeps its source and that source's circle; turn each unsourced number, date, or
-   cause into a question for the user. Stop at a missing place or goal.
+3. Fill the card. Every fact keeps its source and that source's circle; turn each unsourced number, date, owner,
+   commitment, cause, or "does not exist" claim into a question for the user. Stop at a missing place or goal.
 4. Run `comms.py check --dest <place> --fact <circle>` (one `--fact` per fact). A fact in `too_closed` leaves
    the draft, unless the user releases it by name: record it under Released.
 5. Select what this audience acts on, from the template's "Needs". The rest goes under Dropped.
@@ -100,9 +100,10 @@ When another mode runs `<audience>` through subagents (`lead` does), the caller 
    draft: one that touches a fact goes back through `## <audience>` step 3, any other is shown again for approval.
 5. Run step 11 with the output that happened, and step 12 when the user rewrote part of the draft.
 ## retro
-1. Run `comms.py stats`, with `--since` when the user gave a date.
-2. Show approval without edits (approvals with reason `conduct rule` apart), the top edit and refusal reasons,
-   and how often the reviewer passed a draft the user then changed.
+1. Ask which sent messages proved wrong; record each with `comms.py wrong --audience A --place P --reviewer V`,
+   where `V` is the reviewer verdict on that message's log line (`skipped` when none ran).
+2. Run `comms.py stats` (`--since` for a given date). Show approvals without edits (reason `conduct rule` apart),
+   the top edit and refusal reasons, reviewer passes the user then changed, and found-wrong messages per audience.
 3. Propose one change per recurring reason: a `voice.avoid` entry, an audience note, a `comms.places` rule, or a
    check for the reviewer brief. Apply each only on the user's yes.
 
@@ -114,7 +115,6 @@ When another mode runs `<audience>` through subagents (`lead` does), the caller 
 ## Pitfalls
 - The same facts for two audiences are two messages, each built from its own "Needs".
 - Softer wording keeps the facts intact: a missed date stays a missed date, with the new one beside it.
-- A profile learned from agent-written text teaches the agent its own voice; step 2 of `learn` exists for that.
 - The send guard is a backstop, not the check: steps 4, 7, and 8 run with or without it.
 
 Next: usually none. For the body of a PR, `pr`.

@@ -12,7 +12,11 @@ Commands (all print JSON except guard, which prints hook output or nothing):
   check --dest PLACE --fact CIRCLE  whether facts of these circles may go to PLACE (repeat --fact)
   sample                            whether this message falls in the 1-in-N review sample (comms.review_every)
   log --audience A --place P ...    append the outcome of one message to the decision log (never its text)
-  stats [--since YYYY-MM-DD]        decisions, reasons, and reviewer misses from the log, for `comms retro`
+  wrong --audience A --place P --reviewer V
+                                    append a line saying a message already logged was found wrong afterwards;
+                                    V is the step 8 verdict it had (`skipped` when no reviewer ran); no text
+  stats [--since YYYY-MM-DD]        decisions, reasons, reviewer misses, and messages found wrong, per audience,
+                                    from the log, for `comms retro`
   approved --tool TOOL              note that the user approved the message in this call's arguments (JSON on
                                     stdin, the same ones the tool will get), for the guard
   guard                             read a PreToolUse hook event on stdin and deny, ask, or stay silent
@@ -140,9 +144,24 @@ def read_log(path: Path) -> list[dict]:
     return records
 
 
+def found_wrong(wrongs: list[dict], records: list[dict]) -> dict:
+    """Messages found wrong after they went out: how many, how many had a reviewer verdict, and for each audience
+    out of how many logged messages."""
+    sent = Counter(r["audience"] for r in records)
+    return {
+        "count": len(wrongs),
+        "reviewer_ran": sum(r["reviewer"] != "skipped" for r in wrongs),
+        "by_audience": {a: {"count": n, "of": sent[a],
+                            "reviewer_ran": sum(r["reviewer"] != "skipped" for r in wrongs if r["audience"] == a)}
+                        for a, n in Counter(r["audience"] for r in wrongs).most_common()},
+    }
+
+
 def stats(records: list[dict], since: date | None) -> dict:
     if since:
         records = [r for r in records if datetime.fromisoformat(r["ts"]).date() >= since]
+    wrongs = [r for r in records if r.get("kind") == "wrong"]
+    records = [r for r in records if r.get("kind") != "wrong"]
     decisions = Counter(r["decision"] for r in records)
     reasons = {d: Counter(r["reason"] for r in records if r["decision"] == d and r.get("reason"))
                for d in ("edited", "refused")}
@@ -156,6 +175,7 @@ def stats(records: list[dict], since: date | None) -> dict:
         "reviewed": len(reviewed),
         "reviewer_passed_user_changed": len(missed),
         "by_audience": dict(Counter(r["audience"] for r in records)),
+        "found_wrong": found_wrong(wrongs, records),
     }
 
 
@@ -495,6 +515,12 @@ def main(argv: list[str] | None = None) -> int:
     log.add_argument("--decision", required=True, choices=DECISIONS)
     log.add_argument("--reason", help="required when the decision is edited or refused")
     log.add_argument("--output", required=True, choices=OUTPUTS)
+    wrong = commands.add_parser("wrong", help="note that a message already logged was found wrong afterwards")
+    wrong.add_argument("--log", type=Path, help="log file (default: comms.log, else the XDG state dir)")
+    wrong.add_argument("--audience", required=True)
+    wrong.add_argument("--place", required=True)
+    wrong.add_argument("--reviewer", required=True, choices=VERDICTS,
+                       help="the step 8 verdict the message had; skipped when no reviewer ran")
     stats_cmd = commands.add_parser("stats", help="summarise the log for comms retro")
     stats_cmd.add_argument("--log", type=Path, help="log file (default: comms.log, else the XDG state dir)")
     stats_cmd.add_argument("--since", type=date.fromisoformat)
@@ -527,13 +553,16 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "sample":
             every = settings.get("review_every", 5)
             result = {"review": every <= 1 or random.Random(args.seed).randrange(every) == 0, "every": every}
-        elif args.command == "log":
-            if args.decision != "approved" and not args.reason:
-                raise Refused(f"--reason is required when the decision is {args.decision}")
+        elif args.command in ("log", "wrong"):
             record = {"ts": datetime.now().astimezone().isoformat(timespec="seconds")}
-            record.update({k: getattr(args, k) for k in
-                           ("audience", "place", "circle", "reviewer", "decision", "reason", "output")
-                           if getattr(args, k)})
+            if args.command == "wrong":
+                record["kind"] = "wrong"
+                fields = ("audience", "place", "reviewer")
+            else:
+                if args.decision != "approved" and not args.reason:
+                    raise Refused(f"--reason is required when the decision is {args.decision}")
+                fields = ("audience", "place", "circle", "reviewer", "decision", "reason", "output")
+            record.update({k: getattr(args, k) for k in fields if getattr(args, k)})
             path = log_path(settings, args.log)
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as handle:

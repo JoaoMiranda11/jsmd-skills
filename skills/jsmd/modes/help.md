@@ -24,6 +24,10 @@ the requester confirms. Run as `/jsmd help <id or link>` or `/jsmd help queue`.
    - Production code: `scripts/deployed.py` (shared rule 3), or, when it is installed and the user says yes, the
      `investigator` subagent, given the repo and the sha you read at.
    - Business rules and docs: as `cite` does, with every quote located.
+   - A negative claim ("does not exist", "is not recorded", "does not send") reaches the reply only after a search
+     where it would show: the deployed code and the live data (events, logs, records). Without that search, write
+     "not found in <where you looked>". Check the names of events, fields, and keys in the data or the code, never
+     in docs.
    - Record per hypothesis: confirmed, refuted, or open, with its evidence.
 6. Stop after three. When none is confirmed, show what was ruled out and how, and let the user choose:
    `need-info`, one more hypothesis, or a full `investigate`. Never keep digging unasked.

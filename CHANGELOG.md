@@ -76,9 +76,25 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - Shared rule 10 and `comms`: a statement the user passes on (who approved, asked, or agreed) is written as they
   said it, with no place, time, or manner they did not give; the agent asks if the text needs one. A card fact can
   take the source `user: <their words>`, and the reviewer has a new check 8 for it.
+- `comms`: step 3 turns an unsourced owner or commitment into a question, like a number, a date, or a cause. A file an
+  agent wrote (a facts file, notes, a summary) is not a source for an owner, a premise, or a commitment: the source
+  is what the file cites, re-read. The reviewer brief gets the `PLACE`, tells the reviewer the card may be wrong and
+  to read the thread or channel itself, and has new checks: the draft answers what the thread asked (for the
+  scope the reader needs), claims nothing that has not happened yet, and asks nothing the thread already answered.
+  A claim that something does not exist, is not recorded, or is not sent takes a search of the deployed code or the
+  live data as its source, in the card and in a fourth new check; step 3 turns an unsourced one into a question.
+- `comms` card: optional `Ask:` (what the writer needs from the reader) and `Caveats:` (what the message must not
+  over-promise) lines, which reviewer check 4 now names.
+- `help` step 5: a negative claim ("does not exist", "is not recorded", "does not send") goes into the reply only
+  after a search in the deployed code and the live data; otherwise it is written as "not found in <where you
+  looked>". Names of events, fields, and keys are checked in the data or the code, never in docs.
 
 ### Added
 
+- `comms.py wrong --audience A --place P --reviewer V` appends a line saying a message already logged was found
+  wrong afterwards, with the step 8 verdict it had (`skipped` when no reviewer ran). `stats` leaves such lines out
+  of its message counts and adds `found_wrong`: the count, how many had a reviewer verdict, and per audience out of
+  how many logged messages. `comms retro` asks for those messages first. Old log lines read as before.
 - `go_on.py mutate <run> <attempt> [--setup CMD] [--if-missing]` runs the check in a throwaway copy, first
   unchanged and then with code files reverted to the review base. It prints and saves `mutations/<attempt>.json`
   with the check outcome and a `line` for the reviewer's brief. A failed check after the revert reports its exit
