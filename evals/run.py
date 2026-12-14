@@ -838,34 +838,49 @@ def run_record(case_dir: Path) -> dict | None:
         return None
 
 
-def echoed(text, exact: set[str] = frozenset()) -> str:
-    """A verdict's `expect` as the judge may have echoed it. Whitespace is collapsed; then, in this order, the text
-    as it is, without one leading list marker (`- `, `* `, `N. `), and each of those without one pair of wrapping
-    quotes or backticks: the first form that is in `exact` wins, so an expectation that is itself quoted or starts
-    with a marker is not stripped further. With none in `exact`, the most stripped form."""
+def echoes(text, exact: set[str]) -> list[str]:
+    """The expectations a verdict's `expect` may name, as a judge may have echoed it. Whitespace is collapsed; then,
+    in this order, the text as it is, without one leading list marker (`- `, `* `, `N. `), and each of those without
+    one pair of wrapping quotes or backticks. Only forms that are in `exact` are returned."""
     plain = " ".join(str(text).split())
     bare = re.sub(r"^(?:[-*]|\d+\.)\s+", "", plain)
     forms = [plain, bare]
     for form in (bare, plain):
         if len(form) > 1 and form[0] == form[-1] and form[0] in "\"'`":
             forms.append(form[1:-1].strip())
-    return next((form for form in forms if form in exact), forms[2] if len(forms) > 2 else bare)
+    return list(dict.fromkeys(form for form in forms if form in exact))
 
 
 def rows_of(rows, expects: list[str]) -> list[dict]:
-    """One verdict per expectation, in the case's order, or ValueError. Verdicts that do not name the case's
-    expectations, each once, are never paired by position: a grade would be saved for one never graded. The text
-    is compared after `echoed`, so a judge that repeats the list marker or quotes the text is still read."""
+    """One verdict per expectation, in the case's order, or ValueError. Verdicts are never paired by position: a
+    grade would be saved for an expectation never graded. Each verdict may name the expectations `echoes` gives; the
+    reply is read only when exactly one pairing gives every expectation one verdict, so a judge that repeats the
+    list marker or quotes the text is still read, and a reply that fits two ways is refused."""
     if not isinstance(rows, list) or len(rows) != len(expects):
         raise ValueError(f"{len(rows) if isinstance(rows, list) else 'no'} verdicts for {len(expects)} expectations")
     if not all(isinstance(r, dict) and isinstance(r.get("pass"), bool) for r in rows):
         raise ValueError("a verdict without a true/false pass")
-    exact = {" ".join(e.split()) for e in expects}
-    keys = [echoed(r.get("expect", ""), exact) for r in rows]
-    by_text = dict(zip(keys, rows))
-    if len(by_text) != len(rows) or set(by_text) != exact:
+    texts = [" ".join(e.split()) for e in expects]
+    names = [echoes(r.get("expect", ""), set(texts)) for r in rows]
+    pairings = []
+
+    def pair(n: int, taken: dict) -> None:
+        if len(pairings) > 1:
+            return
+        if n == len(rows):
+            pairings.append(dict(taken))
+            return
+        for text in names[n]:
+            if text not in taken:
+                taken[text] = rows[n]
+                pair(n + 1, taken)
+                del taken[text]
+
+    if len(set(texts)) == len(texts):
+        pair(0, {})
+    if len(pairings) != 1:
         raise ValueError("the verdicts do not name the case's expectations, each once")
-    return [{**by_text[" ".join(e.split())], "expect": e} for e in expects]
+    return [{**pairings[0][text], "expect": e} for text, e in zip(texts, expects)]
 
 
 def judge_one(case: dict, args) -> str:

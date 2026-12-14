@@ -43,6 +43,23 @@ Each is a `lead` setting; a missing one takes the default here.
   none at the ends; with no id, `{id}` is that slug too. `{prompt}` is `Read <brief path> and follow it.`
 - Expand `~` in paths, then single-quote each field value (each inner `'` as `'\''`); templates never quote.
 
+## An earlier day left open
+
+`lead.py day` prints `rollover` when today has no ledger and the newest earlier day that has one was never closed:
+that `day`, how many `days` ago it was, and whether it is still `working` (only the day before can be: an agent row
+`working` within the nudge limit, or a broken row). Read it before any other step.
+
+- `working` true: the working day is not over. Read and write that day's ledger: `--day <its day>` on every `lead.py`
+  call, in `status` and for a session you adopt too. Tell the user once that the day is still open. The check-in
+  stays.
+- `working` false: write to neither ledger. In `status`, read that day with `lead.py --day <its day> day` and print
+  its rows and open asks under its date. Offer `end` for that date once, saying how many `days` ago it was, then
+  `start`, and stop; adopt no session before the answer. On a no, run `start` alone and say in one line that the day
+  stays open and is not offered again.
+- The user asked for `start`: offer `end` for that date first, whatever `working` says. After the answer, yes or no,
+  today's ledger is the one to write: no `--day`. On a no for a day with `days` 1, start step 6 also adds to today's
+  ledger that day's agent rows that are not `done` or `failed`, with their cells; for an older day it adds none.
+
 ## Report line
 
 What each session sends with `lead.reply` on every blocker, question, and finish, and when it resumes after the user

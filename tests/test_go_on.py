@@ -2881,6 +2881,21 @@ def test_a_fresh_attempt_that_fails_before_committing_does_not_bring_the_rejecte
     assert f"T1@1 was rejected, and its work is not in this tree; its findings are in {found}." in brief_of(tmp_path, "T1@3")
 
 
+def test_a_retry_that_built_on_the_rejected_work_and_failed_before_committing_still_keeps_it(go, tmp_path):
+    repo, first, sha = kept_world(go, tmp_path)
+    work = Path(first["worktree"])
+    commit(work, "one more by the lead")
+    above = head(work)
+    second = go("dispatch", "r1", "T1", "--change", "on top of the lead's commit", "--from", above,
+                "--base", first["base"])[1]
+    assert second["start"] == above
+    go("attach", "r1", "T1@2", "--worker", "w2", "--worktree", second["worktree"])
+    assert go("fail", "r1", "T1@2", "--reason", "worker crashed")[0] == 0
+    code, out, err = go("dispatch", "r1", "T1", "--change", "again")
+    assert code == 0, err
+    assert (out["start"], out["kept"]) == (sha, "T1@1")
+
+
 def test_fresh_starts_a_rejected_item_over_and_explicit_refs_still_win(go, tmp_path):
     repo, first, sha = kept_world(go, tmp_path)
     found = (tmp_path / "findings.md").resolve()

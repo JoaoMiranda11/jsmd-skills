@@ -20,9 +20,8 @@ opens one session per task, then relays between the user and the sessions, keepi
 
 ## start
 
-1. Run `lead.py day`. A `rollover` comes first: a `start` the user asked for always offers `end` for its date. After the
-   answer, yes or no, today's ledger is the one to write (no `--day`), even with `working` true, and step 6 also adds
-   each agent row that day still has `working`. Then `modes/routine.md` Setup and `start` steps 1–3.
+1. Run `lead.py day`; with a `rollover`, first do what "An earlier day left open" in `templates/lead.md` says for a
+   `start` the user asked for. Then `modes/routine.md` Setup and `start` steps 1–3.
 2. Only on the week's first working day (`routine.calendar.workdays`), or when no `weeks/` file covers today:
    plan the week. Per item: the outcome by the week's end, the days it needs around the calendar's meetings, and
    what it waits on. Show it, wait for the user's edits, write it.
@@ -62,14 +61,11 @@ excerpt is cut short): one with no report behind it gets a request for one, and 
 ## Reactive (between start and end)
 
 Each event is a user message, a session report, an idle notice, or a check-in. For each:
-1. Read `lead.py day`. A `rollover` with `working` true is a day not over yet: pass `--day <its day>` to every
-   other `lead.py` call, and tell the user once that that day is still open. With `working` false, write to
-   neither ledger; offer once `end` for that date (`days` ago), then `start`, and stop. On a no, run `start` alone
-   and say in one line that the old day stays open and is not offered again. For each `broken` row, tell the user
-   its line and fix that row by hand once, as `row set`'s refusal says. Then `lead.py row set <name>` with the
-   cells the event changed (a report: `--nudges 0`; a nudge: `--nudges` one more and no other cell, which keeps
-   Last contact). At a check-in, refresh from `lead.status`: each `agent` session idle with no report since the
-   last one gets a nudge, a send asking for its STATUS line.
+1. Read `lead.py day`. With a `rollover`, first do what "An earlier day left open" in `templates/lead.md` says. For
+   each `broken` row, tell the user its line and fix that row by hand once, as `row set`'s refusal says. Then `lead.py
+   row set <name>` with the cells the event changed (a report: `--nudges 0`; a nudge: `--nudges` one more and no other
+   cell, which keeps Last contact). At a check-in, refresh from `lead.status`: each `agent` session idle with no
+   report since the last one gets a nudge, a send asking for its STATUS line.
 2. Answer a session yourself only from the ticket, the spec, the plan, or a decision the user gave today (cite it).
    Relay between sessions when one waits on another.
 3. Escalate to the user, batched into one message:
@@ -89,12 +85,12 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
 
 ## status
 
-Refresh from `lead.status` and `lead.py day`; print a `rollover` first, as Reactive step 1 handles it, and while its
-`working` is true read `lead.py --day <its day> day` instead. Then print only session, state, blocker, next, last
-contact, open asks. Before listing an open ask, check its effect where it would land, as `modes/routine.md` `start` step
-1 does: say one already done is done and ask the user to remove it from Asks for the user; show one you cannot read as
-`not checked`, never as open. State the time of that read. Offer to adopt each other session it shows: send it this
-lead's name and the Report shape, then `row add` it; with a `rollover` not `working`, only after the user decides.
+Refresh from `lead.status` and `lead.py day`; with a `rollover`, do what "An earlier day left open" in
+`templates/lead.md` says for `status`. Then print only session, state, blocker, next, last contact, open asks. Before
+listing an open ask, check its effect where it would land, as `modes/routine.md` `start` step 1 does: say one already
+done is done and ask the user to remove it from Asks for the user; show one you cannot read as `not checked`, never as
+open. State the time of that read. Offer to adopt each other session it shows: send it this lead's name and the Report
+shape, then `row add` it.
 
 ## end
 

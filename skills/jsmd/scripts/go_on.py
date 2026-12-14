@@ -140,28 +140,28 @@ or the tree changed while the check ran, when the attempt stopped running, or wh
 Dispatch: before the claim, writing nothing, it refuses an unknown item, notes it cannot read, --fresh with --from or
 --base, and for an item in git a missing run branch, a branch go-on/RUN/<item>-<n> that exists, and a work tree path
 that exists (an empty folder aside) or git lists. When the item's latest rejected attempt was rejected at a sha, no
-later attempt that was not released has a sha of its own (one that failed or was lost before a check recorded a sha
-does not count), and neither --from, --base, nor --fresh is given, the retry keeps that work: --from is that sha and
---base that attempt's base (refused if the sha is gone), and the output's kept names the attempt (else null); --fresh
-starts from the run branch's tip instead. Then it claims as `claim` does and runs `git worktree add -b <branch> <path>
-<start>`. <path> is --worktree, else git.worktree.dir of the settings in effect in the item's dir when
-git.worktree.use is not never, else ../{repo}-worktrees/{branch}; both from the main checkout, {branch} with '/' as
-'-'. --setup, else the plan's worktree_setup, runs at the top of the new work tree, killed with its process group
-after 600 seconds. The brief is templates/go-on-brief.md filled into briefs/<attempt>.md: class, model, and effort
-from the plan row; NOTES holds --change, then, after a rejection, "Fix every finding in <file>" of the last rejected
-attempt when its work is in the new tree (the start commit descends from it, or the item is outside git), else that
-the attempt was
-rejected, its work is not in this tree, and where its findings are, then the run notes (--notes FILE, else notes.md in
-the run's dir); KEPT is there when --from or --base was given or work was kept. It prints attempt, item, base, start,
-branch, worktree, setup (the command run, or null), brief, fill (the <slots> left for the manager), description
-(`implementer: <item>`, the worker's name), and kept. If the work tree, the setup, or the brief fails, or a SIGTERM or
-Ctrl-C comes, it kills the process group of the setup or of `git worktree add` (its hooks too), removes the work tree
-git lists at the path and then the folder (from the moment the add started; one it cannot remove is named under
-kept:), deletes the branch unless it holds a commit, releases the attempt (no attempt or breaker point spent) dated at
-the failure, or at the run's last event if one was written meanwhile, and prints "failed: ..." and exits 1 (143 on
-SIGTERM); if that release fails too, it says the attempt may still be reserved and prints, shell-quoted, the release
-command to run. --no-worktree adds no work tree and, for an item in git, puts `git switch -c <branch> <start>` and the
-setup in the brief. Outside git: no work tree, no branch, no setup.
+later attempt that was not released has a sha of its own, every later attempt (released ones too) started from that
+sha or from a commit that holds it (a later --fresh, or a --from without it, ends the keeping), and neither --from,
+--base, nor --fresh is given, the retry keeps that work: --from is that sha and --base that attempt's base (refused if
+the sha is gone), and the output's kept names the attempt (else null); --fresh starts from the run branch's tip
+instead. Then it claims as `claim` does and runs `git worktree add -b <branch> <path> <start>`. <path> is --worktree,
+else git.worktree.dir of the settings in effect in the item's dir when git.worktree.use is not never, else
+../{repo}-worktrees/{branch}; both from the main checkout, {branch} with '/' as '-'. --setup, else the plan's
+worktree_setup, runs at the top of the new work tree, killed with its process group after 600 seconds. The brief is
+templates/go-on-brief.md filled into briefs/<attempt>.md: class, model, and effort from the plan row; NOTES holds
+--change, then, after a rejection, "Fix every finding in <file>" of the last rejected attempt when its work is in the
+new tree (the start commit descends from it, or the item is outside git), else that the attempt was rejected, its work
+is not in this tree, and where its findings are, then the run notes (--notes FILE, else notes.md in the run's dir);
+KEPT is there when --from or --base was given or work was kept. It prints attempt, item, base, start, branch,
+worktree, setup (the command run, or null), brief, fill (the <slots> left for the manager), description (`implementer:
+<item>`, the worker's name), and kept. If the work tree, the setup, or the brief fails, or a SIGTERM or Ctrl-C comes,
+it kills the process group of the setup or of `git worktree add` (its hooks too), removes the work tree git lists at
+the path and then the folder (from the moment the add started; one it cannot remove is named under kept:), deletes the
+branch unless it holds a commit, releases the attempt (no attempt or breaker point spent) dated at the failure, or at
+the run's last event if one was written meanwhile, and prints "failed: ..." and exits 1 (143 on SIGTERM); if that
+release fails too, it says the attempt may still be reserved and prints, shell-quoted, the release command to run.
+--no-worktree adds no work tree and, for an item in git, puts `git switch -c <branch> <start>` and the setup in the
+brief. Outside git: no work tree, no branch, no setup.
 
 Mutation: `mutate` reads sha and cwd from the attempt's passing receipt and base from its claim, and lists
 `git diff --name-status --no-renames -z base sha`. Tests (a tests/ or test/ folder, test_*.py, conftest.py, *_test.py,
@@ -1710,15 +1710,16 @@ def fill_brief(block: str, values: dict, only: dict) -> tuple[str, list[str]]:
     return "\n".join(lines) + "\n", left
 
 
-def kept_attempt(state: State, iid: str) -> dict | None:
+def kept_attempt(state: State, iid: str, home: Path) -> dict | None:
     """The attempt whose work a retry keeps by default: the item's latest rejected attempt, when it was rejected at a
-    sha, no later attempt has a sha of its own, and every later attempt started from that sha. A later attempt that
-    failed or was lost before any check recorded a sha does not hide the reviewed work; one started elsewhere
-    (`--fresh`, or another `--from`) shows the lead left it, so nothing is kept."""
+    sha, no later attempt has a sha of its own, and every later attempt started from that sha or from a commit that
+    holds it. A later attempt that failed or was lost before any check recorded a sha does not hide the reviewed
+    work; one started elsewhere (`--fresh`, or a `--from` without it) shows the lead left it, so nothing is kept."""
     later = []  # the start commits of later attempts that recorded no sha
     for attempt in reversed(state.tries[iid]):
         if attempt["state"] == "rejected":
-            keeps = attempt["sha"] and all(start == attempt["sha"] for start in later)
+            sha = attempt["sha"]
+            keeps = sha and all(start and (start == sha or builds_on(home, sha, start)) for start in later)
             return attempt if keeps else None
         if attempt["sha"] and attempt["state"] != "released":
             return None
@@ -1750,7 +1751,7 @@ def dispatch_steps(run: Run, plan: dict, args, now: datetime, clock: bool, guard
                           "first")
         start = args.start if args.start is not None else f"refs/heads/{run_branch(run.name)}"
         if args.start is None and args.base is None and not args.fresh:
-            kept = kept_attempt(state, args.item)
+            kept = kept_attempt(state, args.item, home)
         if kept is not None:
             if commit_of(home, kept["sha"]) is None:
                 raise Refused(f"the reviewed work of {kept['attempt']} ({kept['sha'][:12]}) is not in the repository "

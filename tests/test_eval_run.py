@@ -502,3 +502,11 @@ def test_an_expectation_that_is_itself_quoted_survives_an_echoed_list_marker():
     assert [(r["expect"], r["pass"]) for r in run.rows_of(rows, expects)] == [
         (expects[0], True), (expects[1], False), (expects[2], True)]
 
+
+def test_an_expectation_and_its_quoted_twin_are_told_apart_and_an_ambiguous_reply_is_refused():
+    expects = ["x", '"x"']
+    rows = [{"expect": '- "x"', "pass": True}, {"expect": '- ""x""', "pass": False}]
+    assert [(r["expect"], r["pass"]) for r in run.rows_of(rows, expects)] == [("x", True), ('"x"', False)]
+    with pytest.raises(ValueError):
+        run.rows_of([{"expect": '"x"', "pass": True}, {"expect": '"x"', "pass": False}], expects)
+

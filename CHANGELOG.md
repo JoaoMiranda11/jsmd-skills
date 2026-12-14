@@ -87,10 +87,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   settings file. They said the hook was missing whenever `config.py session` printed nothing, which an installed
   hook does too when nothing is switched on.
 - `evals/run.py`: a judge reply whose verdicts do not name the case's expectations, each once, is no longer paired
-  with them by position, which saved a grade for an expectation never graded (one repeated and another omitted, or
-  a reworded text). The case is not judged and the line says why; only the exact set of texts in another order is
-  put back in the case's order. A text the judge echoes with a leading list marker (`- `, `* `, `N. `) or inside
-  one pair of quotes or backticks is read as the expectation it repeats.
+  with them by position, which saved a grade for an expectation never graded (one repeated and another omitted, or a
+  reworded text). The case is not judged and the line says why; only the exact set of texts in another order is put
+  back in the case's order. A text the judge echoes with a leading list marker (`- `, `* `, `N. `) or inside one pair
+  of quotes or backticks is read as the expectation it repeats. A reply that fits the expectations two ways is refused
+  too.
 - Going back from 0.6.0 to an older version: an install older than 0.6.0 refuses a settings file that has
   `reply.lean`, `go_on.limits.review_rounds`, or `brainstorm` or `lean` in `conduct.start`, so remove them first.
   A `go-on` run started on 0.6.0 or later and read by an older `go_on.py` counts each review rejection as a failed
