@@ -56,7 +56,7 @@ def world(tmp_path):
         json.dumps({"ts": f"{DAY}T08:30:00+00:00", "item": "ABC-12", "event": "start"}),
     ])
 
-    def run(*args, metrics=None):
+    def run(*args, metrics=None, raw=False):
         config = tmp_path / "config.json"
         config.write_text(json.dumps({"version": 1, "routine": {"dir": str(routine), "sources": []},
                                       "metrics": metrics or {}}), encoding="utf-8")
@@ -64,7 +64,7 @@ def world(tmp_path):
                                  *args], capture_output=True, encoding="utf-8", timeout=20,
                                 env={**os.environ, "TZ": "UTC"})
         assert result.returncode == 0, result.stderr
-        return json.loads(result.stdout)
+        return result.stdout if raw else json.loads(result.stdout)
 
     return run
 
@@ -253,3 +253,172 @@ def test_a_long_message_full_of_command_tags_is_read_in_no_time(world, tmp_path)
     started = time.monotonic()
     world("day", DAY)
     assert time.monotonic() - started < 5, "the tags are found by position, not by a pattern that backtracks"
+
+
+TEAM = dict(cwd="/w/team", branch="feat/T-5-x", hour=14)
+ONLY_TEAM = {"projects": ["/w/team"]}
+
+
+def no_usage(minute):
+    entry = json.loads(line("assistant", minute, msg_id="nu", **TEAM))
+    del entry["message"]["usage"]
+    return json.dumps(entry)
+
+
+@pytest.fixture
+def team(world, tmp_path):
+    """One session of item T-5 with a lead and seven subagents. Output tokens: lead 200 (l1, l2), reviewer 400
+    (r1, r2), implementer 200 (w1), other 100 (f1, x1, x2, x3, y1); every message has input 10, cache_read 1000."""
+    base = tmp_path / "projects" / "w-team"
+    write(base / "ttt.jsonl", [
+        line("user", 0, text="lead secret text", **TEAM),
+        line("assistant", 1, msg_id="l1", **TEAM),
+        line("assistant", 20, msg_id="l2", **TEAM),
+    ])
+    agents = base / "ttt" / "subagents"
+    write(agents / "agent-a1.jsonl", [
+        line("user", 2, text="sub secret prompt", **TEAM),
+        line("assistant", 3, msg_id="r1", out=300, **TEAM), line("assistant", 3, msg_id="r1", out=300, **TEAM),
+        no_usage(5),
+        line("assistant", 6, msg_id="r2", **TEAM),
+    ])
+    write(agents / "agent-a2.jsonl", [line("assistant", 8, msg_id="w1", out=200, **TEAM),
+                                      line("assistant", 9, msg_id="r2", **TEAM)])  # r2 is a1's
+    write(agents / "agent-a3.jsonl", [line("assistant", 1, msg_id="l1", **TEAM),  # a fork replays the lead's l1
+                                      line("assistant", 15, msg_id="f1", out=50, **TEAM)])
+    write(agents / "agent-a4.jsonl", [line("assistant", 10, msg_id="x1", out=10, **TEAM)])
+    write(agents / "agent-a5.jsonl", [line("assistant", 11, msg_id="x2", out=10, **TEAM)])
+    write(agents / "agent-a6.jsonl", ["", '{"type": "assist', line("assistant", 12, msg_id="x3", out=10, **TEAM)])
+    write(agents / "agent-a7.jsonl", [line("assistant", 13, msg_id="y1", out=20, **TEAM)])
+    for name, meta in [("a1", {"description": "reviewer: T-5", "agentType": "general-purpose", "toolUseId": "tu1"}),
+                       ("a2", {"description": " Implementer : T-5", "agentType": "general-purpose"}),
+                       ("a3", {"agentType": "fork"}), ("a5", {"description": 42}),
+                       ("a7", {"description": "Look at the code: carefully"})]:
+        (agents / f"agent-{name}.meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    (agents / "agent-a4.meta.json").write_text("{not json", encoding="utf-8")  # a6 has no meta file at all
+    return world
+
+
+TEAM_TOKENS = {"input": 100, "output": 900, "cache_read": 10000, "cache_write": 0}
+TEAM_DAY = {"date": DAY, "clock_minutes": 20, "agent_minutes": 20, "groups": {"unknown": 20}, "overlap_minutes": 0,
+            "items": [{"item": "T-5", "minutes": 20, "sessions": 1, "tokens": TEAM_TOKENS}], "unassigned": [],
+            "tokens": TEAM_TOKENS, "rework": []}
+TEAM_ITEM = {"item": "T-5", "minutes": 20,
+             "sessions": [{"session": "ttt", "start": f"{DAY}T14:00+00:00", "end": f"{DAY}T14:20+00:00",
+                           "minutes": 20, "branch": "feat/T-5-x", "tokens": TEAM_TOKENS}],
+             "tokens": TEAM_TOKENS, "rework": []}
+
+
+def test_subagents_change_no_existing_output(team):
+    """Captured from the script before per-agent rows existed: totals with subagents, forks, and bad meta files."""
+    assert team("day", DAY, metrics=ONLY_TEAM, raw=True) == json.dumps(TEAM_DAY, indent=2) + "\n"
+    out = team("item", "t-5")
+    assert {key: value for key, value in out.items() if key != "by_agent"} == TEAM_ITEM
+
+
+def agents_of(out):
+    return {row["agent"]: row for row in out["by_agent"]}
+
+
+def test_item_splits_tokens_by_agent_and_the_rows_add_up(team):
+    out = team("item", "t-5")
+    rows = agents_of(out)
+    assert list(rows) == ["lead", "a1", "a2", "a4", "a5", "a6", "a7", "a3"], "lead, then agents by first reply"
+    for name in TEAM_TOKENS:
+        assert sum(row["tokens"][name] for row in out["by_agent"]) == out["tokens"][name]
+    assert rows["a1"] == {"agent": "a1", "role": "reviewer", "description": "reviewer: T-5", "type": "general-purpose",
+                          "model": "model-a", "turns": 2,
+                          "tokens": {"input": 20, "output": 400, "cache_read": 2000, "cache_write": 0},
+                          "first": f"{DAY}T14:03+00:00", "last": f"{DAY}T14:06+00:00", "wall_minutes": 3}
+    assert rows["lead"]["turns"] == 2 and rows["lead"]["tokens"]["output"] == 200
+    assert rows["a2"]["turns"] == 1 and rows["a2"]["tokens"]["output"] == 200, "r2 belongs to a1, read first"
+    assert rows["a2"]["role"] == "implementer"
+
+
+def test_a_fork_replay_stays_with_the_lead(team):
+    rows = agents_of(team("item", "t-5"))
+    assert rows["a3"]["type"] == "fork" and rows["a3"]["turns"] == 1
+    assert rows["a3"]["first"] == f"{DAY}T14:15+00:00", "the replayed l1 does not move the fork's first"
+    assert rows["a3"]["tokens"]["output"] == 50
+
+
+def test_existing_subagent_without_meta_is_other_and_counted_once(world):
+    out = world("item", "xyz-7")
+    rows = agents_of(out)
+    assert rows["lead"]["tokens"]["output"] == 100 and rows["1"]["tokens"]["output"] == 50
+    assert rows["1"]["role"] == "other" and rows["1"]["description"] is None
+    assert sum(row["tokens"]["output"] for row in out["by_agent"]) == out["tokens"]["output"] == 150
+
+
+def test_bad_or_missing_meta_gives_role_other(team):
+    rows = agents_of(team("item", "t-5"))
+    for name in ("a3", "a4", "a5", "a6", "a7"):
+        assert rows[name]["role"] == "other", name
+    assert rows["a4"]["description"] is None and rows["a4"]["type"] is None, "meta that is not JSON"
+    assert rows["a5"]["description"] is None, "a description that is not a string"
+    assert rows["a7"]["description"] == "Look at the code: carefully", "more than one word before the colon"
+
+
+def test_group_role_adds_shares_of_output(team):
+    out = team("day", DAY, "--group", "role", metrics=ONLY_TEAM)
+    roles = {row["role"]: row for row in out["by_role"]}
+    assert [row["role"] for row in out["by_role"]] == ["reviewer", "implementer", "lead", "other"]
+    assert {role: row["output_pct"] for role, row in roles.items()} == {
+        "reviewer": 44.4, "implementer": 22.2, "lead": 22.2, "other": 11.1}
+    assert {role: row["agents"] for role, row in roles.items()} == {
+        "reviewer": 1, "implementer": 1, "lead": 0, "other": 5}
+    assert roles["other"]["turns"] == 5 and roles["reviewer"]["first"] == f"{DAY}T14:03+00:00"
+    assert {key: value for key, value in out.items() if key != "by_role"} == TEAM_DAY
+    item = team("item", "t-5", "--group", "role")
+    assert item["by_role"] == out["by_role"]
+    assert "by_role" in team("range", DAY, DAY, "--group", "role", metrics=ONLY_TEAM)
+
+
+def test_no_message_text_in_the_output(team):
+    out = team("item", "t-5", "--group", "role", raw=True)
+    for text in ("lead secret text", "sub secret prompt", "tu1", "continue"):
+        assert text not in out
+
+
+def test_from_and_to_clip_time_and_tokens(team):
+    window = ["--from", f"{DAY}T14:00:00Z", "--to", f"{DAY}T14:10:00Z"]
+    out = team("day", DAY, *window, metrics=ONLY_TEAM)
+    assert out["clock_minutes"] == 10
+    assert out["tokens"]["output"] == 100 + 300 + 100 + 200, "l1, r1, r2, w1; x1 at 14:10 is outside"
+    assert out["window"] == {"from": f"{DAY}T14:00+00:00", "to": f"{DAY}T14:10+00:00"}
+    item = team("item", "t-5", *window)
+    assert item["minutes"] == 10 and item["tokens"] == out["tokens"]
+    assert sorted(agents_of(item)) == ["a1", "a2", "lead"]
+    later = team("day", DAY, "--from", f"{DAY}T23:00:00Z", metrics=ONLY_TEAM)
+    assert later["clock_minutes"] == 0 and later["items"] == []
+
+
+def test_from_after_to_is_refused(team, tmp_path):
+    result = subprocess.run([sys.executable, str(SCRIPT), "--config", str(tmp_path / "config.json"), "--transcripts",
+                             str(tmp_path / "projects"), "item", "t-5", "--from", f"{DAY}T15:00", "--to",
+                             f"{DAY}T14:00"], capture_output=True, encoding="utf-8", timeout=20)
+    assert result.returncode == 1 and "--to is not after --from" in result.stderr
+
+
+def test_rows_have_usd_only_with_prices(team):
+    out = team("item", "t-5", "--group", "role")
+    assert not any("usd" in row["tokens"] for row in out["by_agent"] + out["by_role"])
+    out = team("item", "t-5", "--group", "role", metrics={"prices": {"model-a": {"output": 10}}})
+    assert all("usd" in row["tokens"] for row in out["by_agent"] + out["by_role"])
+    assert agents_of(out)["a1"]["tokens"]["usd"] == round(400 * 10 / 1_000_000, 2)
+
+
+def test_no_subagents_folder_gives_a_lone_lead(world):
+    out = world("item", "abc-12", "--group", "role")
+    assert [row["agent"] for row in out["by_agent"]] == ["lead"]
+    assert [(row["role"], row["output_pct"]) for row in out["by_role"]] == [("lead", 100.0)]
+
+
+def test_a_link_to_a_moved_transcript_and_a_line_that_is_not_an_object_are_skipped(team, tmp_path):
+    agents = tmp_path / "projects" / "w-team" / "ttt" / "subagents"
+    (agents / "agent-gone.jsonl").symlink_to(tmp_path / "nowhere.jsonl")
+    write(agents / "agent-b1.jsonl", ["[1, 2]", '"text"', line("assistant", 14, msg_id="z1", out=0, **TEAM)])
+    (agents / "agent-b1.meta.json").write_text("[]", encoding="utf-8")
+    out = team("item", "t-5")
+    assert out["tokens"]["output"] == 900 and agents_of(out)["b1"]["role"] == "other"
+    assert "gone" not in agents_of(out)

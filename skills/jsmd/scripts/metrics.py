@@ -17,7 +17,20 @@ project. Clock groups are the item's `from` in the routine's todo.md, else `unkn
 Commands (all print JSON):
   day [YYYY-MM-DD]       one day (default today)
   range FROM TO          FROM to TO inclusive, with the clock per day
-  item ID                every session of one item, all time
+  item ID                every session of one item, all time, with `by_agent`: one row per subagent that replied,
+                         plus `lead` for the main transcript (tokens, first and last reply, wall_minutes = last - first)
+Options of every command:
+  --from DT --to DT      count only what happened from DT up to DT (ISO 8601; no offset means local time), to
+                         measure one run inside a longer session; on day and range, within the days asked for;
+                         the output then has `window`, the bounds used
+  --group role           add `by_role`: tokens and output_pct (share of output tokens) per role
+
+Subagents are read from <transcripts>/<project>/<session>/subagents/agent-<id>.jsonl; from the sibling
+agent-<id>.meta.json only `description` and `agentType` are read. The role is the description's text before its
+first colon, trimmed and lower-cased, when that is one word of up to 24 letters, digits, `_` or `-` starting with a
+letter (`reviewer: T3` is `reviewer`); any other description, or none, is `other`. The main transcript is `lead`.
+A message id read twice (a fork replays its parent's messages) belongs to its first reader: the main transcript,
+then the subagent files in path order. Session totals count each id once, as before.
 
 Settings (`metrics` in config.json): idle_minutes, id_pattern, projects (path prefixes a session's cwd must start
 with; absent: all), prices (per model, USD per million tokens: input, output, cache_read, cache_write; absent: tokens
@@ -98,14 +111,19 @@ class Session:
         self.all_stamps: list[datetime] = []  # every stamp, so a period that crosses the window edge is not lost
         self.window: tuple[datetime | None, datetime | None] = (None, None)
         self.usage: dict[str, dict] = {}  # message id -> {"model", tokens}
+        self.owner: dict[str, str | None] = {}  # message id -> the agent that read it first; None is the lead
+        self.agents: dict[str, dict] = {}  # agent id -> {"description", "type"} from its meta file
+        self.replies: dict[str | None, list[datetime]] = defaultdict(list)  # stamps of each reader's own replies
 
-    def read(self, path: Path, main: bool, start: datetime | None, end: datetime | None):
+    def read(self, path: Path, main: bool, start: datetime | None, end: datetime | None, agent: str | None = None):
         self.window = (start, end)
         with path.open(encoding="utf-8", errors="replace") as handle:
             for line in handle:
                 try:
                     entry = json.loads(line)
                 except json.JSONDecodeError:
+                    continue
+                if not isinstance(entry, dict):
                     continue
                 if (main and entry.get("type") == "system" and entry.get("subtype") == "local_command"
                         and str(entry.get("content", "")).lstrip().startswith("<local-command-")):
@@ -129,6 +147,8 @@ class Session:
                     key = message.get("id") or entry.get("uuid")
                     tokens = {name: message["usage"].get(raw) or 0 for raw, name in TOKEN_KEYS.items()}
                     self.usage[key] = {"model": message.get("model", "unknown"), **tokens}
+                    if self.owner.setdefault(key, agent) == agent:
+                        self.replies[agent].append(stamp)
 
     def first_message(self, entry: dict) -> None:
         """Collect in `said` what the user typed to open the session: the arguments of each slash command that
@@ -187,6 +207,28 @@ def minutes(spans) -> int:
     return round(sum((b - a).total_seconds() for a, b in spans) / 60)
 
 
+ROLE = re.compile(r"[A-Za-z][\w-]{0,23}")
+
+
+def agent_label(path: Path) -> dict:
+    """What the harness wrote beside a subagent's transcript: its description (cut to 80 characters) and type,
+    never message content. A missing or unreadable file, or a field that is not a string, gives None."""
+    meta = path.with_name(path.stem + ".meta.json")
+    try:
+        data = json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {}
+    except (OSError, ValueError):
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    description, kind = data.get("description"), data.get("agentType")
+    description = " ".join(description.split())[:80] if isinstance(description, str) else ""
+    return {"description": description or None, "type": kind if isinstance(kind, str) else None}
+
+
+def role_of(description: str | None) -> str:
+    head = description.split(":", 1)[0].strip() if description and ":" in description else ""
+    return head.lower() if ROLE.fullmatch(head) else "other"
+
+
 def load_sessions(root: Path, start: datetime | None, end: datetime | None, projects: list[str],
                   needle: str | None = None) -> list[Session]:
     if not root.is_dir():
@@ -195,15 +237,23 @@ def load_sessions(root: Path, start: datetime | None, end: datetime | None, proj
     sessions = {}
     files = [(p, True, p.stem) for p in root.glob("*/*.jsonl")]
     files += [(p, False, p.parent.parent.name) for p in root.glob("*/*/subagents/*.jsonl")]
-    for path, main, sid in sorted(files, key=lambda f: not f[1]):
-        if path.stat().st_mtime < since:
+    # main transcripts first, in the order found; subagents in path order, so the first reader of an id is fixed
+    for path, main, sid in sorted(files, key=lambda f: (not f[1], "" if f[1] else str(f[0]))):
+        try:
+            if path.stat().st_mtime < since:
+                continue
+        except OSError:  # a link to a transcript that was moved or deleted
             continue
         if needle and main and needle not in path.read_text(encoding="utf-8", errors="replace").lower():
             continue
         if not main and sid not in sessions:
             continue
         session = sessions.setdefault(sid, Session(sid))
-        session.read(path, main, start, end)
+        agent = None
+        if not main:
+            agent = path.stem.removeprefix("agent-")
+            session.agents[agent] = agent_label(path)
+        session.read(path, main, start, end, agent)
     prefixes = [str(Path(p).expanduser()) for p in projects]
     kept = []
     for session in sessions.values():
@@ -216,23 +266,79 @@ def load_sessions(root: Path, start: datetime | None, end: datetime | None, proj
 
 
 def tokens_of(sessions: list[Session], prices: dict) -> dict:
+    return sum_tokens([usage for session in sessions for usage in session.usage.values()], prices)
+
+
+def sum_tokens(usages: list[dict], prices: dict) -> dict:
     total = defaultdict(int)
     cost, priced = 0.0, True
-    for session in sessions:
-        for usage in session.usage.values():
-            for name in TOKEN_KEYS.values():
-                total[name] += usage[name]
-            price = prices.get(usage["model"])
-            if price:
-                cost += sum(usage[name] * price.get(name, 0) for name in TOKEN_KEYS.values()) / 1_000_000
-            else:
-                priced = False
+    for usage in usages:
+        for name in TOKEN_KEYS.values():
+            total[name] += usage[name]
+        price = prices.get(usage["model"])
+        if price:
+            cost += sum(usage[name] * price.get(name, 0) for name in TOKEN_KEYS.values()) / 1_000_000
+        else:
+            priced = False
     out = {name: total[name] for name in TOKEN_KEYS.values()}
     if prices:
         out["usd"] = round(cost, 2)
         if not priced:
             out["usd_note"] = "some models have no price in metrics.prices; usd counts only the priced ones"
     return out
+
+
+def stamp(when: datetime | None) -> str | None:
+    return when.isoformat(timespec="minutes") if when else None
+
+
+def by_agent(sessions: list[Session], prices: dict) -> list[dict]:
+    """The lead (every main transcript), then one row per subagent that owns a reply, by its first reply.
+    The rows add up to the sessions' tokens."""
+    lead, lead_stamps, rows = [], [], []
+    for session in sessions:
+        owned = defaultdict(list)
+        for key, usage in session.usage.items():
+            owned[session.owner[key]].append(usage)
+        lead += owned.pop(None, [])
+        lead_stamps += session.replies[None]
+        for agent, usages in owned.items():
+            rows.append(reader_row(agent, session.agents[agent], usages, session.replies[agent], prices))
+    head = reader_row("lead", {"description": None, "type": None}, lead, lead_stamps, prices)
+    return [head, *sorted(rows, key=lambda r: (r["first"] or "", r["agent"]))]
+
+
+def reader_row(agent: str, label: dict, usages: list[dict], stamps: list[datetime], prices: dict) -> dict:
+    models = defaultdict(int)
+    for usage in usages:
+        models[usage["model"]] += usage["output"]
+    first, last = (min(stamps), max(stamps)) if stamps else (None, None)
+    return {"agent": agent, "role": "lead" if agent == "lead" else role_of(label["description"]), **label,
+            "model": max(models, key=models.get) if models else None, "turns": len(usages),
+            "tokens": sum_tokens(usages, prices), "first": stamp(first), "last": stamp(last),
+            "wall_minutes": round((last - first).total_seconds() / 60) if stamps else 0}
+
+
+def by_role(sessions: list[Session], prices: dict) -> list[dict]:
+    """Tokens per role, with each role's share of output tokens; the rows add up to the sessions' tokens."""
+    usages, agents, stamps = defaultdict(list), defaultdict(set), defaultdict(list)
+    for session in sessions:
+        role = {agent: role_of(label["description"]) for agent, label in session.agents.items()}
+        for key, usage in session.usage.items():
+            agent = session.owner[key]
+            usages[role.get(agent, "lead")].append(usage)
+            if agent is not None:
+                agents[role[agent]].add((session.id, agent))
+        for agent, replies in session.replies.items():
+            stamps[role.get(agent, "lead")] += replies
+    total = sum(usage["output"] for rows in usages.values() for usage in rows)
+    rows = []
+    for name, rows_of in usages.items():
+        tokens = sum_tokens(rows_of, prices)
+        rows.append({"role": name, "agents": len(agents[name]), "turns": len(rows_of), "tokens": tokens,
+                     "output_pct": round(100 * tokens["output"] / total, 1) if total else 0.0,
+                     "first": stamp(min(stamps[name], default=None)), "last": stamp(max(stamps[name], default=None))})
+    return sorted(rows, key=lambda r: (-r["tokens"]["output"], r["role"]))
 
 
 def read_events(routine_dir: Path | None) -> list[dict]:
@@ -332,6 +438,22 @@ def day_bounds(day: date) -> tuple[datetime, datetime]:
     return start, datetime.combine(day + timedelta(days=1), time()).astimezone()
 
 
+def moment(text: str) -> datetime:
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone()
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not an ISO 8601 date and time: {text}") from None
+
+
+def narrow(start: datetime | None, end: datetime | None, args) -> tuple[datetime | None, datetime | None]:
+    """The window asked for, inside the days asked for."""
+    if args.since:
+        start = max(start, args.since) if start else args.since
+    if args.until:
+        end = min(end, args.until) if end else args.until
+    return start, end
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
@@ -339,31 +461,39 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--config", type=Path, help="settings file (default: config.py's path)")
     parser.add_argument("--transcripts", type=Path, help="transcripts root (default: metrics.transcripts)")
+    options = argparse.ArgumentParser(add_help=False)
+    options.add_argument("--from", dest="since", type=moment, metavar="DT", help="count from DT (ISO 8601)")
+    options.add_argument("--to", dest="until", type=moment, metavar="DT", help="count up to DT (ISO 8601)")
+    options.add_argument("--group", choices=["role"], help="add by_role: tokens and output share per role")
     commands = parser.add_subparsers(dest="command", required=True)
-    day = commands.add_parser("day", help="one day")
+    day = commands.add_parser("day", help="one day", parents=[options])
     day.add_argument("date", type=date.fromisoformat, nargs="?")
-    span = commands.add_parser("range", help="several days")
+    span = commands.add_parser("range", help="several days", parents=[options])
     span.add_argument("start", type=date.fromisoformat)
     span.add_argument("end", type=date.fromisoformat)
-    item = commands.add_parser("item", help="every session of one item")
+    item = commands.add_parser("item", help="every session of one item", parents=[options])
     item.add_argument("id")
     args = parser.parse_args(argv)
 
     try:
+        if args.since and args.until and args.since >= args.until:
+            raise Refused("--to is not after --from")
         cfg = settings(args.config)
         metrics = cfg.get("metrics", {})
+        prices = metrics.get("prices", {})
         root = (args.transcripts or Path(metrics.get("transcripts", "~/.claude/projects"))).expanduser()
         routine = cfg.get("routine", {}).get("dir")
         routine_dir = Path(routine).expanduser() if routine else None
         projects = metrics.get("projects", [])
         if args.command == "day":
             chosen = args.date or date.today()
-            start, end = day_bounds(chosen)
-            result = {"date": chosen.isoformat(), **report(load_sessions(root, start, end, projects), cfg, routine_dir)}
+            start, end = narrow(*day_bounds(chosen), args)
+            sessions = load_sessions(root, start, end, projects)
+            result = {"date": chosen.isoformat(), **report(sessions, cfg, routine_dir)}
         elif args.command == "range":
             if args.end < args.start:
                 raise Refused("TO is before FROM")
-            start, end = day_bounds(args.start)[0], day_bounds(args.end)[1]
+            start, end = narrow(day_bounds(args.start)[0], day_bounds(args.end)[1], args)
             sessions = load_sessions(root, start, end, projects)
             result = {"from": args.start.isoformat(), "to": args.end.isoformat(),
                       **report(sessions, cfg, routine_dir), "days": {}}
@@ -378,7 +508,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             wanted = args.id.upper()
             pattern = re.compile(metrics.get("id_pattern", DEFAULT_PATTERN), re.IGNORECASE)
-            sessions = [s for s in load_sessions(root, None, None, projects, needle=wanted.lower())
+            start, end = narrow(None, None, args)
+            sessions = [s for s in load_sessions(root, start, end, projects, needle=wanted.lower())
                         if s.item(pattern) == wanted]
             idle = timedelta(minutes=metrics.get("idle_minutes", 10))
             rows = [{"session": s.id, "start": min(s.stamps).isoformat(timespec="minutes"),
@@ -387,8 +518,13 @@ def main(argv: list[str] | None = None) -> int:
                      "tokens": tokens_of([s], metrics.get("prices", {}))}
                     for s in sorted(sessions, key=lambda s: min(s.stamps))]
             result = {"item": wanted, "minutes": sum(r["minutes"] for r in rows), "sessions": rows,
-                      "tokens": tokens_of(sessions, metrics.get("prices", {})),
-                      "rework": rework(read_events(routine_dir), {wanted: sessions})}
+                      "tokens": tokens_of(sessions, prices),
+                      "rework": rework(read_events(routine_dir), {wanted: sessions}),
+                      "by_agent": by_agent(sessions, prices)}
+        if args.group == "role":
+            result["by_role"] = by_role(sessions, prices)
+        if args.since or args.until:
+            result["window"] = {"from": stamp(start), "to": stamp(end)}
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1

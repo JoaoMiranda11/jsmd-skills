@@ -19,17 +19,18 @@ Security stays in `security-review`; no role repeats it.
 
 1. Pick roles: the ones the user named, else all five. Skip `product` without a spec,
    ticket, or request to read, and say so.
-2. Start one subagent per role in parallel, with no access to this conversation, using the role brief below. Give
-   each the same pinned target. Never pass your own findings, the other roles' findings, or the author's reasoning:
-   a reviewer handed a conclusion tends to confirm it.
+2. Start one subagent per role in parallel, with no access to this conversation, using the role brief below and
+   the description `<role>: <target>` so `metrics` can group it. Give each the same pinned target. Never pass
+   your own findings, the other roles' findings, or the author's reasoning: a reviewer handed a conclusion tends
+   to confirm it.
 3. Collect the JSON. A reply outside the shape is rerun once, then reported as failed (shared rule 12).
 4. Merge: one candidate per defect, listing every role that raised it. Two roles that want opposite things, such
    as `product` asking for a field that `tech-lead` calls a contract break, are not a finding: they become one
    question for the user, with both sides.
-5. Start the refuters with the refuter brief: one per candidate, or one per file when there are more than eight.
-   Your own `## 2` candidates go through them too. A refuter never sees which role raised the candidate. When the
-   harness offers another model, use it for the refuters; another provider only when the project's rules on
-   sending code allow it.
+5. Start the refuters with the refuter brief and the description `refuter: <target>`: one per candidate, or one
+   per file when there are more than eight. Your own `## 2` candidates go through them too. A refuter never sees
+   which role raised the candidate. When the harness offers another model, use it for the refuters; another
+   provider only when the project's rules on sending code allow it.
 6. Keep `holds` and `unsure` candidates, `unsure` marked as such, and rate each on the severity scale in
    `templates/review-report.md`. Drop `refuted` ones from the list, but print one line for each under the findings:
    the claim and the refuter's evidence (`path:line`), so the user can overrule it.
