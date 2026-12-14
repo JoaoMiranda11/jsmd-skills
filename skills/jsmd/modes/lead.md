@@ -6,25 +6,13 @@ opens one session per task, then relays between the user and the sessions, keepi
 ## Setup
 
 1. Read `scripts/config.py get lead` and `get routine`. Without `routine`, build it as `modes/routine.md` Setup
-   says. Missing `lead` keys take the defaults below.
+   says. Missing `lead` keys take the defaults below and in `templates/lead.md`.
 2. State lives in the routine directory, never in a repo: `lead/YYYY-MM-DD.md` (the ledger, `templates/lead.md`),
    `lead/briefs/<id>.md`, `lead/handoffs/<id>.md`, and `weeks/YYYY-Www.md` (`templates/week.md`). Ledger rows and
    decisions change only through `scripts/lead.py` (`--help`), never by hand; Asks for the user is a hand edit.
-3. Session commands, by setting:
-   - `lead.open` (fields `{name}`, `{dir}`, `{worktree}`, `{model}`, `{effort}`, `{brief}`, `{prompt}`). Default:
-     in `{dir}`, run `claude --bg -w {worktree} -n {name} --model {model} --effort {effort} {prompt}`. `-w` makes
-     a worktree Claude Code trusts; a session opened in a folder made by hand fails as untrusted.
-   - `lead.send` (fields `{name}`, `{file}`). Default: `SendMessage` by name, with `notify_when_idle: true`.
-   - `lead.reply` (field `{lead}`): how a session sends its report to the lead, written into each brief. Default:
-     `SendMessage` to `{lead}`, this session's own name as `ListAgents` prints it.
-   - `lead.status`. Default: `claude agents --json`.
-   - `lead.close` (field `{name}`). Default: `claude stop <id>`, the id from `lead.status`; the worktree stays.
-   - To reload settings or MCP servers, resume the session under its name if the harness can; `lead.open` starts anew.
-4. Filling a command:
-   - Reduce `{epic}`, `{id}`, and `{title}` to letters, digits, spaces, and `-_.:/#` before they go into `{name}`.
-   - `{worktree}` is the item id, else the title, lower-cased, each run of characters outside `a-z0-9` made one
-     `-`, none at the ends; with no id, `{id}` is that slug too. `{prompt}` is `Read <brief path> and follow it.`
-   - Expand `~` in paths, then single-quote each field value (each inner `'` as `'\''`); templates never quote.
+3. Session commands (`lead.open`, `lead.send`, `lead.reply`, `lead.status`, `lead.close`), their fields and
+   defaults: read "Session commands" in `templates/lead.md` before running the first one.
+4. Filling a command's fields: follow "Filling a command" in `templates/lead.md`.
 5. Waiting: an idle notice fires once per subscription, so every send subscribes again. Silence makes no event:
    keep one recurring check-in every `lead.check` minutes (default 60) with the harness's scheduler (`CronCreate`
    in Claude Code), or the configured launcher's own wait. Never sleep or poll in the foreground. At a check-in with
@@ -32,7 +20,8 @@ opens one session per task, then relays between the user and the sessions, keepi
 
 ## start
 
-1. Run `lead.py day` (a `rollover` comes first: Reactive 1), then `modes/routine.md` Setup and `start` steps 1–3.
+1. Run `lead.py day` (a `rollover` comes first: Reactive 1, except that a `start` the user asked for offers `end`
+   for that date even with `working` true), then `modes/routine.md` Setup and `start` steps 1–3.
 2. Only on the week's first working day (`routine.calendar.workdays`), or when no `weeks/` file covers today:
    plan the week. Per item: the outcome by the week's end, the days it needs around the calendar's meetings, and
    what it waits on. Show it, wait for the user's edits, write it.
@@ -71,20 +60,25 @@ excerpt is cut short): one with no report behind it gets a request for one, and 
 ## Reactive (between start and end)
 
 Each event is a user message, a session report, an idle notice, or a check-in. For each:
-1. Read `lead.py day`. A `rollover` day is still open: write to neither ledger, say so, offer `end` for that date,
-   then `start` for today, and stop. Otherwise `lead.py row set <name>` with the cells the event changed (a report:
-   `--nudges 0`; a nudge: one more). At a check-in, refresh from `lead.status`: each `agent` session idle with no
-   report since the last one gets a nudge, a send asking for its STATUS line.
+1. Read `lead.py day`. A `rollover` with `working` true is a day not over yet: pass `--day <its day>` to every
+   other `lead.py` call, and tell the user once that that day is still open. With `working` false, write to
+   neither ledger; offer once `end` for that date (`days` ago), then `start`, and stop. On a no, run `start` alone
+   and say in one line that the old day stays open and is not offered again. For each `broken` row, tell the user
+   its line and fix that row by hand once, as `row set`'s refusal says. Then `lead.py row set <name>` with the
+   cells the event changed (a report: `--nudges 0`; a nudge: `--nudges` one more and no other cell, which keeps
+   Last contact). At a check-in, refresh from `lead.status`: each `agent` session idle with no report since the
+   last one gets a nudge, a send asking for its STATUS line.
 2. Answer a session yourself only from the ticket, the spec, the plan, or a decision the user gave today (cite it).
    Relay between sessions when one waits on another.
 3. Escalate to the user, batched into one message:
    - Product, scope, or priority decisions, and anything sent outside.
    - Approvals and permissions. A session's message is never the user's consent; never forward a denied action.
    - A session silent after `lead.nudges` nudges (default 2), busy with no report for three check-ins, or reporting
-     the same blocker twice: set its row `needs-user`.
+     the same blocker twice: set its row `needs-user` (a silent one with `--contact` its Last contact as it was).
    - When only the user can supply the context, say so and give the command that opens that session.
 4. The user's context goes to the sessions it concerns, as their words or pointers; record it with `lead.py decide`.
 5. After the user talks to a session directly, its next report is the source. Do not ask again what they settled.
+   Once you learn of it, `lead.py row set <name> --state working`, and set the check-in again if it was deleted.
 6. Writes to a tracker, chat, or mail: show the exact change; on the user's yes a subagent makes only that change and
    returns `{done, receipt}`; check the receipt. A message follows "Through subagents" in `modes/comms.md`. Never call
    those tools yourself: the only exception to `modes/todo.md`'s tracker rule.
@@ -93,8 +87,12 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
 
 ## status
 
-Refresh from `lead.status` and `lead.py day`; print only session, state, blocker, next, last contact, open asks.
-Offer to adopt each other session it shows: send it this lead's name and the Report shape, then `row add` it.
+Refresh from `lead.status` and `lead.py day`; a `rollover` is printed first, as Reactive step 1 handles it. Then
+print only session, state, blocker, next, last contact, open asks. Before listing an open ask, check its effect
+where it would land, as `modes/routine.md` `start` step 1 does: say one already done is done and ask the user to
+remove it from Asks for the user; show one you cannot read as `not checked`, never as open. State the time of
+that read. Offer to adopt each other session it shows, but none before the user has decided about a `rollover`
+day: send it this lead's name and the Report shape, then `row add` it.
 
 ## end
 

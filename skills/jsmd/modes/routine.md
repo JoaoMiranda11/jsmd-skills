@@ -60,8 +60,9 @@ here.
 
 `end` takes a date (default today), so a day left open can be closed later. Below, `<date>` is that date and "today"
 means it; its day file is `days/<date>.md`.
-1. Run `scripts/todo.py stop` to clear active items, then `scripts/metrics.py day <date>` for the clock and the minutes
-   per item.
+1. Clear active items: for today's date, `scripts/todo.py stop`; for a past date, `todo.py stop <item>`, one item
+   per call, only for each item `todo.py status` marks `stale: true`, leaving today's active items running. Then
+   `scripts/metrics.py day <date>` for the clock and the minutes per item.
 2. Collect what happened that day, with evidence: per repo in the config,
    `git log --since="<date> 00:00" --until="<date> 24:00" --author="$(git config user.email)" --oneline`, plus PRs
    opened, merged, or reviewed that day (`gh search prs --author=@me --updated=">=<date>"`), tracker transitions where a

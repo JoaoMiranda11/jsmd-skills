@@ -127,6 +127,17 @@ def test_row_set_replaces_only_the_cells_given_and_stamps_last_contact(lead):
     assert out["row"]["links"] == "PR 7 \\| draft", "an escaped pipe stays inside its cell"
 
 
+def test_a_nudge_alone_keeps_last_contact_and_a_report_stamps_it(lead):
+    ledger_of(lead, row_text("a"))
+    code, out, err = lead("row", "set", "a", "--nudges", "1", at="2026-12-14T12:00:00-03:00")
+    assert (code, err) == (0, "") and out["row"]["contact"] == "08:00" and out["row"]["nudges"] == "1"
+    assert "| 08:00 | 1 |" in lead.file.read_text(encoding="utf-8"), "a silent session is not shown as contacted"
+    assert lead("row", "set", "a", "--nudges", "2", "--contact", "11:00")[1]["row"]["contact"] == "11:00"
+    assert lead("row", "set", "a", "--nudges", "0", at="2026-12-14T12:10:00-03:00")[1]["row"]["contact"] == "12:10"
+    out = lead("row", "set", "a", "--nudges", "1", "--state", "blocked", at="2026-12-14T12:20:00-03:00")[1]
+    assert out["row"]["contact"] == "12:20", "a nudge count given with any other cell is a report"
+
+
 def test_row_set_matches_the_whole_session_cell_only(lead):
     add(lead)
     add(lead, "ABC-1")
@@ -159,6 +170,16 @@ def test_a_file_without_the_ledger_table_is_refused(lead):
     write(lead, "# Lead\n\n| Session | State |\n|---|---|\n")
     code, _, err = add(lead)
     assert code == 1 and "no table with the header" in err
+
+
+@pytest.mark.parametrize("after", ["## Asks for the user\n", "\n", "| a | b |\n", "text\n", ""])
+def test_a_header_not_followed_by_its_rule_line_is_refused_with_the_line_before_any_write(lead, after):
+    text = f"# Lead 2026-12-14\n\n{HEADER}{after}\n## Asks for the user\n\n## Decisions today\n"
+    write(lead, text)
+    for args in (["row", "add", "x", "--path", "d", "--model", "m", "--kind", "agent"], ["decide", "go"], ["day"]):
+        code, _, err = lead(*args)
+        assert code == 1 and "line 4: the table's header is not followed by its |---| line" in err, args
+        assert lead.file.read_text(encoding="utf-8") == text
 
 
 def test_decide_puts_the_newest_first_found_by_the_heading(lead):
@@ -204,11 +225,11 @@ def checkin(lead, *args):
     return out["checkin_needed"]
 
 
-def earlier(lead, day, end=None):
-    """An earlier day's ledger, and its day file: with `end` None no day file, else that text."""
+def earlier(lead, day, end=None, rows=()):
+    """An earlier day's ledger with `rows`, and its day file: with `end` None no day file, else that text."""
     ledger = lead.file.parent / f"{day}.md"
     ledger.parent.mkdir(parents=True, exist_ok=True)
-    ledger.write_text(EMPTY.replace("2026-12-14", day) + "\n", encoding="utf-8")
+    ledger.write_text(EMPTY.replace("2026-12-14", day).replace(RULE, RULE + "".join(rows)) + "\n", encoding="utf-8")
     if end is not None:
         days = lead.file.parent.parent / "days"
         days.mkdir(exist_ok=True)
@@ -274,6 +295,13 @@ def test_a_nudges_cell_that_is_not_a_number_does_not_stop_the_checkin(lead):
     assert checkin(lead) is True
 
 
+def test_a_broken_row_keeps_the_checkin_since_its_session_may_be_working(lead):
+    broken = row_text("a").replace("| 08:00 |", "| 08:00 | 09:00 |")
+    ledger_of(lead, broken, row_text("b", state="done"))
+    out = lead("day")[1]
+    assert out["broken"] == [{"line": 5, "cells": 11, "session": "a"}] and out["checkin_needed"] is True
+
+
 def test_day_stays_a_pure_read(lead):
     earlier(lead, "2026-12-13")
     before = sorted(p.name for p in lead.file.parent.parent.rglob("*"))
@@ -291,13 +319,47 @@ def test_day_stays_a_pure_read(lead):
 def test_rollover_names_the_newest_earlier_day_that_was_never_closed(lead):
     assert lead("day")[1]["rollover"] is None, "no earlier ledger"
     older = earlier(lead, "2026-12-11")
-    assert lead("day")[1]["rollover"] == {"day": "2026-12-11", "file": str(older)}, "no day file: not closed"
+    assert lead("day")[1]["rollover"] == {"day": "2026-12-11", "file": str(older), "days": 3, "working": False}, \
+        "no day file: not closed"
     earlier(lead, "2026-12-12", end="# 2026-12-12\n\n## Done\n- X-1\n")
     newest = earlier(lead, "2026-12-13", end=START_ONLY)
     earlier(lead, "2026-12-15")
     out = lead("day")[1]
-    assert out["rollover"] == {"day": "2026-12-13", "file": str(newest)}
+    assert out["rollover"] == {"day": "2026-12-13", "file": str(newest), "days": 1, "working": False}
     assert out["exists"] is False and out["checkin_needed"] is False
+
+
+def test_a_rollover_from_weeks_ago_says_how_old_it_is(lead):
+    earlier(lead, "2026-11-20", rows=[row_text("a")])
+    out = lead("day")[1]["rollover"]
+    assert (out["day"], out["days"]) == ("2026-11-20", 24)
+
+
+def test_the_checkin_survives_midnight_while_the_open_days_sessions_still_work(lead):
+    earlier(lead, "2026-12-13", end=START_ONLY, rows=[row_text("a", nudges="2"), row_text("b", kind="you")])
+    out = lead("day", at="2026-12-14T00:10:00-03:00")[1]
+    assert out["rollover"]["working"] is True and out["checkin_needed"] is True and out["exists"] is False
+    earlier(lead, "2026-12-13", end=START_ONLY, rows=[row_text("a", nudges="3"), row_text("b", kind="you")])
+    out = lead("day")[1]
+    assert out["rollover"]["working"] is False and out["checkin_needed"] is False, "same rule as checkin_needed"
+    assert lead("day", "--nudge-limit", "3")[1]["rollover"]["working"] is True
+    earlier(lead, "2026-12-13", end=START_ONLY, rows=[row_text("a").replace("| 08:00 |", "| 08:00 | 09:00 |")])
+    assert lead("day")[1]["rollover"]["working"] is True, "a broken row may be a session at work"
+    lead.file.parent.joinpath("2026-12-13.md").write_text("# Lead 2026-12-13\n\nno table\n", encoding="utf-8")
+    code, out, err = lead("day")
+    assert (code, err) == (0, "") and out["rollover"]["working"] is False, "an old file never breaks today's read"
+
+
+def test_while_the_open_day_still_works_writes_go_to_its_ledger_with_the_day_flag(lead):
+    earlier(lead, "2026-12-13", end=START_ONLY, rows=[row_text("a")])
+    for args in (["row", "set", "a", "--state", "done"], ["decide", "ship it"]):
+        code, _, err = lead(*args)
+        assert code == 1 and "2026-12-13 is still open with a session working" in err
+        assert "pass `--day 2026-12-13`" in err and "run `end`" not in err and not lead.file.exists()
+    assert lead("--day", "2026-12-13", "decide", "ship it", "--told", "a")[0] == 0
+    assert lead("--day", "2026-12-13", "row", "set", "a", "--state", "done")[0] == 0
+    code, _, err = lead("decide", "ship it")
+    assert code == 1 and "2026-12-13 was never closed" in err and "run `end` for 2026-12-13, then `start`" in err
 
 
 def test_rollover_is_null_when_the_newest_earlier_day_was_closed(lead):
