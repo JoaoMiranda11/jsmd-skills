@@ -45,7 +45,8 @@ Each is a `lead` setting; a missing one takes the default here.
 
 ## Report line
 
-What each session sends with `lead.reply` on every blocker, question, and finish, as one line:
+What each session sends with `lead.reply` on every blocker, question, and finish, and when it resumes after the user
+answered it directly (`state=working`), as one line:
 
 ```text
 STATUS <id> state=<working|blocked|needs-user|done|failed> done=<what> blocker=<what|none> next=<milestone> ask=<question|none> links=<PR, branch, check, file of each text result>

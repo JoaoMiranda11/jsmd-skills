@@ -36,21 +36,24 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go_on.py verdict --pass --findings` kept the findings in the event but never showed them. `next` and `status`
   now show them in `last_attempts`, as for a failing verdict.
 - `lead`: an open earlier day no longer stops the lead or ends the check-in at midnight. `rollover` from `lead.py
-  day` now carries `days` (how long ago that day was) and `working` (its ledger still has an `agent` row working
-  within the nudge limit); `checkin_needed` is true while `working` is. While that day still works, the lead keeps
-  writing to its ledger with `--day <that day>`, and `row set` and `decide` without `--day` say so. Once it stops
-  working, the lead offers `end` for that date, then `start`; a user who declines gets `start` alone, and the old
-  day is not offered again. Before, a ledger never closed, even weeks old, blocked every event until it was closed,
-  and the check-in was deleted at midnight while yesterday's sessions still worked.
-- `lead status` prints a `rollover` first and adopts no session before the user decides about that day; adopting
-  one with `row add` created today's ledger and silently dropped the open day.
+  day` now carries `days` (how long ago that day was) and `working` (the day before, with its ledger's `agent` row
+  working within the nudge limit; an older day is never working); `checkin_needed` is true while `working` is. While
+  that day still works, the lead keeps writing to its ledger with `--day <that day>`, and `row set` and `decide`
+  without `--day` say so. Once it stops working, or is older, the lead offers `end` for that date, then `start`; a
+  `start` the user asked for offers `end` either way, and after the answer writes today's ledger. A user who declines
+  gets `start` alone, and the old day is not offered again. Before, a ledger never closed, even weeks old, blocked
+  every event until it was closed, and the check-in was deleted at midnight while yesterday's sessions still worked.
+- `lead status` prints a `rollover` first and, when that day is not working, adopts no session before the user
+  decides about it (when it is, it adopts into that day's ledger with `--day`). Before, adopting one with `row add`
+  created today's ledger and silently dropped the open day.
 - `lead.py row set` with only a nudge count above zero no longer stamps Last contact, so a nudged silent session
   keeps the time it last spoke. A report (`--nudges 0`, or any other cell) still stamps it; `--contact` still wins.
 - `lead status` checks each open ask's effect where it would land, as `routine start` does for carried-over
   entries: one already done is said to be done, one it cannot read is shown as `not checked`, with the time of the
   read. Before, it listed every ask from the hand-edited section as still open.
-- `lead`: after the user talks to a session directly, the lead sets its row back to `working` and sets the
-  check-in again if it was deleted. Before, a session the user unblocked in its own window was watched by no one.
+- `lead`: after the user talks to a session directly, the session reports `state=working` when it resumes, and
+  on that report the lead sets its row back to `working` and sets the check-in again if it was deleted. Before, a
+  session the user unblocked in its own window was watched by no one.
 - `lead.py` refuses a ledger whose table header is not followed by its `|---|` line, naming the line, before any
   write. Before, a header followed by a heading or a blank line was accepted and `row add` wrote under that heading.
 - `lead.py day` keeps `checkin_needed` true while a row is `broken`, since the lead cannot tell whether that session

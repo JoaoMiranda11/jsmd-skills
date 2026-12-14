@@ -48,9 +48,10 @@ drops it. No file, no rows, only `you` rows, and every agent row done, failed, b
 `rollover` is null, or `{"day": "YYYY-MM-DD", "file": PATH, "days": N, "working": BOOL}` when the day has no
 ledger and the newest earlier ledger's day was never closed: `<routine dir>/days/<that day>.md` has no `## End`
 heading (the one `routine end` writes) or does not exist. `days` is how many days before the day asked for it is;
-`working` applies the `checkin_needed` rule to its ledger (false when its table cannot be read). While `working`
-is true, that day is still the working day: write to it with `--day <that day>`. Once it is false, the lead writes
-nothing to either ledger until the user closes that day or declines to. With no ledger for the day, `row set` and
+`working` applies the `checkin_needed` rule to its ledger (false when its table cannot be read), and only when
+`days` is 1: an older open day is never working, whatever its rows say. While `working` is true, that day is still
+the working day: write to it with `--day <that day>`. Once it is false, the lead writes nothing to either ledger
+until the user closes that day or declines to. With no ledger for the day, `row set` and
 `decide` refuse and say which day is open and what to do; `row add` still starts the new day, and from then on
 `rollover` is null, so the open day is not offered again.
 
@@ -224,7 +225,8 @@ class Ledger:
 
     def rollover(self) -> dict | None:
         """The newest earlier day with a ledger, when this day has none and that day was never closed: how many
-        days ago it was, and whether its sessions still work (an unreadable ledger counts as not working)."""
+        days ago it was, and whether its sessions still work: only the day before can (an older day, or an unreadable
+        ledger, counts as not working)."""
         if self.path.exists() or self.path.is_symlink():
             return None
         earlier = []
@@ -243,11 +245,11 @@ class Ledger:
             closed = False
         if closed:
             return None
+        days = (self.day - date.fromisoformat(newest.stem)).days
         busy = False
         with contextlib.suppress(Refused, todo.Refused):
-            busy = working(*parse(todo.split_lines(todo.read_board(newest))), self.limit)
-        return {"day": newest.stem, "file": str(newest), "days": (self.day - date.fromisoformat(newest.stem)).days,
-                "working": busy}
+            busy = days == 1 and working(*parse(todo.split_lines(todo.read_board(newest))), self.limit)
+        return {"day": newest.stem, "file": str(newest), "days": days, "working": busy}
 
     def open_day(self) -> str:
         """What a write with no ledger for this day adds to its refusal when an earlier day is still open."""
@@ -416,9 +418,9 @@ def main(argv: list[str] | None = None) -> int:
     day = commands.add_parser("day", help="print the day's ledger as JSON, with checkin_needed and rollover",
                               description="Print the ledger as JSON, writing nothing. checkin_needed: some agent row "
                                           "is working with Nudges not past the limit, a row is broken, or the "
-                                          "open earlier day still works. rollover: an earlier day with a ledger "
+                                          "day before still works. rollover: an earlier day with a ledger "
                                           "was never closed, with how many days ago (days) and whether its "
-                                          "sessions still work (working).")
+                                          "sessions still work (working: only the day before can).")
     day.add_argument("--nudge-limit", type=int, metavar="N",
                      help="nudges a silent session gets before it goes to the user (default: lead.nudges, else 2)")
     row = commands.add_parser("row", help="add a session's row, or change cells of one").add_subparsers(

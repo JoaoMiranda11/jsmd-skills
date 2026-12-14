@@ -332,7 +332,23 @@ def test_rollover_names_the_newest_earlier_day_that_was_never_closed(lead):
 def test_a_rollover_from_weeks_ago_says_how_old_it_is(lead):
     earlier(lead, "2026-11-20", rows=[row_text("a")])
     out = lead("day")[1]["rollover"]
-    assert (out["day"], out["days"]) == ("2026-11-20", 24)
+    assert (out["day"], out["days"], out["working"]) == ("2026-11-20", 24, False)
+
+
+def test_an_older_open_day_is_never_working_whatever_its_rows_say(lead):
+    earlier(lead, "2026-11-20", rows=[row_text("a")])
+    out = lead("day")[1]
+    assert out["rollover"]["working"] is False and out["checkin_needed"] is False
+    broken = row_text("a").replace("| 08:00 |", "| 08:00 | 09:00 |")
+    earlier(lead, "2026-12-12", end=START_ONLY, rows=[broken])
+    out = lead("day")[1]
+    assert out["rollover"]["days"] == 2 and out["rollover"]["working"] is False and out["checkin_needed"] is False
+    for args in (["row", "set", "a", "--state", "done"], ["decide", "ship it"]):
+        code, _, err = lead(*args)
+        assert code == 1 and "run `end` for 2026-12-12, then `start`" in err and "--day" not in err
+    earlier(lead, "2026-12-13", end=START_ONLY, rows=[row_text("a")])
+    out = lead("day")[1]
+    assert out["rollover"]["working"] is True and out["checkin_needed"] is True, "yesterday's still works"
 
 
 def test_the_checkin_survives_midnight_while_the_open_days_sessions_still_work(lead):

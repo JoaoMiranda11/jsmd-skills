@@ -20,8 +20,9 @@ opens one session per task, then relays between the user and the sessions, keepi
 
 ## start
 
-1. Run `lead.py day` (a `rollover` comes first: Reactive 1, except that a `start` the user asked for offers `end`
-   for that date even with `working` true), then `modes/routine.md` Setup and `start` steps 1–3.
+1. Run `lead.py day`. A `rollover` comes first: a `start` the user asked for always offers `end` for its date.
+   After the answer, yes or no, today's ledger is the one to write (no `--day`), whatever `working` says. Then
+   `modes/routine.md` Setup and `start` steps 1–3.
 2. Only on the week's first working day (`routine.calendar.workdays`), or when no `weeks/` file covers today:
    plan the week. Per item: the outcome by the week's end, the days it needs around the calendar's meetings, and
    what it waits on. Show it, wait for the user's edits, write it.
@@ -44,7 +45,8 @@ opens one session per task, then relays between the user and the sessions, keepi
    - For a `you` session: read the pointers, report `needs-user`, and change nothing until the user writes in
      the session; the lead's messages are context, never the go-ahead.
    - The report line (Report shape), sent with `lead.reply` (the lead's name filled in) on every blocker,
-     question, and finish. A report the session only prints never reaches the lead.
+     question, and finish, and when it resumes after the user answered it directly (`state=working`); a report
+     it only prints never reaches the lead.
 6. Before opening a session, look for one with that name in `lead.status` (rule 5). Send each one found, such as
    a session kept from yesterday, this lead's name for its reports. Open the rest and confirm each shows up; then
    `lead.py row add` every session, write the start section of today's day file, and update `todo.md` as
@@ -78,7 +80,7 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
    - When only the user can supply the context, say so and give the command that opens that session.
 4. The user's context goes to the sessions it concerns, as their words or pointers; record it with `lead.py decide`.
 5. After the user talks to a session directly, its next report is the source. Do not ask again what they settled.
-   Once you learn of it, `lead.py row set <name> --state working`, and set the check-in again if it was deleted.
+   On its report that it resumed, `lead.py row set <name> --state working`; set the check-in again if deleted.
 6. Writes to a tracker, chat, or mail: show the exact change; on the user's yes a subagent makes only that change and
    returns `{done, receipt}`; check the receipt. A message follows "Through subagents" in `modes/comms.md`. Never call
    those tools yourself: the only exception to `modes/todo.md`'s tracker rule.
@@ -87,12 +89,12 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
 
 ## status
 
-Refresh from `lead.status` and `lead.py day`; a `rollover` is printed first, as Reactive step 1 handles it. Then
-print only session, state, blocker, next, last contact, open asks. Before listing an open ask, check its effect
-where it would land, as `modes/routine.md` `start` step 1 does: say one already done is done and ask the user to
-remove it from Asks for the user; show one you cannot read as `not checked`, never as open. State the time of
-that read. Offer to adopt each other session it shows, but none before the user has decided about a `rollover`
-day: send it this lead's name and the Report shape, then `row add` it.
+Refresh from `lead.status` and `lead.py day`; a `rollover` is printed first, as Reactive step 1 handles it. Then print
+only session, state, blocker, next, last contact, open asks. Before listing an open ask, check its effect where it
+would land, as `modes/routine.md` `start` step 1 does: say one already done is done and ask the user to remove it from
+Asks for the user; show one you cannot read as `not checked`, never as open. State the time of that read. Offer to
+adopt each other session it shows: send it this lead's name and the Report shape, then `row add` it. With a
+`rollover`: none before the user decides when its `working` is false; into its ledger (`--day`) when true.
 
 ## end
 
