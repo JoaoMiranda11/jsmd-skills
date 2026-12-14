@@ -17,9 +17,11 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
 
 ## start
 
-1. Take the list (the conversation, a checklist file, ticket ids, `scripts/config.py backlog`). For a tickets folder,
-   draft the rows with `go_on.py plan --tickets <dir>` and ask the user a check for each `missing_check` id. Refuse a
-   goal with no end ("improve performance"); name `grill` or `tickets` in one line.
+1. Take the list (the conversation, a checklist file, ticket ids, `scripts/config.py backlog`). Refuse a goal with no
+   end ("improve performance"); name `grill` or `tickets` in one line. For a tickets folder, draft the rows with
+   `go_on.py plan --tickets <dir>`; ask the user a check per `missing_check` id and about each `unresolved_blockers`
+   line. Show each `checks_to_confirm` check and `blocker_conditions` line with its ticket file: a ticket's command
+   runs, in step 2 or in a check, only after the user's yes; then carry each condition into its row or check.
 2. Draft one row per item: id (a branch-safe slug), title, dir, after, check, judge, class, model, effort.
    - `check`: a shell command, run in the worker's worktree, that fails while the item is not done and on skipped
      tests. Run it in `dir` now and rewrite one that passes. No check: the user gives one or the item leaves.
@@ -57,9 +59,8 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    - `working`: `seen <run> <attempt>`. `failed`: `fail <run> <attempt> --reason <the worker's words>`.
    - `blocked` or `needs-user`: answer from the plan, the item's pointers, or a decision the user gave in this run,
      citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.
-   Record a reviewer's `VERDICT` reply as `templates/go-on-review.md` says. Past `review_rounds`, `verdict --fail` asks
-   the user itself: send that question and claim nothing for the item until it is answered. Close ended session workers
-   with `lead.close`. A finished background `mutate` (a file in the run's `dir`) hands the attempt to step 3's reviewer.
+   Record a reviewer's `VERDICT` reply as `templates/go-on-review.md` says. Close ended session workers with
+   `lead.close`. A finished background `mutate` (a file in the run's `dir`) hands the attempt to step 3's reviewer.
 3. `go_on.py next <run>`. Each `judging` attempt with no reviewer out: mutate and review it as
    `templates/go-on-review.md` says. For each `merge` entry in turn, merge its sha with `git merge --no-ff` on the run
    branch, then `merged <run> <id>`. On conflict, `git merge --abort`, `ask` without `--item` naming the item, and
@@ -69,14 +70,15 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`:
    - `final`: `check <run> --final --cwd <the agreed directory>` (on `go-on/<run>/run` only when an item is in git).
    - `finished`: no item failed or held, and the final check passed, absent, or failing only what `baseline.log`
-     fails: push each run branch and open its PR, if `allow` has them. Send the report (see `stop`; a final check
-     with new failures as a question), delete the check-in, Stop.
+     fails: push each run branch and open its PR, if `allow` has them. Send the report (`templates/go-on-report.md`;
+     a final check with new failures as a question), delete the check-in, Stop.
    - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict, send
      the report (see `stop`) so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
 5. For up to `slots` of `ready`, in order: `dispatch <run> <id>`. Name what a retry changes with `--change` (receipt
-   failure, model, or brief). A rejection spends no attempt: its retry keeps the work and fixes every finding. To keep
-   work: `--from <last sha> --base <previous base>` from `next`; recover a missing sha from worker commits. A missing
-   step that the plan or an `answer` settles goes, with its done-when, into the spec, then into `--change`; else `ask`.
+   failure, model, or brief). A rejection spends no attempt: `dispatch` keeps its work (`--fresh` drops it) and the
+   retry fixes every finding. To keep a failed attempt's work: `--from <last sha> --base <previous base>` from `next`;
+   recover a missing sha from worker commits. A missing step that the plan or an `answer` settles goes, with its
+   done-when, into the spec, then into `--change`; else `ask`.
 6. Fill the brief's `fill` slots, open the worker on it, `attach <run> <attempt> --worker <name> --worktree <path>`.
 
 ## What reaches the user
@@ -107,9 +109,7 @@ a subagent runs `git worktree remove <path>` (no `--force`), then `git branch -D
 
 `go_on.py stop <run>`, ask running workers for final reports, check what reports done, and run Loop step 3 for each
 judging attempt (`release` it if the user will not wait for a reviewer). `release` any still running, close workers,
-keep worktrees, delete the check-in, and report per item: state, sha, receipt path, branch, send-backs, and notes; then
-failed and held items with reasons, open asks, notes on no item, run branches with PR links when allowed, the final
-check (with a `baseline.log`, only failing names it lacks are failures), busy and budget minutes, and `reached_user`.
+keep worktrees, delete the check-in, and send the report as `templates/go-on-report.md` lays it out.
 
 ## Stop when
 

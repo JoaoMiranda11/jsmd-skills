@@ -13,15 +13,21 @@ Commands (all print JSON except guard, which prints hook output or nothing):
   sample                            whether this message falls in the 1-in-N review sample (comms.review_every)
   log --audience A --place P ...    append the outcome of one message to the decision log (never its text)
   wrong --audience A --place P --reviewer V
-                                    append a line saying a message already logged was found wrong afterwards;
-                                    V is the step 8 verdict it had (`skipped` when no reviewer ran); no text
+                                    append a line, to comms-wrong.jsonl beside the log and never to the log
+                                    itself, saying a message already logged was found wrong afterwards; V is
+                                    the step 8 verdict it had (`skipped` when no reviewer ran); no text
   stats [--since YYYY-MM-DD]        decisions, reasons, reviewer misses, and messages found wrong, per audience,
-                                    from the log, for `comms retro`
+                                    from the log and the file of `wrong` lines, for `comms retro`; approvals
+                                    under a conduct rule are counted apart (`approved_by_conduct_rule`) and left
+                                    out of `approved_unchanged`
   approved --tool TOOL              note that the user approved the message in this call's arguments (JSON on
                                     stdin, the same ones the tool will get), for the guard
   guard                             read a PreToolUse hook event on stdin and deny, ask, or stay silent
 
-The log is comms.log from the settings, else ${XDG_STATE_HOME:-~/.local/state}/jsmd/comms.jsonl.
+The log is comms.log from the settings, else ${XDG_STATE_HOME:-~/.local/state}/jsmd/comms.jsonl. The `wrong`
+lines go to a file of their own: the log's path with `-wrong` before the suffix (comms-wrong.jsonl), so a reader
+of the log older than this version never meets a line it does not know. `stats` also counts a `kind: wrong` line
+found in the log itself, where 0.6.0 wrote them.
 
 With comms.guard.approved_within (minutes) set, the guard also asks about a draft or send that no `approved`
 call noted within that time: a message written outside the comms mode, or changed after the user approved it.
@@ -51,6 +57,7 @@ CIRCLES = ["me", "team", "org", "external"]
 VERDICTS = ["skipped", "approved", "approved-with-notes", "blocked"]
 DECISIONS = ["approved", "edited", "refused"]
 OUTPUTS = ["draft", "sent", "none"]
+RULE_REASON = "conduct rule"  # the --reason of an approval made under a conduct rule (comms.md step 9)
 NOTES_TAIL = 65536  # bytes of the approvals file the guard reads: a day of notes is far smaller
 NOTES_KEPT = timedelta(days=1)
 NOTES_AHEAD = timedelta(minutes=5)  # how far ahead a note written while `approved` waited for the lock can be
@@ -144,6 +151,11 @@ def read_log(path: Path) -> list[dict]:
     return records
 
 
+def wrong_path(path: Path) -> Path:
+    """The file of `wrong` lines beside a log: comms.jsonl -> comms-wrong.jsonl."""
+    return path.with_name(f"{path.stem}-wrong{path.suffix}")
+
+
 def found_wrong(wrongs: list[dict], records: list[dict]) -> dict:
     """Messages found wrong after they went out: how many, how many had a reviewer verdict, and for each audience
     out of how many logged messages."""
@@ -157,12 +169,16 @@ def found_wrong(wrongs: list[dict], records: list[dict]) -> dict:
     }
 
 
-def stats(records: list[dict], since: date | None) -> dict:
+def stats(records: list[dict], since: date | None, side: list[dict] = ()) -> dict:
+    """`side` is the file of `wrong` lines; a `wrong` line in `records` (written by 0.6.0) counts the same."""
     if since:
         records = [r for r in records if datetime.fromisoformat(r["ts"]).date() >= since]
-    wrongs = [r for r in records if r.get("kind") == "wrong"]
+        side = [r for r in side if datetime.fromisoformat(r["ts"]).date() >= since]
+    wrongs = [*side, *(r for r in records if r.get("kind") == "wrong")]
     records = [r for r in records if r.get("kind") != "wrong"]
     decisions = Counter(r["decision"] for r in records)
+    by_rule = sum(r["decision"] == "approved" and r.get("reason") == RULE_REASON for r in records)
+    decided = len(records) - by_rule  # messages the user decided; a conduct rule's approval was not theirs
     reasons = {d: Counter(r["reason"] for r in records if r["decision"] == d and r.get("reason"))
                for d in ("edited", "refused")}
     reviewed = [r for r in records if r["reviewer"] != "skipped"]
@@ -170,7 +186,9 @@ def stats(records: list[dict], since: date | None) -> dict:
     return {
         "messages": len(records),
         "decisions": dict(decisions),
-        "approved_unchanged": round(decisions["approved"] / len(records), 2) if records else None,
+        "approved_by_conduct_rule": by_rule,
+        "user_decided": decided,
+        "approved_unchanged": round((decisions["approved"] - by_rule) / decided, 2) if decided else None,
         "reasons": {d: [{"reason": k, "count": v} for k, v in c.most_common()] for d, c in reasons.items()},
         "reviewed": len(reviewed),
         "reviewer_passed_user_changed": len(missed),
@@ -564,12 +582,15 @@ def main(argv: list[str] | None = None) -> int:
                 fields = ("audience", "place", "circle", "reviewer", "decision", "reason", "output")
             record.update({k: getattr(args, k) for k in fields if getattr(args, k)})
             path = log_path(settings, args.log)
+            if args.command == "wrong":
+                path = wrong_path(path)  # never the log: an older `stats` reads a decision on every line of it
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
             result = record
         else:
-            result = stats(read_log(log_path(settings, args.log)), args.since)
+            path = log_path(settings, args.log)
+            result = stats(read_log(path), args.since, read_log(wrong_path(path)))
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1

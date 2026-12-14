@@ -6,6 +6,113 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Fixed
+
+- `go-on`: a check taken from a ticket's `Check:` line ran before the user had seen it. `start` ran every check before
+  it showed the plan, so a tickets folder from a cloned repo or a contributor's PR could run any command as the user.
+  `plan --tickets` now lists those checks in `checks_to_confirm`, each with its ticket file; the lead shows them and
+  runs none before the user's yes. A command written in a ticket's blocker (`<NN> deployed to <env>, checked by
+  <cmd>`) is shown the same way, with its `blocker_conditions` line, before it reaches a check.
+- `go-on`: a retry after a rejection started from the run branch's tip unless the lead passed `--from` and `--base` by
+  hand, and its worker was told to fix findings in code it did not have. `dispatch` now keeps the latest rejected
+  attempt's work by default: its sha as `--from` (or the commit a later attempt on that work started at, so commits
+  the lead put on top stay), its base as `--base`, the KEPT line in the brief, and `kept` in the output, also after a
+  later retry that failed or was lost before committing; a later attempt with a sha of its own keeps nothing, and the
+  lead picks with `--from`. `--fresh` starts from the run branch instead; an explicit `--from` or `--base` still wins.
+  The brief says "Fix every finding in <file>" only when the rejected work is in the worker's tree; otherwise it says
+  the attempt was rejected, its work is not there, and where its findings are. A later attempt started elsewhere
+  (`--fresh`, or another `--from`) also ends the keeping, even when it left no commit.
+- `go-on`: `plan --tickets` dropped a blocker written as the ticket template teaches (`02 deployed to staging,
+  checked by ...`) with the false reason "names no ticket in the folder", so the item could run beside the ticket it
+  waits for. A blocker in that form (a ticket number or id, then `deployed to`) now goes into `after` and is also
+  listed in `blocker_conditions`, since the merge alone does not meet it. Other prose that only starts with a number
+  or id (`2 weeks of soak on staging`) stays in `unresolved_blockers`, with a reason that says so. The lead asks the
+  user about each `unresolved_blockers` line and carries each condition into the item's row or its check.
+- `go_on.py dispatch`: when another event was written while a slow setup ran and the setup then failed, the release
+  that undoes the dispatch was refused ("time cannot run backwards"), and the attempt held a slot until the printed
+  command was pasted. The release is now dated at the failure, never before the run's last event.
+- `go_on.py dispatch --no-worktree` no longer puts the setup line in the brief of an item outside git, where no
+  setup runs.
+- `go_on.py dispatch` and `check` on SIGTERM: the setup or check went on running in its own process group, and
+  `dispatch` left its work tree, branch, and claimed attempt behind. SIGTERM now takes the path Ctrl-C takes: the
+  process group is killed, `dispatch` undoes what it made and releases the attempt, and the command exits 143.
+  That holds during `git worktree add` too: git and its hooks run in their own process group, the undo removes the
+  work tree git lists at the path and its folder, and one it cannot remove is named under `kept:`.
+- `go_on.py leftovers --in REF` refused the whole call when REF was missing from one repository of the run, so a run
+  over repositories that merge into different branches listed nothing. That repository's branches are now listed
+  with `contained: null`, not offered, and a reason that names REF; the call is refused only when REF resolves in no
+  repository.
+- `go_on.py verdict --pass --findings` kept the findings in the event but never showed them. `next` and `status`
+  now show them in `last_attempts`, as for a failing verdict.
+- `lead`: an open earlier day no longer stops the lead or ends the check-in at midnight. `rollover` from `lead.py day`
+  now carries `days` (how long ago that day was) and `working` (the day before, with its ledger's `agent` row working
+  within the nudge limit; an older day is never working); `checkin_needed` is true while `working` is. While that day
+  still works, the lead keeps writing to its ledger with `--day <that day>`, and `row set` and `decide` without
+  `--day` say so. Once it stops working, or is older, the lead offers `end` for that date, then `start`; a `start` the
+  user asked for offers `end` either way, and after the answer writes today's ledger. A user who declines gets `start`
+  alone, and the old day is not offered again. Before, a ledger never closed, even weeks old, blocked every event
+  until it was closed, and the check-in was deleted at midnight while yesterday's sessions still worked. When the user
+  declines to close yesterday, `start` moves that day's agent rows that are not `done` or `failed` into today's ledger
+  (`row add --contact` keeps the Last contact each had) and does not offer `end` again. The cases are written once, in
+  "An earlier day left open" of `templates/lead.md`.
+- `lead status` prints a `rollover` first and, when that day is not working, adopts no session before the user
+  decides about it (when it is, it adopts into that day's ledger with `--day`). Before, adopting one with `row add`
+  created today's ledger and silently dropped the open day.
+- `lead.py row set` with only a nudge count above zero no longer stamps Last contact, so a nudged silent session
+  keeps the time it last spoke. A report (`--nudges 0`, or any other cell) still stamps it; `--contact` still wins.
+- `lead status` checks each open ask's effect where it would land, as `routine start` does for carried-over
+  entries: one already done is said to be done, one it cannot read is shown as `not checked`, with the time of the
+  read. Before, it listed every ask from the hand-edited section as still open.
+- `lead`: after the user talks to a session directly, the session reports `state=working` when it resumes, and
+  on that report the lead sets its row back to `working` and sets the check-in again if it was deleted. Before, a
+  session the user unblocked in its own window was watched by no one.
+- `lead.py` refuses a ledger whose table header is not followed by its `|---|` line, naming the line, before any
+  write. Before, a header followed by a heading or a blank line was accepted and `row add` wrote under that heading.
+- `lead.py day` keeps `checkin_needed` true while a row is `broken`, since the lead cannot tell whether that session
+  works, and the lead tells the user the line and fixes the row by hand. Before, a broken row of the only working
+  session deleted the check-in.
+- `routine end <past date>` stops only the items `todo.py status` marks `stale: true`, one per call, and leaves
+  today's active items running. Before, it ran a bare `todo.py stop`, which also closed what was started today.
+- `comms.py stats` counts approvals made under a conduct rule (reason `conduct rule`) apart, in
+  `approved_by_conduct_rule`, and `approved_unchanged` is now taken over `user_decided`, the messages the user
+  decided, without them; it counted them as approvals without edits, which `comms retro` and the 0.6.0 notes said
+  it did not. `user_decided` is 0 and the share `null` when every message went out under a rule.
+- `comms.py wrong` no longer writes to the decision log: its line goes to a file beside it, the log's path with
+  `-wrong` before the suffix (`comms.jsonl` becomes `comms-wrong.jsonl`). A `stats` older than 0.6.0 read a decision
+  on every line of the log, so a `wrong` line there made it fail (or, with a decision added, count the line as a
+  message). `stats` reads both files: `found_wrong` counts the side file's lines and any `wrong` line 0.6.0 left in
+  the log, `--since` applies to both, and no decision count includes either.
+- `comms learn chat` names the log's path as the script resolves it, with the `~/.local/state` fallback, not only
+  `$XDG_STATE_HOME`.
+- `lean`: a finding outside the task that is related and does not block now gets what shared rule 11 gives it
+  (search for a duplicate, draft or link a ticket, create one only on the user's yes); the one `Outside the task:`
+  line is for an unrelated one. It had one line for both, against the rule.
+- `lean` and `focus` decide whether the session-start hook is installed as `config` does, from the harness's
+  settings file. They said the hook was missing whenever `config.py session` printed nothing, which an installed
+  hook does too when nothing is switched on.
+- `evals/run.py`: a judge reply whose verdicts do not name the case's expectations, each once, is no longer paired
+  with them by position, which saved a grade for an expectation never graded (one repeated and another omitted, or a
+  reworded text). The case is not judged and the line says why; only the exact set of texts in another order is put
+  back in the case's order. A text the judge echoes with a leading list marker (`- `, `* `, `N. `) or inside one pair
+  of quotes or backticks is read as the expectation it repeats. A reply that fits the expectations two ways is refused
+  too.
+- Going back from 0.6.0 to an older version: an install older than 0.6.0 refuses a settings file that has
+  `reply.lean`, `go_on.limits.review_rounds`, or `brainstorm` or `lean` in `conduct.start`, so remove them first.
+  A `go-on` run started on 0.6.0 or later and read by an older `go_on.py` counts each review rejection as a failed
+  attempt and a breaker point. A comms log with `wrong` lines written by 0.6.0 itself makes an older `stats` fail
+  until those lines are removed; `wrong` now writes elsewhere, so no new ones appear, and the 0.6.0 notes did not
+  say any of this.
+- `metrics`: the recipe for measuring a `go-on` run is now `range <start date> <end date> --group role --from <from>
+  --to <to>` with the two instants from `go_on.py status`, and the mode compares the printed `window` with them as
+  instants, to the minute, and reports it only when the window starts later or ends earlier than the run by a minute
+  or more (the window has no seconds and may be in another zone). The old `day` recipe cut a run that crossed midnight
+  in half and measured nothing for one on an earlier day.
+- `metrics day` and `range` refuse a `--from`/`--to` window that, inside the days asked for, is empty or inverted
+  (`refused: --from/--to do not overlap the days asked for`), instead of exiting 0 with zeros.
+- `metrics` skips a session by modification time as a whole: it is read when its main transcript or any subagent
+  file was written inside the period. A subagent that ran inside the window was dropped when the main transcript was
+  older than the window start.
+
 ## 0.6.0 (2026-12-14)
 
 `go-on` reviews with findings and a round limit that costs no attempt, and gets `dispatch` (claim, work tree, setup,

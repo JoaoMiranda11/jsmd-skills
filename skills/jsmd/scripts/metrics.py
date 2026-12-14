@@ -21,16 +21,19 @@ Commands (all print JSON):
                          plus `lead` for the main transcript (tokens, first and last reply, wall_minutes = last - first)
 Options of every command:
   --from DT --to DT      count only what happened from DT up to DT (ISO 8601; no offset means local time), to
-                         measure one run inside a longer session; on day and range, within the days asked for;
-                         the output then has `window`, the bounds used
+                         measure one run inside a longer session; on day and range, within the days asked for,
+                         and a window with nothing inside them is refused; the output then has `window`, the
+                         bounds used
   --group role           add `by_role`: tokens and output_pct (share of output tokens) per role
 
 Subagents are read from <transcripts>/<project>/<session>/subagents/agent-<id>.jsonl; from the sibling
 agent-<id>.meta.json only `description` and `agentType` are read. The role is the description's text before its
 first colon, trimmed and lower-cased, when that is one word of up to 24 letters, digits, `_` or `-` starting with a
 letter (`reviewer: T3` is `reviewer`); any other description, or none, is `other`. The main transcript is `lead`.
-A message id read twice (a fork replays its parent's messages) belongs to its first reader: the main transcript,
-then the subagent files in path order. Session totals count each id once, as before.
+A session is read whole or not at all: it is skipped only when its main transcript and every subagent file were
+last written before the period starts, so a subagent still running is never dropped. A message id read twice (a
+fork replays its parent's messages) belongs to its first reader: the main transcript, then the subagent files in
+path order. Session totals count each id once, as before.
 
 Settings (`metrics` in config.json): idle_minutes, id_pattern, projects (path prefixes a session's cwd must start
 with; absent: all), prices (per model, USD per million tokens: input, output, cache_read, cache_write; absent: tokens
@@ -234,26 +237,29 @@ def load_sessions(root: Path, start: datetime | None, end: datetime | None, proj
     if not root.is_dir():
         raise Refused(f"no transcripts at {root}")
     since = start.timestamp() if start else 0
-    sessions = {}
     files = [(p, True, p.stem) for p in root.glob("*/*.jsonl")]
     files += [(p, False, p.parent.parent.name) for p in root.glob("*/*/subagents/*.jsonl")]
-    # main transcripts first, in the order found; subagents in path order, so the first reader of an id is fixed
+    # by session; mains first, in the order found, then subagents in path order, so the first reader of an id is fixed
+    found: dict[str, list[tuple[Path, bool, float]]] = {}
     for path, main, sid in sorted(files, key=lambda f: (not f[1], "" if f[1] else str(f[0]))):
         try:
-            if path.stat().st_mtime < since:
-                continue
+            found.setdefault(sid, []).append((path, main, path.stat().st_mtime))
         except OSError:  # a link to a transcript that was moved or deleted
             continue
-        if needle and main and needle not in path.read_text(encoding="utf-8", errors="replace").lower():
+    sessions = {}
+    for sid, parts in found.items():
+        # a session is read whole or not at all: its subagents' files may be newer than its main transcript
+        if not parts[0][1] or max(mtime for _, _, mtime in parts) < since:
             continue
-        if not main and sid not in sessions:
+        if needle and needle not in parts[0][0].read_text(encoding="utf-8", errors="replace").lower():
             continue
-        session = sessions.setdefault(sid, Session(sid))
-        agent = None
-        if not main:
-            agent = path.stem.removeprefix("agent-")
-            session.agents[agent] = agent_label(path)
-        session.read(path, main, start, end, agent)
+        session = sessions[sid] = Session(sid)
+        for path, main, _ in parts:
+            agent = None
+            if not main:
+                agent = path.stem.removeprefix("agent-")
+                session.agents[agent] = agent_label(path)
+            session.read(path, main, start, end, agent)
     prefixes = [str(Path(p).expanduser()) for p in projects]
     kept = []
     for session in sessions.values():
@@ -454,6 +460,12 @@ def narrow(start: datetime | None, end: datetime | None, args) -> tuple[datetime
     return start, end
 
 
+def overlaps(start: datetime, end: datetime, first: date, last: date) -> None:
+    """Refuse a window that, once inside the days asked for, is empty or inverted."""
+    if start >= end:
+        raise Refused(f"--from/--to do not overlap the days asked for ({first.isoformat()} to {last.isoformat()})")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
@@ -488,12 +500,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "day":
             chosen = args.date or date.today()
             start, end = narrow(*day_bounds(chosen), args)
+            overlaps(start, end, chosen, chosen)
             sessions = load_sessions(root, start, end, projects)
             result = {"date": chosen.isoformat(), **report(sessions, cfg, routine_dir)}
         elif args.command == "range":
             if args.end < args.start:
                 raise Refused("TO is before FROM")
             start, end = narrow(day_bounds(args.start)[0], day_bounds(args.end)[1], args)
+            overlaps(start, end, args.start, args.end)
             sessions = load_sessions(root, start, end, projects)
             result = {"from": args.start.isoformat(), "to": args.end.isoformat(),
                       **report(sessions, cfg, routine_dir), "days": {}}

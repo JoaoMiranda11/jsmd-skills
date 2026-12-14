@@ -24,27 +24,39 @@ Commands (all print JSON; a refusal prints "refused: <reason>" on stderr, change
                                   their line), asks, and decisions; `exists: false` and no rows when there is no file.
                                   Also `checkin_needed` and `rollover`, below. Writes nothing
   row add NAME --path DIR --model TEXT --kind agent|you [--state S] [--blocker B] [--next N] [--nudges N]
-          [--links L]             add one row; creates the day's file when missing. Refused: a name already in the
-                                  table. Defaults: state working, blocker none, next -, nudges 0, links -
+          [--links L] [--contact HH:MM]
+                                  add one row; creates the day's file when missing. Refused: a name already in the
+                                  table. Defaults: state working, blocker none, next -, nudges 0, links -, Last
+                                  contact now (--contact: the time a row carried from the day before had there,
+                                  as "YYYY-MM-DD HH:MM")
   row set NAME [--state S] [--blocker B] [--next N] [--contact HH:MM] [--nudges N] [--links L] [--path DIR]
           [--model TEXT] [--kind K]
                                   replace only the cells given in the one row named NAME; Last contact is set to
-                                  now unless --contact is given. Refused: no such row, more than one, or a row
+                                  now unless --contact is given or the only cell given is --nudges above 0 (a
+                                  nudge: the session said nothing). Refused: no such row, more than one, or a row
                                   whose cell count differs from the header (fix that row by hand once)
   decide TEXT [--told NAME ...]   add `- HH:MM · TEXT · NAMES` as the first bullet under `## Decisions today`;
                                   each --told must be a row of the table. Creates the day's file when missing,
                                   unless an earlier day is still open (see `rollover`)
 
-`checkin_needed` is true only while some `agent` row is `working` with Nudges not past the limit (`--nudge-limit`,
-else `lead.nudges` from the settings, else 2; Nudges equal to the limit still count, the next silence escalates).
-Otherwise the lead's check-in has nothing left to do: the lead deletes it and sets it again when a session goes back
-to `working`. A session escalated to the user is set to `needs-user`, which also drops it. No file, no rows, only
-`you` rows, and every agent row done, failed, blocked, or needs-user are false.
+A header not followed by its |---| line is refused with that line's number, before any write.
 
-`rollover` is null, or `{"day": "YYYY-MM-DD", "file": PATH}` when the day has no ledger and the newest earlier
-ledger's day was never closed: `<routine dir>/days/<that day>.md` has no `## End` heading (the one `routine end`
-writes) or does not exist. The lead then writes nothing to either ledger. Until it is closed, `row set` and `decide`
-refuse to run with no ledger for the day, and say which day is open; `row add` still starts the new day.
+`checkin_needed` is true while some `agent` row is `working` with Nudges not past the limit (`--nudge-limit`, else
+`lead.nudges` from the settings, else 2; Nudges equal to the limit still count, the next silence escalates), while
+a row is broken (its session may be working; fix the row by hand), and, with no ledger for the day, while
+`rollover.working` is true. Otherwise the lead's check-in has nothing left to do: the lead deletes it and sets it
+again when a session goes back to `working`. A session escalated to the user is set to `needs-user`, which also
+drops it. No file, no rows, only `you` rows, and every agent row done, failed, blocked, or needs-user are false.
+
+`rollover` is null, or `{"day": "YYYY-MM-DD", "file": PATH, "days": N, "working": BOOL}` when the day has no
+ledger and the newest earlier ledger's day was never closed: `<routine dir>/days/<that day>.md` has no `## End`
+heading (the one `routine end` writes) or does not exist. `days` is how many days before the day asked for it is;
+`working` applies the `checkin_needed` rule to its ledger (false when its table cannot be read), and only when
+`days` is 1: an older open day is never working, whatever its rows say. While `working` is true, that day is still
+the working day: write to it with `--day <that day>`. Once it is false, the lead writes nothing to either ledger
+until the user closes that day or declines to. With no ledger for the day, `row set` and
+`decide` refuse and say which day is open and what to do; `row add` still starts the new day, and from then on
+`rollover` is null, so the open day is not offered again.
 
 States: working, blocked, needs-user, done, failed. Writes hold the lock and write path of todo.py (`.todo.lock`
 and one rename, in the lead folder): concurrent writers never lose each other's rows, a reader never sees half a
@@ -124,7 +136,8 @@ def table(lines: list[str]) -> tuple[int, int]:
         raise Refused(f"the ledger has {len(found)} tables with that header (lines "
                       f"{', '.join(str(n + 1) for n in found)}); keep one by hand")
     rule = found[0] + 1
-    if rule >= len(lines) or not all(RULE.match(cell) for cell in split_row(lines[rule].rstrip("\r\n"))[1]):
+    marks = split_row(lines[rule].rstrip("\r\n"))[1] if rule < len(lines) and is_row(lines[rule]) else []
+    if not marks or not all(RULE.match(cell) for cell in marks):
         raise Refused(f"line {rule + 1}: the table's header is not followed by its |---| line; fix it by hand")
     end = rule + 1
     while end < len(lines) and is_row(lines[end]):
@@ -178,8 +191,13 @@ def checked(cells: dict) -> dict:
 
 
 def clock(text: str) -> str:
-    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", text):
-        raise argparse.ArgumentTypeError(f"not a HH:MM time: {text!r}")
+    """HH:MM, or YYYY-MM-DD HH:MM for a time on another day (a row carried from the day before)."""
+    match = re.fullmatch(r"(?:(\d{4}-\d{2}-\d{2}) )?(?:[01]\d|2[0-3]):[0-5]\d", text)
+    try:
+        if not match or (match.group(1) and not date.fromisoformat(match.group(1))):
+            raise ValueError
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a HH:MM time, or YYYY-MM-DD HH:MM: {text!r}") from None
     return text
 
 
@@ -189,13 +207,34 @@ def count(text: str) -> str:
     return str(int(text))
 
 
+def parse(lines: list[str]) -> tuple[list[dict], list[dict]]:
+    """The table's rows with all their cells, and the broken ones (cell count differs from the header)."""
+    whole, broken = [], []
+    for n, cells in rows(lines):
+        if len(cells) == len(COLUMNS):
+            whole.append({**dict(zip(KEYS, (cell.strip() for cell in cells))), "line": n + 1})
+        else:
+            broken.append({"line": n + 1, "cells": len(cells), "session": cells[0].strip() if cells else ""})
+    return whole, broken
+
+
+def working(whole: list[dict], broken: list[dict], limit: int) -> bool:
+    """Some agent row is working with Nudges not past the limit, or a broken row hides whether one is."""
+    return bool(broken) or any(
+        row["kind"] == "agent" and row["state"] == "working"
+        and (int(row["nudges"]) if row["nudges"].isdigit() and row["nudges"].isascii() else 0) <= limit
+        for row in whole)
+
+
 class Ledger:
-    def __init__(self, root: Path, day: date, now: datetime):
-        self.root, self.day, self.now = root, day, now
+    def __init__(self, root: Path, day: date, now: datetime, limit: int = DEFAULT_NUDGES):
+        self.root, self.day, self.now, self.limit = root, day, now, limit
         self.path = root / "lead" / f"{day.isoformat()}.md"
 
     def rollover(self) -> dict | None:
-        """The newest earlier day with a ledger, when this day has none and that day was never closed."""
+        """The newest earlier day with a ledger, when this day has none and that day was never closed: how many
+        days ago it was, and whether its sessions still work: only the day before can (an older day, or an unreadable
+        ledger, counts as not working)."""
         if self.path.exists() or self.path.is_symlink():
             return None
         earlier = []
@@ -212,34 +251,38 @@ class Ledger:
                          (self.root / "days" / newest.name).read_text(encoding="utf-8", errors="replace").splitlines())
         except OSError:
             closed = False
-        return None if closed else {"day": newest.stem, "file": str(newest)}
+        if closed:
+            return None
+        days = (self.day - date.fromisoformat(newest.stem)).days
+        busy = False
+        with contextlib.suppress(Refused, todo.Refused):
+            busy = days == 1 and working(*parse(todo.split_lines(todo.read_board(newest))), self.limit)
+        return {"day": newest.stem, "file": str(newest), "days": days, "working": busy}
 
     def open_day(self) -> str:
         """What a write with no ledger for this day adds to its refusal when an earlier day is still open."""
         pending = self.rollover()
         if not pending:
             return ""
+        if pending["working"]:
+            return (f"; {pending['day']} is still open with a session working, so its ledger is the one to write: "
+                    f"pass `--day {pending['day']}` (after a `start` the user asked for, `row add` opens today's "
+                    "ledger first)")
         return (f"; {pending['day']} was never closed (no `## End` in days/{pending['day']}.md), so write nothing "
-                f"to either ledger: run `end` for {pending['day']}, then `start`")
+                f"to either ledger: run `end` for {pending['day']}, then `start`; if the user declined to close it, "
+                "`start` alone, whose `row add` opens today's ledger")
 
-    def read(self, limit: int = DEFAULT_NUDGES) -> dict:
+    def read(self) -> dict:
         result = {"day": self.day.isoformat(), "file": str(self.path), "exists": self.path.is_file(),
                   "rows": [], "broken": [], "asks": [], "decisions": [], "checkin_needed": False,
                   "rollover": self.rollover()}
         if not result["exists"]:
+            result["checkin_needed"] = bool(result["rollover"] and result["rollover"]["working"])
             return result
         lines = todo.split_lines(todo.read_board(self.path))
-        for n, cells in rows(lines):
-            if len(cells) == len(COLUMNS):
-                result["rows"].append({**dict(zip(KEYS, (cell.strip() for cell in cells))), "line": n + 1})
-            else:
-                result["broken"].append({"line": n + 1, "cells": len(cells),
-                                         "session": cells[0].strip() if cells else ""})
+        result["rows"], result["broken"] = parse(lines)
         result["asks"], result["decisions"] = bullets(lines, ASKS), bullets(lines, DECISIONS)
-        result["checkin_needed"] = any(
-            row["kind"] == "agent" and row["state"] == "working"
-            and (int(row["nudges"]) if row["nudges"].isdigit() and row["nudges"].isascii() else 0) <= limit
-            for row in result["rows"])
+        result["checkin_needed"] = working(result["rows"], result["broken"], self.limit)
         return result
 
     def create(self):
@@ -284,8 +327,7 @@ class Ledger:
     def add(self, name: str, cells: dict) -> dict:
         name = value(name, "the session name")
         given = {"state": "working", "blocker": "none", "next": "-", "nudges": "0", "links": "-",
-                 **checked(cells),
-                 "session": name, "contact": self.now.strftime("%H:%M")}
+                 "contact": self.now.strftime("%H:%M"), **checked(cells), "session": name}
         new = {key: given[key] for key in KEYS}
         self.create()
 
@@ -304,7 +346,8 @@ class Ledger:
     def set(self, name: str, cells: dict) -> dict:
         name = value(name, "the session name")
         given = checked(cells)
-        given.setdefault("contact", self.now.strftime("%H:%M"))
+        if list(given) != ["nudges"] or given["nudges"] == "0":  # a nudge alone is no contact: the session was silent
+            given.setdefault("contact", self.now.strftime("%H:%M"))
 
         def change(lines):
             hits = named(lines, name)
@@ -383,8 +426,10 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     day = commands.add_parser("day", help="print the day's ledger as JSON, with checkin_needed and rollover",
                               description="Print the ledger as JSON, writing nothing. checkin_needed: some agent row "
-                                          "is working with Nudges not past the limit. rollover: an earlier day "
-                                          "with a ledger was never closed.")
+                                          "is working with Nudges not past the limit, a row is broken, or the "
+                                          "day before still works. rollover: an earlier day with a ledger "
+                                          "was never closed, with how many days ago (days) and whether its "
+                                          "sessions still work (working: only the day before can).")
     day.add_argument("--nudge-limit", type=int, metavar="N",
                      help="nudges a silent session gets before it goes to the user (default: lead.nudges, else 2)")
     row = commands.add_parser("row", help="add a session's row, or change cells of one").add_subparsers(
@@ -400,12 +445,15 @@ def main(argv: list[str] | None = None) -> int:
                          description="Add one row; the name must not be in the table yet. Last contact is now.")
     setter = row.add_parser("set", help="replace the given cells of the one row named NAME; stamps Last contact",
                             description="Replace only the given cells of the row whose Session cell is NAME. "
-                                        "Last contact becomes now unless --contact is given.")
+                                        "Last contact becomes now unless --contact is given or the only cell "
+                                        "given is --nudges above 0 (a nudge is no contact).")
     for sub in (add, setter):
         sub.add_argument("name", help="the session name, the whole Session cell")
         for flag, options in cells.items():
             sub.add_argument(flag, required=sub is add and flag in ("--path", "--model", "--kind"), **options)
     setter.add_argument("--contact", type=clock, help="HH:MM for Last contact instead of now")
+    add.add_argument("--contact", type=clock, help="HH:MM for Last contact instead of now: for a row carried over "
+                                                   "from the day before, the time it had there")
     decide = commands.add_parser("decide", help="add a decision as the first bullet under Decisions today",
                                  description="Add `- HH:MM · TEXT · NAMES` as the first bullet under "
                                              f"`{DECISIONS}`, found by its heading.")
@@ -426,16 +474,15 @@ def main(argv: list[str] | None = None) -> int:
                 raise Refused(f"--now is not an ISO 8601 time: {args.now!r}") from None
             if now.tzinfo is None:
                 now = now.astimezone()
-            ledger = Ledger(root, args.day or now.date(), now)
+            flag = getattr(args, "nudge_limit", None)
+            ledger = Ledger(root, args.day or now.date(), now, flag if flag is not None else nudge_limit(args.config))
             if args.command == "day":
-                result = ledger.read(args.nudge_limit if args.nudge_limit is not None else nudge_limit(args.config))
+                result = ledger.read()
             elif args.command == "decide":
                 result = ledger.decide(args.text, args.told)
             else:
                 given = {key: getattr(args, key if key != "dir" else "path", None) for key in KEYS[1:]}
-                given.pop("contact")
-                if args.verb == "set":
-                    given["contact"] = args.contact
+                given["contact"] = args.contact
                 result = ledger.add(args.name, given) if args.verb == "add" else ledger.set(args.name, given)
         except todo.Refused as error:
             message = str(error)

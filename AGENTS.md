@@ -29,6 +29,13 @@ One skill, `skills/jsmd/`, with a router (`SKILL.md`) and one file per mode (`mo
   tags `vX.Y.Z` on `main` after the merge. Pushing the tag publishes the GitHub Release: `release.yml` copies
   that version's CHANGELOG section as its notes. Never write release notes by hand.
 
+## Several pull requests at once
+
+- Before two or more open pull requests add lines to a mode file that is within five lines of the cap, land one
+  that frees them: a long format moved to `templates/`. A pull request never drops an instruction to fit.
+- Each pull request adds its own `CHANGELOG.md` line. The one that merges second is replayed on `main` first, as
+  one commit, keeping both entries; so is a pull request stacked on another, once its parent is squashed.
+
 ## Backlog
 
 - Pending work for this repo is in `.jsmd/TODO.md`, read and changed only through `/jsmd backlog`.

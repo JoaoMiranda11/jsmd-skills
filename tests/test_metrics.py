@@ -1,3 +1,4 @@
+from datetime import datetime
 import json
 import os
 import subprocess
@@ -398,6 +399,54 @@ def test_from_after_to_is_refused(team, tmp_path):
                              str(tmp_path / "projects"), "item", "t-5", "--from", f"{DAY}T15:00", "--to",
                              f"{DAY}T14:00"], capture_output=True, encoding="utf-8", timeout=20)
     assert result.returncode == 1 and "--to is not after --from" in result.stderr
+
+
+def run_raw(tmp_path, *args):
+    return subprocess.run([sys.executable, str(SCRIPT), "--config", str(tmp_path / "config.json"), "--transcripts",
+                           str(tmp_path / "projects"), *args], capture_output=True, encoding="utf-8", timeout=20,
+                          env={**os.environ, "TZ": "UTC"})
+
+
+@pytest.mark.parametrize("args, days", [
+    (["day", DAY, "--from", "2026-12-02T09:00", "--to", "2026-12-02T10:00"], "2026-11-30 to 2026-11-30"),
+    (["day", DAY, "--from", "2026-11-29T09:00", "--to", "2026-11-29T10:00"], "2026-11-30 to 2026-11-30"),
+    (["day", DAY, "--from", "2026-12-01T00:00"], "2026-11-30 to 2026-11-30"),
+    (["range", DAY, "2026-12-01", "--from", "2026-12-05T09:00", "--to", "2026-12-05T10:00"],
+     "2026-11-30 to 2026-12-01"),
+])
+def test_a_window_outside_the_days_asked_for_is_refused(team, tmp_path, args, days):
+    result = run_raw(tmp_path, *args)
+    assert result.returncode == 1 and result.stdout == ""
+    assert result.stderr == f"refused: --from/--to do not overlap the days asked for ({days})\n"
+
+
+def test_a_window_inside_the_days_asked_for_is_not_refused(team):
+    out = team("range", DAY, "2026-12-01", "--from", f"{DAY}T14:00:00Z", "--to", f"{DAY}T14:10:00Z",
+               metrics=ONLY_TEAM)
+    assert out["clock_minutes"] == 10
+
+
+def test_a_subagent_written_in_the_window_counts_when_its_main_transcript_is_older(team, tmp_path):
+    """The main transcript was last written before the window; the subagents were written after it."""
+    base = tmp_path / "projects" / "w-team"
+    before = datetime.fromisoformat(f"{DAY}T14:00:00+00:00").timestamp()
+    os.utime(base / "ttt.jsonl", (before, before))
+    later = before + 3600
+    for path in (base / "ttt" / "subagents").glob("*.jsonl"):
+        os.utime(path, (later, later))
+    out = team("day", DAY, "--from", f"{DAY}T14:10:00Z", "--to", f"{DAY}T14:16:00Z", metrics=ONLY_TEAM)
+    assert out["tokens"]["output"] == 10 + 10 + 10 + 20 + 50, "x1, x2, x3, y1, f1"
+    assert out["clock_minutes"] == 6 and out["items"][0]["item"] == "T-5"
+    assert out["window"] == {"from": f"{DAY}T14:10+00:00", "to": f"{DAY}T14:16+00:00"}
+
+
+def test_a_session_older_than_the_window_is_skipped_as_a_whole(team, tmp_path):
+    base = tmp_path / "projects" / "w-team"
+    old = datetime.fromisoformat(f"{DAY}T14:30:00+00:00").timestamp()
+    for path in base.rglob("*.jsonl"):
+        os.utime(path, (old, old))
+    out = team("day", DAY, "--from", f"{DAY}T15:00:00Z", metrics=ONLY_TEAM)
+    assert out["clock_minutes"] == 0 and out["items"] == [] and out["tokens"]["output"] == 0
 
 
 def test_rows_have_usd_only_with_prices(team):

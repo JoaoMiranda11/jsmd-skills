@@ -19,7 +19,9 @@ Shapes every code change to the smallest one that fully solves the task; it neve
 9. Deliver the task first. For each finding outside it:
    - It blocks when the task cannot be done right without changing code outside it, such as a helper the task
      must use that is wrong. Stop before working around it and ask whether to widen the scope.
-   - Any other: one line after the result, `Outside the task: <what>, <path:line>.` No cause, fix, or offer.
+   - Related but it does not block: search the tracker for a duplicate, draft a ticket or link the duplicate,
+     and create the ticket only on the user's yes.
+   - Unrelated: one line after the result, `Outside the task: <what>, <path:line>.` No cause, fix, or offer.
 10. Close every change, with findings or without, on one line naming the features or options nobody asked for
     that you skipped and the checks you did not run. A finding already given its line is not repeated there.
 11. On "stop lean", switch off for the session and confirm in one line.
@@ -30,8 +32,9 @@ Shapes every code change to the smallest one that fully solves the task; it neve
 ## Turning it on for every session
 - `/jsmd lean always`: set `reply.lean` to `true` in the settings file (`scripts/config.py path`), run
   `scripts/config.py check`, and confirm.
-- The always-on effect needs the session-start hook from the README; when `scripts/config.py session` prints
-  nothing at session start, say the hook is missing.
+- The always-on effect needs the session-start hook from the README. Decide whether it is installed as
+  `modes/config.md` step 13 does (the `SessionStart` hook in the harness settings), never from `scripts/config.py
+  session` printing nothing; when it is missing, say so.
 
 ## Stop when
 - Never on its own: the rules last until the user says "stop lean".
