@@ -1,7 +1,7 @@
 # routine
 
 Produces the day's plan (`start`), the day's record (`end`), and a standup text (`standup`). Run as
-`/jsmd routine start|end|standup`.
+`/jsmd routine start|end [YYYY-MM-DD]|standup`.
 `/jsmd routine todo ...` runs the `todo` mode (`modes/todo.md`).
 
 ## Setup
@@ -58,19 +58,21 @@ here.
 
 ## end
 
-1. Run `scripts/todo.py stop` to clear active items, then `scripts/metrics.py day` for the clock and the minutes
+`end` takes a date (default today), so a day left open can be closed later. Below, `<date>` is that date and "today"
+means it; its day file is `days/<date>.md`.
+1. Run `scripts/todo.py stop` to clear active items, then `scripts/metrics.py day <date>` for the clock and the minutes
    per item.
-2. Collect what happened today, with evidence: per repo in the config,
-   `git log --since=midnight --author="$(git config user.email)" --oneline`, plus PRs opened, merged, or reviewed
-   today (`gh search prs --author=@me --updated=">=$(date +%F)"`), tracker transitions where a source exposes them, and the
-   results of agents dispatched in `start`.
+2. Collect what happened that day, with evidence: per repo in the config,
+   `git log --since="<date> 00:00" --until="<date> 24:00" --author="$(git config user.email)" --oneline`, plus PRs
+   opened, merged, or reviewed that day (`gh search prs --author=@me --updated=">=<date>"`), tracker transitions where a
+   source exposes them, and the results of agents dispatched in `start`.
 3. Compare with the plan, with the day file's `## Done` (what `todo.py done` moved there) for what finished: each
    Now item `done` (link the evidence), `partial`, or `not started` (blocked,
    interrupted, or reprioritized, and by what).
 4. List tracker fixes the user should make (the tracker rule). Apply none.
 5. Update `todo.md`: carry-over into Now or Next. For anything now waiting or blocked, run the `todo` verb.
-6. Write the end section: the clock, done with minutes, carry-over, blockers, and tomorrow's first action in one
-   line.
+6. Write the end section, headed `## End` as in `templates/day.md`, into the day file (created with its `# <date>`
+   heading if missing): the clock, done with minutes, carry-over, blockers, and tomorrow's first action in one line.
 7. Offer a standup text (`standup` below).
 
 ## standup

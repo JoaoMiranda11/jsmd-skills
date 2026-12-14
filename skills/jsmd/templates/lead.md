@@ -3,8 +3,9 @@
 ## Ledger
 
 `lead/YYYY-MM-DD.md` in the routine directory. `scripts/lead.py` creates it and writes its rows and decisions:
-`row add`, `row set`, `decide`; `day` reads it as JSON. Only `## Asks for the user` is edited by hand. The Session
-cell is the session's name and the row's key; no cell holds a `|` or a line break.
+`row add`, `row set`, `decide`; `day` reads it as JSON, with `checkin_needed` and `rollover`. Only
+`## Asks for the user` is edited by hand. The Session cell is the session's name and the row's key; no cell holds a
+`|` or a line break.
 
 ```text
 # Lead <YYYY-MM-DD>

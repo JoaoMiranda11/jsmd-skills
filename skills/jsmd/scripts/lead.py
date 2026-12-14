@@ -20,8 +20,9 @@ break is refused, because it would break the table: choose a name without `|` (c
 has one). Cells this script does not change keep their bytes, padding included.
 
 Commands (all print JSON; a refusal prints "refused: <reason>" on stderr, changes nothing, and exits 1):
-  day                             the ledger as JSON: rows, broken rows (cell count differs from the header, with
-                                  their line), asks, and decisions; `exists: false` and no rows when there is no file
+  day [--nudge-limit N]           the ledger as JSON: rows, broken rows (cell count differs from the header, with
+                                  their line), asks, and decisions; `exists: false` and no rows when there is no file.
+                                  Also `checkin_needed` and `rollover`, below. Writes nothing
   row add NAME --path DIR --model TEXT --kind agent|you [--state S] [--blocker B] [--next N] [--nudges N]
           [--links L]             add one row; creates the day's file when missing. Refused: a name already in the
                                   table. Defaults: state working, blocker none, next -, nudges 0, links -
@@ -31,7 +32,19 @@ Commands (all print JSON; a refusal prints "refused: <reason>" on stderr, change
                                   now unless --contact is given. Refused: no such row, more than one, or a row
                                   whose cell count differs from the header (fix that row by hand once)
   decide TEXT [--told NAME ...]   add `- HH:MM · TEXT · NAMES` as the first bullet under `## Decisions today`;
-                                  each --told must be a row of the table. Creates the day's file when missing
+                                  each --told must be a row of the table. Creates the day's file when missing,
+                                  unless an earlier day is still open (see `rollover`)
+
+`checkin_needed` is true only while some `agent` row is `working` with Nudges not past the limit (`--nudge-limit`,
+else `lead.nudges` from the settings, else 2; Nudges equal to the limit still count, the next silence escalates).
+Otherwise the lead's check-in has nothing left to do: the lead deletes it and sets it again when a session goes back
+to `working`. A session escalated to the user is set to `needs-user`, which also drops it. No file, no rows, only
+`you` rows, and every agent row done, failed, blocked, or needs-user are false.
+
+`rollover` is null, or `{"day": "YYYY-MM-DD", "file": PATH}` when the day has no ledger and the newest earlier
+ledger's day was never closed: `<routine dir>/days/<that day>.md` has no `## End` heading (the one `routine end`
+writes) or does not exist. The lead then writes nothing to either ledger. Until it is closed, `row set` and `decide`
+refuse to run with no ledger for the day, and say which day is open; `row add` still starts the new day.
 
 States: working, blocked, needs-user, done, failed. Writes hold the lock and write path of todo.py (`.todo.lock`
 and one rename, in the lead folder): concurrent writers never lose each other's rows, a reader never sees half a
@@ -53,6 +66,9 @@ COLUMNS = ["Session", "Dir", "Model · effort", "Kind", "State", "Blocker", "Nex
 KEYS = ["session", "dir", "model", "kind", "state", "blocker", "next", "contact", "nudges", "links"]
 STATES = ["working", "blocked", "needs-user", "done", "failed"]
 KINDS = ["agent", "you"]
+DEFAULT_NUDGES = 2
+LEDGER_NAME = re.compile(r"\d{4}-\d{2}-\d{2}\.md")
+DAY_END = re.compile(r"^## End\s*$")  # the heading templates/day.md gives the section `routine end` writes
 ASKS = "## Asks for the user"
 DECISIONS = "## Decisions today"
 PIPE = re.compile(r"(?<!\\)\|")  # a table cell ends at a pipe not escaped with a backslash
@@ -175,12 +191,41 @@ def count(text: str) -> str:
 
 class Ledger:
     def __init__(self, root: Path, day: date, now: datetime):
-        self.day, self.now = day, now
+        self.root, self.day, self.now = root, day, now
         self.path = root / "lead" / f"{day.isoformat()}.md"
 
-    def read(self) -> dict:
+    def rollover(self) -> dict | None:
+        """The newest earlier day with a ledger, when this day has none and that day was never closed."""
+        if self.path.exists() or self.path.is_symlink():
+            return None
+        earlier = []
+        for found in self.path.parent.glob("*.md") if self.path.parent.is_dir() else []:
+            if LEDGER_NAME.fullmatch(found.name) and found.is_file():
+                with contextlib.suppress(ValueError):
+                    if date.fromisoformat(found.stem) < self.day:
+                        earlier.append(found)
+        if not earlier:
+            return None
+        newest = max(earlier, key=lambda found: found.stem)
+        try:
+            closed = any(DAY_END.match(line) for line in
+                         (self.root / "days" / newest.name).read_text(encoding="utf-8", errors="replace").splitlines())
+        except OSError:
+            closed = False
+        return None if closed else {"day": newest.stem, "file": str(newest)}
+
+    def open_day(self) -> str:
+        """What a write with no ledger for this day adds to its refusal when an earlier day is still open."""
+        pending = self.rollover()
+        if not pending:
+            return ""
+        return (f"; {pending['day']} was never closed (no `## End` in days/{pending['day']}.md), so write nothing "
+                f"to either ledger: run `end` for {pending['day']}, then `start`")
+
+    def read(self, limit: int = DEFAULT_NUDGES) -> dict:
         result = {"day": self.day.isoformat(), "file": str(self.path), "exists": self.path.is_file(),
-                  "rows": [], "broken": [], "asks": [], "decisions": []}
+                  "rows": [], "broken": [], "asks": [], "decisions": [], "checkin_needed": False,
+                  "rollover": self.rollover()}
         if not result["exists"]:
             return result
         lines = todo.split_lines(todo.read_board(self.path))
@@ -191,6 +236,10 @@ class Ledger:
                 result["broken"].append({"line": n + 1, "cells": len(cells),
                                          "session": cells[0].strip() if cells else ""})
         result["asks"], result["decisions"] = bullets(lines, ASKS), bullets(lines, DECISIONS)
+        result["checkin_needed"] = any(
+            row["kind"] == "agent" and row["state"] == "working"
+            and (int(row["nudges"]) if row["nudges"].isdigit() and row["nudges"].isascii() else 0) <= limit
+            for row in result["rows"])
         return result
 
     def create(self):
@@ -228,7 +277,8 @@ class Ledger:
 
     def edit(self, change):
         if not self.path.exists() and not self.path.is_symlink():
-            raise Refused(f"no ledger for {self.day.isoformat()} ({self.path}); `row add` a session first")
+            hint = self.open_day() or "; `row add` a session first"
+            raise Refused(f"no ledger for {self.day.isoformat()} ({self.path}){hint}")
         return todo.edit(self.path, change)
 
     def add(self, name: str, cells: dict) -> dict:
@@ -286,6 +336,8 @@ class Ledger:
         if not text.strip():
             raise Refused("the decision is empty")
         told = [value(name, "--told") for name in told]
+        if not self.path.exists() and (hint := self.open_day()):
+            raise Refused(f"no ledger for {self.day.isoformat()}{hint}")
         if told and not self.path.exists():
             raise Refused(f"--told names no row of the ledger: there is no ledger for {self.day.isoformat()} yet")
         entry = " · ".join([self.now.strftime("%H:%M"), text.strip(), *([", ".join(told)] if told else [])])
@@ -313,6 +365,12 @@ class Ledger:
         return {"day": self.day.isoformat(), "file": str(self.path), "decision": entry, "line": line}
 
 
+def nudge_limit(config_file: Path | None) -> int:
+    config = todo.load_config_module()
+    data, _ = config.load((config_file or config.default_path()).expanduser())
+    return ((data or {}).get("lead") or {}).get("nudges", DEFAULT_NUDGES)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
@@ -323,7 +381,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--day", type=date.fromisoformat, help="YYYY-MM-DD ledger to use (default: today)")
     parser.add_argument("--now", help="ISO 8601 time to act at, instead of the clock (for tests)")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("day", help="print the day's ledger as JSON")
+    day = commands.add_parser("day", help="print the day's ledger as JSON, with checkin_needed and rollover",
+                              description="Print the ledger as JSON, writing nothing. checkin_needed: some agent row "
+                                          "is working with Nudges not past the limit. rollover: an earlier day "
+                                          "with a ledger was never closed.")
+    day.add_argument("--nudge-limit", type=int, metavar="N",
+                     help="nudges a silent session gets before it goes to the user (default: lead.nudges, else 2)")
     row = commands.add_parser("row", help="add a session's row, or change cells of one").add_subparsers(
         dest="verb", required=True)
     cells = {"--state": dict(choices=STATES, help="working, blocked, needs-user, done, or failed"),
@@ -365,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
                 now = now.astimezone()
             ledger = Ledger(root, args.day or now.date(), now)
             if args.command == "day":
-                result = ledger.read()
+                result = ledger.read(args.nudge_limit if args.nudge_limit is not None else nudge_limit(args.config))
             elif args.command == "decide":
                 result = ledger.decide(args.text, args.told)
             else:

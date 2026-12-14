@@ -196,7 +196,8 @@ another path instead. A name in a mode file, such as
   item to the day file), and prints states, working days, nudge steps, limits, and the overview rows, with which
   items need the user and why, as JSON.
 - `scripts/lead.py`: the `lead` ledger: adds a session's row, replaces cells of the row a session name keys, adds
-  a decision, and prints the day's ledger as JSON, under `todo.py`'s lock.
+  a decision, and prints the day's ledger as JSON, with whether a check-in is still needed and which earlier day
+  was left open, under `todo.py`'s lock.
 - `scripts/deployed.py`: reads code at the deployed sha only (`ref`, `show`, `grep`, `log`), cited as
   `path:line@sha`; `lock` is the hook in `templates/agents/investigator.md` that holds that subagent to it.
 - `scripts/metrics.py`: the user's clock, time and tokens per item, and rework, read from session transcripts.

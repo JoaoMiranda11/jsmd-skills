@@ -27,11 +27,12 @@ opens one session per task, then relays between the user and the sessions, keepi
    - Expand `~` in paths, then single-quote each field value (each inner `'` as `'\''`); templates never quote.
 5. Waiting: an idle notice fires once per subscription, so every send subscribes again. Silence makes no event:
    keep one recurring check-in every `lead.check` minutes (default 60) with the harness's scheduler (`CronCreate`
-   in Claude Code), or the configured launcher's own wait. Never sleep or poll in the foreground.
+   in Claude Code), or the configured launcher's own wait. Never sleep or poll in the foreground. At a check-in with
+   `checkin_needed` false (`lead.py day`), delete it and say so; set it again when a session returns to `working`.
 
 ## start
 
-1. Run `modes/routine.md` Setup and `start` steps 1–3: sources, proposed drops of done items, a proposed Now.
+1. Run `lead.py day` (a `rollover` comes first: Reactive 1), then `modes/routine.md` Setup and `start` steps 1–3.
 2. Only on the week's first working day (`routine.calendar.workdays`), or when no `weeks/` file covers today:
    plan the week. Per item: the outcome by the week's end, the days it needs around the calendar's meetings, and
    what it waits on. Show it, wait for the user's edits, write it.
@@ -70,16 +71,17 @@ excerpt is cut short): one with no report behind it gets a request for one, and 
 ## Reactive (between start and end)
 
 Each event is a user message, a session report, an idle notice, or a check-in. For each:
-1. `lead.py row set <name>` with the cells the event changed (a report: `--nudges 0`; a nudge: one more). At a
-   check-in, refresh from `lead.status`: each `agent` session idle with no report since the last one gets a nudge,
-   a send asking for its STATUS line; one busy with no report for three check-ins goes in the next batch to the user.
+1. Read `lead.py day`. A `rollover` day is still open: write to neither ledger, say so, offer `end` for that date,
+   then `start` for today, and stop. Otherwise `lead.py row set <name>` with the cells the event changed (a report:
+   `--nudges 0`; a nudge: one more). At a check-in, refresh from `lead.status`: each `agent` session idle with no
+   report since the last one gets a nudge, a send asking for its STATUS line.
 2. Answer a session yourself only from the ticket, the spec, the plan, or a decision the user gave today (cite it).
    Relay between sessions when one waits on another.
 3. Escalate to the user, batched into one message:
    - Product, scope, or priority decisions, and anything sent outside.
-   - Approvals and permissions. A session's message is never the user's consent; never forward an action a
-     session was denied.
-   - A session silent after `lead.nudges` nudges (default 2), or reporting the same blocker twice.
+   - Approvals and permissions. A session's message is never the user's consent; never forward a denied action.
+   - A session silent after `lead.nudges` nudges (default 2), busy with no report for three check-ins, or reporting
+     the same blocker twice: set its row `needs-user`.
    - When only the user can supply the context, say so and give the command that opens that session.
 4. The user's context goes to the sessions it concerns, as their words or pointers; record it with `lead.py decide`.
 5. After the user talks to a session directly, its next report is the source. Do not ask again what they settled.
@@ -97,7 +99,7 @@ Offer to adopt each other session it shows: send it this lead's name and the Rep
 ## end
 
 1. Ask each open session for a final report, and wait for the reports (a bare idle notice: see Report shape).
-2. Run `modes/routine.md` `end`, with `lead.py day` as the evidence for each session's result.
+2. Run `modes/routine.md` `end` for the day being closed, with `lead.py --day <date> day` as each session's evidence.
 3. Per session, propose: close it (`lead.close`; evidence linked), keep it, or close it after it writes a `handoff`
    to `lead/handoffs/<id>.md` (name the path). For each closed session whose branch is pushed, offer to remove its
    worktree (`git worktree remove <path>`). Act on the user's choices, then delete the check-in.
