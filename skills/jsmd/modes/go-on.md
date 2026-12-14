@@ -30,11 +30,11 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
    - Class as `modes/implement.md` step 1 rates it; model and effort from `dispatch.<class>`, else your pick. The
      worker brief is the `brief` step 3 there asks of `standard`; a `critical` item joins once step 3 is met.
    - An item that needs another's result, or edits the same files, gets an `after` on it.
-3. Always sweep for open decisions with one read-only subagent (`Agent`), even for a short list you read yourself: it
-   reads every item's pointers and returns only lines `Q <id> | <question> | <options> | <recommendation>`.
-4. Show in one message: the table, every column of step 2 on every row, even when rows share a model; the questions,
-   each with your recommendation; `allow`; the limits; the final check; `worktree_setup` (what a new worktree must
-   run before its check: an install), if any. Wait. One confirmation covers it.
+3. Always have one fresh read-only subagent (`Agent`) review the plan as `templates/go-on-plan-review.md` says, even
+   for a short list you read yourself. Fix the rows it proves wrong; the questions and what you leave go to step 4.
+4. Show in one message: the table, every column of step 2 on every row, even when rows share a model; the questions and
+   the flaws left, each with your recommendation; `allow`; the limits; the final check; `worktree_setup` (what a new
+   worktree must run before its check: an install), if any. Wait. One confirmation covers it.
    - `allow`: `commit` always; `push` and `pr` if the user ticks them, done by you once the run finishes. Merge
      (outside the run branch), delete, tracker, chat, and mail are each a confirmation during the run.
    - Limits from `go_on.limits`, else `max_minutes` 240 and the defaults `go_on.py --help` shows.
