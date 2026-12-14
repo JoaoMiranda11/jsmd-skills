@@ -58,6 +58,24 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   gets one line, `Outside the task: <what>, <path:line>.`, with no cause, fix, or offer.
 - `go-on start`: the sweep for open decisions always runs in one read-only subagent, even for a short list the
   agent already read; before, it could read the files itself and skip the sweep.
+- Router: a message right after a mode ended that asks to build or carry out what it decided ("start building
+  it") counts as asking what comes next, when that mode's `Next:` names a mode. The agent does any plain part of
+  the message, names that `Next:` mode in one line, and ends the reply, instead of writing code with no mode. After
+  a mode that ends `Next: none.`, or once the user declined the suggestion, the message is plain work.
+- `routine standup`: with the board's columns pasted or named, the items follow those columns, one short spoken
+  line each, then work not on the board, the plan, and the questions for the meeting. A standing preference goes in
+  a `conduct.rules` entry.
+- `routine start`: an entry carried over from yesterday that only the user can do is checked where its effect would
+  land before it is listed again. Done leaves the list, one it cannot read shows as `not checked`, and the time of
+  the read is stated. A PR is ready to merge only with approvals, no change requests, no conflicts, and passing
+  checks on its head commit; otherwise it is listed as `fix first: <step>`.
+- Shared rule 7: an acknowledgement followed by a different instruction ("ok, now do X") is not a yes to the
+  pending question. The agent does X, then asks the question again once, in its own paragraph. A reply that edits
+  what was shown is a yes to the edited set. New rule 14: a message that arrives mid-run is answered, or given a
+  time in one line, before the plan's next step, and background work keeps running.
+- Shared rule 10 and `comms`: a statement the user passes on (who approved, asked, or agreed) is written as they
+  said it, with no place, time, or manner they did not give; the agent asks if the text needs one. A card fact can
+  take the source `user: <their words>`, and the reviewer has a new check 8 for it.
 
 ### Added
 

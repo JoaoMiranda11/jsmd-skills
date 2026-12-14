@@ -7,7 +7,7 @@ conversation; it is never written to the log.
 Place:        <channel, thread, or recipients, as the sending tool names them> · circle: <me|team|org|external>
 Audience:     <built-in or config audience>
 Goal:         <what the reader should do or know after reading, in one line>
-Facts:        <fact> · source: <link or path:line> · circle: <circle of the source>
+Facts:        <fact> · source: <link, path:line, or user: their words> · circle: <circle of the source>
               ...
 Commitments:  <owner or date the message states> · source: <the user's words or a link>   (or: none)
 Released:     <fact the user allowed into a wider circle, and the user's words>             (or: none)
@@ -46,6 +46,7 @@ Check:
 6. With an ORIGINAL: every change from it fixes a failed check; a change with none goes back to the original.
 7. Name an item by what it is, with its id after it in parentheses, except for a client audience and an external
    place, where there is no id. A bare id stands only where the reader used it first. A missing id is a note only when the reader cannot find the item without it.
+8. A fact sourced to `user:` repeats their words, with no place, time, or manner they did not give.
 
 A note says who would be misled or harmed, and how. A wording preference is not a note.
 
