@@ -17,8 +17,9 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
 
 ## start
 
-1. Take the list (the conversation, a checklist file, ticket ids, `scripts/config.py backlog`). Refuse a goal with no
-   end ("improve performance"); name `grill` or `tickets` in one line.
+1. Take the list (the conversation, a checklist file, ticket ids, `scripts/config.py backlog`). For a tickets folder,
+   draft the rows with `go_on.py plan --tickets <dir>` and ask the user a check for each `missing_check` id. Refuse a
+   goal with no end ("improve performance"); name `grill` or `tickets` in one line.
 2. Draft one row per item: id (a branch-safe slug), title, dir, after, check, judge, class, model, effort.
    - `check`: a shell command, run in the worker's worktree, that fails while the item is not done and on skipped
      tests. Run it in `dir` now and rewrite one that passes. No check: the user gives one or the item leaves.

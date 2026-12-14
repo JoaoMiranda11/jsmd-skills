@@ -141,6 +141,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   fails it says the attempt may still be reserved and prints a shell-quoted release command. `--no-worktree` serves
   a `session` worker whose launcher makes its own worktree. The brief template's slots are now short names
   (`<goal>`, `<spec>`, ...), explained above the block.
+- `templates/ticket.md` has a `Check: <a shell command that fails until this ticket is done>` line, and the
+  `tickets` mode fills it. Tickets written before have none.
+- `go_on.py plan --tickets <dir> [--only <id> ...]` prints a draft of a plan's items from a folder of tickets, and
+  writes nothing: one item per `Status: todo` ticket (id from the file name, title from the heading, check from the
+  `Check:` line, `after` from blockers that are a bare number or id), plus `missing_check`, `skipped`,
+  `unresolved_blockers`, and `ignored`. `go-on start` uses it when the user points to a tickets folder and asks
+  for a check for each id in `missing_check`.
 - `go_on.py note <run> [--item <id>] --text <decision> [--path <file[:line]>]` records a decision the lead took
   mid-run that no plan or answer holds. The file must exist (a relative path is read from the item's dir with
   `--item`) and is kept resolved with its line. `status` lists notes under their item, oldest first, and notes on
