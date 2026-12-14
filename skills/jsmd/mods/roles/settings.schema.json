@@ -9,6 +9,17 @@
       "type": "string",
       "minLength": 1,
       "pattern": "^(~[\\\\/]|/|[A-Za-z]:[\\\\/])"
+    },
+    "threads_dir": {
+      "description": "Folder of the thread index (`threads.py`): one file per chat thread, with what you already said there and what is pending. An absolute or ~/ path. Default: ${XDG_STATE_HOME:-~/.local/state}/jsmd/threads. Give it a folder of its own: the script sets it to mode 0700 and each file to 0600.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(~[\\\\/]|/|[A-Za-z]:[\\\\/])"
+    },
+    "threads_max_age": {
+      "description": "Minutes a thread's record stays fresh after the thread was last read whole; while fresh, a draft reads only the new replies. Default: 240. 0: always read the whole thread.",
+      "type": "integer",
+      "minimum": 0
     }
   }
 }

@@ -222,12 +222,20 @@ scope does not cite yet, and each one that changed after the scope was written; 
 the scope.
 
 ```json
-"mods": {"roles": {"settings": {"map": "~/notes/team/roles.json"}}}
+"mods": {"roles": {"settings": {"map": "~/notes/team/roles.json", "threads_max_age": 120}}}
 ```
 
 `map` replaces the shipped map with your own; its prompt paths resolve from its folder. A null model or effort in
 the map falls back to `dispatch.<class>`. Every prompt takes `request_source`, where the ask and its sources are,
 so an item with no tracker needs no hand-written addendum.
+
+The mod also keeps a thread index (`threads.py`): for each chat thread you write in, the link, when it was last
+read whole, the points you already made or asked there, and what is pending and from whom. It is an index, never
+the messages' text, kept in a folder used for nothing else (`threads_dir`; the script makes it private to you
+and refuses a folder that holds other files). While a record is fresh (`threads_max_age` minutes, 240 by default)
+`comms` reads only the replies that came after it before drafting, and still reads in the thread itself any fact,
+date, owner, or commitment the message states. A channel post does not use the index. The reviewer of the message,
+when one runs, still reads the whole thread.
 
 Extension modes are not in the skill's description, so a task phrased without `/jsmd` may never load the skill. A
 line in the work repo's AGENTS.md, such as "for releases, suggest `/jsmd deploy`", closes that gap.
