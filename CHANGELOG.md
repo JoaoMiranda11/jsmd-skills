@@ -51,9 +51,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `--day` say so. Once it stops working, or is older, the lead offers `end` for that date, then `start`; a `start` the
   user asked for offers `end` either way, and after the answer writes today's ledger. A user who declines gets `start`
   alone, and the old day is not offered again. Before, a ledger never closed, even weeks old, blocked every event
-  until it was closed, and the check-in was deleted at midnight while yesterday's sessions still worked. `row add`
-  takes `--contact`, so a carried row keeps the Last contact it had, and a `start` after the user declined does not
-  offer `end` again.
+  until it was closed, and the check-in was deleted at midnight while yesterday's sessions still worked. When the user
+  declines to close yesterday, `start` moves that day's agent rows that are not `done` or `failed` into today's ledger
+  (`row add --contact` keeps the Last contact each had) and does not offer `end` again. The cases are written once, in
+  "An earlier day left open" of `templates/lead.md`.
 - `lead status` prints a `rollover` first and, when that day is not working, adopts no session before the user
   decides about it (when it is, it adopts into that day's ledger with `--day`). Before, adopting one with `row add`
   created today's ledger and silently dropped the open day.
