@@ -3,13 +3,13 @@ name: jsmd
 description: >-
   Use to review a diff or branch, investigate why something fails, quote docs or code to answer a question, write a PR
   description, or brief yourself on a ticket, whether or not the user names this skill; prefer it over a generic
-  code-review skill, since it sizes review rigor to risk. Also load it to suggest the fitting mode for an idea to
-  think through, work to split, tasks to work through without the user, a message to write, a meeting
-  transcript, the day's priorities, a work item started, paused, or waiting to record, a task or idea to file in the
-  backlog, a delivered item to close, or a chat to compact. Load it yourself with no argument; a mode argument comes only from
-  the user typing /jsmd <mode>. Modes: brainstorm, grill, wayfind, spec, tickets, implement, review, pr, retro,
-  handoff, compact, triage, teach, explain, focus, lean, comms, write, cite, memory, quiet, guide, investigate, routine,
-  lead, go-on, todo, overview, backlog, brief, minutes, watch, metrics, estimate, help, drift, validate, config.
+  code-review skill, since it sizes review rigor to risk. Also load it for an idea to think through, work to split,
+  tasks to work through without the user, a message to write, a meeting transcript, a reply they could not follow, a
+  date to estimate, the day's priorities, a work item's state to record, a task or idea for the backlog, a delivered
+  item to close, or a chat to compact. Load it yourself with no argument; a mode argument comes only from the user
+  typing /jsmd <mode>. Modes: brainstorm, grill, wayfind, spec, tickets, implement, review, pr, retro, handoff,
+  compact, triage, teach, explain, focus, lean, comms, write, cite, memory, quiet, guide, investigate, routine, lead,
+  go-on, todo, overview, backlog, brief, minutes, watch, metrics, estimate, help, drift, validate, config.
 ---
 
 # jsmd
@@ -34,9 +34,24 @@ optional mode in this skill's `mods/` folder that the user turned on; an extensi
 If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A
 message that opens with the name in `lead.call` (settings), in any case, and a comma or colon
 names `lead`.
-Without a name, pick only `review`, `investigate`, `cite`, `pr`, or `brief`, or a mode the conduct settings say a
-plain request starts; for any other mode, suggest it in one line with its arguments (`/jsmd comms qa`) and end the
-reply there. If two modes fit, ask in one line which one.
+The user names a mode with `/jsmd <mode>` or by calling it the jsmd mode ("the grill mode"); a word such as
+"tickets" or "compact" in a request names nothing. A brief from another agent (a lead's session, a `go-on`
+worker, a `team` role) is not a plain request: follow it, and start or offer no mode it does not name. A message
+sent while a mode runs ("I didn't follow", a side question) is answered inside that mode and starts no other;
+`focus` and `lean`, which only shape replies, do not count as running.
+Without a name, start a mode only as its tier says. If two modes fit, ask in one line which one; the answer
+starts the chosen mode only as far as its tier allows, and picking an asks-first mode is its yes.
+- **Starts by itself:** `review`, `investigate`, `cite`, `pr`, `brief`, `explain`, `minutes`, `estimate`, `metrics`,
+  `drift`, and the modes `conduct.start` lists. Say in one line the mode and arguments you
+  took, then run it.
+- **Asks first:** every other built-in mode. Ask in one line, naming the mode and its arguments (`Start /jsmd grill
+  on the retry policy?`), as the reply's only question and its last line. A plain yes as the user's next message
+  runs it with those arguments; any other answer (a narrower yes, a yes later on, a new request) is routed again
+  as a new message. With `conduct.offer: suggest`, suggest it instead (`/jsmd grill <topic>`) and end the reply.
+- **Never unasked:** `go-on`, `lead`, `comms`, `watch`, `validate`, `help`, and every mod or extension mode: they
+  start agents, spend a run's budget, or reach people outside. Suggest it in one line with its arguments and end
+  the reply (a built-in one starts by itself only when `conduct.start` lists it); a yes to that line is not a
+  start: say the user types it.
 
 | Mode | Use when | Not when |
 |---|---|---|
@@ -80,11 +95,11 @@ reply there. If two modes fit, ask in one line which one.
 | `config` | Set or change personal settings: worktrees, branch names, commit style, reply, dispatch, conduct | Learning how the user writes: `comms learn` |
 
 When a mode ends, report its result and stop. Name the next mode only when the user asks what comes next, or the
-user's goal cannot be met without it; then name it in one line and do not offer to start it.
+user's goal cannot be met without it; then name it in one line, as a fact.
 A message right after a mode ended that asks to build or carry out what the mode decided ("start building it")
 counts as asking what comes next, when that mode's `Next:` names a mode. Do any plain part of the message first,
-then name the `Next:` mode with its arguments in one line and end the reply; where `Next:` offers two modes, the
-table decides. After a mode that ends `Next: none.`, or once the user declined that suggestion in this session,
+then route the `Next:` mode by its tier, with its arguments, and end the reply; where `Next:` offers two modes, the
+table decides. A mode's own closing report still names the next mode only as a fact, never as an offer. After a mode that ends `Next: none.`, or once the user declined that suggestion in this session,
 handle the message as plain work.
 The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`. When the ticket
 names an environment for acceptance before the merge, `validate` runs there, before `pr`'s merge and `watch`.
@@ -215,8 +230,8 @@ another path instead. A name in a mode file, such as
 - `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
   (`get routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here
   and the branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`) and where
-  its glossary, decision records, specs, and rejected ideas go (`artifacts`), prints the always-on reply settings
-  and the lead's call name for the session-start hook, with the `remote` mod's rules in a session opened from
+  its glossary, decision records, specs, and rejected ideas go (`artifacts`), prints the always-on reply settings,
+  the lead's call name, and the line that loads the skill for the session-start hook, with the `remote` mod's rules in a session opened from
   outside the machine, and with `--event prompt` only the reply language for a hook on every message (`session`), and prints the mod and extension modes, rules, and template replacements active here
   (`modes`).
 - `mods/<name>/`: optional modes, each in the shape of an extension, turned on under `mods` in the settings.

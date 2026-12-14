@@ -42,11 +42,12 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
      this repo's evidence differs from the user's other repos or from habits already set.
 7. For `conduct`, ask `questions` first and alone, since it changes how the rest are asked; recommend `one` unless
    the user has asked for batched questions before. Then ask the situations in the schema's order, `asks`,
-   `drafts`, `relayed`, `start`, one at a time or as one round, as the answer to `questions` says.
+   `drafts`, `relayed`, `offer`, `start`, one at a time or as one round, as the answer to `questions` says.
    - Show each option with what it does, from the field's description, and a free answer: "other: say what to do".
    - Recommend the option the user's past corrections point to; with none, recommend `ask`.
-   - For `start`, list the modes its schema accepts and ask which ones a plain request may start. Recommend only
-     the ones the user says they keep having to name; with none, recommend leaving it unset.
+   - For `start`, list the modes its schema accepts that do not start by themselves (the router's first tier) and
+     ask which ones a plain request may start. Recommend only the ones the user says they keep having to name;
+     with none, recommend leaving it unset. For `offer`, say that `suggest` also silences the session-start line.
    - A free answer becomes a `rules` entry, `when` and `do` in the user's words; read it back in one line. When
      it names a write to a tracker, say it is a standing yes for shared rule 7's own ask only, and that it never
      covers a push, a merge, a delete, or a publish. When it names a message to send, say it covers only step 9's

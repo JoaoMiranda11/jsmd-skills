@@ -10,10 +10,12 @@ agent reads only when it runs that mode.
 - **Cost.** Only the description (about 1,000 characters) is in context at the start of a conversation. The router
   body loads when the skill is invoked, and a mode file only when that mode runs. Templates and scripts load only
   when a mode points to them.
-- **On demand by default.** Without an explicit `/jsmd <mode>`, the agent may start only `review`, `investigate`,
-  `cite`, `pr`, and `brief`, which only read. The rest are suggested, never started unasked. A user who keeps
-  typing the same mode can list it under `conduct.start`: a plain request then starts it, after one line saying
-  which mode and arguments were taken. The list takes built-in modes only.
+- **Three tiers.** Without an explicit `/jsmd <mode>`, modes that only read and answer start by themselves, after
+  one line saying which mode was taken. Modes that write files, settings, or the course of the conversation are
+  asked first in one line, and a plain yes runs them with no retyping (`conduct.offer: suggest` turns that back
+  into a suggestion). Modes that start agents, spend a run's budget, or reach people outside are only suggested.
+  `conduct.start` lifts a built-in mode to the first tier. A mode's own ending still names the next mode as a fact,
+  never as an offer: the ask belongs to the user's next request, not to the end of finished work.
 - **Trade-off.** One description has to cover every trigger, so automatic routing is coarser than with separate
   skills. To be exact, the user can name the mode: `/jsmd <mode>`. When two modes fit, the router asks instead of
   guessing.
