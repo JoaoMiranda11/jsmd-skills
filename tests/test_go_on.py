@@ -89,7 +89,7 @@ def events_file(tmp_path, name="r1"):
 def test_help_explains_usage(run_script):
     result = run_script("go_on.py", "--help")
     assert result.returncode == 0 and "events.jsonl" in result.stdout and "verdict" in result.stdout
-    assert "release" in result.stdout and "seen" in result.stdout
+    assert "release" in result.stdout and "seen" in result.stdout and "no-command" in result.stdout
 
 
 def test_start_writes_a_normalized_plan_and_prints_next(go, tmp_path):
@@ -750,12 +750,72 @@ def test_a_retry_from_the_last_sha_needs_a_new_commit(go, repo, tmp_path):
     assert "is not a commit" in go("claim", "r1", "T1", "--change", "x", "--from", "nope")[2]
     out = go("claim", "r1", "T1", "--change", "finish it", "--from", kept[:10])[1]
     assert out["base"] == kept
+    log = events_file(tmp_path)
+    events = log.read_text(encoding="utf-8").splitlines()
+    claim = json.loads(events[-1])
+    claim.pop("start", None)  # replay a claim made before checkout start and review base were separate
+    log.write_text("\n".join([*events[:-1], json.dumps(claim)]) + "\n", encoding="utf-8")
     two = tmp_path / "two"
     git(repo, "worktree", "add", "-q", "-b", "go-on/T1-2", str(two), kept)
     go("attach", "r1", "T1@2", "--worker", "w2", "--worktree", two)
     assert "no commit since the claim" in go("check", "r1", "T1@2")[2]
     commit(two, "fixed")
     assert go("check", "r1", "T1@2")[1]["item_state"] == "done"
+
+
+def test_a_retry_mutates_carried_code_and_still_needs_a_new_commit(go, repo, tmp_path):
+    base = head(repo)
+    go.start(plan(item("T1", dir=str(repo), check=py("import test_lib; test_lib.check()"),
+                       judge="the test exercises the implementation")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
+    commit_all(repo, {"lib.py": "value = 100\n"})
+    kept = head(repo)
+    assert go("check", "r1", "T1@1")[1]["pass"] is False
+    assert go("next", "r1")[1]["last_attempts"]["T1"]["base"] == base
+
+    code, claim, err = go("claim", "r1", "T1", "--change", "add the test", "--from", kept, "--base", base[:12])
+    assert code == 0, err
+    assert claim["start"] == kept and claim["base"] == base
+    event = json.loads(events_file(tmp_path).read_text().splitlines()[-1])
+    assert event["base"] == base and event["start"] == kept
+    go("attach", "r1", "T1@2", "--worker", "w2", "--worktree", repo)
+    assert "no commit since the claim" in go("check", "r1", "T1@2")[2]
+    commit_all(repo, {"test_lib.py": "def check():\n    import lib\n    assert lib.value == 100\n"})
+    assert go("check", "r1", "T1@2")[1]["item_state"] == "judging"
+    latest = go("next", "r1")[1]["last_attempts"]["T1"]
+    status = go("status", "r1")[1]["items"][0]
+    assert latest["base"] == status["base"] == base
+    assert latest["sha"] == status["sha"] == head(repo)
+    assert latest["receipt"] == status["receipt"] and latest["attempt"] == "T1@2"
+    code, out, err = go("mutate", "r1", "T1@2")
+    assert code == 0, err
+    assert out["base"] == base and out["caught"] is True and out["reverted"] == ["lib.py"]
+
+
+def test_claim_refuses_a_review_base_that_is_not_a_commit(go, repo):
+    go.start(plan(item("T1", dir=str(repo))))
+    code, _, err = go("claim", "r1", "T1", "--base", "HEAD:ok")
+    assert code == 1 and err.startswith("refused: --base 'HEAD:ok' is not a commit")
+    assert go("next", "r1")[1]["ready"] == ["T1"]
+
+
+def test_claim_refuses_a_review_base_that_is_not_an_ancestor_of_the_start(go, repo):
+    go.start(plan(item("T1", dir=str(repo))))
+    first = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    git(repo, "checkout", "-q", "-b", "other")
+    commit(repo, "other.txt")
+    other = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    git(repo, "checkout", "-q", "-")
+    code, _, err = go("claim", "r1", "T1", "--from", first, "--base", other)
+    assert code == 1 and "is not an ancestor of the start commit" in err
+    assert go("next", "r1")[1]["ready"] == ["T1"]
+
+
+def test_base_needs_an_item_in_git(go):
+    go.start(plan())
+    code, _, err = go("claim", "r1", "T1", "--base", "HEAD")
+    assert code == 1 and err.startswith("refused: --base needs an item in git")
 
 
 def test_from_needs_an_item_in_git(go):
@@ -824,6 +884,17 @@ def test_an_open_run_level_ask_still_holds_the_run(go, plain):
     go("check", "r1", "T1@1")
     out = go("next", "r1")[1]
     assert out["stop"] is None and out["pause"] == "waiting_user"
+
+
+def test_status_shows_the_last_attempts_change_when_present(go):
+    go.start(plan(item("T1"), item("T2")))
+    go("claim", "r1", "T1", "--change", "old approach")
+    go("fail", "r1", "T1@1", "--reason", "check misses a case")
+    go("claim", "r1", "T1", "--change", "cover the missing case")
+    go("claim", "r1", "T2")
+    retry, first = go("status", "r1")[1]["items"]
+    assert retry["attempt"] == "T1@2" and retry["change"] == "cover the missing case"
+    assert first["attempt"] == "T2@1" and first.get("change") is None
 
 
 def test_status_lists_the_answered_questions(go):
@@ -1084,18 +1155,57 @@ def mutate(go, repo, tmp_path, *extra):
 LIB_CHECK = py("import lib; assert lib.f() == 100")
 
 
-def test_mutate_says_the_tests_catch_a_change_they_depend_on(go, repo, tmp_path):
+def test_mutate_reports_a_check_failure_without_crediting_the_tests(go, repo, tmp_path):
     delivered(go, repo, LIB_CHECK, {"lib.py": "def f(): return 100\n", "tests/test_lib.py": "x = 1\n"},
               before={"lib.py": "def f(): return 1\n"})
     code, out, err = mutate(go, repo, tmp_path)
     assert code == 0, err
     assert out["caught"] is True and out["reverted"] == ["lib.py"] and out["reason"] is None and out["exit"] == 1
-    assert out["sha"] == head(repo) and out["line"].startswith("Mutation: 1 code files reverted; the check failed, "
-                                                                "so the tests catch the change (last line: ")
+    assert out["sha"] == head(repo)
+    assert out["line"] == "Mutation: 1 code files reverted; the check failed after the revert (exit 1)."
     saved = json.loads((tmp_path / "state" / "r1" / "mutations" / "T1@1.json").read_text(encoding="utf-8"))
     assert saved == out and list(out) == ["attempt", "sha", "base", "reverted", "exit", "caught", "last_line",
                                            "reason", "line"]
     assert out["base"] == git(repo, "rev-parse", "HEAD~1")
+
+
+def test_mutate_reports_when_the_revert_removes_the_check_command(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo), check="./run-check.sh")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
+    script = repo / "run-check.sh"
+    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    script.chmod(0o755)
+    git(repo, "add", "run-check.sh")
+    git(repo, "commit", "-q", "-m", "work")
+    code, out, err = go("check", "r1", "T1@1", "--cwd", repo)
+    assert code == 0 and out["pass"] is True, (out, err)
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is None and out["reason"] == "no-command" and out["exit"] == 127
+    assert out["reverted"] == ["run-check.sh"]
+    assert out["line"] == "Mutation: the check could not run after the revert (exit 127)."
+
+
+def test_mutate_reports_no_command_when_the_reverted_script_is_not_executable(go, repo, tmp_path):
+    script = repo / "run-check.sh"
+    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    script.chmod(0o644)
+    git(repo, "add", "run-check.sh")
+    git(repo, "commit", "-q", "-m", "work")
+    go.start(plan(item("T1", dir=str(repo), check="./run-check.sh")))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", repo)
+    script.chmod(0o755)
+    git(repo, "add", "run-check.sh")
+    git(repo, "commit", "-q", "-m", "work")
+    code, out, err = go("check", "r1", "T1@1", "--cwd", repo)
+    assert code == 0 and out["pass"] is True, (out, err)
+    code, out, err = mutate(go, repo, tmp_path)
+    assert code == 0, err
+    assert out["caught"] is None and out["reason"] == "no-command" and out["exit"] == 126
+    assert out["reverted"] == ["run-check.sh"]
+    assert out["line"] == "Mutation: the check could not run after the revert (exit 126)."
 
 
 def test_mutate_reports_a_check_that_passes_without_the_code(go, repo, tmp_path):
@@ -1224,6 +1334,30 @@ def test_mutate_reverts_a_path_with_a_carriage_return(go, repo, tmp_path):
     assert out["caught"] is True and out["reverted"] == ["a\r.py"]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file names can contain non-UTF-8 bytes")
+def test_mutate_escapes_non_utf8_paths_in_the_file_and_stdout(go, repo, tmp_path, run_script):
+    raw_name = b"lib-\xff.py"
+    name = os.fsdecode(raw_name)
+    if not any(0xDC80 <= ord(char) <= 0xDCFF for char in name):
+        pytest.skip("the filesystem encoding decodes byte 0xff without surrogateescape")
+    path = repo / name
+    try:
+        path.write_text("old\n", encoding="utf-8")
+    except OSError as error:
+        pytest.skip(f"the filesystem rejected a non-UTF-8 file name: {error}")
+    delivered(go, repo, py(f"assert open({raw_name!r}).read() == 'new\\n'"), {name: "new\n"},
+              before={name: "old\n"})
+    root = tmp_path / "state"
+    process = run_script("go_on.py", "--dir", root, "mutate", "r1", "T1@1")
+    assert process.returncode == 0, process.stderr
+    saved = (root / "r1" / "mutations" / "T1@1.json").read_text(encoding="ascii")
+    assert r"\udcff" in saved and r"\udcff" in process.stdout
+    expected = json.loads(saved)
+    assert expected == json.loads(process.stdout) and expected["caught"] is True
+    assert os.fsencode(expected["reverted"][0]) == raw_name
+    assert_clean(repo, tmp_path)
+
+
 def test_mutate_saves_no_git_for_an_item_outside_git(go, plain, tmp_path):
     go.start(plan(item("T1", judge="reads well")))
     go("claim", "r1", "T1")
@@ -1276,6 +1410,37 @@ def test_a_second_mutate_of_an_attempt_is_refused_while_one_runs(go, go_on_mod, 
     assert not (tmp_path / "state" / "r1" / "mutations").exists()
     code, out, _ = mutate(go, repo, tmp_path)
     assert code == 0 and out["caught"] is False
+
+
+def test_mutate_if_missing_reuses_a_result_and_an_explicit_rerun_replaces_it(go, repo, tmp_path):
+    runs = tmp_path / "runs"
+    delivered(go, repo, f"echo x >> {runs}", {"lib.py": "100\n"})
+    code, first, err = mutate(go, repo, tmp_path, "--if-missing")
+    assert code == 0, err
+    assert first["caught"] is False and runs.read_text().splitlines() == ["x"] * 3
+    code, cached, err = mutate(go, repo, tmp_path, "--if-missing", "--setup", "exit 7")
+    assert code == 0, err
+    assert cached == first and runs.read_text().splitlines() == ["x"] * 3
+    code, rerun, err = mutate(go, repo, tmp_path, "--setup", "exit 7")
+    assert code == 0, err
+    assert rerun["reason"] == "no-setup" and rerun["exit"] == 7
+    assert mutate(go, repo, tmp_path, "--if-missing")[1] == rerun
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock")
+def test_mutate_if_missing_reads_the_result_after_taking_a_blocking_lock(go, go_on_mod, repo, tmp_path, monkeypatch):
+    delivered(go, repo, "true", {"lib.py": "100\n"})
+    run = go_on_mod.Run(tmp_path / "state", "r1")
+    result = {"attempt": "T1@1", "caught": None, "reason": "no-code"}
+    flock = go_on_mod.fcntl.flock
+
+    def lock(fd, operation):
+        assert operation == go_on_mod.fcntl.LOCK_EX
+        flock(fd, operation)
+        go_on_mod.save_mutation(run, result)  # simulate another process finishing while this caller waited
+
+    monkeypatch.setattr(go_on_mod.fcntl, "flock", lock)
+    assert go_on_mod.mutate(run, run.plan(), "T1@1", None, T0, if_missing=True) == result
 
 
 def test_mutate_needs_a_passing_check_of_that_attempt(go, repo, tmp_path):
@@ -1430,6 +1595,90 @@ def test_sigterm_during_mutate_cleans_up_and_kills_the_check(go, repo, tmp_path,
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
     assert not (tmp_path / "state" / "r1" / "mutations").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGTERM delivery")
+def test_sigterm_during_cleanup_exits_only_after_removing_the_copy(go, go_on_mod, repo, tmp_path, monkeypatch):
+    delivered(go, repo, "true", {"lib.py": "100\n"})
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    run = go_on_mod.Run(tmp_path / "state", "r1")
+    steps = []
+    real_remove = go_on_mod.remove_copy
+
+    def previous(*_):
+        steps.append("previous handler ran")
+
+    def remove(repo, parent, copy):
+        steps.append(signal.getsignal(signal.SIGTERM) is not previous)
+        os.kill(os.getpid(), signal.SIGTERM)
+        real_remove(repo, parent, copy)
+        steps.append("copy removed")
+
+    monkeypatch.setattr(go_on_mod, "remove_copy", remove)
+    original = signal.signal(signal.SIGTERM, previous)
+    try:
+        with pytest.raises(SystemExit) as error:
+            go_on_mod.mutate(run, run.plan(), "T1@1", None, T0)
+        assert error.value.code == 143 and signal.getsignal(signal.SIGTERM) is previous
+    finally:
+        signal.signal(signal.SIGTERM, original)
+    assert steps == [True, "copy removed"]
+    assert not (run.dir / "mutations").exists()
+    assert_clean(repo, tmp_path)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGINT delivery")
+def test_sigint_during_cleanup_exits_only_after_removing_the_copy(go, go_on_mod, repo, tmp_path, monkeypatch):
+    delivered(go, repo, "true", {"lib.py": "100\n"})
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    run = go_on_mod.Run(tmp_path / "state", "r1")
+    steps = []
+    real_remove = go_on_mod.remove_copy
+
+    def previous(*_):
+        steps.append("previous handler ran")
+
+    def remove(repo, parent, copy):
+        steps.append(signal.getsignal(signal.SIGINT) is not previous)
+        os.kill(os.getpid(), signal.SIGINT)
+        real_remove(repo, parent, copy)
+        steps.append("copy removed")
+
+    monkeypatch.setattr(go_on_mod, "remove_copy", remove)
+    original = signal.signal(signal.SIGINT, previous)
+    try:
+        with pytest.raises(SystemExit) as error:
+            go_on_mod.mutate(run, run.plan(), "T1@1", None, T0)
+        assert error.value.code == 130 and signal.getsignal(signal.SIGINT) is previous
+    finally:
+        signal.signal(signal.SIGINT, original)
+    assert steps == [True, "copy removed"]
+    assert not (run.dir / "mutations").exists()
+    assert_clean(repo, tmp_path)
+
+
+def test_an_interrupt_in_one_cleanup_step_still_removes_the_copy(
+        go, go_on_mod, repo, tmp_path, monkeypatch, capsys):
+    delivered(go, repo, "true", {"lib.py": "def f(): return 100\n"})
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(scratch))
+    real = go_on_mod.git_text
+    raised = {"done": False}
+
+    def broken(cwd, *args):
+        if args[:2] == ("worktree", "remove") and not raised["done"]:
+            raised["done"] = True
+            raise SystemExit(130)
+        return real(cwd, *args)
+
+    monkeypatch.setattr(go_on_mod, "git_text", broken)
+    run = go_on_mod.Run(tmp_path / "state", "r1")
+    result = go_on_mod.mutate(run, run.plan(), "T1@1", None, T0)
+    assert result["caught"] is False and result["reverted"] == ["lib.py"]
+    assert "warning: cleanup: git worktree remove:" in capsys.readouterr().err
+    assert list(scratch.iterdir()) == []
+    assert len(worktrees(repo)) == 1
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups")

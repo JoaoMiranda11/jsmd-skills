@@ -29,12 +29,11 @@ held (a dependency failed, was skipped, or is held), needs-user (an open ask), w
 Commands (all print JSON; a refusal prints "refused: <reason>" on stderr, records no event, leaves no receipt,
 and exits 1):
   start RUN --plan FILE                  validate the plan and open the run
-  next RUN                               what to do now: the run's dir, ready items, free slots, stop and pause
-  claim RUN ITEM [--from SHA] [--change TEXT]
-                                         open the next attempt of a ready item and record its base: SHA (a commit
-                                         of the item's repo: the run branch's tip, or the last attempt's sha when
-                                         a retry keeps its work), else HEAD of the item's dir, null outside git;
-                                         after a failed attempt it needs --change
+  next RUN                               what to do now, including last_attempts (by item, with review bases)
+  claim RUN ITEM [--from SHA] [--base COMMIT] [--change TEXT]
+                                         open the next attempt of a ready item at --from (default: HEAD of the
+                                         item's dir), with --base for the review diff (default: the start commit).
+                                         Both commits are null outside git; a retry after failure needs --change
   attach RUN ATTEMPT --worker NAME [--worktree DIR]
                                          record the worker running an attempt and the work tree it commits in
                                          (required in git: the top of a work tree of the item's repo; outside
@@ -46,9 +45,10 @@ and exits 1):
                                          merged, and no question open; when items are in git, DIR is a work tree
                                          on go-on/RUN/run holding every merged item; it may run again, the last
                                          result counts
-  mutate RUN ATTEMPT [--setup CMD]       after a passing check: revert the diff's code files (not tests, not .md or
+  mutate RUN ATTEMPT [--setup CMD] [--if-missing]
+                                         after a passing check: revert the diff's code files (not tests, not .md or
                                          .rst) to the attempt's base in a throwaway copy and run the check there;
-                                         see Mutation. Refuses a sha or base that is not hex with exit 2
+                                         --if-missing waits for the lock and prints an existing result. See Mutation
   verdict RUN ATTEMPT (--pass | --fail) --by NAME [--note TEXT]
                                          a reviewer decides a judged attempt; the attempt needs an attached worker
                                          and NAME must differ from it (ignoring case and outer spaces)
@@ -64,12 +64,12 @@ and exits 1):
   skip RUN ITEM [--reason TEXT]          drop an item; its dependents become held
   stop RUN [--reason TEXT]               refuse claims until resume
   resume RUN --ack [--minutes N]         clear a stop, reset the breaker, add N minutes to the budget
-  status RUN                             next, plus one entry per item and the answered questions
+  status RUN                             next, plus one entry per item with its last change, and answered questions
   list                                   every run: name, goal, stop (or error for a run that cannot be read)
 
 Checks: when the item's dir is in a git work tree, the attached work tree must still be one of the same repository,
-with no uncommitted changes to tracked files, and its HEAD must be a commit built on the attempt's base (a
-descendant, never the base itself); the receipt keeps that sha and the worker. Untracked files anywhere in the work
+with no uncommitted changes to tracked files, and its HEAD must descend from the attempt's start commit;
+the receipt keeps that sha and the worker. Untracked files anywhere in the work
 tree are refused, by name, unless --untracked-ok says they are caches or build output; the receipt lists them. A dir
 below the top of its repository runs the check at the same place in the work tree. When the item's dir is outside
 git, the check runs in that dir and sha is null. The final check runs in DIR: on the run branch when items are in
@@ -86,12 +86,15 @@ caught null, reason "no-code", nothing runs. Otherwise, in a detached copy at sh
 run once as a control (failing: caught null, reason "no-setup", or "timeout"; an item dir with no tracked file
 at sha, or none left after the revert: reason "no-dir"; an item outside git: reason "no-git"); the copy is reset and cleaned of ignored files
 (a stale __pycache__ would run the new code); the code files go back to base (added ones are removed);
---setup and the check run again (PYTHONPYCACHEPREFIX is dropped from their environment). The check failing means
-caught true; a failing --setup is caught null, reason "setup-mutated"; a check that times out, caught null,
-reason "timeout". It prints and writes mutations/<attempt>.json with attempt, sha, base, reverted, exit, caught,
-last_line, reason, and line, one sentence for a reviewer's brief; a refusal after the receipt is read (other than
-a sha or base that is not hex) is saved too (caught null, reason "refused: ..."), and a second mutate of the attempt while one runs is refused. The copy is removed even on SIGINT or SIGTERM;
-a failure while removing it is a warning on stderr, never an error.
+--setup and the check run again (PYTHONPYCACHEPREFIX is dropped from their environment). A failed check sets
+caught true and reports the exit code. A failing --setup is caught null, reason "setup-mutated". A check that
+times out is caught null, reason "timeout". A check that exits 126 or 127 after the revert is caught null,
+reason "no-command" (it could not run). It prints and writes mutations/<attempt>.json with attempt, sha,
+base, reverted, exit, caught, last_line, reason, and line (for the reviewer's brief). A refusal after the receipt
+is read is saved too (caught null, reason "refused: ..."). A non-hex sha or base exits 2 without saving a result.
+An explicit rerun without --if-missing is refused while a mutate of the attempt runs. The copy is removed even
+on SIGINT or SIGTERM; a second interrupt during removal does not skip the remaining steps. A failure while
+removing it is a warning on stderr.
 
 Attempts: a failed attempt counts toward limits.attempts and adds one to the breaker; a passed one resets the
 breaker unless it already tripped (only resume clears a tripped breaker); a released one does neither, and a retry
@@ -402,9 +405,11 @@ class State:
         self.last = at
         attempt = self.attempts.get(event.get("attempt"))
         if kind == "claim":
+            base = event.get("base")
             attempt = {"attempt": event["attempt"], "item": event["item"], "n": event["n"], "state": "running",
                        "worker": None, "claimed": at, "contact": at, "ended": None, "reason": None,
-                       "receipt": None, "sha": None, "base": event.get("base"), "worktree": None}
+                       "receipt": None, "sha": None, "base": base, "start": event.get("start", base),
+                       "change": event.get("change"), "worktree": None}
             self.attempts[attempt["attempt"]] = attempt
             self.tries[event["item"]].append(attempt)
             self.claims += 1
@@ -568,11 +573,14 @@ class State:
             overdue = not self.open_asks(attempt["item"]) and quiet > self.limits["attempt_minutes"] * 60
             rows.append({"attempt": attempt["attempt"], "item": attempt["item"], "worker": attempt["worker"],
                          "minutes": int(seconds // 60), "quiet": int(quiet // 60), "overdue": overdue})
+        last_attempts = {iid: {key: attempts[-1][key] for key in ("attempt", "base", "sha", "receipt")}
+                         for iid, attempts in self.tries.items() if attempts}
         return {
             "run": name, "dir": str(self.where) if self.where else None, "goal": self.plan["goal"], "stop": stop,
             "pause": "waiting_user" if asks and not (ready or running or judging) else None,
             "ready": ready, "slots": max(0, self.limits["parallel"] - len(running) - len(judging)),
             "running": rows, "judging": [a["attempt"] for a in judging], "merge": self.unmerged(),
+            "last_attempts": last_attempts,
             "asks": [{"q": q["q"], "item": q["item"], "text": q["text"], "since": q["since"]} for q in asks],
             "counts": counts, "final": self.final(),
             "used": {"busy_minutes": int(self.busy_minutes()), "budget_minutes": self.budget(), "claims": self.claims,
@@ -583,9 +591,12 @@ class State:
         rows = []
         for iid, (state, reason) in self.states.items():
             last = self.tries[iid][-1] if self.tries[iid] else {}
-            rows.append({"id": iid, "title": self.items[iid]["title"], "state": state, "attempts": len(self.tries[iid]),
-                         "attempt": last.get("attempt"), "worker": last.get("worker"), "receipt": last.get("receipt"),
-                         "sha": last.get("sha"), "reason": reason})
+            row = {"id": iid, "title": self.items[iid]["title"], "state": state, "attempts": len(self.tries[iid]),
+                   "attempt": last.get("attempt"), "worker": last.get("worker"), "receipt": last.get("receipt"),
+                   "base": last.get("base"), "sha": last.get("sha"), "reason": reason}
+            if last.get("change"):
+                row["change"] = last["change"]
+            rows.append(row)
         answered = [{"q": q["q"], "item": q["item"], "text": q["text"], "answer": q["answer"]}
                     for q in self.asks.values() if q["answer"] is not None]
         return {**self.next(name), "items": rows, "answered": answered}
@@ -692,11 +703,12 @@ def attempt_sha(item: dict, attempt: dict, cwd: Path) -> str | None:
     sha = head_sha(cwd)
     if sha is None:
         raise Refused(f"no commit in {cwd}")
-    base = attempt["base"]
-    if base is not None and sha == base:
+    start = attempt["start"]
+    if start is not None and sha == start:
         raise Refused(f"no commit since the claim in {cwd}")
-    if base is not None and not builds_on(cwd, base, sha):
-        raise Refused(f"HEAD {sha[:12]} in {cwd} does not build on the attempt's base {base[:12]}")
+    if start is not None and not builds_on(cwd, start, sha):
+        label = "base" if start == attempt["base"] else "checkout start"
+        raise Refused(f"HEAD {sha[:12]} in {cwd} does not build on the attempt's {label} {start[:12]}")
     return sha
 
 
@@ -764,7 +776,7 @@ def execute(cmd: str, cwd: Path, timeout: int, env: dict | None = None) -> tuple
 
 
 @contextmanager
-def check_lock(run: Run, name: str, what: str = "check"):
+def check_lock(run: Run, name: str, what: str = "check", *, wait: bool = False):
     """Let one check (or mutate) of an attempt (or of final) run at a time; the OS drops the lock if the process
     dies."""
     if fcntl is None:
@@ -775,7 +787,7 @@ def check_lock(run: Run, name: str, what: str = "check"):
     lock = f"{name}.running" if what == "check" else f"{name}.{what}.running"
     with (receipts / lock).open("a") as handle:
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(handle, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise Refused(f"a {what} of {name} is already running") from None
         yield
@@ -962,11 +974,13 @@ def prepare_and_run(setup: str | None, cmd: str, cwd: Path, timeout: int) -> tup
 
 
 def mutation_line(result: dict) -> str:
+    if result["reason"] == "no-command":
+        return f"Mutation: the check could not run after the revert (exit {result['exit']})."
     if result["caught"] is None:
         return f"Mutation: not run ({result['reason']}); prove it yourself."
     count = f"Mutation: {len(result['reverted'])} code files reverted; "
     if result["caught"]:
-        return f"{count}the check failed, so the tests catch the change (last line: {result['last_line']})."
+        return f"{count}the check failed after the revert (exit {result['exit']})."
     return f"{count}the check passed: the tests do not catch the change; check it."
 
 
@@ -979,7 +993,7 @@ def remove_copy(repo: Path, parent: Path | None, copy: Path | None) -> None:
         try:
             action()
             return True
-        except Exception as error:
+        except BaseException as error:  # a second Ctrl-C raises SystemExit or KeyboardInterrupt, not Exception
             print(f"warning: cleanup: {what}: {error}", file=sys.stderr)
             return False
 
@@ -995,13 +1009,19 @@ def remove_copy(repo: Path, parent: Path | None, copy: Path | None) -> None:
             timeout=60, check=True))
 
 
-def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime) -> dict:
+def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime, *, if_missing: bool = False) -> dict:
     state = run.state(plan, now)
     found = state.attempts.get(attempt)
     if not found:
         raise Refused(f"no attempt {attempt!r} in this run")
     item = state.items[found["item"]]
-    with check_lock(run, attempt, "mutate"):
+    with check_lock(run, attempt, "mutate", wait=if_missing):
+        path = run.dir / "mutations" / f"{attempt}.json"
+        if if_missing and path.exists():
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as error:
+                raise Refused(f"cannot read the mutation result for {attempt}: {error}") from None
         try:
             receipt = json.loads((run.dir / "receipts" / f"{attempt}.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -1024,7 +1044,7 @@ def mutate(run: Run, plan: dict, attempt: str, setup: str | None, now: datetime)
 def save_mutation(run: Run, result: dict) -> None:
     result["line"] = mutation_line(result)
     write_atomic(run.dir / "mutations" / f"{result['attempt']}.json",
-                 json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+                 json.dumps(result, indent=2, ensure_ascii=True) + "\n")
 
 
 def revert_and_check(plan: dict, attempt: str, item: dict, base, receipt: dict, setup: str | None) -> dict:
@@ -1051,42 +1071,67 @@ def revert_and_check(plan: dict, attempt: str, item: dict, base, receipt: dict, 
         result["reason"] = "no-code"
     else:
         below = repo.relative_to(top)
-        previous = signal.signal(signal.SIGTERM, lambda number, _frame: sys.exit(128 + number))
         parent = copy = None
+        cleaning = False
+        terminated = None
+
+        def terminate(number, _frame):
+            nonlocal terminated, cleaning
+            terminated = number
+            if cleaning:
+                return
+            cleaning = True  # a second signal before the finally stores the flag stays deferred
+            sys.exit(128 + number)
+
+        previous = {}
         try:
-            parent = Path(tempfile.mkdtemp(prefix="go-on-mutate-"))
-            copy = parent / "copy"
-            git_text(repo, "worktree", "add", "-q", "--detach", str(copy), sha)
-            where = copy / below
-            stage, code, last = ("dir", None, None) if not where.is_dir() else \
-                prepare_and_run(setup, item["check"], where, timeout)  # control, still at sha
-            if stage == "dir":  # the item's folder holds no tracked file at sha
-                result["reason"] = "no-dir"
-            elif code != 0:
-                result.update(reason="timeout" if code == "timeout" else "no-setup", exit=code, last_line=last)
-            else:
-                git_text(copy, "reset", "-q", "--hard", sha)
-                git_text(copy, "clean", "-ffdqx")  # -x: ignored bytecode of the control would run the new code
-                for status, name in changes:
-                    if status == "A":  # literal: a [ or * in a path would match other files
-                        git_text(copy, "--literal-pathspecs", "rm", "-q", "--", name)
-                    else:
-                        git_text(copy, "--literal-pathspecs", "checkout", base, "--", name)
-                    result["reverted"].append(name)
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                previous[sig] = signal.signal(sig, terminate)
+            try:
+                parent = Path(tempfile.mkdtemp(prefix="go-on-mutate-"))
+                copy = parent / "copy"
+                git_text(repo, "worktree", "add", "-q", "--detach", str(copy), sha)
+                where = copy / below
                 stage, code, last = ("dir", None, None) if not where.is_dir() else \
-                    prepare_and_run(setup, item["check"], where, timeout)  # the revert can take the folder away
-                result.update(exit=code, last_line=last)
-                if stage == "dir":
+                    prepare_and_run(setup, item["check"], where, timeout)  # control, still at sha
+                if stage == "dir":  # the item's folder holds no tracked file at sha
                     result["reason"] = "no-dir"
-                elif stage == "setup":
-                    result["reason"] = "setup-mutated"
-                elif code == "timeout":
-                    result["reason"] = "timeout"
+                elif code != 0:
+                    result.update(reason="timeout" if code == "timeout" else "no-setup", exit=code, last_line=last)
                 else:
-                    result["caught"] = code != 0
+                    git_text(copy, "reset", "-q", "--hard", sha)
+                    git_text(copy, "clean", "-ffdqx")  # -x: ignored bytecode of the control would run the new code
+                    for status, name in changes:
+                        if status == "A":  # literal: a [ or * in a path would match other files
+                            git_text(copy, "--literal-pathspecs", "rm", "-q", "--", name)
+                        else:
+                            git_text(copy, "--literal-pathspecs", "checkout", base, "--", name)
+                        result["reverted"].append(name)
+                    stage, code, last = ("dir", None, None) if not where.is_dir() else \
+                        prepare_and_run(setup, item["check"], where, timeout)  # the revert can take the folder away
+                    result.update(exit=code, last_line=last)
+                    if stage == "dir":
+                        result["reason"] = "no-dir"
+                    elif stage == "setup":
+                        result["reason"] = "setup-mutated"
+                    elif code == "timeout":
+                        result["reason"] = "timeout"
+                    elif code in (126, 127):
+                        result["reason"] = "no-command"
+                    else:
+                        result["caught"] = code != 0
+            finally:
+                try:
+                    cleaning = True
+                    remove_copy(repo, parent, copy)
+                except BaseException:
+                    cleaning = True
+                    remove_copy(repo, parent, copy)
         finally:
-            signal.signal(signal.SIGTERM, previous)
-            remove_copy(repo, parent, copy)
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+            if terminated is not None:
+                sys.exit(128 + terminated)
     return result
 
 
@@ -1150,12 +1195,19 @@ def change(run: Run, plan: dict, args, now: datetime) -> dict:
             home, in_git = item_dir(item)
             if args.start is not None and not in_git:
                 raise Refused(f"--from needs an item in git; {home} is not")
-            base = commit_of(home, args.start) if args.start is not None else head_of(home) if in_git else None
-            if args.start is not None and base is None:
+            if args.base is not None and not in_git:
+                raise Refused(f"--base needs an item in git; {home} is not")
+            start = commit_of(home, args.start) if args.start is not None else head_of(home) if in_git else None
+            if args.start is not None and start is None:
                 raise Refused(f"--from {args.start!r} is not a commit of the repository at {home}")
+            base = commit_of(home, args.base) if args.base is not None else start
+            if args.base is not None and base is None:
+                raise Refused(f"--base {args.base!r} is not a commit of the repository at {home}")
+            if args.base is not None and start is not None and not builds_on(home, base, start):
+                raise Refused(f"--base {args.base!r} is not an ancestor of the start commit")
             run.append(now, "claim", {"attempt": attempt, "item": args.item, "n": n, "change": args.change,
-                                      "base": base})
-            return {"attempt": attempt, "item": item, "base": base}
+                                      "base": base, "start": start})
+            return {"attempt": attempt, "item": item, "base": base, "start": start}
         if verb == "attach":
             found = state.attempt(args.attempt, "running")
             if found["worker"] is not None:
@@ -1269,6 +1321,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--change", help="what this retry does differently (required from the second attempt)")
     sub.add_argument("--from", dest="start", metavar="SHA",
                      help="the commit the attempt starts from (default: HEAD of the item's dir)")
+    sub.add_argument("--base", metavar="COMMIT", help="the base for the review diff (default: the start commit)")
     sub = commands.add_parser("attach", help="record the worker of an attempt")
     sub.add_argument("run")
     sub.add_argument("attempt")
@@ -1289,6 +1342,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("run")
     sub.add_argument("attempt")
     sub.add_argument("--setup", help="a shell command run before each check in the copy (install, build)")
+    sub.add_argument("--if-missing", action="store_true", help="wait for the lock and print an existing result")
     sub = commands.add_parser("verdict", help="a reviewer decides a judged attempt")
     sub.add_argument("run")
     sub.add_argument("attempt")
@@ -1359,7 +1413,7 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.command == "status":
                     result = run.state(plan, now).status(run.name)
                 elif args.command == "mutate":
-                    result = mutate(run, plan, args.attempt, args.setup, now)
+                    result = mutate(run, plan, args.attempt, args.setup, now, if_missing=args.if_missing)
                 elif args.command == "check":
                     result = check(run, plan, args.attempt, args.final, args.cwd, now, args.untracked_ok,
                                    clock=args.now is None)
@@ -1368,7 +1422,7 @@ def main(argv: list[str] | None = None) -> int:
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)
         return error.code
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    print(json.dumps(result, indent=2, ensure_ascii=args.command == "mutate"))
     return 0
 
 
