@@ -1,0 +1,62 @@
+"""Checks rules that live in the text of mode files and templates, where one file points at another."""
+import re
+from pathlib import Path
+
+import pytest
+
+SKILL = Path(__file__).resolve().parents[1] / "skills" / "jsmd"
+MODE_FILES = sorted(SKILL.glob("modes/*.md"))
+POINTER = re.compile(r"`templates/([a-z0-9-]+\.md)`\s*§\s*([^\n]+(?:\n[^\n]+)?)")
+
+
+def text(rel):
+    """The file's text with every run of whitespace made one space, so a wrapped phrase still matches."""
+    return " ".join((SKILL / rel).read_text(encoding="utf-8").split())
+
+
+def raw(rel):
+    return (SKILL / rel).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", MODE_FILES, ids=lambda p: p.stem)
+def test_every_template_section_a_mode_names_exists(path):
+    for name, rest in POINTER.findall(path.read_text(encoding="utf-8")):
+        template = SKILL / "templates" / name
+        assert template.is_file(), f"{path.name} names templates/{name}, which does not exist"
+        headings = re.findall(r"^## (.+)$", template.read_text(encoding="utf-8"), re.MULTILINE)
+        rest = " ".join(rest.split())
+        assert any(rest.startswith(h) for h in headings), f"{path.name}: no section of {name} starts '{rest[:30]}'"
+
+
+def test_review_level_table_lives_in_its_template():
+    assert "| 3 Standard |" in raw("templates/review-levels.md")
+    assert "| Level | Adds |" not in raw("modes/review.md")
+    review = text("modes/review.md")
+    assert "Show the table of `templates/review-levels.md`" in review
+    assert "rule under the level table" not in review and "when the rule under `## 1` step 4 calls" in review
+    assert "The security-review step runs at levels 4 and 5" in review
+
+
+def test_comms_heredoc_format_lives_in_the_card_and_the_guard_rules_stay():
+    card = raw("templates/card.md")
+    assert "## Noting an approved call" in card and card.count("JSMD_APPROVED_ARGS") == 2
+    comms = text("modes/comms.md")
+    assert "JSMD_APPROVED_ARGS" not in comms
+    assert "`templates/card.md` § Noting an approved call" in comms
+    for rule in ("only for text step 9 approved", "never to get past the guard", "Blocked twice counts only after",
+                 "On `refused`, fix what it names and rerun"):
+        assert rule in comms, rule
+
+
+def test_implement_default_branch_and_worktree_base_live_in_a_template():
+    implement = raw("modes/implement.md")
+    assert "symbolic-ref" not in implement and "--is-ancestor" not in implement
+    template = text("templates/default-branch.md")
+    assert "git symbolic-ref --short refs/remotes/<remote>/HEAD" in template
+    assert "git merge --ff-only --no-overwrite-ignore <base-sha>" in template
+    assert "for a `go-on` worker it is the `base` its brief names, never the default branch" in template
+
+
+def test_skill_files_list_names_the_new_templates():
+    files = text("SKILL.md")
+    assert "review levels" in files and "default branch)" in files

@@ -22,15 +22,8 @@ If the user already gave one (`/jsmd review 4`), use it, and still rate Critical
 3. Recommend exactly the level this rule gives: all low → 1; any medium → 3; any high → 4; two or more high → 5.
    Never adjust the recommendation yourself: a reason to go higher or lower is a separate line under the table, for
    the user to weigh. Doubtful relevance also goes at the top of the report as a question: should this ship at all?
-4. Show this table with the recommended level marked and the axis ratings above it, and end the reply there. The review starts once the user picks.
-
-   | Level | Adds |
-   |---|---|
-   | 1 Minimal | Read the diff once: obvious bugs, every criterion covered |
-   | 2 Light | Documented standards; run the tests the diff touches |
-   | 3 Standard | Read at the pinned sha with callers and tests; boundary questions; a failure scenario per finding |
-   | 4 Strict | Runs twice, out of order, concurrently; duplicated rules in other layers or repos; cost and performance of the changed paths; a rollback step that works |
-   | 5 Maximum | The panel (`## panel`): reviewers in roles with fresh context, and a refuter for each finding; full suite and benchmarks; re-review after fixes |
+4. Show the table of `templates/review-levels.md` with the recommended level marked and the axis ratings above it, and
+   end the reply there. The review starts once the user picks.
 
 Each level includes everything above it. The security-review step runs at levels 4 and 5, and at any level when Criticality is medium or high.
 
@@ -70,7 +63,7 @@ Each level includes everything above it. The security-review step runs at levels
      report a value you could not read as unverified. For a renamed one, check the old name is no longer set.
 5. Keep a candidate only if you can write its failure scenario: starting state or input → action → wrong result.
    A failing check is not a finding: report the defect it revealed, at its line. At level 5, run `## panel` now.
-6. Run security-review when the rule under the level table calls for it.
+6. Run security-review when the rule under `## 1` step 4 calls for it.
 7. Report: the level and the axis ratings, the pinned sha, then findings by severity (the scale in
    `templates/review-report.md`), security-review ones included, numbered from 1, as `file:line` · severity ·
    defect in one sentence · scenario. If you wrote the diff, say so. Then the security-review result; for a PR,
