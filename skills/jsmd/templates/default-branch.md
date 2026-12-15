@@ -1,6 +1,6 @@
 # Default branch
 
-How `implement` step 6 finds the base when the settings give none, and brings a new worktree to its base.
+How `implement` step 6 finds the base when the settings give none, brings a new worktree to its base, and pushes.
 
 ## Default branch
 
@@ -27,3 +27,10 @@ Before the first edit in a worktree made for this run (HEAD detached or on the b
 4. When neither holds, or git refuses, stop and ask.
 
 A harness-made worktree may start from the remote's tip, so run this check.
+
+## Pushing
+
+1. Before creating a branch that will be pushed, check its name on the remote:
+   `git ls-remote --exit-code --heads <remote> refs/heads/<branch>` (exit 0: it exists, ask; exit 2: it does not).
+2. A push rejected as non-fast-forward means the remote branch holds commits yours lacks: stop, and never open a PR
+   for it. After another rejection, such as a hook's, open the PR only once the fixed push succeeds.

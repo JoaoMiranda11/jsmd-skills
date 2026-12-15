@@ -335,3 +335,49 @@ def test_tickets_criteria_name_what_decides_them_and_fail_for_their_reason():
     assert "Each criterion must fail there for the reason it states" in step6
     assert "a symbol this ticket creates" in step6 and "a missing fixture, or a broken setup is not red" in step6
     assert "propose a setup ticket first or name the blocker; edit nothing before approval" in step6
+
+
+def test_implement_reads_the_touched_files_before_rating_and_again_after_a_blocker():
+    implement = raw("modes/implement.md")
+    step1 = text_of(implement, "1. Classify", "2. Ask")
+    assert step1.index("read the files the change touches") < step1.index("Rate the five axes")
+    assert "from the ticket's `Touches` when it has one" in step1
+    assert "After a blocker merges, read them again and re-check `Touches` against what it changed" in step1
+    assert "before rating Criticality" not in implement.split("## Pitfalls")[1]
+
+
+def test_implement_step_5_points_to_the_ticket_and_adds_no_wait():
+    implement = raw("modes/implement.md")
+    step5 = implement[implement.index("5. Restate"):implement.index("6. Before committing")]
+    assert len(step5.strip().splitlines()) <= 3 and "wait" not in step5 and "ask" not in step5
+    assert "point to the ticket or `brief` by path" in " ".join(step5.split())
+
+
+def test_implement_compares_its_work_with_touches_before_review():
+    implement = raw("modes/implement.md")
+    step7 = text_of(implement, "7. For a single ticket", "8. For `implement graph`")
+    assert step7.index("compare your work with the ticket's `Touches`") < step7.index("Run `review`")
+    assert "`git diff --name-status -M <from>`" in step7 and "`git status --porcelain`" in step7
+    assert "step 6's `<base-sha>`, else `git merge-base HEAD <base>`" in step7
+    assert "one line per file touched but not listed and per file listed but not touched" in step7
+    assert "never wait on it" in step7 and "With no `Touches` or no ticket, skip it and say so." in step7
+    graph = text_of(implement, "8. For `implement graph`", "9. Write the commit")
+    assert graph.index("compare as in step 7 the integration branch") < graph.index("Review once, at the end")
+    assert "Do not review mid-run" in graph
+    step4 = text_of(implement, "4. Let the type", "5. Restate")
+    assert "`spike`: no production code and no PR." in step4 and "Its empty diff is no `Touches` deviation." in step4
+
+
+def test_implement_push_checks_live_in_the_default_branch_template():
+    step6 = text_of(raw("modes/implement.md"), "6. Before committing", "7. For a single ticket")
+    assert "`templates/default-branch.md` § Pushing" in step6 and "ls-remote" not in step6
+    pushing = text("templates/default-branch.md").split("## Pushing")[1]
+    assert "`git ls-remote --exit-code --heads <remote> refs/heads/<branch>` (exit 0: it exists, ask; exit 2" in pushing
+    assert "stop, and never open a PR for it" in pushing
+    assert "After another rejection, such as a hook's, open the PR only once the fixed push succeeds." in pushing
+
+
+def test_implement_folds_the_worker_report_and_skipped_test_rules():
+    implement = text("modes/implement.md")
+    assert "10. A worker reports done with the test command and its output, never with a marker string." in implement
+    assert "11. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run." in implement

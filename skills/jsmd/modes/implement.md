@@ -12,6 +12,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
 `needs-user` instead of building when you rate the change above the brief's class.
 
 1. Classify the change before touching code.
+   - First read the files the change touches, from the ticket's `Touches` when it has one. After a blocker merges,
+     read them again and re-check `Touches` against what it changed.
    - Rate the five axes of `modes/review.md` (Impact, Reversibility, Criticality, Relevance, Cost) on the ticket
      and the planned change, one line of evidence each.
    - Class: every axis low → `trivial`; any medium → `standard`; any high → `critical`.
@@ -37,8 +39,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
 4. Let the type set the first step.
    - `bugfix`: a failing test that reproduces the failure, before any fix.
    - `spike`: no production code and no PR. The output is a short report: what was tried, what was learned,
-     options, and a recommendation.
-5. Restate in three lines what will be built and which seams test it.
+     options, and a recommendation. Its empty diff is no `Touches` deviation.
+5. Restate in three lines what will be built and which seams test it; point to the ticket or `brief` by path.
    - If the input plan lives only in the conversation, say so.
 6. Before committing in any variant, confirm the branch.
    - Never commit on the default branch without asking.
@@ -50,10 +52,7 @@ Run `review` alone, with no second agent and no install: the run's own check and
      --git-common-dir`, this session already runs in a linked worktree (a `lead` session's, a harness's): work there
      and create no worktree, even with `worktree_use: always`. Still name the branch and rename the current one to
      it, except inside a `go-on` worker, which keeps its branch.
-   - Before creating that branch, if it will be pushed, check its name on the remote:
-     `git ls-remote --exit-code --heads <remote> refs/heads/<branch>` (exit 0: it exists, ask; exit 2: it does not).
-   - A push rejected as non-fast-forward means the remote branch holds commits yours lacks: stop, and never
-     open a PR for it. After another rejection, such as a hook's, open the PR only once the fixed push succeeds.
+   - For a branch that will be pushed, follow `templates/default-branch.md` § Pushing.
    - `branch: null` (no pattern set): name it like the repo's recent branches, then run
      `scripts/config.py branch --name <name>` for its worktree path; start from the printed `base`.
    - Without `git` settings, or when `base` prints `null`, follow the repo's recent branches and start from the
@@ -68,6 +67,10 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - Test-first at the agreed seams: write one failing test, make it pass, then move to the next.
    - Run typecheck and lint.
    - Run the full relevant suite once at the end.
+   - Before `review`, compare your work with the ticket's `Touches`: `git diff --name-status -M <from>` and
+     `git status --porcelain` for untracked files, `<from>` being step 6's `<base-sha>`, else `git merge-base HEAD
+     <base>`. In the report or PR, one line per file touched but not listed and per file listed but not touched;
+     never wait on it. With no `Touches` or no ticket, skip it and say so.
    - Run `review` at the class's level on the diff.
    - Commit after review.
    - When a step needs something only the user can do and the repo has a backlog (`scripts/config.py backlog`
@@ -93,15 +96,14 @@ Run `review` alone, with no second agent and no install: the run's own check and
      Merge their results into it one at a time; before each merge, `git rev-parse <integration>` must equal the tip
      you recorded, else stop and ask; record the new tip.
    - Recompute the frontier after each merge and each deploy an edge waits on.
+   - Then compare as in step 7 the integration branch, from its recorded base sha, to the tickets' `Touches` union.
    - Review once, at the end, on the integration branch named above, at the highest class among the tickets. Do
      not review mid-run; it flags unbuilt tickets as failures and loops.
 9. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
    Without it, use a conventional summary.
    - Add decision trailers when useful: `Constraint:`, `Rejected:`, `Not-tested:`.
-10. A worker reports done with the test command and its output.
-    - Never report done with a marker string.
-11. If a test is skipped inside a worktree, treat it as not run.
-    - Examples: missing gitignored file, missing env var.
+10. A worker reports done with the test command and its output, never with a marker string.
+11. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run.
 
 ## Stop when
 
@@ -115,6 +117,5 @@ Run `review` alone, with no second agent and no install: the run's own check and
 - `<command> | tail` exits with the status of `tail`: read the command's own, with `set -o pipefail` or
   `scripts/quiet_run.py` as `quiet` does.
 - Env vars that make a test hit a real external service: override or disconnect them.
-- A class picked from the ticket's wording alone: read the files the change touches before rating Criticality.
 
 Next: `pr`; for `critical`, `watch` once the change is deployed.
