@@ -3,26 +3,26 @@ Produce the cause of a failure with evidence, a mitigation, and a fix plan.
 
 ## Steps
 1. Before any tool call, write the symptom in the reply: what fails, where, since when, how often, who is affected.
-2. Collect correlation ids: request, session, trace.
-3. List hypotheses.
+2. If users are affected, propose a mitigation that needs no deploy (flag, config, rollback) before hunting the
+   root cause, and apply it once the user agrees.
+3. Collect correlation ids: request, session, trace.
+4. List hypotheses.
    - Order by cost to check times likelihood: cheapest first.
-4. For each hypothesis, name the one discriminating observation that confirms it and rules out the others.
-5. Read configuration and flags before any code file.
+5. For each hypothesis, name the one discriminating observation that confirms it and rules out the others.
+6. Read configuration and flags before any code file.
    - Compare default in code with value in environment.
    - Identify which config source wins.
    - Check cache TTLs and config frozen in a session.
-6. Check each hypothesis.
+7. Check each hypothesis.
    - Run the discriminating observation.
    - For code in production, read it through `scripts/deployed.py` (shared rule 3).
    - Phrase code checks as closed questions. With more than three, or on the user's yes, hand up to four to the
      `investigator` subagent when it is installed (`templates/agents/investigator.md`), with the repo and the
      sha you read at; otherwise run `deployed.py` yourself. Its JSON evidence goes into the record as given.
    - Record the result for each.
-7. Reproduce in the cheapest place that shows the bug.
+8. Reproduce in the cheapest place that shows the bug.
    - Order: unit test, local, staging.
    - Never use real payments or real personal data in production.
-8. If users are affected, propose a mitigation that needs no deploy (flag, config, rollback) before hunting the
-   root cause, and apply it once the user agrees.
 9. Determine root cause from the recorded evidence.
    - If three fixes have already failed, say so and question the design before proposing a fourth.
 10. Plan prevention: test, check, alert.

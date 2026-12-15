@@ -36,6 +36,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `implement` creates no second worktree when the session already runs in a linked one (its git dir differs from the
   common git dir), even with `worktree_use: always`; it still names and renames the branch there, except inside a
   `go-on` worker.
+- `investigate` proposes a mitigation that needs no deploy right after writing the symptom, before collecting ids
+  and hunting the cause, when users are affected.
 ### Fixed
 
 - `lead` names briefs and handoffs `lead/briefs/<worktree>.md` and `lead/handoffs/<worktree>.md`, with the session's

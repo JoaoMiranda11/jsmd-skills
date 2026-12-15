@@ -181,3 +181,10 @@ def test_implement_makes_no_second_worktree_inside_a_linked_one():
     assert "`git rev-parse --path-format=absolute --git-common-dir`" in step6
     assert "create no worktree, even with `worktree_use: always`" in step6
     assert "except inside a `go-on` worker, which keeps its branch" in step6
+
+
+def test_investigate_proposes_a_mitigation_before_the_hunt():
+    body = raw("modes/investigate.md")
+    assert body.index("2. If users are affected, propose a mitigation that needs no deploy") < body.index("List hypotheses")
+    numbers = [int(n) for n in re.findall(r"^(\d+)\. ", body.split("## Steps")[1].split("## Stop when")[0], re.MULTILINE)]
+    assert numbers == list(range(1, len(numbers) + 1))
