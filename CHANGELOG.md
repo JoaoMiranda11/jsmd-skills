@@ -23,6 +23,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `quiet_run.py --raw-cap <lines>` (default 200): a command that fails with no line `quiet_run.py` recognises as a
   failure prints its raw output up to that many lines; past that it compacts with a warning on the second line, and
   `quiet` opens the full output before naming a cause.
+- `implement revise <PR>` triages an open GitHub PR's review comments and failing checks against its spec, fixes
+  them on the PR's branch with verified output, and drafts the replies without posting; it pushes only after a
+  yes, and never inside a `go-on` worker.
 
 ### Changed
 

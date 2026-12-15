@@ -52,12 +52,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
      and create no worktree, even with `worktree_use: always`. Still name the branch and rename the current one to
      it, except inside a `go-on` worker, which keeps its branch.
    - For a branch that will be pushed, follow `templates/default-branch.md` § Pushing.
-   - `branch: null` (no pattern set): name it like the repo's recent branches, then run
-     `scripts/config.py branch --name <name>` for its worktree path; start from the printed `base`.
-   - Without `git` settings, or when `base` prints `null`, follow the repo's recent branches and start from the
-     local default branch as `templates/default-branch.md` § Default branch resolves it.
-   - Before the first edit in a worktree made for this run, bring it to the base as `templates/default-branch.md`
-     § Worktree base says; for a `go-on` worker, the base is the `base` its brief names.
+   - On `branch: null`, no `git` settings, or `base: null`, follow `templates/default-branch.md` § Without settings.
+   - Before the first edit in a worktree made for this run, follow `templates/default-branch.md` § Worktree base.
    - A convention written in the repo wins over the settings; say which one you followed.
 7. For a single ticket:
    - Claim the ticket: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
@@ -98,16 +94,20 @@ Run `review` alone, with no second agent and no install: the run's own check and
      A ticket without `Touches` is left out of the union, and its files are not reported as unlisted.
    - Review once, at the end, on the integration branch named above, at the highest class among the tickets. Do
      not review mid-run; it flags unbuilt tickets as failures and loops.
-9. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
-   Without it, use a conventional summary.
-   - Add decision trailers when useful: `Constraint:`, `Rejected:`, `Not-tested:`.
-10. A worker reports done with the test command and its output, never with a marker string.
-11. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run.
+9. For `implement revise <PR>`: follow `templates/implement-revise.md`. Never inside a `go-on` worker: report
+   `needs-user` instead.
+10. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
+    Without it, use a conventional summary.
+    - Add decision trailers when useful: `Constraint:`, `Rejected:`, `Not-tested:`.
+11. A worker reports done with the test command and its output, never with a marker string.
+12. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run.
 
 ## Stop when
 
 - Every criterion is shown passing, or, for a spike, the report is delivered.
 - Do not close the ticket or tick criteria unless the user asks.
+- For `revise`: every listed item has a verdict, each fix is verified or reported not fixed with its output,
+  replies are drafted, and the push is done or declined.
 
 ## Pitfalls
 
