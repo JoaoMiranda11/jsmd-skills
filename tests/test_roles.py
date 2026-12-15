@@ -2686,22 +2686,55 @@ def with_limits(settings, team, **limits):
     return settings({"mods": {"roles": {"settings": {"state_dir": str(team.state)}}}, "go_on": {"limits": limits}})
 
 
-def test_go_show_with_no_run_open_is_null_and_makes_nothing(team):
-    assert out(go(team, "show")) == {"run": None}
+RUN = "2026-01-31T090000Z"
+
+
+def run_file(team, rid=RUN):
+    return team.state / "go" / f"{rid}.json"
+
+
+def test_go_show_with_no_run_open_is_empty_and_makes_nothing(team):
+    assert out(go(team, "show")) == {"runs": []}
     assert not team.state.exists()
+    refused(go(team, "show", "--run", RUN), f"roles: no go run {RUN} is open; open runs: none")
     for verb in (("wait",), ("resume",), ("result", "ABC-1", "ok"), ("close",)):
-        refused(go(team, *verb), "roles: no go run is open; go open starts one")
+        refused(go(team, *verb, "--run", RUN), f"roles: no go run {RUN} is open; open runs: none")
+        refused(go(team, *verb), "roles: --run ID names the run; open runs: none")
 
 
-def test_go_open_records_the_run_and_refuses_a_second(settings, team):
+def test_go_open_records_the_run_and_lets_others_open_beside_it(settings, team):
     with_profiles(settings, team, {"work": WORK})
     found = out(go(team, "open", "ABC-1", "ABC-2", "--profile", "work"))
-    assert found == {"run": {"items": ["ABC-1", "ABC-2"], "profile": "work", "opened_at": minute(0), "waits": [],
+    assert found == {"id": RUN,
+                     "run": {"items": ["ABC-1", "ABC-2"], "profile": "work", "opened_at": minute(0), "waits": [],
                              "failures_in_row": 0, "results": {}},
                      "minutes_worked": 0, "waiting": False, "stop": None}
-    assert json.loads((team.state / "go.json").read_text(encoding="utf-8")) == found["run"]
-    assert stat.S_IMODE((team.state / "go.json").stat().st_mode) == 0o600
-    refused(go(team, "open", "ABC-3", at=1), "roles: a go run is open since 2026-01-31T09:00:00Z; go close ends it")
+    assert json.loads(run_file(team).read_text(encoding="utf-8")) == found["run"]
+    assert stat.S_IMODE(run_file(team).stat().st_mode) == 0o600
+    assert out(go(team, "open", "ABC-3"))["id"] == f"{RUN}-2"
+    assert out(go(team, "open", "ABC-4", at=1))["id"] == "2026-01-31T090100Z"
+    shown = out(go(team, "show", at=2))
+    assert [run["id"] for run in shown["runs"]] == [RUN, f"{RUN}-2", "2026-01-31T090100Z"]
+    assert shown["runs"][0]["minutes_worked"] == 2
+
+
+def test_go_open_refuses_an_item_already_in_an_open_run(team):
+    out(go(team, "open", "ABC-1", "ABC-2"))
+    refused(go(team, "open", "ABC-2", "ABC-3", at=1),
+            f"roles: ABC-2 already in the open go run {RUN}; leave it out or go close that run")
+    assert [run["id"] for run in out(go(team, "show"))["runs"]] == [RUN]
+
+
+def test_go_verbs_touch_only_the_run_named(team):
+    out(go(team, "open", "A-1"))
+    out(go(team, "open", "B-1", at=1))
+    out(go(team, "wait", "--run", RUN, at=5))
+    out(go(team, "result", "B-1", "failed", "--run", "2026-01-31T090100Z", at=6))
+    first, second = out(go(team, "show", at=10))["runs"]
+    assert (first["waiting"], first["run"]["results"]) == (True, {})
+    assert (second["waiting"], second["run"]["results"]) == (False, {"B-1": "failed"})
+    refused(go(team, "result", "B-1", "ok", "--run", RUN), "roles: B-1 is not an item of the run; its items: A-1")
+    refused(go(team, "wait"), f"roles: --run ID names the run; open runs: {RUN}, 2026-01-31T090100Z")
 
 
 @pytest.mark.parametrize("args, error", [
@@ -2711,67 +2744,83 @@ def test_go_open_records_the_run_and_refuses_a_second(settings, team):
 ])
 def test_go_open_refuses_a_bad_profile_or_items_and_makes_nothing(team, args, error):
     refused(go(team, "open", *args), error)
-    assert not (team.state / "go.json").exists()
+    assert not run_file(team).exists()
 
 
 def test_go_minutes_worked_leave_out_every_wait_an_open_one_to_now(team):
     out(go(team, "open", "ABC-1"))
-    assert out(go(team, "wait", at=30))["waiting"] is True
-    refused(go(team, "wait", at=31), "roles: the run already waits on the user since 2026-01-31T09:30:00Z")
-    shown = out(go(team, "show", at=50))
+    assert out(go(team, "wait", "--run", RUN, at=30))["waiting"] is True
+    refused(go(team, "wait", "--run", RUN, at=31), "roles: the run already waits on the user since 2026-01-31T09:30:00Z")
+    shown = out(go(team, "show", "--run", RUN, at=50))
     assert (shown["minutes_worked"], shown["waiting"]) == (30, True)
-    out(go(team, "resume", at=90))
-    refused(go(team, "resume", at=91), "roles: the run is not waiting on the user")
-    shown = out(go(team, "show", at=100))
+    out(go(team, "resume", "--run", RUN, at=90))
+    refused(go(team, "resume", "--run", RUN, at=91), "roles: the run is not waiting on the user")
+    shown = out(go(team, "show", "--run", RUN, at=100))
     assert (shown["minutes_worked"], shown["waiting"]) == (40, False)
     assert shown["run"]["waits"] == [{"start": minute(30), "end": minute(90)}]
 
 
 def test_go_stops_past_max_minutes_from_the_settings_or_240(settings, team):
     out(go(team, "open", "ABC-1"))
-    assert out(go(team, "show", at=240))["stop"] is None
-    assert out(go(team, "show", at=241))["stop"] == "minutes"
+    assert out(go(team, "show", "--run", RUN, at=240))["stop"] is None
+    assert out(go(team, "show", "--run", RUN, at=241))["stop"] == "minutes"
     with_limits(settings, team, max_minutes=60)
-    assert out(go(team, "show", at=60))["stop"] is None
-    assert out(go(team, "show", at=61))["stop"] == "minutes"
+    assert out(go(team, "show", "--run", RUN, at=60))["stop"] is None
+    assert out(go(team, "show", "--run", RUN, at=61))["stop"] == "minutes"
 
 
 def test_go_result_counts_failures_in_a_row_and_trips_the_breaker(settings, team):
     out(go(team, "open", "A-1", "A-2", "A-3"))
-    assert out(go(team, "result", "A-1", "failed"))["run"]["failures_in_row"] == 1
-    assert out(go(team, "result", "A-2", "failed"))["stop"] is None
-    found = out(go(team, "result", "A-3", "ok"))
+    result = lambda item, how: out(go(team, "result", item, how, "--run", RUN))
+    assert result("A-1", "failed")["run"]["failures_in_row"] == 1
+    assert result("A-2", "failed")["stop"] is None
+    found = result("A-3", "ok")
     assert (found["run"]["failures_in_row"], found["run"]["results"]) == (0, {"A-1": "failed", "A-2": "failed",
                                                                                 "A-3": "ok"})
     for item in ("A-1", "A-2"):
-        out(go(team, "result", item, "failed"))
-    assert out(go(team, "show"))["stop"] is None
-    assert out(go(team, "result", "A-3", "failed"))["stop"] == "breaker"
+        result(item, "failed")
+    assert out(go(team, "show", "--run", RUN))["stop"] is None
+    assert result("A-3", "failed")["stop"] == "breaker"
     with_limits(settings, team, breaker=5)
-    assert out(go(team, "show"))["stop"] is None
-    refused(go(team, "result", "B-9", "ok"), "roles: B-9 is not an item of the run; its items: A-1, A-2, A-3")
+    assert out(go(team, "show", "--run", RUN))["stop"] is None
+    refused(go(team, "result", "B-9", "ok", "--run", RUN), "roles: B-9 is not an item of the run; its items: A-1, A-2, A-3")
 
 
-def test_go_close_keeps_the_record_beside_and_lets_another_run_open(team):
+def test_go_close_keeps_the_record_beside_and_frees_its_items(team):
     out(go(team, "open", "ABC-1"))
-    kept = team.state / "go-2026-01-31T090000Z.json"
-    assert out(go(team, "close", at=5)) == {"run": None, "closed": str(kept)}
+    kept = team.state / f"go-{RUN}.json"
+    assert out(go(team, "close", "--run", RUN, at=5)) == {"id": RUN, "run": None, "closed": str(kept)}
     assert json.loads(kept.read_text(encoding="utf-8"))["items"] == ["ABC-1"]
-    assert not (team.state / "go.json").exists() and out(go(team, "show")) == {"run": None}
-    assert out(go(team, "open", "ABC-2", at=10))["run"]["opened_at"] == minute(10)
+    assert not run_file(team).exists() and out(go(team, "show")) == {"runs": []}
+    assert out(go(team, "open", "ABC-1", at=10))["run"]["opened_at"] == minute(10)
+    out(go(team, "open", "ABC-2", at=10))
+    out(go(team, "close", "--run", "2026-01-31T091000Z", at=11))
+    assert out(go(team, "open", "ABC-3", at=10))["id"] == "2026-01-31T091000Z-3"
+
+
+def test_go_reads_a_go_json_from_before_ids_as_an_open_run(team):
+    team.state.mkdir(parents=True)
+    record = {"items": ["ABC-1"], "profile": None, "opened_at": minute(0), "waits": [], "failures_in_row": 0,
+              "results": {}}
+    (team.state / "go.json").write_text(json.dumps(record), encoding="utf-8")
+    assert [run["id"] for run in out(go(team, "show"))["runs"]] == [RUN]
+    refused(go(team, "open", "ABC-1", at=1), f"ABC-1 already in the open go run {RUN}")
+    assert out(go(team, "result", "ABC-1", "ok", "--run", RUN))["run"]["results"] == {"ABC-1": "ok"}
+    out(go(team, "close", "--run", RUN))
+    assert not (team.state / "go.json").exists() and (team.state / f"go-{RUN}.json").exists()
 
 
 def test_go_refuses_a_record_that_is_not_a_run_and_leaves_it(team):
-    team.state.mkdir(parents=True)
-    (team.state / "go.json").write_text('{"items": []}', encoding="utf-8")
+    (team.state / "go").mkdir(parents=True)
+    run_file(team).write_text('{"items": []}', encoding="utf-8")
     refused(go(team, "show"), "the file is left as it is")
-    assert (team.state / "go.json").read_text(encoding="utf-8") == '{"items": []}'
+    assert run_file(team).read_text(encoding="utf-8") == '{"items": []}'
 
 
 def test_help_names_go_profile_try_brief_dir_and_the_stale_page():
     text = run("--help").stdout
-    parts = ("  profile try NAME", "  go open ITEM...", "  go wait", "  go resume", "  go result ITEM ok|failed",
-             "  go show", "  go close", "[--dir PATH]", "JSMD_ROLES_NOW", "minutes_worked", "profile_hash",
+    parts = ("  profile try NAME", "  go open ITEM...", "  go wait --run ID", "  go resume --run ID",
+             "  go result ITEM ok|failed --run ID", "  go show [--run ID]", "  go close --run ID", "[--dir PATH]", "JSMD_ROLES_NOW", "minutes_worked", "profile_hash",
              "alignment page forgotten: the profile changed", "deepest", "linked git worktree")
     assert [part for part in parts if part not in text] == []
 

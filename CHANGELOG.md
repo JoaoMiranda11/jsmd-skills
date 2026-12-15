@@ -111,6 +111,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   waited; where the filesystem cannot lock, it goes on without a lock.
 - `taskdocs.py init` now locks on Windows too, with `msvcrt`, so inits started together lose no row of
   `epic.md`.
+- `roles` mod: `orchestrate go` runs beside another chat's run. `roles.py go` keeps several open runs, each with an
+  id (`go open` prints it, the other verbs take `--run <id>`), and refuses only an item already in an open run. A
+  run left open by another chat is no longer resumed or asked about. A `go.json` from 0.10.0 is read as one of the
+  open runs.
 
 ## 0.10.0 (2026-12-15)
 
