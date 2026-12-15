@@ -60,6 +60,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `drift.py` reports in `unparsed` each Source of truth bullet that is not one glob (a glob with a space), which
+  used to look like a section with no bullets, and `drift` offers to rewrite it.
+- `drift.py` gives, in `git`, the repo path, ref and path of every doc it names that was read from a
+  `{repo, ref, dir}` entry; `drift` reads and cites such a doc from `git show` and hands its edits to the user as a
+  diff, never writing a path that is not on disk.
 - `config.py set` and `unset` of a key under `mods` or `extensions` refuse a result `check` would refuse, an
   unknown mod or an extension that cannot be loaded, and write nothing.
 - An extension whose `modes.md` or `rules.md` is not UTF-8 is skipped alone: `config.py modes` names the file in a

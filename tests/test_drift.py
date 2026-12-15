@@ -126,6 +126,8 @@ def test_docs_read_from_a_ref_without_checkout(world):
     git(site, "switch", "-q", "-c", "pages")
     commit(site, "content/retry.mdx", "{/*\n## Source of truth\n- `app/retry/**`\n*/}\n", "Add page")
     commit(site, "other/skip.md", "## Source of truth\n- `**`\n", "Add other")
+    commit(site, "content/plain.md", "# Plain\n", "Add plain page")
+    commit(site, "content/spaced.md", "## Source of truth\n- `app/my folder/**`\n", "Add spaced page")
     git(site, "switch", "-q", "main")
     cfg = {"version": 1, "deployed": {"repos": [{"path": str(world.clone), "ref": "origin/main"}]},
            "drift": {"docs": [{"repo": str(site), "ref": "pages", "dir": "content"}]}}
@@ -133,6 +135,16 @@ def test_docs_read_from_a_ref_without_checkout(world):
     assert code == 0, err
     assert [d["doc"] for d in out["docs"]] == ["site@pages:content/retry.mdx"]
     assert [c["subject"] for c in out["docs"][0]["commits"]] == ["Add retry policy"]
+    # every ref-read doc the output names carries where git can read it, from any cwd
+    assert out["no_source_of_truth"] == ["site@pages:content/plain.md"]
+    assert out["unparsed"] == [{"doc": "site@pages:content/spaced.md", "line": "- `app/my folder/**`"}]
+    assert out["git"] == {
+        f"site@pages:content/{name}": {"repo": str(site.resolve()), "ref": "pages", "path": f"content/{name}"}
+        for name in ("retry.mdx", "plain.md", "spaced.md")}
+    where = out["git"]["site@pages:content/retry.mdx"]
+    shown = subprocess.run(["git", "-C", where["repo"], "show", f"{where['ref']}:{where['path']}"],
+                           cwd=world.tmp, capture_output=True, encoding="utf-8", check=True).stdout
+    assert "## Source of truth" in shown
     cfg["drift"]["docs"][0]["ref"] = "missing"
     code, _, err = world(settings=cfg)
     assert code == 1 and "ls-tree" in err
@@ -155,6 +167,14 @@ def test_empty_section_links_nothing_and_is_not_missing(world):
     docs = by_doc(out)
     assert "manual.md" not in docs
     assert all(not d.endswith("manual.md") for d in out["no_source_of_truth"])
+    assert out["unparsed"] == [] and out["git"] == {}
+
+
+def test_a_bullet_with_a_space_is_reported_unparsed(world):
+    (world.docs / "spaced.md").write_text("# Spaced\n\n## Source of truth\n\n- `docs/my folder/**`\n- `app/ok/**`\n")
+    out = world("--days", "3")[1]
+    assert out["unparsed"] == [{"doc": str(world.docs / "spaced.md"), "line": "- `docs/my folder/**`"}]
+    assert all(not d.endswith("spaced.md") for d in out["no_source_of_truth"])
 
 
 def test_since_starts_at_local_midnight_and_non_ascii_paths_match(world):
