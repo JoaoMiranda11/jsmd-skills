@@ -44,8 +44,10 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
      `config.py set comms.places '<json>'`, then run `config.py check`.
 3. Fill the card. Every fact keeps its source and that source's circle; turn each unsourced number, date, owner,
    commitment, cause, or "does not exist" claim into a question for the user. Stop at a missing place or goal.
-4. Run `comms.py check --dest <place> --fact <circle>` (one `--fact` per fact). A fact in `too_closed` leaves
-   the draft, unless the user releases it by name: record it under Released.
+4. Run `comms.py check --dest <place> --fact <circle>`: one `--fact` per fact, none for a message with no facts.
+   For a place the user classified in step 2 but did not save, add `--dest-circle <circle>`; the send guard and
+   `comms.py approved` still refuse it, so deliver the code block unless the user saves the rule. A fact in
+   `too_closed` leaves the draft, unless the user releases it by name: record it under Released.
 5. Select what this audience acts on, from the template's "Needs". The rest goes under Dropped.
 6. Write in the user's voice: follow `voice.traits`, use `prefer`, keep clear of `avoid`.
    - Language: the audience's `language`, then `reply.language`, then the language of the user's draft.

@@ -275,3 +275,10 @@ def test_comms_names_the_fields_the_scripts_print():
     assert "On `null`" not in comms and "only on `true`" not in comms
     assert "Run `comms.py circle <place>`. When its `circle` field is null" in comms
     assert "run `comms.py sample` and review only when its `review` field is true" in comms
+
+
+def test_comms_step_4_takes_a_one_off_circle_and_says_the_guard_refuses_it():
+    comms = text("modes/comms.md")
+    step4 = comms[comms.index("4. Run `comms.py check"):comms.index("5. Select what")]
+    assert "none for a message with no facts" in step4 and "add `--dest-circle <circle>`" in step4
+    assert "the send guard and `comms.py approved` still refuse it" in step4

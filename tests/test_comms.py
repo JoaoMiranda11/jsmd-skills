@@ -62,6 +62,28 @@ def test_check_refuses_facts_from_a_more_closed_circle(comms):
     assert code == 1 and "not classified" in err
 
 
+def test_check_takes_a_one_off_circle_for_an_unsaved_place(comms):
+    code, out, _ = comms("check", "--dest", "elsewhere", "--dest-circle", "team", "--fact", "org")
+    assert code == 0 and out["allowed"] is True and out["too_closed"] == []
+    assert out["dest"]["circle"] == "team"
+    code, out, _ = comms("check", "--dest", "elsewhere", "--dest-circle", "external", "--fact", "team")
+    assert code == 0 and out["allowed"] is False and out["too_closed"] == ["team"]
+
+
+def test_a_one_off_circle_never_overrides_a_saved_rule(comms):
+    # the saved `team` part is more open than the one-off `me`, so it wins, as circle_of does for saved parts
+    code, out, _ = comms("check", "--dest", "#team-core, stranger", "--dest-circle", "me", "--fact", "team")
+    assert code == 0 and out["allowed"] is True and out["dest"]["circle"] == "team"
+    code, out, _ = comms("check", "--dest", "#team-core", "--dest-circle", "external", "--fact", "team")
+    assert code == 0 and out["allowed"] is True and out["dest"]["circle"] == "team"
+
+
+def test_check_with_no_fact_has_nothing_to_check(comms):
+    code, out, _ = comms("check", "--dest", "elsewhere")
+    assert code == 0 and out["allowed"] is True and out["too_closed"] == [] and out["note"] == "nothing to check"
+    assert out["dest"]["circle"] is None
+
+
 def test_sample_is_one_in_n_and_seedable(comms):
     picks = [comms("sample", "--seed", str(seed))[1]["review"] for seed in range(200)]
     assert 20 < sum(picks) < 70

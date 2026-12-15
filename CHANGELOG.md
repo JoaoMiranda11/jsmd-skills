@@ -11,6 +11,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `routine start` lists, under their own heading and outside Now and its limits, the open items of the Blocking
   section of REQUIRE-ACTIONS in each repo of `routine.repos` that has a backlog, and shows a repo it cannot read as
   unavailable. They stay in the plan reply and are not written to the day file.
+- `comms.py check --dest-circle <circle>` takes the circle the user gave for a place they chose not to save, for
+  that message only: unclassified recipients take it, saved rules keep theirs, and the most open wins; the output is
+  marked `one_off`. `check` with no `--fact` answers `allowed` with the note "nothing to check". `comms` step 4 uses
+  both, and says the send guard still refuses such a place, so it goes out as the code block unless the user saves
+  the rule.
 
 ### Changed
 
@@ -47,6 +52,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   ready.
 - `focus` prints a mode's full table or collection whole (`todo`'s tables, the review findings), and gives a time
   estimate only when the reply proposes work that takes time, never a date.
+
 ### Fixed
 
 - `lead` names briefs and handoffs `lead/briefs/<worktree>.md` and `lead/handoffs/<worktree>.md`, with the session's

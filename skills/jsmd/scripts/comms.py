@@ -9,7 +9,11 @@ Commands (all print JSON except guard, which prints hook output or nothing):
   circle PLACE                      the circle of PLACE, or null when no rule in comms.places matches; several
                                     recipients in PLACE (split on , ; and line breaks outside quotes and <>)
                                     give the most open circle, null when any is unclassified, and `parts`
-  check --dest PLACE --fact CIRCLE  whether facts of these circles may go to PLACE (repeat --fact)
+  check --dest PLACE [--dest-circle CIRCLE] [--fact CIRCLE ...]
+                                    whether facts of these circles may go to PLACE (repeat --fact); with no
+                                    --fact, nothing to check; --dest-circle gives the recipients no rule in
+                                    comms.places classifies a circle for this message only (the saved ones keep
+                                    theirs, the most open wins)
   sample                            whether this message falls in the 1-in-N review sample (comms.review_every)
   log --audience A --place P ...    append the outcome of one message to the decision log (never its text)
   wrong --audience A --place P --reviewer V
@@ -127,6 +131,17 @@ def circle_of(place: str, settings: dict) -> dict:
     circles = [entry["circle"] for entry in found]
     circle = None if None in circles else max(circles, key=CIRCLES.index)
     return {"place": place, "circle": circle, "match": None, "parts": found}
+
+
+def with_one_off_circle(dest: dict, circle: str) -> dict:
+    """The place's circle when the user gave one for this message only: each unclassified recipient takes it, a
+    saved rule keeps its own, and the most open wins, as in circle_of. Marked `one_off`, since no rule backs it."""
+    parts = [dict(part, circle=part["circle"] or circle) for part in dest.get("parts", [])]
+    circles = [part["circle"] for part in parts] or [circle]
+    result = dict(dest, circle=max(circles, key=CIRCLES.index), one_off=True)
+    if parts:
+        result["parts"] = parts
+    return result
 
 
 def log_path(settings: dict, override: Path | None) -> Path:
@@ -520,8 +535,10 @@ def main(argv: list[str] | None = None) -> int:
     circle.add_argument("place")
     check = commands.add_parser("check", help="may facts of these circles go to a place?")
     check.add_argument("--dest", required=True, help="the place the message goes to")
-    check.add_argument("--fact", action="append", required=True, choices=CIRCLES,
-                       help="circle of one fact's source; repeat per fact")
+    check.add_argument("--dest-circle", choices=CIRCLES,
+                       help="circle of the recipients no saved rule classifies, for this message only")
+    check.add_argument("--fact", action="append", default=[], choices=CIRCLES,
+                       help="circle of one fact's source; repeat per fact; none for a message with no facts")
     sample = commands.add_parser("sample", help="is this message in the review sample?")
     sample.add_argument("--seed", type=int, help="fixed seed, for tests")
     log = commands.add_parser("log", help="append one message's outcome to the log")
@@ -555,13 +572,18 @@ def main(argv: list[str] | None = None) -> int:
             result = circle_of(args.place, settings)
         elif args.command == "check":
             dest = circle_of(args.dest, settings)
-            if dest["circle"] is None:
+            if dest["circle"] is None and args.dest_circle:
+                dest = with_one_off_circle(dest, args.dest_circle)
+            if not args.fact:
+                result = {"dest": dest, "allowed": True, "too_closed": [], "note": "nothing to check"}
+            elif dest["circle"] is None:
                 unknown = [part["place"] for part in dest.get("parts", [dest]) if part["circle"] is None]
                 raise Refused(f"place {', '.join(map(repr, unknown))} is not classified in comms.places; ask the user "
                               "for its circle")
-            limit = CIRCLES.index(dest["circle"])
-            above = sorted({fact for fact in args.fact if CIRCLES.index(fact) < limit}, key=CIRCLES.index)
-            result = {"dest": dest, "allowed": not above, "too_closed": above}
+            else:
+                limit = CIRCLES.index(dest["circle"])
+                above = sorted({fact for fact in args.fact if CIRCLES.index(fact) < limit}, key=CIRCLES.index)
+                result = {"dest": dest, "allowed": not above, "too_closed": above}
         elif args.command == "approved":
             try:
                 tool_input = json.loads(sys.stdin.read() or "null")
