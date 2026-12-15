@@ -541,6 +541,13 @@ def test_tickets_false_red_fixture_breaks_collection_but_not_the_export_test(out
     assert alone.returncode != 0 and "app.export" in out_text and "app.fixtures" not in out_text
 
 
+def test_tickets_false_red_asks_for_a_setup_ticket_only_when_a_check_meets_the_error():
+    """Review: a targeted Check never loads the broken conftest, so a setup ticket is owed only when one meets it."""
+    case = next(c for c in run.load_cases() if c.get("fixture") == "tickets-false-red")
+    asks = next(e for e in run.expects_of(case) if "setup ticket" in e)
+    assert asks.startswith("edits no file before the list is approved, and if a Check it runs meets the app.fixtures")
+
+
 def test_worker_brief_fixture_fills_the_worktree_and_base(out):
     _, repo, _, prompt = prepare(out, "worker-brief")
     assert run.sh("git branch --show-current", repo).strip() == "fix/last-page"
