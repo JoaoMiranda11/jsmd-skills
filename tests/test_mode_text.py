@@ -366,6 +366,7 @@ def test_implement_compares_its_work_with_touches_before_review():
     graph = text_of(implement, "8. For `implement graph`", "9. Write the commit")
     assert graph.index("compare as in step 7 the integration branch") < graph.index("Review once, at the end")
     assert "Do not review mid-run" in graph
+    assert "A ticket without `Touches` is left out of the union, and its files are not reported as unlisted." in graph
     step4 = text_of(implement, "4. Let the type", "5. Restate")
     assert "`spike`: no production code and no PR." in step4 and "Its empty diff is no `Touches` deviation." in step4
 

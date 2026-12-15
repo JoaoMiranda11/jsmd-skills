@@ -1,7 +1,6 @@
 # implement
 
-Produces commits that satisfy a ticket's criteria, with rigor sized to the change's risk; it does not reopen the
-plan.
+Produces commits that satisfy a ticket's criteria, with rigor sized to the change's risk; it does not reopen the plan.
 
 ## Steps
 
@@ -96,6 +95,7 @@ Run `review` alone, with no second agent and no install: the run's own check and
      you recorded, else stop and ask; record the new tip.
    - Recompute the frontier after each merge and each deploy an edge waits on.
    - Then compare as in step 7 the integration branch, from its recorded base sha, to the tickets' `Touches` union.
+     A ticket without `Touches` is left out of the union, and its files are not reported as unlisted.
    - Review once, at the end, on the integration branch named above, at the highest class among the tickets. Do
      not review mid-run; it flags unbuilt tickets as failures and loops.
 9. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
