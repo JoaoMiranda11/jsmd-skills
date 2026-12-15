@@ -6,6 +6,14 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+## 0.10.0 (2026-12-15)
+
+Profiles for the `roles` mod, and two new verbs of `orchestrate`. `orchestrate config` asks a fixed list of
+questions and saves a named profile: models per stage group, standing guidance for every role, where the run stops
+for you, review rounds, the plan review, what the alignment yes covers, and parallel items. A profile bound to a
+folder is taken there without asking. `orchestrate go` takes a list of items to delivery in two phases, with one
+message for every alignment page, and calls you only when needed.
+
 ### Added
 
 - `roles` mod: `orchestrate go` and `orchestrate config`, and profiles. `/jsmd orchestrate go <item> ...` takes a
