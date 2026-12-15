@@ -177,6 +177,14 @@ def test_a_bullet_with_a_space_is_reported_unparsed(world):
     assert all(not d.endswith("spaced.md") for d in out["no_source_of_truth"])
 
 
+def test_a_glob_with_a_trailing_mark_such_as_inferred_is_parsed(world):
+    (world.docs / "marked.md").write_text("# Marked\n\n## Source of truth\n\n- `app/ok/**` (inferred)\n"
+                                          "- app/retry/** (inferred)\n")
+    out = world("--days", "3")[1]
+    assert out["unparsed"] == []
+    assert all(not d.endswith("marked.md") for d in out["no_source_of_truth"])
+
+
 def test_since_starts_at_local_midnight_and_non_ascii_paths_match(world):
     upstream = world.tmp / "upstream"
     early = f"{date.today().isoformat()}T00:00:30"

@@ -37,7 +37,7 @@ import sys
 
 HEADING = re.compile(r"^##\s+source of truth\s*$", re.IGNORECASE)
 CLOSE = re.compile(r"(-->|\*/\})\s*$")
-BULLET = re.compile(r"^\s*[-*]\s+(?:([A-Za-z0-9._-]+):\s*)?`?([^`\s]+)`?\s*$")
+BULLET = re.compile(r"^\s*[-*]\s+(?:([A-Za-z0-9._-]+):\s*)?`?([^`\s]+)`?\s*(?:\([^()]*\)\s*)?$")
 ANY_BULLET = re.compile(r"^\s*[-*]\s+\S")
 
 
