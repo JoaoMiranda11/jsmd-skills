@@ -60,6 +60,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `taskdocs.py` keeps each item's exact id in a `.id` file of its folder (an older folder is known by its
+  `scope.md` heading), so two ids that give the same folder name, such as `part/a#3` and `part-a-3`, never share
+  it: `init` of the second refuses naming the clash, and `log`, `plan` and `where` never reach the other's folder.
+  An id that starts another's, such as `ABC-1` beside `ABC-1-2`, finds its own folder.
 - `metrics.py` counts a session run in a linked worktree of a repo under `metrics.projects`, also when the
   worktree lives outside that folder, as `implement` makes it. `routine end` closes the day when `metrics.py day`
   refuses or finds no transcripts, and records the metrics as unavailable with the reason.
