@@ -67,19 +67,12 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
     - Send directly only when the audience has `send: true` and the user said yes naming the place; a conduct
       rule is not that yes, and the send guard still applies.
     - Without a connector, the code block is the delivery.
-    - Right before the connector call, pass the call's arguments as one JSON object on stdin, through a heredoc
-      whose delimiter is quoted, so the shell expands nothing in the text (`$1` in `R$10` would vanish):
-      ```
-      comms.py approved --tool <tool> <<'JSMD_APPROVED_ARGS'
-      {"<field>": "<value>", ...}
-      JSMD_APPROVED_ARGS
-      ```
-      The object is one line of valid JSON (a line break in the text is `\n`), so no line of it can end the
-      heredoc. Never write the arguments to a file: they hold the text and its recipients. Then make the call with
-      exactly those arguments. `<tool>` is the tool's full name, as the hook sees it (`mcp__<server>__<tool>` for a
-      connector). Note this call for the send guard only for text step 9 approved, a rule's approval included,
-      never to get past the guard. Blocked twice counts only after the user approves it. `noted: false` needs
-      nothing. On `refused`, fix what it names and rerun; if you cannot, deliver and tell the user the guard will ask.
+    - Right before the connector call, run `comms.py approved` as `templates/card.md` § Noting an approved call
+      shows, then make the call with exactly those arguments. `<tool>` is the tool's full name, as the hook sees it
+      (`mcp__<server>__<tool>` for a connector). Note this call for the send guard only for text step 9 approved, a
+      rule's approval included, never to get past the guard. Blocked twice counts only after the user approves it.
+      `noted: false` needs nothing. On `refused`, fix what it names and rerun; if you cannot, deliver and tell the
+      user the guard will ask.
     - The output's `file` and the file named in the guard's question must match. When they differ, shell and harness
       see different `XDG_STATE_HOME`: suggest an absolute `comms.log`, so the notes sit beside it for both.
     - If the send guard denies the call, follow its reason (usually: classify the place), then retry once.

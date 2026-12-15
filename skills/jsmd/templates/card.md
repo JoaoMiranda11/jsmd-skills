@@ -32,6 +32,20 @@ When the user brings a draft, it is the starting text:
 - Undo every change with no failed check behind it. A smoother sentence is not a reason.
 - Show only the changed lines, as a table: before, after, and the reason in plain words.
 
+## Noting an approved call
+
+Pass the connector call's arguments to `comms.py approved` as one JSON object on stdin, through a heredoc whose
+delimiter is quoted, so the shell expands nothing in the text (`$1` in `R$10` would vanish):
+
+```
+comms.py approved --tool <tool> <<'JSMD_APPROVED_ARGS'
+{"<field>": "<value>", ...}
+JSMD_APPROVED_ARGS
+```
+
+The object is one line of valid JSON (a line break in the text is `\n`), so no line of it can end the heredoc.
+Never write the arguments to a file: they hold the text and its recipients.
+
 ## Reviewer brief
 
 Start a subagent with no access to this conversation. Send it only this, filled in:
