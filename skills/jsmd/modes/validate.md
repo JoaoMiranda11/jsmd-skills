@@ -29,20 +29,20 @@ recorded in `todo`, so the item closes on their word rather than on the merge. R
      when they reject.
    - Ask for an answer by a date only when the user gives the date (shared rule 10).
    - `comms` delivers a draft; sending stays with the user.
-5. Once the user says it went out, run `scripts/todo.py wait <id> --by <requester>` and set the item's `next` to
+5. Once the user says it went out, run `todo wait <id> <requester>` and set the item's `next` to
    `validation: waiting on <requester>`. Nudges follow `todo.py status`, as in the `todo` mode.
 6. Read the answer where it was asked. Record each criterion as accepted, rejected (with what they saw), or
    unanswered.
    - An answer that names no criterion ("looks good") accepts only the criteria it can be read against. Ask once
      about the rest.
 7. Close or loop.
-   - Every criterion accepted: run `scripts/todo.py done <id>`, link the answer, and show the plan to move the
+   - Every criterion accepted: run `todo done <id>`, link the answer, and show the plan to move the
      tracker item to done. Apply it only on the user's yes (shared rule 7).
    - A rejection the code causes is a bug: draft a ticket after a duplicate search (shared rule 11), then
      `implement`. Validate again afterwards, asking only about the rejected criteria.
    - A rejection that asks for something no criterion said is new scope: note it and propose `grill` or `spec`
      for it. The item may still close on the criteria it met, if the user agrees.
-   - When the answer puts the ball back with the user, run `scripts/todo.py back <id>`.
+   - When the answer puts the ball back with the user, run `todo back <id>`.
 
 ## Stop when
 

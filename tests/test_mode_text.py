@@ -60,3 +60,14 @@ def test_implement_default_branch_and_worktree_base_live_in_a_template():
 def test_skill_files_list_names_the_new_templates():
     files = text("SKILL.md")
     assert "review levels" in files and "default branch)" in files
+
+
+@pytest.mark.parametrize("mode", ["validate", "help", "minutes"])
+def test_wait_back_and_done_go_through_the_todo_verbs(mode):
+    body = text(f"modes/{mode}.md")
+    assert not re.search(r"todo\.py (wait|back|done)", body)
+    assert re.search(r"`todo (wait|back|done) <", body)
+
+
+def test_help_still_starts_the_item_with_todo_py():
+    assert "`scripts/todo.py start <id>`" in text("modes/help.md")

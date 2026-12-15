@@ -6,6 +6,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Changed
+
+- `validate`, `help`, and `minutes` now run the `todo` verbs `wait`, `back`, and `done` instead of calling `todo.py`
+  directly, so they relay `moved: false`, ask Now or Next after a `back`, and check limits as the `todo` mode does.
+
 ## 0.10.0 (2026-12-15)
 
 Profiles for the `roles` mod, and two new verbs of `orchestrate`. `orchestrate config` asks a fixed list of
