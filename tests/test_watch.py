@@ -150,3 +150,23 @@ def test_a_plan_with_a_non_finite_threshold_is_refused(watch, tmp_path):
     path.write_text(json.dumps(PLAN).replace('"green_below": 1', '"green_below": NaN'), encoding="utf-8")
     code, _, err = watch("start", "nan-plan", "--plan", path)
     assert code == 1 and "thresholds/errors" in err
+
+
+def test_one_call_with_several_values_records_one_round(watch, tmp_path):
+    watch.start()
+    code, out, _ = watch("round", "checkout-v2", "--value", "errors=0.2", "--value", "conversion=30",
+                         at="2026-11-30T10:15:00-03:00")
+    assert code == 0
+    lines = (tmp_path / "watch" / "checkout-v2" / "rounds.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    assert out["sources"]["errors"]["value"] == 0.2 and out["sources"]["conversion"]["value"] == 30
+    assert out["sources"]["chat"]["colour"] == "unknown"
+
+
+def test_a_round_at_the_printed_minute_fills_that_round(watch, tmp_path):
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(PLAN), encoding="utf-8")
+    code, out, _ = watch("start", "checkout-v2", "--plan", path, at="2026-11-30T10:00:30-03:00")
+    assert code == 0 and out["next"] == "2026-11-30T10:15-03:00"
+    watch("round", "checkout-v2", "--value", "errors=0.1", at="2026-11-30T10:15:00-03:00")
+    assert watch("next", "checkout-v2", at="2026-11-30T10:15:10-03:00")[1]["next"] == "2026-11-30T11:00-03:00"

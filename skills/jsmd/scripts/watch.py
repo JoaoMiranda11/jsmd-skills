@@ -154,14 +154,19 @@ class Watch:
         filled = filled_slots(plan, rounds)
         if filled >= len(plan["rounds"]):
             return None
-        due = datetime.fromisoformat(plan["started"]) + offset(plan["rounds"][filled])
+        due = started_at(plan) + offset(plan["rounds"][filled])
         return "now" if due <= now else due.isoformat(timespec="minutes")
+
+
+def started_at(plan: dict) -> datetime:
+    """The start floored to the minute, the precision `next` prints due times with."""
+    return datetime.fromisoformat(plan["started"]).replace(second=0, microsecond=0)
 
 
 def filled_slots(plan: dict, rounds: list[dict]) -> int:
     """How many planned rounds are done. Each recorded round fills the next planned round already due at its
     time; a round taken before that is an extra re-read and fills none. A late round fills one, never several."""
-    started = datetime.fromisoformat(plan["started"])
+    started = started_at(plan)
     filled = 0
     for line in rounds:
         if filled < len(plan["rounds"]) and datetime.fromisoformat(line["ts"]) >= started + offset(plan["rounds"][filled]):
@@ -179,7 +184,7 @@ def start(watch: Watch, plan_file: Path, now: datetime) -> dict:
     errors = check_plan(plan) if isinstance(plan, dict) else ["plan must be a JSON object"]
     if errors:
         raise Refused("invalid plan: " + "; ".join(errors))
-    plan["started"] = now.isoformat(timespec="seconds")
+    plan["started"] = now.replace(second=0, microsecond=0).isoformat(timespec="seconds")
     watch.dir.mkdir(parents=True)
     (watch.dir / "plan.json").write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return {"slug": watch.slug, "started": plan["started"], "next": watch.next_due(now)}
