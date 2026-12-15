@@ -1043,3 +1043,109 @@ def test_done_run_again_after_midnight_files_the_item_under_the_day_it_was_done(
         assert plain("--now", "2026-12-01T22:30:00-03:00", "done", "L-002")[1][0]["board"]["moved"] is False
     out = plain("--now", "2026-12-02T10:00:00+00:00", "done", "L-002")[1]
     assert out[0]["board"]["to"].endswith("2026-12-01.md")
+
+
+def event_kinds(todo):
+    return [json.loads(line)["event"] for line in (todo.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def test_a_repeated_wait_on_the_same_person_keeps_since_and_nudges(todo):
+    todo("wait", "L-001", "--by", "qa", at="2026-11-30T09:00:00")
+    todo("nudge", "L-001", at="2026-12-01T09:00:00")
+    code, out, _ = todo("wait", "L-001", "--by", "qa", at="2026-12-02T09:00:00")
+    assert code == 0 and out[0]["note"] == "already waiting on qa; nothing recorded"
+    waiting = todo("status", "L-001", at="2026-12-02T10:00:00")[1][0]["waiting"]
+    assert (waiting["since"], waiting["nudges_done"], waiting["workdays"]) == ("2026-11-30T09:00:00-03:00", 1, 2)
+    assert event_kinds(todo) == ["wait", "nudge"]
+
+
+def test_a_wait_after_work_between_two_waits_starts_again(todo):
+    todo("wait", "L-001", "--by", "qa", at="2026-11-30T09:00:00")
+    todo("nudge", "L-001", at="2026-11-30T10:00:00")
+    todo("start", "L-001", at="2026-12-01T09:00:00")
+    todo("wait", "L-001", "--by", "qa", at="2026-12-02T09:00:00")
+    waiting = todo("status", "L-001", at="2026-12-02T10:00:00")[1][0]["waiting"]
+    assert (waiting["since"], waiting["nudges_done"]) == ("2026-12-02T09:00:00-03:00", 0)
+
+
+def test_a_replayed_duplicate_wait_keeps_since(todo):
+    todo.dir.mkdir(parents=True)
+    (todo.dir / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in [
+        {"ts": "2026-11-30T09:00:00-03:00", "item": "L-001", "event": "wait", "by": "qa"},
+        {"ts": "2026-12-01T09:00:00-03:00", "item": "L-001", "event": "nudge"},
+        {"ts": "2026-12-02T09:00:00-03:00", "item": "L-001", "event": "wait", "by": "qa"},
+    ]), encoding="utf-8")
+    waiting = todo("status", "L-001", at="2026-12-02T10:00:00")[1][0]["waiting"]
+    assert (waiting["since"], waiting["nudges_done"]) == ("2026-11-30T09:00:00-03:00", 1)
+
+
+def test_a_repeated_block_with_the_same_note_keeps_since(todo):
+    todo("block", "L-001", "--note", "no access", at="2026-11-30T09:00:00")
+    code, out, _ = todo("block", "L-001", "--note", "no access", at="2026-12-02T09:00:00")
+    assert code == 0 and out[0]["note"] == "already blocked for that reason; nothing recorded"
+    assert out[0]["blocked"]["since"] == "2026-11-30T09:00:00-03:00"
+    assert event_kinds(todo) == ["block"]
+
+
+def test_a_block_with_a_new_note_keeps_since_and_shows_the_new_note(todo):
+    todo("block", "L-001", "--note", "no access", at="2026-11-30T09:00:00")
+    out = todo("block", "L-001", "--note", "server down", at="2026-12-02T09:00:00")[1][0]
+    assert out["blocked"] == {"note": "server down", "since": "2026-11-30T09:00:00-03:00", "workdays": 2}
+    assert event_kinds(todo) == ["block", "block"]
+
+
+def test_edits_keep_the_next_id_marker_above_the_sections(todo):
+    marker = "<!-- jsmd todo · next id: X-004 -->\n"
+    path = write_board(todo, marker + BOARD)
+    assert todo("move", "L-003", "now")[0] == 0
+    assert todo("next", "L-001", "check the marker")[0] == 0
+    assert todo("done", "L-002", at="2026-11-30T09:00:00")[0] == 0
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(marker) and text.count("next id:") == 1
+    assert section_ids(todo, "Now") == ["ABC-1", "L-001", "L-003"]
+    assert section_ids(todo, "Next") == []
+
+
+LATER_BOARD = """# todo
+
+## Now
+## Next
+## Waiting
+## Later
+- L-001 · name: old idea · from: personal
+- L-002 · name: new idea · from: personal
+- L-003 · name: idea from before the add event · from: personal
+"""
+
+
+def test_later_flags_an_item_untouched_for_30_days(todo):
+    write_board(todo, LATER_BOARD)
+    assert todo("add", "L-001", at="2026-10-30T09:00:00")[0] == 0
+    assert todo("add", "L-002", at="2026-11-29T09:00:00")[0] == 0
+    code, out, _ = todo("later", at="2026-11-30T10:00:00")
+    assert code == 0
+    assert out == [
+        {"item": "L-001", "last_event": "2026-10-30T09:00:00-03:00", "days": 31, "stale": True},
+        {"item": "L-002", "last_event": "2026-11-29T09:00:00-03:00", "days": 1, "stale": False},
+        {"item": "L-003", "last_event": None, "why": "no date"},
+    ]
+    assert [row["stale"] for row in todo("later", "--days", "40", at="2026-11-30T10:00:00")[1][:2]] == [False, False]
+
+
+def test_an_item_with_only_an_add_event_is_still_unrecorded(todo):
+    code, out, _ = todo("add", "L-009", at="2026-11-30T09:00:00")
+    assert code == 0 and out == [{"item": "L-009", "state": "idle", "recorded": False, "note": "add recorded"}]
+    assert todo("status", "L-009")[1] == [{"item": "L-009", "state": "idle", "recorded": False}]
+    assert todo("status")[1] == []
+
+
+def test_a_later_event_resets_the_age(todo):
+    write_board(todo, LATER_BOARD)
+    todo("add", "L-001", at="2026-10-20T09:00:00")
+    todo("block", "L-001", "--note", "needs a decision", at="2026-11-29T09:00:00")
+    assert todo("later", at="2026-11-30T10:00:00")[1][0]["stale"] is False
+
+
+def test_add_help_says_what_the_add_event_is_for(run_script):
+    out = run_script("todo.py", "add", "--help").stdout
+    assert "date a new item in events.jsonl" in out and "record a add event" not in out

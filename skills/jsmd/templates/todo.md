@@ -2,6 +2,15 @@
 
 Lives at `<routine dir>/todo.md`. Sections in this order; file order inside a section is the user's priority order.
 
+The marker line is the first line of the file, above any title, and holds the next free local id; the sections follow:
+
+```markdown
+<!-- jsmd todo · next id: <prefix>-001 -->
+## Now
+```
+
+`<prefix>` is `routine.todo.local_prefix` (default `L`). Raise the marker in the same write that adds a local item.
+
 ## Now
 ## Next
 ## Waiting

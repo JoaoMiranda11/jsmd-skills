@@ -18,8 +18,10 @@ reported as missing one. A doc without that section is linked weakly: only when 
 Commits: those reachable from each repo's deployed ref (deployed.py's settings) since the start date, merges left
 out. Usage:
   drift.py [--since YYYY-MM-DD | --days N] [--repo NAME ...]
-Prints JSON: docs with the commits that touch them, commits that touch no doc (undocumented), and docs without a
-Source of truth section.
+Prints JSON: docs with the commits that touch them, commits that touch no doc (undocumented), docs without a
+Source of truth section, `unparsed`: {doc, line} for each bullet of that section that is not one glob (a glob holds
+no space; write `?` or `*` for one), and `git`: for each doc read from a {repo, ref, dir} entry that the output
+names, {repo: absolute path, ref, path} to read it with `git -C <repo> show <ref>:<path>`.
 """
 
 import argparse
@@ -35,7 +37,8 @@ import sys
 
 HEADING = re.compile(r"^##\s+source of truth\s*$", re.IGNORECASE)
 CLOSE = re.compile(r"(-->|\*/\})\s*$")
-BULLET = re.compile(r"^\s*[-*]\s+(?:([A-Za-z0-9._-]+):\s*)?`?([^`\s]+)`?\s*$")
+BULLET = re.compile(r"^\s*[-*]\s+(?:([A-Za-z0-9._-]+):\s*)?`?([^`\s]+)`?\s*(?:\([^()]*\)\s*)?$")
+ANY_BULLET = re.compile(r"^\s*[-*]\s+\S")
 
 
 def load_sibling(name: str):
@@ -45,9 +48,10 @@ def load_sibling(name: str):
     return module
 
 
-def sources_of(text: str) -> list[tuple[str | None, str]] | None:
-    """Return (repo or None, glob) per bullet of the Source of truth section, or None when there is no section."""
-    lines, found, inside = text.splitlines(), None, False
+def sources_of(text: str) -> tuple[list[tuple[str | None, str]] | None, list[str]]:
+    """Return (repo or None, glob) per bullet of the Source of truth section, or None when there is no section, and
+    the section's bullets that are not one glob (a glob with a space, say), as written."""
+    lines, found, inside, unparsed = text.splitlines(), None, False, []
     for line in lines:
         if HEADING.match(line.strip()):
             found, inside = [], True
@@ -58,11 +62,15 @@ def sources_of(text: str) -> list[tuple[str | None, str]] | None:
             match = BULLET.match(line)
             if match:
                 found.append((match.group(1), match.group(2)))
-    return found
+            elif ANY_BULLET.match(line):
+                unparsed.append(line.strip())
+    return found, unparsed
 
 
-def doc_entry(label: str, name: str, text: str) -> dict:
-    return {"doc": label, "stem": name.split(".")[0].lower(), "sources": sources_of(text)}
+def doc_entry(label: str, name: str, text: str, where: dict | None = None) -> dict:
+    sources, unparsed = sources_of(text)
+    return {"doc": label, "stem": name.split(".")[0].lower(), "sources": sources, "unparsed": unparsed,
+            "git": where}
 
 
 def read_docs(deployed, entries: list) -> list[dict]:
@@ -76,7 +84,8 @@ def read_docs(deployed, entries: list) -> list[dict]:
                                  entry.get("dir") or ".").split("\0")
             for name in sorted(n for n in names if n.endswith((".md", ".mdx"))):
                 text = deployed.git(repo, "show", f"{ref}:{name}")
-                docs.append(doc_entry(f"{repo.name}@{ref}:{name}", Path(name).name, text))
+                docs.append(doc_entry(f"{repo.name}@{ref}:{name}", Path(name).name, text,
+                                      {"repo": str(repo.resolve()), "ref": ref, "path": name}))
             continue
         root = Path(entry).expanduser()
         if not root.is_dir():
@@ -164,12 +173,17 @@ def main(argv: list[str] | None = None) -> int:
             if hits:
                 touched.append({"doc": doc["doc"], "link": "weak" if doc["sources"] is None else "strong",
                                 "commits": hits})
+        unparsed = [{"doc": d["doc"], "line": line} for d in docs for line in d["unparsed"]]
+        missing = [d["doc"] for d in docs if d["sources"] is None]
+        named = {d["doc"] for d in touched} | {u["doc"] for u in unparsed} | set(missing)
         result = {
             "since": since.isoformat(),
             "repos": heads,
             "docs": touched,
             "undocumented": [c for c in every if (c["repo"], c["sha"]) not in covered and c["files"]],
-            "no_source_of_truth": [d["doc"] for d in docs if d["sources"] is None],
+            "no_source_of_truth": missing,
+            "unparsed": unparsed,
+            "git": {d["doc"]: d["git"] for d in docs if d["git"] and d["doc"] in named},
         }
     except Exception as error:  # deployed.py raises its own Refused class
         if type(error).__name__ not in ("Refused", "RuntimeError", "TimeoutExpired") and not isinstance(error, OSError):

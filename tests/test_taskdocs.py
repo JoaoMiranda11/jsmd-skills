@@ -30,7 +30,8 @@ def test_init_builds_the_epic_and_item_folders(td):
     assert result.returncode == 0, result.stderr
     folder = td.root / "ABC-1-checkout-rework" / "ABC-12-acao-de-pagar"
     assert json.loads(result.stdout)["dir"] == str(folder)
-    assert sorted(p.name for p in folder.iterdir() if p.is_file()) == ["resume.md", "scope.md", "timeline.md"]
+    assert sorted(p.name for p in folder.iterdir() if p.is_file()) == [".id", "resume.md", "scope.md", "timeline.md"]
+    assert (folder / ".id").read_text(encoding="utf-8") == "ABC-12\n"
     assert sorted(p.name for p in folder.iterdir() if p.is_dir()) == ["drafts", "evidence"], "a write there works"
     assert "https://tracker.example/ABC-12" in (folder / "scope.md").read_text(encoding="utf-8")
     assert "folder created" in (folder / "timeline.md").read_text(encoding="utf-8")
@@ -296,3 +297,44 @@ def test_older_never_follows_dot_dot_in_an_id(tmp_path):
     (tmp_path / "secret.md").write_text("not a note", encoding="utf-8")
     run = older_run(tmp_path, [str(notes / "{id}.md")])
     assert json.loads(run("where", "owner/../../../secret").stdout)["older"] == []
+
+
+def test_ids_that_reduce_to_the_same_folder_never_share_it(td):
+    first = json.loads(td("init", "part/a#3", "--title", "One").stdout)
+    timeline = Path(first["dir"]) / "timeline.md"
+    before = timeline.read_text(encoding="utf-8")
+    second = td("init", "part-a-3", "--title", "One")
+    assert second.returncode == 1
+    assert "already holds part/a#3; both ids give the folder name part-a-3" in second.stderr
+    log = td("log", "part-a-3", "not mine")
+    assert log.returncode == 1 and "has no folder" in log.stderr
+    assert timeline.read_text(encoding="utf-8") == before
+    assert td("log", "part/a#3", "mine").returncode == 0
+
+
+def test_an_old_folder_without_the_id_file_is_owned_by_its_scope_heading(td):
+    first = json.loads(td("init", "part/a#3", "--title", "One").stdout)
+    (Path(first["dir"]) / ".id").unlink()
+    assert td("init", "part-a-3", "--title", "Two").returncode == 1
+    assert json.loads(td("where", "part-a-3").stdout)["dir"] is None
+    assert json.loads(td("where", "part/a#3").stdout)["dir"] == first["dir"]
+
+
+@pytest.mark.parametrize("blank", ["", "  \n"])
+def test_a_blank_id_file_falls_back_to_the_scope_heading(td, blank):
+    first = json.loads(td("init", "part/a#3", "--title", "One").stdout)
+    (Path(first["dir"]) / ".id").write_text(blank, encoding="utf-8")
+    assert td("init", "part-a-3", "--title", "Two").returncode == 1
+    assert json.loads(td("where", "part-a-3").stdout)["dir"] is None
+    assert json.loads(td("where", "part/a#3").stdout)["dir"] == first["dir"]
+
+
+def test_an_id_that_prefixes_another_finds_its_own_folder(td):
+    longer = json.loads(td("init", "ABC-1-2", "--title", "x", "--epic", "E-1").stdout)
+    made = td("init", "ABC-1", "--title", "title", "--epic", "E-1")
+    assert made.returncode == 0, made.stderr
+    own = json.loads(made.stdout)["dir"]
+    assert td("log", "ABC-1", "hello").returncode == 0
+    assert "hello" in (Path(own) / "timeline.md").read_text(encoding="utf-8")
+    assert "hello" not in (Path(longer["dir"]) / "timeline.md").read_text(encoding="utf-8")
+    assert json.loads(td("where", "ABC-1-2").stdout)["dir"] == longer["dir"]

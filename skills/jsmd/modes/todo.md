@@ -35,6 +35,7 @@ trackers. Run as `/jsmd todo [verb] [args]`; `/jsmd routine todo ...` is the sam
 
 Each verb runs `todo.py <verb>`. When it prints `refused:`, relay the reason and do not retry. A `start` of an
 item that is already active records nothing and says so in `note`: the item stays active since its `open_since`.
+So does a `wait` on the same person or a `block` for the same reason, keeping since and nudges.
 
 | Verb | Runs | Then |
 |---|---|---|
@@ -64,9 +65,12 @@ item that is already active records nothing and says so in `note`: the item stay
 1. Ask which section.
 2. Ask `from` in one line, offering `team`, `personal`, `other-team`. With no answer, write `to-confirm`.
 3. With a tracker id, store only the fields the tracker lacks.
-4. Without one, give the item the next local id (`routine.todo.local_prefix`, default `L`: `L-001`, `L-002`,
-   ...), then ask for the name, `next`, and, in one line, the optional fields.
-5. Run `todo.py limits`. When anything is over, ask which item moves out. Move nothing yourself.
+4. Without one, give the item the local id the `next id:` marker on the first line of `todo.md` holds, and raise
+   the marker in the same write. No marker: write it as the first line of `todo.md`, one past the highest id with
+   `routine.todo.local_prefix` (default `L`) in `todo.md` and the day files' `## Done`. Then ask for the name,
+   `next`, and, in one line, the optional fields.
+5. Once the line is written, run `todo.py add <id>`: it dates the item for `review`.
+6. Run `todo.py limits`. When anything is over, ask which item moves out. Move nothing yourself.
 
 ## review
 
@@ -74,7 +78,9 @@ item that is already active records nothing and says so in `note`: the item stay
 2. For each waiting item whose `propose` is not `none`, offer that step:
    - `nudge` and `nudge-again`: a short message for the person it waits on, through `comms`.
    - `escalate`: ask the user who to escalate to.
-3. Flag Later items untouched for 30 days (drop?) and items whose `from` is `to-confirm` (ask the user).
+3. Run `todo.py later`. Flag each `stale` row (drop?), list the `no date` rows as such, and flag items whose
+   `from` is `to-confirm` (ask the user). `move` records no event, so an item moved into Later is dated by its last
+   event from before the move: check when it moved before proposing to drop a flagged item.
 4. Change nothing without the user's yes.
 
 ## Stop when

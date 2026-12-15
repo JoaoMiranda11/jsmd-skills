@@ -27,8 +27,8 @@ their colours from `scripts/watch.py`, and a close that checks the plan's end co
    - Each returns `{"source": ..., "value": <number or null>, "read_at": ..., "evidence": "<query link or
      command>"}` and nothing else (shared rule 12).
    - A source that fails returns `value: null`, with the reason in `evidence`.
-2. Run `watch.py round <slug> --value <name>=<number>` for each number read. Leave out the nulls: they become
-   `unknown`.
+2. Run `watch.py round <slug>` once, with one `--value <name>=<number>` per number read, the flag repeated in that
+   one call. Leave out the nulls: they become `unknown`. One call is one round: never one call per number.
 3. Show one line per source: colour, value, change from baseline, evidence. Then the overall colour and the
    recommendation:
    - green: carry on to the next planned round.

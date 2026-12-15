@@ -15,15 +15,22 @@ Commands (all print JSON):
   stop [ITEM]              close the open period of ITEM, or of every item without ITEM; for an ITEM with
                            none open it records nothing and says so
   wait ITEM --by WHO       the ball is with someone else (closes an open period first); moves the item in
-                           todo.md to Waiting, and prints under `board` whether it did, or why not
+                           todo.md to Waiting, and prints under `board` whether it did, or why not. On an item
+                           already waiting on WHO it records nothing and says so, keeping since and nudges
   back ITEM                the ball is back with the user; returns the item from Waiting to the section the
                            wait took it from, and prints `board` the same way
-  block ITEM --note WHY    blocked by something that is not a person (closes an open period first)
+  block ITEM --note WHY    blocked by something that is not a person (closes an open period first); on an item
+                           already blocked for WHY it records nothing and says so, and with another WHY it
+                           keeps since and takes the new note
   unblock ITEM             no longer blocked
   nudge ITEM               the user sent a nudge to whoever the item waits on
   done ITEM                finished (closes an open period first); moves the item, with its notes, from todo.md
                            to the Done section of <routine dir>/days/YYYY-MM-DD.md, and prints `board` the same
                            way. Run again on a done item still in todo.md, it moves the line and records nothing
+  add ITEM                 record when an item was put on the board, for `later`; it records nothing else, so an
+                           item with only this event is still `recorded: false`
+  later [--days N]         one row per item in todo.md's Later section: its last event of any kind, the calendar
+                           days since, and `stale` from N days on (default 30); an item with no event says `no date`
   status [ITEM]            state, and for waiting items the nudge step to propose; an ITEM with no event
                            is idle, with `recorded: false`
   move ITEM SECTION [--top | --before ID | --after ID]
@@ -69,7 +76,7 @@ except ImportError:  # no flock on this system: edits to todo.md are not seriali
 
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 STEPS = ["nudge", "nudge-again", "escalate"]
-VERBS = ["start", "stop", "wait", "back", "block", "unblock", "nudge", "done"]
+VERBS = ["start", "stop", "wait", "back", "block", "unblock", "nudge", "done", "add"]
 CLOSES_PERIOD = {"wait", "block", "done"}
 SECTIONS = ["Now", "Next", "Waiting", "Later"]
 DEFAULT_LIMITS = {"now": 3, "p1": 1, "from": {"other-team": 3}}
@@ -147,6 +154,8 @@ def replay(events: list[dict]) -> dict:
     """Fold events into one state per item."""
     items = {}
     for event in events:
+        if event["event"] == "add":  # only dates the item for `later`: an item with nothing else stays unrecorded
+            continue
         item = items.setdefault(event["item"], {
             "state": "idle", "open_since": None, "wait": None, "block": None,
         })
@@ -159,13 +168,16 @@ def replay(events: list[dict]) -> dict:
         elif kind == "stop":
             if item["state"] == "active":
                 item["state"] = "idle"
+        elif kind == "wait" and item["state"] == "waiting" and item["wait"]["by"] == event.get("by"):
+            pass  # the same wait again (a log written before it was skipped live): keeps since and nudges
         elif kind == "wait":  # a wait while already waiting (who it waits on changed) keeps the first origin
             origin = event.get("from") or (item.get("came_from") if item["state"] == "waiting" else None)
             item.update(state="waiting", wait={"by": event.get("by"), "since": ts, "nudges": 0}, came_from=origin)
         elif kind == "back":
             item.update(state="idle", wait=None)
-        elif kind == "block":
-            item.update(state="blocked", block={"note": event.get("note"), "since": ts})
+        elif kind == "block":  # a block while blocked keeps since and takes the new note
+            since = item["block"]["since"] if item["state"] == "blocked" else ts
+            item.update(state="blocked", block={"note": event.get("note"), "since": since})
         elif kind == "unblock":
             item.update(state="idle", block=None)
         elif kind == "nudge" and item["wait"]:
@@ -173,6 +185,24 @@ def replay(events: list[dict]) -> dict:
         elif kind == "done":
             item.update(state="done", wait=None, block=None, done_at=ts)
     return items
+
+
+def later(board: Path, events: list[dict], now: datetime, days: int) -> list[dict]:
+    """One row per item in todo.md's Later section: its last event of any kind, `add` included, the calendar days
+    from it to now, and `stale` from `days` on; an item with no event has no date."""
+    last = {}
+    for event in events:
+        if event["item"] not in last or event["_ts"] > last[event["item"]]:
+            last[event["item"]] = event["_ts"]
+    rows = []
+    for entry in parse_todo(board)["Later"]:
+        stamp = last.get(entry["id"])
+        if stamp is None:
+            rows.append({"item": entry["id"], "last_event": None, "why": "no date"})
+            continue
+        age = (now.date() - stamp.astimezone(now.tzinfo).date()).days
+        rows.append({"item": entry["id"], "last_event": stamp.isoformat(), "days": age, "stale": age >= days})
+    return rows
 
 
 def check(verb: str, item_id: str, item: dict | None) -> None:
@@ -783,6 +813,9 @@ def overview(path: Path, settings: dict, items: dict, now: datetime, calendar: C
     return result
 
 
+VERB_HELP = {"add": "date a new item in events.jsonl, after its line is written to todo.md"}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
@@ -793,7 +826,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--now", help="ISO 8601 time to act at, instead of the clock (for tests and backfill)")
     commands = parser.add_subparsers(dest="command", required=True)
     for verb in VERBS:
-        sub = commands.add_parser(verb, help=f"record a {verb} event")
+        about = VERB_HELP.get(verb, f"record a {verb} event")
+        sub = commands.add_parser(verb, help=about, description=about)
         sub.add_argument("item", nargs="?" if verb == "stop" else None)
         if verb == "wait":
             sub.add_argument("--by", required=True, help="who the item waits on")
@@ -817,6 +851,8 @@ def main(argv: list[str] | None = None) -> int:
     setter = commands.add_parser("next", help="set the next: field of an item's line in todo.md")
     setter.add_argument("item")
     setter.add_argument("text")
+    aging = commands.add_parser("later", help="each Later item's last event and whether it is untouched for --days")
+    aging.add_argument("--days", type=int, default=30, help="calendar days that make an item stale (default 30)")
     view = commands.add_parser("overview", help="rows for the overview table, with what needs the user")
     view.add_argument("--due", nargs="*", action="extend", default=[], metavar="ID=DATE",
                       help="a tracker item's live due date, which wins over todo.md")
@@ -847,6 +883,10 @@ def main(argv: list[str] | None = None) -> int:
         path = root / "events.jsonl"
         items = replay(read_events(path))
         steps = settings.get("nudge", [2, 4, 6])
+        if args.command == "later":
+            print(json.dumps(later(root / "todo.md", read_events(path), now, args.days), indent=2,
+                             ensure_ascii=False))
+            return 0
         if args.command == "overview":
             dues = {}
             for pair in args.due:
@@ -869,6 +909,15 @@ def main(argv: list[str] | None = None) -> int:
                 if args.command == "start" and item_id in items and items[item_id]["open_since"]:
                     notes[item_id] = {"note": "already active; nothing recorded"}
                     continue
+                current = items.get(item_id)
+                if (args.command == "wait" and current and current["state"] == "waiting"
+                        and current["wait"]["by"] == args.by):
+                    notes[item_id] = {"note": f"already waiting on {args.by}; nothing recorded"}
+                    continue
+                if (args.command == "block" and current and current["state"] == "blocked"
+                        and current["block"]["note"] == args.note):
+                    notes[item_id] = {"note": "already blocked for that reason; nothing recorded"}
+                    continue
                 if (args.command == "done" and item_id in items and items[item_id]["state"] == "done"
                         and section_on_board(todo_file, item_id) is not None):
                     notes[item_id] = {"note": "already done; nothing recorded"}
@@ -881,13 +930,15 @@ def main(argv: list[str] | None = None) -> int:
                 if args.command == "wait" and section_on_board(todo_file, item_id) not in (None, "waiting"):
                     record["from"] = section_on_board(todo_file, item_id)
                 records.append(record)
+                if args.command == "add":
+                    notes[item_id] = {"note": "add recorded"}
             append(path, records)
             items = replay(read_events(path))
             if args.command == "wait":  # a line already under Waiting stays where it is in the section
-                notes = {item_id: {"board": ({"moved": False, "section": "waiting", "from": "waiting"}
-                                             if section_on_board(todo_file, item_id) == "waiting" else
-                                             follow(todo_file, item_id, "Waiting", path, True))}
-                         for item_id in targets}
+                stays = {"moved": False, "section": "waiting", "from": "waiting"}
+                notes = {item_id: {**notes.get(item_id, {}), "board": (
+                    stays if section_on_board(todo_file, item_id) == "waiting" else
+                    follow(todo_file, item_id, "Waiting", path, True))} for item_id in targets}
             elif args.command == "done":
                 notes = {item_id: {**notes.get(item_id, {}), "board": file_done(
                     todo_file, item_id, root / "days" / f"{done_day(items, item_id, now).isoformat()}.md",

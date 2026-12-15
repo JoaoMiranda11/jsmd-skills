@@ -471,3 +471,47 @@ def test_a_link_to_a_moved_transcript_and_a_line_that_is_not_an_object_are_skipp
     out = team("item", "t-5")
     assert out["tokens"]["output"] == 900 and agents_of(out)["b1"]["role"] == "other"
     assert "gone" not in agents_of(out)
+
+
+def test_an_invalid_id_pattern_is_refused_not_a_traceback(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"version": 1, "metrics": {"id_pattern": "["}}),
+                                          encoding="utf-8")
+    (tmp_path / "projects").mkdir()
+    result = run_raw(tmp_path, "day", DAY)
+    assert result.returncode == 1 and result.stderr.startswith("refused:")
+    assert "Traceback" not in result.stderr
+
+
+def test_a_session_in_a_linked_worktree_of_a_counted_repo_is_counted(world, tmp_path):
+    repo, worktree = tmp_path / "repo", tmp_path / "elsewhere" / "wt"
+    repo.mkdir()
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_GLOBAL": os.devnull}
+    for args in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "init"],
+                 ["worktree", "add", "-q", "-b", "side", str(worktree)]):
+        subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
+    there = dict(cwd=str(worktree), branch="side")
+    write(tmp_path / "projects" / "wt" / "ddd.jsonl", [line("user", 0, hour=12, **there),
+                                                        line("assistant", 5, hour=12, msg_id="w1", **there)])
+    out = world("day", DAY, metrics={"projects": [str(repo)]})
+    assert out["clock_minutes"] == 5
+
+
+def test_sessions_in_one_cwd_resolve_its_places_once(tmp_path, monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "metrics_under_test", Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "scripts" / "metrics.py")
+    metrics = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(metrics)
+    calls = []
+
+    class Config:
+        @staticmethod
+        def places(cwd):
+            calls.append(cwd)
+            return [cwd]
+
+    monkeypatch.setattr(metrics, "config_module", lambda: Config)
+    for _ in range(2):
+        assert metrics.in_projects(str(tmp_path), [str(tmp_path / "other")]) is False
+    assert calls == [tmp_path]

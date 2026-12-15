@@ -9,6 +9,7 @@ Layout under the root (mods.taskdocs.settings.dir, default ~/.local/share/jsmd/t
                             plan-vX.Y.Z.md one file per plan version, never edited after the next exists
                             resume.md      the current summary for a person, rewritten
                             evidence/ drafts/  created empty with the folder
+                            .id            the item's exact id, so two ids with one folder name never share it
 
 An item without an epic goes under the `no_epic` folder (default _no-epic).
 
@@ -154,14 +155,36 @@ def find(parent: Path, item: str) -> Path | None:
     return None
 
 
-def find_item(root: Path, item: str) -> Path | None:
-    if not root.is_dir():
-        return None
-    for epic in sorted(p for p in root.iterdir() if p.is_dir()):
-        found = find(epic, item)
-        if found:
-            return found
+def owner(folder: Path) -> str | None:
+    """The id an item folder belongs to: its `.id` file, else (missing or blank) the `# <id>: ` heading of its
+    scope.md, else None (unknown, as for a folder made before either existed)."""
+    with contextlib.suppress(OSError, UnicodeDecodeError):
+        if text := (folder / ".id").read_text(encoding="utf-8").strip():
+            return text
+    with contextlib.suppress(OSError, UnicodeDecodeError):
+        with (folder / "scope.md").open(encoding="utf-8") as handle:
+            heading = re.match(r"# (.+?): ", handle.readline())
+        return heading.group(1) if heading else None
     return None
+
+
+def candidates(root: Path, item: str) -> list[Path]:
+    """Every folder named <item> or <item>-<slug> in any epic, matched without case, in epic then name order."""
+    if not root.is_dir():
+        return []
+    safe = safe_id(item).lower()
+    return [path for epic in sorted(p for p in root.iterdir() if p.is_dir()) for path in sorted(epic.iterdir())
+            if path.is_dir() and (path.name.lower() == safe or path.name.lower().startswith(safe + "-"))]
+
+
+def find_item(root: Path, item: str) -> Path | None:
+    """The item's folder: the first one its id owns, else the first whose owner is unknown. A folder another id
+    owns is never the item's, even when its name starts with this id's."""
+    found = [(path, owner(path)) for path in candidates(root, item)]
+    for path, held_by in found:
+        if held_by is not None and held_by.lower() == item.lower():
+            return path
+    return next((path for path, held_by in found if held_by is None), None)
 
 
 def plans(folder: Path) -> list[tuple[tuple[int, int, int], Path]]:
@@ -238,6 +261,13 @@ def create(conf: dict, item: str, title: str, epic: str | None, epic_title: str 
     if existing:
         print(f"{item} already has a folder: {existing}", file=sys.stderr)
         return 1
+    safe = safe_id(item)
+    for path in candidates(root, item):
+        held_by = owner(path)
+        if held_by is not None and safe_id(held_by).lower() == safe.lower():
+            print(f"{item} was not created: {path} already holds {held_by}; both ids give the folder name {safe}",
+                  file=sys.stderr)
+            return 1
     if epic:
         epic_dir = find(root, epic) or root / folder_name(epic, epic_title, words)
     else:
@@ -246,6 +276,7 @@ def create(conf: dict, item: str, title: str, epic: str | None, epic_title: str 
     folder.mkdir(parents=True)
     fields = {"id": item, "title": title, "link": link or "none", "epic": epic or "none",
               "date": now()[:10], "epic_title": epic_title or ("" if epic else "items without an epic")}
+    (folder / ".id").write_text(item + "\n", encoding="utf-8")
     for name in FILES:
         (folder / name).write_text(render(name, fields), encoding="utf-8")
     make_parts(folder)

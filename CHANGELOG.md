@@ -16,6 +16,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   marked `one_off`. `check` with no `--fact` answers `allowed` with the note "nothing to check". `comms` step 4 uses
   both, and says the send guard still refuses such a place, so it goes out as the code block unless the user saves
   the rule.
+- `todo.py later` lists each Later item with its last event, and `todo review` flags those untouched for 30
+  calendar days, instead of guessing; items with no event are listed as `no date`. `todo add` runs the new
+  `todo.py add <id>` to date the item, so events.jsonl gains the `add` event: an older `todo.py` refuses an
+  events.jsonl that holds one, which stops every `todo` verb, `status`, and `overview` on that board.
+- `quiet_run.py --raw-cap <lines>` (default 200): a command that fails with no line `quiet_run.py` recognises as a
+  failure prints its raw output up to that many lines; past that it compacts with a warning on the second line, and
+  `quiet` opens the full output before naming a cause.
 
 ### Changed
 
@@ -57,9 +64,40 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   ticket lists the files it touches under `## Touches` and its criteria must fail on the base for the reason they
   state; `implement` reads the touched files before rating the class and, before `review`, explains each file it
   touched but did not list, or listed but did not touch.
+- `todo add` takes a local id from a `next id:` marker on the first line of `todo.md` and raises it in the same
+  write, so an id closed with `done` is never given again; a board without the marker gets one as its first line,
+  one past the highest id in `todo.md` and the day files.
+- `config.py set` and `unset` of a key under `mods` or `extensions` refuse a result `check` would refuse, an
+  unknown mod or an extension that cannot be loaded, and write nothing. Only a problem the edit adds is refused:
+  an entry already broken does not block another edit or its own `unset`, and `check` still reports it.
 
 ### Fixed
 
+- `todo.py wait` on an item already waiting on the same person, and `block` on one already blocked for the same
+  reason, record nothing and say so, keeping since, working days and nudges; a `block` with a new reason keeps
+  since and shows the new note. A repeated wait already in events.jsonl is read the same way.
+- `taskdocs.py` keeps each item's exact id in a `.id` file of its folder (an older folder is known by its
+  `scope.md` heading), so two ids that give the same folder name, such as `part/a#3` and `part-a-3`, never share
+  it: `init` of the second refuses naming the clash, and `log`, `plan` and `where` never reach the other's folder.
+  An id that starts another's, such as `ABC-1` beside `ABC-1-2`, finds its own folder.
+- `metrics.py` counts a session run in a linked worktree of a repo under `metrics.projects`, also when the
+  worktree lives outside that folder, as `implement` makes it. `routine end` closes the day when `metrics.py day`
+  refuses or finds no transcripts, and records the metrics as unavailable with the reason.
+- `drift.py` reports in `unparsed` each Source of truth bullet that is not one glob (a glob with a space), which
+  used to look like a section with no bullets, and `drift` offers to rewrite it.
+- `drift.py` gives, in `git`, the repo path, ref and path of every doc it names that was read from a
+  `{repo, ref, dir}` entry; `drift` reads and cites such a doc from `git show` and hands its edits to the user as a
+  diff, never writing a path that is not on disk.
+- An extension whose `modes.md` or `rules.md` is not UTF-8 is skipped alone: `config.py modes` names the file in a
+  `jsmd extension skipped:` line and keeps the other extensions and the conduct settings, and `check` reports it.
+- A settings file whose `metrics.id_pattern` is not a valid regex is now refused by `config.py check` and `set`,
+  naming the key, so `metrics.py` stops with `refused:` instead of a traceback. Such a file worked before, outside
+  `metrics.py`; fix the pattern.
+- A `reply.language`, commit language, or audience language tag may now hold one-letter subtags, as in
+  `de-DE-u-co-phonebk`.
+- `watch.py` floors a watch's start to the minute, so a round recorded at the time `next` printed fills that round
+  instead of counting as an early re-read.
+- `quiet_run.py` keeps a TAP `not ok` line as a failure.
 - `lead` names briefs and handoffs `lead/briefs/<worktree>.md` and `lead/handoffs/<worktree>.md`, with the session's
   `{worktree}` slug, so an item id holding `/` or `#` no longer makes a nested or broken path.
 - `comms` names the fields its scripts print: it asks for a circle when the `circle` field of `comms.py circle` is

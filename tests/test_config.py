@@ -66,6 +66,7 @@ def test_example_matches_the_schema():
      "/routine/todo/columns/0: must be one of"),
     ({"version": 1, "routine": {"dir": "d", "sources": [], "todo": {"local_prefix": "l-"}}},
      "/routine/todo/local_prefix: does not match"),
+    ({"version": 1, "metrics": {"id_pattern": "["}}, "/metrics/id_pattern: not a valid regex"),
     ({"version": 1, "go_on": {"limits": {"max_minutes": 0}}}, "/go_on/limits/max_minutes: must be at least 1"),
     ({"version": 1, "go_on": {"limits": {"parallel": 9}}}, "/go_on/limits/parallel: must be one of"),
     ({"version": 1, "go_on": {"limits": {"review_rounds": 6}}}, "/go_on/limits/review_rounds: must be one of"),
@@ -1081,3 +1082,81 @@ def test_remote_mod_stays_off_until_named_and_keeps_only_in(run_script, tmp_path
     assert run_script("config.py", "--file", scoped, "session").stdout.count("Pending:") == 0
     monkeypatch.chdir(tmp_path / "work")
     assert "Pending:" in run_script("config.py", "--file", scoped, "session").stdout
+
+
+def test_set_refuses_an_unknown_mod_and_writes_nothing(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1})
+    before = path.read_bytes()
+    result = run_script("config.py", "--file", path, "set", "mods", '{"nosuch": {}}')
+    assert result.returncode == 1 and "mods/nosuch: no such mod" in result.stderr
+    assert path.read_bytes() == before
+
+
+def test_set_refuses_a_broken_extension_and_writes_nothing(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1})
+    before = path.read_bytes()
+    missing = tmp_path / "missing"
+    result = run_script("config.py", "--file", path, "set", "extensions", json.dumps([{"dir": str(missing)}]))
+    assert result.returncode == 1 and f"{missing}: extension directory not found" in result.stderr
+    assert path.read_bytes() == before
+
+
+def test_unset_removes_a_broken_extension(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(tmp_path / "missing")}]})
+    result = run_script("config.py", "--file", path, "unset", "extensions")
+    assert result.returncode == 0, result.stderr
+    assert "extensions" not in json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_an_entry_already_broken_blocks_neither_its_unset_nor_another_mods_edit(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "mods": {"ghost": {}}, "extensions": [{"dir": str(tmp_path / "missing")}]})
+    assert run_script("config.py", "--file", path, "set", "mods.taskdocs", "{}").returncode == 0
+    assert run_script("config.py", "--file", path, "unset", "mods.ghost").returncode == 0
+    assert run_script("config.py", "--file", path, "unset", "extensions").returncode == 0
+    assert json.loads(path.read_text(encoding="utf-8")) == {"version": 1, "mods": {"taskdocs": {}}}
+
+
+def test_an_edit_that_breaks_a_second_entry_is_refused_beside_one_already_broken(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(tmp_path / "missing")}]})
+    result = run_script("config.py", "--file", path, "set", "mods.nosuch", "{}")
+    assert result.returncode == 1 and "mods/nosuch: no such mod" in result.stderr
+    assert "extension directory not found" not in result.stderr
+
+
+def test_a_write_outside_mods_and_extensions_ignores_a_broken_extension(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(tmp_path / "missing")}]})
+    assert run_script("config.py", "--file", path, "set", "git.base", '"main"').returncode == 0
+
+
+def test_an_extension_rules_file_that_is_not_utf8_is_skipped_alone(run_script, tmp_path):
+    broken = extension(tmp_path / "broken", modes=("deploy",), rules="x\n")
+    (broken / "rules.md").write_bytes(b"\xff\xfe rules\n")
+    healthy = extension(tmp_path / "healthy", modes=("canary",))
+    path = write(tmp_path, {"version": 1, "conduct": {"asks": "thread"},
+                            "extensions": [{"dir": str(broken)}, {"dir": str(healthy)}]})
+    modes = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)
+    assert modes.returncode == 0
+    assert f"jsmd extension skipped: {broken / 'rules.md'}: cannot be read as UTF-8" in modes.stdout
+    assert "| `canary` |" in modes.stdout and "subject's thread" in modes.stdout
+    assert "could not be read" not in modes.stdout
+    check = run_script("config.py", "--file", path, "check")
+    assert check.returncode == 1 and f"{broken / 'rules.md'}: cannot be read as UTF-8" in check.stderr
+
+
+def test_set_refuses_an_invalid_id_pattern(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1})
+    before = path.read_bytes()
+    result = run_script("config.py", "--file", path, "set", "metrics.id_pattern", '"["')
+    assert result.returncode == 1 and "/metrics/id_pattern: not a valid regex" in result.stderr
+    assert path.read_bytes() == before
+
+
+def test_a_language_tag_with_an_extension_subtag_passes(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "reply": {"language": "de-DE-u-co-phonebk"}})
+    result = run_script("config.py", "--file", path, "check")
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_format_other_than_regex_is_refused():
+    schema = {"type": "string", "format": "date"}
+    assert config.validate("2026-01-01", schema, schema) == ["/: unsupported format date"]
