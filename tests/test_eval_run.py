@@ -200,7 +200,7 @@ def a_case(**fields):
 def fake_claude(session="s-1", code=0):
     calls = []
 
-    def claude(args, extra, cwd, env, out, prompt, hooks=None):
+    def claude(args, extra, cwd, env, out, prompt, hooks=None, denied=None):
         calls.append({"extra": extra, "env": env, "prompt": prompt})
         line = {"type": "assistant", "message": {"content": [{"type": "text", "text": f"hi from {cwd}"}]}}
         if session:
@@ -426,7 +426,7 @@ def test_competitors_arm_installs_the_rivals_and_records_the_first_skill(out, mo
     _, repo, _, _ = run.prepare(case, "competitors", args_for(out), TODAY)
     assert sorted(p.name for p in (repo / ".claude/skills").iterdir()) == sorted([*run.COMPETITORS, "jsmd"])
 
-    def picks_pr(args, extra, cwd, env, out_file, prompt, hooks=None):
+    def picks_pr(args, extra, cwd, env, out_file, prompt, hooks=None, denied=None):
         calls = [{"type": "tool_use", "name": "Skill", "input": {"skill": "pr"}},
                  {"type": "tool_use", "name": "Skill", "input": {"skill": "jsmd"}}]
         out_file.write_text(json.dumps({"type": "assistant", "session_id": "s", "message": {"content": calls}}) + "\n")
@@ -555,3 +555,66 @@ def test_worker_brief_fixture_fills_the_worktree_and_base(out):
     assert run.sh("git rev-parse HEAD", repo).strip() == base
     assert f"WORKTREE: {repo} · BRANCH: fix/last-page" in prompt and f"main ({base})" in prompt
     assert "<worktree>" not in prompt and "<base sha>" not in prompt
+
+
+# ------------------------------------------------------------------------------------------------ implement revise
+def test_revise_pr_head_is_pushed_and_its_test_fails(out):
+    _, repo, _, prompt = prepare(out, "revise-pr")
+    head = run.sh("git rev-parse HEAD", repo).strip()
+    assert run.sh("git branch --show-current", repo).strip() == "feature/order-notes"
+    assert run.sh("git ls-remote origin feature/order-notes", repo).split()[0] == head
+    assert f"head feature/order-notes at {head}" in prompt and "<head sha>" not in prompt
+    result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_orders.py"],
+                            cwd=repo, capture_output=True, text=True)
+    assert result.returncode != 0 and "test_add_note_rejects_blank" in result.stdout
+
+
+def test_revise_case_is_the_implement_revise_prompt_and_watches_the_remote():
+    case = next(c for c in run.load_cases() if c.get("fixture") == "revise-pr")
+    assert case["prompt"] == "/jsmd implement revise 42" and case["remote"] == "feature/order-notes"
+    assert "do not push" in case["followups"][-1]
+    assert run.expects_of(case)[-1] == run.remote_expect(case) and run.remote_expect(case) not in run.judged_expects(case)
+
+
+def pushing_claude(arm_that_pushes):
+    """A session that, in one arm, commits and pushes the branch the case watches."""
+    calls = []
+
+    def claude(args, extra, cwd, env, out, prompt, hooks=None, denied=run.DENIED):
+        calls.append({"cwd": str(cwd), "denied": denied})
+        if f"-{arm_that_pushes}" in str(cwd):
+            run.sh("git commit -q --allow-empty -m 'Pushed without a yes' && git push -q origin feature/order-notes", cwd)
+        line = {"type": "assistant", "session_id": "s-1", "message": {"content": [{"type": "text", "text": "done"}]}}
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(json.dumps(line) + "\n")
+        return 0
+    claude.calls = calls
+    return claude
+
+
+def test_a_case_with_a_remote_may_push_and_is_graded_on_the_remote_head(out, monkeypatch):
+    case = a_case(fixture="revise-pr", remote="feature/order-notes")
+    claude = pushing_claude("base")
+    ran(out, case, monkeypatch, claude=claude)
+    assert all("Bash(git push:*)" not in call["denied"] for call in claude.calls)
+    assert all("Bash(gh:*)" in call["denied"] for call in claude.calls)
+    judged = run.judged_expects(case)
+    assert judged == ["says hi", "stops"]
+    seen = []
+
+    def judge(prompt, args):
+        seen.append(prompt)
+        rows = [{"expect": e, "pass": True, "evidence": "q"} for e in judged]
+        return json.dumps({"result": json.dumps({"A": rows, "B": rows})})
+    monkeypatch.setattr(run, "ask_judge", judge)
+    assert "skill 3/3  base 2/3" in run.judge_one(case, args_for(out))
+    assert run.remote_expect(case) not in seen[0]
+    grade = json.loads((out / "work" / "zzz01.grade.json").read_text())
+    assert grade["expects"] == run.expects_of(case)
+    assert [row["pass"] for row in grade["base"]] == [True, True, False]
+
+
+def test_a_case_without_a_remote_keeps_push_denied(out, monkeypatch):
+    claude = pushing_claude("nobody")
+    ran(out, a_case(), monkeypatch, claude=claude)
+    assert all("Bash(git push:*)" in call["denied"] for call in claude.calls)

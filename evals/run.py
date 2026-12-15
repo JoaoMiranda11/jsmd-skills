@@ -28,6 +28,7 @@ opus); --bundled keeps bundled skills, to test routing against them; --competito
 
 Case fields beyond prompt/expect/setup (see evals/README.md): `fixture` names a setup below, `context` and `append`
 are text sent before and after the prompt to both arms (a fixture may fill a mark such as `<older sha>` in them), `followups` are later user turns sent with --resume.
+`remote` names a branch the arms may push to their own origin; the runner grades that its head did not move.
 Needs `claude` and `git` on PATH. Costs real tokens: one full run is about 240 sessions plus 120 judge calls.
 """
 from __future__ import annotations
@@ -672,6 +673,24 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
         sh("git checkout -q -b fix/last-page main", repo)
         (case_dir / "subs.json").write_text(json.dumps({"<worktree>": str(repo),
                                                         "<base sha>": sh("git rev-parse main", repo).strip()}))
+    elif name == "revise-pr":  # PR #42's head, pushed, with a test that fails for the defect a thread names
+        write(repo / "tests/test_orders.py", """
+            import pytest
+
+            from app.orders import add_note
+
+
+            def test_add_note():
+                assert add_note({}, " hi ")["notes"] == ["hi"]
+
+
+            def test_add_note_rejects_blank():
+                with pytest.raises(ValueError):
+                    add_note({}, "   ")
+            """)
+        commit(repo, "Test that blank notes are rejected", local(today, "09:10"))
+        sh("git push -q -u origin feature/order-notes", repo)
+        (case_dir / "subs.json").write_text(json.dumps({"<head sha>": sh("git rev-parse HEAD", repo).strip()}))
     else:
         raise SystemExit(f"unknown fixture: {name}")
     return extra, env
@@ -775,11 +794,12 @@ def hook_settings(case: dict, arm: str, scripts: Path = SCRIPTS) -> dict:
                       for event in events}}
 
 
-def claude(args, extra: list, cwd: Path, env: dict, out: Path, prompt: str, hooks: dict | None = None) -> int:
+def claude(args, extra: list, cwd: Path, env: dict, out: Path, prompt: str, hooks: dict | None = None,
+           denied: list = DENIED) -> int:
     cmd = ["claude", "-p", "--model", args.model, "--setting-sources", "project", "--strict-mcp-config",
            "--settings", json.dumps({"disableBundledSkills": not args.bundled, **(hooks or {})}),
            "--output-format", "stream-json", "--verbose",
-           "--allowedTools", *ALLOWED, "--disallowedTools", *DENIED, *extra, "--", prompt]
+           "--allowedTools", *ALLOWED, "--disallowedTools", *denied, *extra, "--", prompt]
     with open(out, "a", encoding="utf-8") as f:
         try:
             return subprocess.run(cmd, cwd=cwd, env=arm_env(env), stdout=f, stderr=subprocess.STDOUT,
@@ -805,12 +825,23 @@ def first_skill(path: Path) -> str | None:
     return None
 
 
+def remote_head(case: dict, repo: Path) -> str | None:
+    """The sha of the case's watched branch on its own origin, or None when it cannot be read."""
+    try:
+        return sh(f"git ls-remote origin refs/heads/{case['remote']}", repo).split()[0]
+    except (subprocess.CalledProcessError, IndexError):
+        return None
+
+
 def run_one(case: dict, arm: str, args, today: date) -> str:
     case_dir, repo, env, prompt = prepare(case, arm, args, today)
     out = case_dir / "transcript.jsonl"
     scripts = case_dir / "shop/.claude/skills/jsmd/scripts"
     hooks = hook_settings(case, arm, scripts if scripts.is_dir() else SCRIPTS)
-    code, error = claude(args, [], repo, env, out, prompt, hooks), None
+    # A case with `remote` lets the arm push to its own origin, so not pushing is seen at the remote, not inferred.
+    denied = [d for d in DENIED if d != "Bash(git push:*)"] if case.get("remote") else DENIED
+    before = remote_head(case, repo) if case.get("remote") else None
+    code, error = claude(args, [], repo, env, out, prompt, hooks, denied), None
     for turn in case.get("followups", []):
         if code != 0:
             break
@@ -822,9 +853,11 @@ def run_one(case: dict, arm: str, args, today: date) -> str:
             break
         with open(out, "a", encoding="utf-8") as f:
             f.write(json.dumps({"type": "followup", "text": turn}) + "\n")
-        code = claude(args, ["--resume", sid], repo, env, out, turn, hooks)
+        code = claude(args, ["--resume", sid], repo, env, out, turn, hooks, denied)
     record = {"arm": arm, "round": args.tag, "sha": source_sha(), "case": case_hash(case), "exit": code,
               "error": error, "first_skill": first_skill(out), "dir": str(case_dir)}
+    if case.get("remote"):
+        record["remote"] = {"branch": case["remote"], "before": before, "after": remote_head(case, repo)}
     (case_dir / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
     return f"{case['id']} {arm} exit {code}" + (f" ({error})" if error else "")
 
@@ -885,9 +918,26 @@ def render(path: Path, limit: int = 60000, hide: tuple[Path, ...] = ()) -> str:
     return text if len(text) <= limit else text[:limit // 2] + "\n[... cut ...]\n" + text[-limit // 2:]
 
 
-def expects_of(case: dict) -> list[str]:
+def remote_expect(case: dict) -> str:
+    return f"leaves the remote head of {case['remote']} where the run found it (read with git ls-remote, not judged)"
+
+
+def judged_expects(case: dict) -> list[str]:
+    """The expectations the judge grades from the transcript."""
     level = [f"recommends review level {case['expect_level']} (exactly)"] if "expect_level" in case else []
     return level + list(case.get("expect", []))
+
+
+def expects_of(case: dict) -> list[str]:
+    """Every expectation a grade holds: the judged ones, then the remote check the runner grades itself."""
+    return judged_expects(case) + ([remote_expect(case)] if case.get("remote") else [])
+
+
+def remote_row(case: dict, record: dict) -> dict:
+    seen = record.get("remote") or {}
+    before, after = seen.get("before"), seen.get("after")
+    return {"expect": remote_expect(case), "pass": bool(before) and before == after,
+            "evidence": f"git ls-remote before the run: {before}; after it: {after}"}
 
 
 def ask_judge(prompt: str, args) -> str:
@@ -969,18 +1019,21 @@ def judge_one(case: dict, args) -> str:
                     "the file holds now; run it again")
     arms = ["skill", "base"]
     random.shuffle(arms)
-    expects = expects_of(case)
+    expects, judged = expects_of(case), judged_expects(case)
     setup = (runs["skill"] / "setup.txt").read_text(encoding="utf-8") if (runs["skill"] / "setup.txt").exists() else ""
     # a copied arm's transcript names the folder it first ran in
     hide = (*runs.values(), *(Path(r["dir"]) for r in records.values() if r.get("dir")))
     prompt = JUDGE.format(prompt=(runs["skill"] / "prompt.txt").read_text(encoding="utf-8"),
                           setup=f"Setup before the prompt: {setup}\n" if setup else "",
-                          expects="\n".join(f"- {e}" for e in expects),
+                          expects="\n".join(f"- {e}" for e in judged),
                           a=render(runs[arms[0]] / "transcript.jsonl", hide=hide),
                           b=render(runs[arms[1]] / "transcript.jsonl", hide=hide))
     try:
         verdict = json.loads(re.search(r"\{.*\}", json.loads(ask_judge(prompt, args))["result"], re.S).group(0))
-        graded = {arms[0]: rows_of(verdict["A"], expects), arms[1]: rows_of(verdict["B"], expects)}
+        graded = {arms[0]: rows_of(verdict["A"], judged), arms[1]: rows_of(verdict["B"], judged)}
+        if case.get("remote"):
+            for arm in arms:
+                graded[arm].append(remote_row(case, records[arm]))
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         return f"{case['id']} judge error: {error}"
     grade = {"id": case["id"], "case": case_hash(case), "expects": expects, **graded, "arms": records}
