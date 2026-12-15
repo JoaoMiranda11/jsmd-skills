@@ -12,10 +12,13 @@ branch, verifies, and drafts the replies; it posts nothing.
 
 ## Resolve the PR
 
-1. Run `gh pr view <PR> --json number,url,state,isCrossRepository,headRefName,headRefOid,baseRefName,body,author`.
-   Stop when the PR is not open.
-2. Pin `headRefOid`. Check out the existing head branch; when `git rev-parse <pinned sha>` and `git rev-parse HEAD`
-   differ, stop and say so.
+1. Run `gh pr view <PR> --json <fields>` with the fields `number`, `url`, `state`, `isCrossRepository`,
+   `maintainerCanModify`, `headRefName`, `headRefOid`, `baseRefName`, `body`, and `author`. Stop when the PR is not
+   open.
+2. Pin `headRefOid`. Bring the head here with `gh pr checkout <PR>`, which also sets up a fork's head. Without
+   `gh`, run `git fetch <remote> <headRefName>`, switch to `<headRefName>`, and `git merge --ff-only
+   <remote>/<headRefName>`; when it cannot fast-forward, stop and say so. Then, when `git rev-parse <pinned sha>`
+   and `git rev-parse HEAD` differ, stop and say so.
 3. Create no branch and no PR, and skip the branch naming of `implement` step 6.
 
 ## Spec
@@ -63,7 +66,9 @@ head branch, with the message `implement` step 10 describes.
 ## Verify
 
 Run typecheck, lint, the relevant suite, and locally the command behind each failing check that can run here.
-Show each command with its output (shared rule 4); a check you could not run is reported as not run.
+Show each command with its output (shared rule 4); a check you could not run is reported as not run. When a
+check fails, go back to § Fix for that item; an item still failing after that is reported as not fixed, with its
+output.
 
 ## Drafts
 
@@ -73,8 +78,11 @@ nothing, resolve nothing, and re-request no review.
 
 ## Push
 
-1. Show the commits and the target branch as a plan, and wait for a yes (shared rule 7).
-2. After the yes, run `pr` step 1 again and read `headRefOid` again. When the head moved from the pinned sha,
+1. On a fork head (`isCrossRepository`), push only when the user owns the fork or `maintainerCanModify` is true;
+   otherwise stop, say so, and keep the commits local.
+2. Show the commits and the target branch as a plan, and wait for a yes (shared rule 7).
+3. After the yes, run `pr` step 1 again and read `headRefOid` again. When the head moved from the pinned sha,
    stop and say so.
-3. `git push` without force. A rejected push stops the run.
-4. After the push, check that the remote head equals the local head (`git ls-remote <remote> <branch>`).
+4. Run `git push <remote> HEAD:<headRefName>`, without force, `<remote>` being the one the head came from. A
+   rejected push stops the run.
+5. After the push, check that the remote head equals the local head (`git ls-remote <remote> <headRefName>`).

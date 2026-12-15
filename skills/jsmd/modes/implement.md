@@ -106,8 +106,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
 
 - Every criterion is shown passing, or, for a spike, the report is delivered.
 - Do not close the ticket or tick criteria unless the user asks.
-- For `revise`: every listed item has a verdict, fixes are verified with output, replies are drafted, and the
-  push is done or declined.
+- For `revise`: every listed item has a verdict, each fix is verified or reported not fixed with its output,
+  replies are drafted, and the push is done or declined.
 
 ## Pitfalls
 

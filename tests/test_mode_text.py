@@ -436,8 +436,8 @@ def test_implement_revise_is_a_step_beside_graph_that_a_go_on_worker_never_runs(
     assert "Never inside a `go-on` worker: report `needs-user` instead." in revise
     assert GO_ON_PREAMBLE in implement
     stop = text_of(implement, "## Stop when", "## Pitfalls")
-    assert ("For `revise`: every listed item has a verdict, fixes are verified with output, replies are drafted, "
-            "and the push is done or declined.") in stop
+    assert ("For `revise`: every listed item has a verdict, each fix is verified or reported not fixed with its "
+            "output, replies are drafted, and the push is done or declined.") in stop
     assert "revise" not in raw("modes/go-on.md") and "revise" not in raw("templates/go-on-brief.md")
 
 
@@ -487,3 +487,22 @@ def test_implement_revise_template_triages_drafts_and_writes_only_after_the_push
     for phrase in ("wait for a yes", "`pr` step 1", "`headRefOid` again", "stop and say so", "without force",
                    "remote head equals the local head"):
         assert phrase in push_text, phrase
+
+
+def test_implement_revise_brings_the_head_here_and_pushes_only_to_its_branch():
+    body = raw("templates/implement-revise.md")
+    pr = " ".join(body.split("## Resolve the PR")[1].split("## Spec")[0].split())
+    assert "maintainerCanModify" in pr
+    assert pr.index("`gh pr checkout <PR>`") < pr.index("`git rev-parse HEAD`")
+    assert "`git fetch <remote> <headRefName>`" in pr and "`git merge --ff-only <remote>/<headRefName>`" in pr
+    push = " ".join(body.split("## Push")[1].split())
+    assert "`isCrossRepository`" in push and "`maintainerCanModify`" in push and "keep the commits local" in push
+    assert "`git push <remote> HEAD:<headRefName>`" in push
+    assert not re.search(r"git push(?! <remote> HEAD:<headRefName>)", body)
+
+
+def test_implement_revise_sends_a_red_verification_back_to_fix():
+    body = raw("templates/implement-revise.md")
+    verify = " ".join(body.split("## Verify")[1].split("## Drafts")[0].split())
+    assert "back to § Fix for that item" in verify
+    assert "reported as not fixed, with its output" in verify
