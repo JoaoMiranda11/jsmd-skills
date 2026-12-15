@@ -193,6 +193,41 @@ def test_each_older_note_is_read_until_the_scope_cites_it_and_again_when_it_chan
     assert states() == ["in scope", "in scope"], "the scope written again is newer"
 
 
+def test_a_file_inside_an_older_folder_does_not_settle_the_folder(tmp_path):
+    folder = tmp_path / "notes" / "ABC-12-plan"
+    folder.mkdir(parents=True)
+    (folder / "a.md").write_text("x", encoding="utf-8")
+    run = older_run(tmp_path, [str(tmp_path / "notes" / "{id}-*")])
+    scope = Path(json.loads(run("init", "ABC-12", "--title", "One").stdout)["files"]["scope.md"])
+    for cited in (f"`{folder}/a.md:1`", f"| plan | {folder}/a.md:1 |"):
+        scope.write_text(cited, encoding="utf-8")
+        for path in (folder, folder / "a.md"):
+            os.utime(path, (time.time() - 60,) * 2)
+        os.utime(scope, (time.time() + 60,) * 2)
+        assert json.loads(run("where", "ABC-12").stdout)["older"] == [{"path": str(folder), "state": "new"}], cited
+
+
+def test_a_folder_cited_with_tilde_settles_it(tmp_path):
+    folder = tmp_path / "notes" / "ABC-12-plan"
+    folder.mkdir(parents=True)
+    (folder / "a.md").write_text("x", encoding="utf-8")
+    settings = tmp_path / "config.json"
+    settings.write_text(json.dumps({"version": 1, "mods": {"taskdocs": {"settings": {
+        "dir": str(tmp_path / "docs"), "older": ["~/notes/{id}-*"]}}}}), encoding="utf-8")
+
+    def run(*args):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, encoding="utf-8",
+                              env={**os.environ, "JSMD_CONFIG": str(settings), "HOME": str(tmp_path)}, timeout=10)
+    scope = Path(json.loads(run("init", "ABC-12", "--title", "One").stdout)["files"]["scope.md"])
+    scope.write_text("| plan | ~/notes/ABC-12-plan |", encoding="utf-8")
+    for path in (folder, folder / "a.md"):
+        os.utime(path, (time.time() - 60,) * 2)
+    os.utime(scope, (time.time() + 60,) * 2)
+    assert json.loads(run("where", "ABC-12").stdout)["older"] == [{"path": str(folder), "state": "in scope"}]
+    os.utime(folder / "a.md", (time.time() + 120,) * 2)
+    assert json.loads(run("where", "ABC-12").stdout)["older"] == [{"path": str(folder), "state": "changed"}]
+
+
 def test_a_citation_of_a_longer_or_nested_path_does_not_settle_a_note(tmp_path):
     notes = tmp_path / "notes"
     for name in ("ABC-12-plan", "ABC-12-plan-v2"):
@@ -208,7 +243,7 @@ def test_a_citation_of_a_longer_or_nested_path_does_not_settle_a_note(tmp_path):
         found = json.loads(run("where", "ABC-12").stdout)["older"]
         return [Path(note["path"]).name for note in found if note["state"] == "in scope"]
 
-    assert settled(f"| hold | {notes}/ABC-12-plan-v2/a.md:3 |") == ["ABC-12-plan-v2"]
+    assert settled(f"| hold | {notes}/ABC-12-plan-v2/a.md:3 |") == [], "a file inside does not cite the folder"
     assert settled(f"see `{notes}/abc-12.md.bak`") == ["abc-12.md.bak"]
     assert settled(f"copy at /backup{notes}/abc-12.md") == []
     assert settled(f"read `{notes}/abc-12.md`, ({notes}/abc-12.txt) and {notes}/ABC-12-plan.") == [
@@ -241,6 +276,142 @@ def test_inits_started_together_keep_every_row_and_never_crash(tmp_path):
     rows = (tmp_path / "docs" / "ABC-1" / "epic.md").read_text(encoding="utf-8")
     assert all(rows.count(f"| [ABC-{n}](") == 1 for n in range(10, 16)), rows
     assert run("init", "ABC-16", "--title", "One").returncode == 0, "the lock is released"
+
+
+def load_taskdocs():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("taskdocs_mod", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_init_waits_thirty_seconds_for_the_lock():
+    assert load_taskdocs().LOCK_WAIT == 30
+
+
+@pytest.mark.skipif(os.name != "posix", reason="holds the lock with fcntl")
+def test_init_gives_up_when_another_init_holds_the_lock(tmp_path, monkeypatch, capsys):
+    import fcntl
+    import threading
+    taskdocs = load_taskdocs()
+    monkeypatch.setattr(taskdocs, "LOCK_WAIT", 0.3)
+    monkeypatch.setenv("JSMD_CONFIG", str(tmp_path / "missing.json"))
+    root = tmp_path / "docs"
+    root.mkdir()
+    result = {}
+    with (root / ".init.lock").open("a") as holder:
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        started = time.monotonic()
+        waiting = threading.Thread(target=lambda: result.update(rc=taskdocs.main(
+            ["--dir", str(root), "init", "ABC-12", "--title", "One", "--epic", "ABC-1"])), daemon=True)
+        waiting.start()
+        waiting.join(10)
+        elapsed = time.monotonic() - started
+        assert not waiting.is_alive(), "init still waits for the lock"
+    assert result["rc"] == 1 and elapsed >= 0.3
+    error = capsys.readouterr().err
+    assert "another taskdocs.py init" in error and "0.3 s" in error, error
+    assert not list(root.glob("**/ABC-12*")) and not list(root.glob("**/epic.md"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="holds the lock with fcntl")
+def test_init_waits_for_a_lock_freed_before_the_deadline(tmp_path):
+    root = tmp_path / "docs"
+    root.mkdir()
+    holder = subprocess.Popen([sys.executable, "-c", (
+        "import fcntl, sys, time\n"
+        "handle = open(sys.argv[1], 'a')\n"
+        "fcntl.flock(handle, fcntl.LOCK_EX)\n"
+        "print('held', flush=True)\n"
+        "time.sleep(1)\n"), str(root / ".init.lock")], stdout=subprocess.PIPE, encoding="utf-8")
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        result = subprocess.run([sys.executable, str(SCRIPT), "--dir", str(root), "init", "ABC-12", "--title", "One",
+                                 "--epic", "ABC-1"], capture_output=True, encoding="utf-8", timeout=20,
+                                env={**os.environ, "JSMD_CONFIG": str(tmp_path / "missing.json")})
+    finally:
+        holder.wait(timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert (root / "ABC-1" / "ABC-12-one").is_dir()
+    assert "| [ABC-12](" in (root / "ABC-1" / "epic.md").read_text(encoding="utf-8")
+
+
+def test_init_goes_on_where_the_filesystem_cannot_lock(tmp_path, monkeypatch):
+    import errno
+    from types import SimpleNamespace
+    taskdocs = load_taskdocs()
+
+    def refuse(handle, operation):
+        raise OSError(errno.ENOLCK, "No locks available")
+    monkeypatch.setattr(taskdocs, "fcntl", SimpleNamespace(LOCK_EX=2, LOCK_NB=4, LOCK_UN=8, flock=refuse))
+    monkeypatch.setattr(taskdocs, "msvcrt", None, raising=False)
+    monkeypatch.setenv("JSMD_CONFIG", str(tmp_path / "missing.json"))
+    root = tmp_path / "docs"
+    assert taskdocs.main(["--dir", str(root), "init", "ABC-12", "--title", "One"]) == 0
+    assert (root / "_no-epic" / "ABC-12-one" / "scope.md").is_file()
+
+
+FAKE_MSVCRT = """
+import errno, fcntl, runpy, subprocess, sys, types  # subprocess picks Windows when msvcrt imports
+calls = sys.argv.pop(1)
+def locking(fd, mode, size):
+    if mode == msvcrt.LK_UNLCK:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise OSError(errno.EACCES, "busy") from None
+    with open(calls, "a") as handle:
+        handle.write("locked\\n")
+msvcrt = types.SimpleNamespace(LK_NBLCK=2, LK_UNLCK=0, locking=locking)
+sys.modules["msvcrt"] = msvcrt
+sys.modules["fcntl"] = None
+sys.argv[0] = sys.argv.pop(1)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="backs the fake msvcrt with fcntl")
+def test_inits_lock_with_msvcrt_where_there_is_no_fcntl(tmp_path):
+    wrapper, calls = tmp_path / "no_fcntl.py", tmp_path / "calls"
+    wrapper.write_text(FAKE_MSVCRT, encoding="utf-8")
+    env = {**os.environ, "JSMD_CONFIG": str(tmp_path / "missing.json")}
+    started = [subprocess.Popen([sys.executable, str(wrapper), str(calls), str(SCRIPT), "--dir", str(tmp_path / "docs"),
+                                 "init", f"ABC-{n}", "--title", "One", "--epic", "ABC-1"],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", env=env)
+               for n in range(10, 16)]
+    results = [(process.wait(timeout=60), process.communicate()[1]) for process in started]
+    assert [code for code, _ in results] == [0] * 6, results
+    rows = (tmp_path / "docs" / "ABC-1" / "epic.md").read_text(encoding="utf-8")
+    assert all(rows.count(f"| [ABC-{n}](") == 1 for n in range(10, 16)), rows
+    assert calls.is_file() and len(calls.read_text(encoding="utf-8").splitlines()) >= 6, "init did not lock"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="needs the real msvcrt")
+def test_init_gives_up_on_a_held_msvcrt_lock_and_goes_on_once_freed(tmp_path, monkeypatch, capsys):
+    taskdocs = load_taskdocs()
+    monkeypatch.setattr(taskdocs, "LOCK_WAIT", 0.3)
+    monkeypatch.setenv("JSMD_CONFIG", str(tmp_path / "missing.json"))
+    root = tmp_path / "docs"
+    root.mkdir()
+    holder = subprocess.Popen([sys.executable, "-c", (
+        "import msvcrt, sys\n"
+        "handle = open(sys.argv[1], 'a')\n"
+        "handle.seek(0)\n"
+        "msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)\n"
+        "print('held', flush=True)\n"
+        "sys.stdin.readline()\n"), str(root / ".init.lock")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        assert taskdocs.main(["--dir", str(root), "init", "ABC-12", "--title", "One"]) == 1
+        assert "another taskdocs.py init" in capsys.readouterr().err
+        assert not list(root.glob("**/ABC-12*"))
+    finally:
+        holder.communicate("\n", timeout=10)
+    assert taskdocs.main(["--dir", str(root), "init", "ABC-12", "--title", "One"]) == 0
 
 
 def test_log_keeps_a_last_line_that_has_no_line_break(td):
@@ -287,7 +458,19 @@ def test_a_cited_path_inside_backticks_is_the_whole_span():
     assert not taskdocs.cites("Source: `/notes/ABC-1.md backup`", "/notes/ABC-1.md")
     assert taskdocs.cites("Source: `/notes/ABC-1.md`", "/notes/ABC-1.md")
     assert taskdocs.cites("Source: `/notes/ABC-1.md:12-20`", "/notes/ABC-1.md")
-    assert taskdocs.cites("Source: `/notes/ABC-1/plan.md`", "/notes/ABC-1")
+    assert not taskdocs.cites("Source: `/notes/ABC-1/plan.md`", "/notes/ABC-1")
+    assert taskdocs.cites("Source: `/notes/ABC-1`", "/notes/ABC-1")
+    assert taskdocs.cites("Source: `/notes/ABC-1/`", "/notes/ABC-1")
+    assert taskdocs.cites("see /notes/ABC-1 and", "/notes/ABC-1")
+    assert taskdocs.cites("see /notes/ABC-1/ and", "/notes/ABC-1")
+    assert taskdocs.cites("see /notes/ABC-1/.", "/notes/ABC-1")
+    assert taskdocs.cites("| plan | /notes/ABC-1/|", "/notes/ABC-1")
+    assert not taskdocs.cites("see /notes/ABC-1/plan.md and", "/notes/ABC-1")
+    assert not taskdocs.cites("see /notes/ABC-1/.hidden", "/notes/ABC-1")
+    assert not taskdocs.cites("see /notes/ABC-1/../x/a.md", "/notes/ABC-1")
+    assert not taskdocs.cites("see /notes/ABC-1/[d].md", "/notes/ABC-1")
+    assert not taskdocs.cites("see /notes/ABC-1/(a).md", "/notes/ABC-1")
+    assert taskdocs.cites("(see /notes/ABC-1/)", "/notes/ABC-1")
     assert taskdocs.cites("Source: /notes/ABC-1.md, read", "/notes/ABC-1.md")
 
 

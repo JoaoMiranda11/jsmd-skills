@@ -38,6 +38,7 @@ with one folder name never share it. Run as `/jsmd taskdocs [verb] [id]`.
      in Decisions with its date and `path:line`, the path in backticks as `where` prints it; what only the user can
      confirm still holds goes under Open questions. With nothing to carry, write one Decisions row that cites the
      paths read and the date, or update that row: the scope then counts as newer than the notes.
+   - Cite an older folder by its own path: a file inside it does not settle the folder.
 4. Fill the epic's Goal in `epic.md` when it is empty and the tracker states one.
 
 ## log

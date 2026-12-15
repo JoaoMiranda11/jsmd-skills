@@ -24,8 +24,9 @@ Commands:
   init ID --title T [--epic EPIC --epic-title T] [--link URL]
                        create the item's folder and its scope, timeline, and resume from the mod's
                        templates, and the epic's folder and epic.md when new; never overwrites. One
-                       init runs at a time under the root, so sessions started together lose no row
-                       (where Python has no `fcntl`, as on Windows, it does not lock)
+                       init runs at a time under the root, so sessions started together lose no row; it
+                       locks with `fcntl`, or with `msvcrt` on Windows. An init that waits 30 s for
+                       another one gives up and exits 1
   log ID TEXT [--source S]
                        append "- YYYY-MM-DD HH:MM · TEXT · S" to the item's timeline, local time now
   plan ID --bump major|minor|patch
@@ -41,6 +42,7 @@ item's id, and `**`: `where` is every mode's first call and must not walk a tree
 import argparse
 import contextlib
 import datetime
+import errno
 import glob
 import json
 import os
@@ -48,12 +50,19 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import unicodedata
 
 try:
     import fcntl
 except ImportError:
     fcntl = None
+msvcrt = None
+if fcntl is None:
+    try:
+        import msvcrt
+    except ImportError:
+        pass
 
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
@@ -63,6 +72,8 @@ DEFAULTS = {"dir": "~/.local/share/jsmd/taskdocs", "no_epic": "_no-epic", "slug_
 ITEM_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._#/-]*$")
 PLAN = re.compile(r"^plan-v(\d+)\.(\d+)\.(\d+)\.md$")
 FILES = ("scope.md", "timeline.md", "resume.md")
+LOCK_WAIT = 30  # seconds an init waits for another init before it refuses
+LOCK_UNSUPPORTED = {errno.ENOSYS, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOLCK}  # no lock here, not a busy one
 
 
 def settings(root: str | None) -> dict:
@@ -99,13 +110,14 @@ def modified(path: Path) -> float:
 
 def cites(text: str, path: str) -> bool:
     """Whether the scope names this very path: not one that only starts with it (`…/ABC-12-plan-v2` does not cite
-    `…/ABC-12-plan`) or ends with it. A file under a cited folder cites the folder. Inside backticks the whole span
-    is the path, so `` `…/ABC-12.md backup` `` does not cite `…/ABC-12.md`; a `:line` after it still does."""
+    `…/ABC-12-plan`) or ends with it. Only a folder's own path cites it, with or without a trailing separator: a
+    file inside it (`…/ABC-12-plan/a.md`) does not. Inside backticks the whole span is the path, so
+    `` `…/ABC-12.md backup` `` does not cite `…/ABC-12.md`; a `:line` after it still does."""
     for span in re.findall(r"`([^`\n]+)`", text):
-        if re.fullmatch(re.escape(path) + r"(?:[/\\].*|:\d[\d-]*)?", span.strip()):
+        if re.fullmatch(re.escape(path) + r"(?:[/\\]|:\d[\d-]*)?", span.strip()):
             return True
     outside = re.sub(r"`[^`\n]+`", " ", text)
-    return bool(re.search(r"(?<![\w/\\.~-])" + re.escape(path) + r"(?![\w-]|\.\w)", outside))
+    return bool(re.search(r"(?<![\w/\\.~-])" + re.escape(path) + r"(?![\w-]|\.\w|[/\\](?![.,;:)\]|]*(?:\s|$)))", outside))
 
 
 def older(patterns: list[str], item: str, scope: Path | None) -> list[dict]:
@@ -233,16 +245,48 @@ def append_line(path: Path, line: str) -> None:
         handle.write((line + "\n").encode("utf-8"))
 
 
+class LockBusy(Exception):
+    """Another init held the lock for LOCK_WAIT seconds."""
+
+
 @contextlib.contextmanager
 def init_lock(root: Path):
     """Hold <root>/.init.lock: `init` looks for the item and for epic.md and then creates them, and sessions a
-    lead starts together run it at the same time. The system frees the lock when an init dies, so none is ever
-    left behind to break."""
+    lead starts together run it at the same time. Waits LOCK_WAIT seconds for another init, then raises LockBusy:
+    an init stuck with the lock must not hang every other session. The system frees the lock when an init dies,
+    so none is ever left behind to break; where the filesystem cannot lock at all, init goes on without one."""
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".init.lock").open("a") as handle:
         if fcntl is not None:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-        yield
+            lock = lambda: fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            busy = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES)
+        elif msvcrt is not None:
+            handle.seek(0)
+            lock = lambda: msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            busy = (errno.EACCES, errno.EDEADLK)
+        else:
+            lock = None
+        deadline = time.monotonic() + LOCK_WAIT
+        held = False
+        while lock is not None:
+            try:
+                lock()
+                held = True
+                break
+            except OSError as error:
+                if error.errno in LOCK_UNSUPPORTED:
+                    break  # this filesystem cannot lock: go on without one
+                if error.errno not in busy:
+                    raise
+                if time.monotonic() >= deadline:
+                    raise LockBusy() from None
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            if held and fcntl is None:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def command_init(conf: dict, item: str, title: str, epic: str | None, epic_title: str | None,
@@ -250,6 +294,10 @@ def command_init(conf: dict, item: str, title: str, epic: str | None, epic_title
     try:
         with init_lock(conf["dir"]):
             return create(conf, item, title, epic, epic_title, link)
+    except LockBusy:
+        print(f"{item} was not created: another taskdocs.py init has held {conf['dir'] / '.init.lock'} for "
+              f"{LOCK_WAIT} s", file=sys.stderr)
+        return 1
     except FileExistsError as error:
         print(f"{item} was not created: {error.filename} exists", file=sys.stderr)
         return 1
