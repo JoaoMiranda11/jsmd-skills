@@ -55,8 +55,12 @@
           "description": "How an interview (grill, config) asks. one: one question per message. rounds: every question that can be asked now, in one message, numbered, each with its recommended answer and one reason; a bare yes accepts them all, and an answer by number settles only that question. Absent: one.",
           "enum": ["one", "rounds"]
         },
+        "offer": {
+          "description": "A built-in mode the router asks before starting (its 'asks first' tier). ask: ask in one line, naming the mode and its arguments, and run it on a plain yes. suggest: suggest `/jsmd <mode> <arguments>` in one line, for the user to type. Default: ask. With suggest, the session-start hook also stops printing its line about loading the skill.",
+          "enum": ["ask", "suggest"]
+        },
         "start": {
-          "description": "Built-in modes a plain request may start without `/jsmd <mode>`: the agent says the mode and arguments it took in one line, then runs it; the mode's own confirmations still hold. A mode not listed is suggested in one line, as without this setting. `review`, `investigate`, `cite`, `pr`, and `brief` always start and are not listed. Mod and extension modes cannot be listed: they are only suggested.",
+          "description": "Built-in modes a plain request may start without `/jsmd <mode>` or a question: the agent says the mode and arguments it took in one line, then runs it; the mode's own confirmations still hold. A mode not listed starts as its tier in the router says: asked first, or never unasked. `review`, `investigate`, `cite`, `pr`, and `brief` always start and are not listed; listing another mode that starts by itself changes nothing. Mod and extension modes cannot be listed: they are only suggested.",
           "type": "array",
           "items": {"enum": ["backlog", "brainstorm", "comms", "compact", "config", "drift", "estimate", "explain", "focus", "go-on", "grill", "guide", "handoff", "help", "implement", "lead", "lean", "memory", "metrics", "minutes", "overview", "quiet", "retro", "routine", "spec", "teach", "tickets", "todo", "triage", "validate", "watch", "wayfind", "write"]}
         },

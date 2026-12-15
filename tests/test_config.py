@@ -196,7 +196,7 @@ def test_lead_call_with_a_quote_or_newline_is_invalid(run_script, tmp_path):
 
 
 def test_session_is_silent_when_nothing_is_always_on(run_script, tmp_path):
-    path = write(tmp_path, {"version": 1, "reply": {"focus": False}})
+    path = write(tmp_path, {"version": 1, "reply": {"focus": False}, "conduct": {"offer": "suggest"}})
     result = run_script("config.py", "--file", path, "session")
     assert (result.returncode, result.stdout) == (0, "")
 
@@ -517,8 +517,8 @@ def test_conduct_refuses_an_unknown_option(run_script, tmp_path):
 def test_conduct_start_names_the_modes_a_plain_request_starts(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "conduct": {"start": ["comms", "todo", "comms"]}})
     out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
-    assert "to the ones a plain request may start: `comms`, `todo`. For one of them, say the mode and arguments" in out
-    assert "any other mode is still suggested in one line and never started" in out
+    assert "to the ones a plain request starts by itself: `comms`, `todo`. For one of them, say the mode" in out
+    assert "Every other mode starts as its tier in the router says" in out and "never started" not in out
     empty = write(tmp_path, {"version": 1, "conduct": {"start": []}})
     assert run_script("config.py", "--file", empty, "modes", "--cwd", tmp_path).stdout == ""
 
@@ -530,15 +530,50 @@ def test_conduct_start_takes_only_built_in_modes_that_do_not_start_already(run_s
     assert result.returncode == 1 and "/conduct/start" in result.stderr
 
 
-def test_conduct_start_lists_every_mode_the_router_only_suggests():
+def tiers():
     skill = Path(__file__).resolve().parents[1] / "skills" / "jsmd"
+    router = (skill / "SKILL.md").read_text(encoding="utf-8")
+    def named(label):
+        block = re.search(rf"- \*\*{label}:\*\*(.*?)(?=\n- \*\*|\n\n)", router, re.S).group(1)
+        return set(re.findall(r"`([a-z-]+)`", block.split(" and ")[0] if label == "Never unasked" else block))
+    built_in = {path.stem for path in (skill / "modes").glob("*.md")}
+    return skill, built_in, named("Starts by itself"), named("Never unasked")
+
+
+def test_conduct_start_lists_every_mode_the_router_only_suggests():
+    skill, built_in, starts, never = tiers()
     schema = json.loads((skill / "config.schema.json").read_text(encoding="utf-8"))
     listed = schema["properties"]["conduct"]["properties"]["start"]["items"]["enum"]
-    router = (skill / "SKILL.md").read_text(encoding="utf-8")
-    always = re.search(r"Without a name, pick only ((?:`[a-z-]+`,? (?:or )?)+)", router).group(1)
-    always = set(re.findall(r"`([a-z-]+)`", always))
-    assert always == {"review", "investigate", "cite", "pr", "brief"}
-    assert sorted(listed) == sorted({path.stem for path in (skill / "modes").glob("*.md")} - always)
+    always = {"review", "investigate", "cite", "pr", "brief"}
+    assert always <= starts
+    assert sorted(listed) == sorted(built_in - always)
+
+
+def test_the_router_tiers_name_only_built_in_modes_and_none_twice():
+    _, built_in, starts, never = tiers()
+    starts.discard("conduct.start")
+    assert starts and never and not starts & never
+    assert starts <= built_in and never <= built_in, (starts - built_in, never - built_in)
+    assert never == {"go-on", "lead", "comms", "watch", "validate", "help"}
+    assert built_in - starts - never, "the asks-first tier holds every other built-in mode"
+
+
+def test_conduct_offer_prints_how_an_asked_mode_starts(run_script, tmp_path):
+    for value, phrase in (("ask", "run it on a plain yes"), ("suggest", "a yes to it is not a start")):
+        path = write(tmp_path, {"version": 1, "conduct": {"offer": value}})
+        assert phrase in run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+    bad = write(tmp_path, {"version": 1, "conduct": {"offer": "always"}})
+    assert run_script("config.py", "--file", bad, "check").returncode == 1
+
+
+def test_session_asks_to_load_the_skill_unless_modes_are_only_suggested(run_script, tmp_path):
+    line = "load the jsmd skill with no argument"
+    plain = write(tmp_path, {"version": 1})
+    assert line in run_script("config.py", "--file", plain, "session").stdout
+    quiet = write(tmp_path, {"version": 1, "conduct": {"offer": "suggest"}})
+    assert run_script("config.py", "--file", quiet, "session").stdout == ""
+    prompt = run_script("config.py", "--file", plain, "session", "--event", "prompt").stdout
+    assert line not in prompt, "only the session start prints it, never every message"
 
 
 def test_invalid_settings_say_conduct_was_not_loaded(run_script, tmp_path):
@@ -1026,7 +1061,7 @@ def test_remote_session_is_read_from_the_environment(env, remote):
 def test_remote_mod_rules_reach_only_a_remote_session(run_script, tmp_path, monkeypatch):
     path = write(tmp_path, {"version": 1, "mods": {"remote": {}}})
     local_env(monkeypatch)
-    assert run_script("config.py", "--file", path, "session").stdout == ""
+    assert run_script("config.py", "--file", path, "session").stdout.count("Pending:") == 0
     assert run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout == ""
     assert run_script("config.py", "--file", path, "check").returncode == 0
     for key, value in REMOTE_ENV.items():
@@ -1043,6 +1078,6 @@ def test_remote_mod_stays_off_until_named_and_keeps_only_in(run_script, tmp_path
     scoped = write(tmp_path, {"version": 1, "mods": {"remote": {"only_in": [str(tmp_path / "work")]}}})
     (tmp_path / "work").mkdir()
     monkeypatch.chdir(tmp_path)
-    assert run_script("config.py", "--file", scoped, "session").stdout == ""
+    assert run_script("config.py", "--file", scoped, "session").stdout.count("Pending:") == 0
     monkeypatch.chdir(tmp_path / "work")
     assert "Pending:" in run_script("config.py", "--file", scoped, "session").stdout

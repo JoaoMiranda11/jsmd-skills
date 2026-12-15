@@ -41,7 +41,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | Section | Used by | Holds |
 |---|---|---|
 | `reply` | every session | `focus` and `lean` on or off, reply language, extra rules on how to talk to you |
-| `conduct` | every mode, through the router | what to do in recurring situations: where questions for others go, who drafts messages about another session's item, whether relayed facts are verified, which modes a plain request may start, whether interviews ask one question or in rounds; plus your own rules |
+| `conduct` | every mode, through the router | what to do in recurring situations: where questions for others go, who drafts messages about another session's item, whether relayed facts are verified, which modes a plain request may start, whether a mode the router would ask first is asked or only suggested (`suggest` also silences the session-start line that loads the skill), whether interviews ask one question or in rounds; plus your own rules |
 | `voice` | `comms` | how you write, learned by `/jsmd comms learn` |
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
 | `deployed` | `investigate`, `cite`, rule 3 | each repo's local clone and deployed ref, and the remotes allowed |
@@ -67,7 +67,7 @@ python3 ~/.claude/skills/jsmd/scripts/config.py session   # what every session s
 python3 ~/.claude/skills/jsmd/scripts/config.py branch --type feature --id ABC-1 --title "Add login"   # name it would use
 ```
 
-Skills load only when invoked, so `reply` and `lead.call` need a session-start hook to apply from the first turn. In a
+Skills load only when invoked, so `reply`, `lead.call`, and the line that loads the skill for a request it covers need a session-start hook to apply from the first turn. In a
 long session the reply language fades behind tool output, so a second hook repeats only that line on every message
 you send. Claude Code (`~/.claude/settings.json`):
 

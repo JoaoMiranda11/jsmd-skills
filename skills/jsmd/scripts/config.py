@@ -21,7 +21,8 @@ Commands:
   branch --name NAME [--cwd DIR]
                        the same for a name chosen elsewhere: base and worktree path for NAME
   session [--json] [--event start|prompt]
-                       print the always-on reply settings and the lead's call name for a session-start
+                       print the always-on reply settings, the lead's call name, and a line to load the
+                       skill for a request it covers (unless conduct.offer is suggest) for a session-start
                        hook, and the rules of the `remote` mod when it is on and the session was opened
                        from outside the machine; prints nothing when the file is missing, and never
                        fails the session.
@@ -425,6 +426,12 @@ CONDUCT = {
                 "with the session or agent that reported it (shared rule 1).",
         "ask": "A fact another agent or session reported: ask the user whether to verify it before stating it.",
     },
+    "offer": {
+        "ask": "A mode the router asks before starting: ask in one line, naming the mode and its arguments, and run "
+               "it on a plain yes.",
+        "suggest": "A mode the router asks before starting is only suggested, as `/jsmd <mode> <arguments>`, for the "
+                   "user to type; a yes to it is not a start.",
+    },
     "questions": {
         "one": "An interview (grill, config) asks one question per message.",
         "rounds": "An interview (grill, config) asks in rounds: every question that can be asked now, in one "
@@ -439,10 +446,9 @@ def conduct_text(data: dict, cwd: Path) -> str:
     lines = [CONDUCT[key][conduct[key]] for key in CONDUCT if key in conduct]
     start = ", ".join(f"`{mode}`" for mode in dict.fromkeys(conduct.get("start", [])))
     if start:
-        lines.append(f"The user added these modes to the ones a plain request may start: {start}. For one of them, "
-                     "say the mode and arguments you took in one line, then run it. Only these names are added: any "
-                     "other mode is still suggested in one line and never started, and so is every mod or extension "
-                     "mode.")
+        lines.append(f"The user added these modes to the ones a plain request starts by itself: {start}. For one of "
+                     "them, say the mode and arguments you took in one line, then run it. Every other mode starts as "
+                     "its tier in the router says, and every mod or extension mode is only suggested.")
     rules = [f"When {rule['when']}: {rule['do']}" for rule in conduct.get("rules", []) if is_active(rule, cwd)]
     lines += rules
     if not lines:
@@ -536,6 +542,13 @@ def session_text(data: dict, path: Path, cwd: Path | None = None) -> str:
             "",
             session_rules("lean"),
         ]
+    if data.get("conduct", {}).get("offer") != "suggest":
+        lines.append("- Before answering a request that one of the jsmd skill's modes covers (a review, a failure to "
+                     "find, a meeting transcript, a date to estimate, a message of yours the user did not follow, a "
+                     "plan to grill, tickets, a backlog item, a message to draft, the day), load the jsmd skill with "
+                     "no argument: its router says which modes start by themselves, which ask first, and which only "
+                     "the user starts. A brief from another agent is not such a request: follow the brief; nor is a small edit or a "
+                     "plain question: just do it.")
     lines += session_mod_rules(data, cwd or Path.cwd())
     return "\n".join(lines) if len(lines) > 1 else ""
 

@@ -7,7 +7,7 @@ Shapes every code change to the smallest one that fully solves the task; it neve
    users: data lost or exposed, callers that stop working. That list is the scope; anything else is extra.
 3. Take the first option that fully works: skip it, reuse what the repo has, the standard library or platform,
    an installed dependency, then the least new code. A vague small request gets the core version; a vague large
-   one: suggest `grill` in one line.
+   one: route `grill` as the router's tiers say.
 4. Add no abstraction, option, config, wrapper, or code for later that nobody asked for. Keep the repo's layers
    and conventions; a deletion beats an addition.
 5. Bug fix: grep every caller of what you touch and fix the cause once, where the callers share it.

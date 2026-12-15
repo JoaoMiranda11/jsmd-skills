@@ -6,6 +6,21 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Changed
+
+- Routing: a plain request now starts a mode as its tier says, so most modes no longer need `/jsmd <mode>` typed.
+  Starts by itself, saying in one line which mode it took: `review`, `investigate`, `cite`, `pr`, `brief`, as before,
+  and now `explain`, `minutes`, `estimate`, `metrics`, and `drift`, whose own steps ask before any write. Asks first:
+  every other built-in mode is offered in one line with its arguments, and a plain yes as your next message runs it,
+  with no retyping; any other answer is read as a new request. Never unasked: `go-on`, `lead`, `comms`, `watch`,
+  `validate`, `help`, and every mod or extension mode, which start agents, spend a run's budget, or reach people
+  outside, are still only suggested, and a yes to that suggestion is not a start. A word like "tickets" in a request
+  names no mode; a brief from another agent and a message sent while a mode runs start nothing. `conduct.start` still
+  lifts any built-in mode to the first tier; the new `conduct.offer: suggest` keeps the old behaviour for the second.
+  With a settings file, the session-start hook adds one line telling the agent to load the skill for a request it
+  covers, unless `conduct.offer` is `suggest`. The skill's description now also loads it for a reply you could not
+  follow and a date to estimate, so those modes start without the hook.
+
 ## 0.8.0 (2026-12-14)
 
 One new mod, `roles`, off by default: a map of who runs each stage of an item at each risk level, with the role
