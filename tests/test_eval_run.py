@@ -1207,3 +1207,8 @@ def test_diverge_compares_only_the_ids_given(tmp_path, monkeypatch, capsys):
     result = run.diverge(args_for(tmp_path, "-u", ids=["zzz02"]), TODAY)
     assert sorted(runs) == ["zzz02", "zzz02"]
     assert [e["id"] for e in result["unconfirmed"]] == ["zzz02"] and not result["missing"]
+
+
+def test_readme_says_remote_cases_are_skipped_under_codex():
+    text = (ROOT / "evals" / "README.md").read_text(encoding="utf-8")
+    assert "Hooks and `remote` cases are skipped under Codex" in text

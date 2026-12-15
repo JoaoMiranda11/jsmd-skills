@@ -37,8 +37,8 @@ with the same `--out` and `--tag` sit side by side, and each `run.json` names it
 - `/jsmd` prompts are sent as `$jsmd`, and the judge is told the two mean the same. The judge stays Claude.
   `--codex-model` picks the model (default: `codex exec`'s own, reasoning effort medium), and `--jobs` defaults
   to 2.
-- Hooks cases are skipped under Codex, with the reason in `run` and `report`. A competitors case passes when the
-  first `SKILL.md` a shell call reads is jsmd's.
+- Hooks and `remote` cases are skipped under Codex, with the reason in `run` and `report`: a Codex arm cannot
+  push to its origin. A competitors case passes when the first `SKILL.md` a shell call reads is jsmd's.
 - `report` prints `agent: <name>` before the totals. Under Codex, "Base arm read a skill (host skills leak)" lists
   base arms that read a skill anyway, for example one the jail mounts from `~/.agents/skills`: their verdicts do
   not measure a run without the skill.
@@ -61,8 +61,8 @@ once more, in both agents, from the first round's skill copy. It prints one JSON
 It refuses when an agent has no grades for the tag, and never runs more than 2 Codex sessions at once.
 
 Cost: one Claude run is about 240 sessions plus 120 judge calls (`run.py --help`). A Codex run is about as many
-sessions and judge calls, less the 8 hooks cases. `diverge` adds 2 skill-arm sessions and 2 judge calls per
-divergent case.
+sessions and judge calls, less the 8 hooks cases and the `remote` one. `diverge` adds 2 skill-arm sessions and 2
+judge calls per divergent case.
 
 ## Files
 
