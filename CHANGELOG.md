@@ -33,6 +33,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `implement graph` names and creates the integration branch before the first worker, through `config.py branch`
   with the user's pattern, else `implement/<graph>/run`; it checks the branch tip before each merge, and never
   starts a worker without a worktree path.
+- `implement` creates no second worktree when the session already runs in a linked one (its git dir differs from the
+  common git dir), even with `worktree_use: always`; it still names and renames the branch there, except inside a
+  `go-on` worker.
 ### Fixed
 
 - `lead` names briefs and handoffs `lead/briefs/<worktree>.md` and `lead/handoffs/<worktree>.md`, with the session's

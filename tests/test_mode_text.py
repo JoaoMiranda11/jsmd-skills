@@ -173,3 +173,11 @@ def test_implement_graph_names_and_creates_the_integration_branch_first():
     assert "Each worker merges the integration branch tip before reporting so the merge fast-forwards." in graph
     assert "`git rev-parse <integration>` must equal the tip you recorded, else stop and ask" in graph
     assert "on the integration branch named above" in graph
+
+
+def test_implement_makes_no_second_worktree_inside_a_linked_one():
+    step6 = text_of(raw("modes/implement.md"), "6. Before committing", "7. For a single ticket")
+    assert "`git rev-parse --path-format=absolute --git-dir`" in step6
+    assert "`git rev-parse --path-format=absolute --git-common-dir`" in step6
+    assert "create no worktree, even with `worktree_use: always`" in step6
+    assert "except inside a `go-on` worker, which keeps its branch" in step6

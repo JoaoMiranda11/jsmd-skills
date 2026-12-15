@@ -46,6 +46,10 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - Name it with `scripts/config.py branch --type <type> --id <ticket id> --title "<ticket title>"`: it prints
      the branch, the base to start from, and the worktree path. When it prints `worktree_use: always`, work in
      that worktree.
+   - When `git rev-parse --path-format=absolute --git-dir` differs from `git rev-parse --path-format=absolute
+     --git-common-dir`, this session already runs in a linked worktree (a `lead` session's, a harness's): work there
+     and create no worktree, even with `worktree_use: always`. Still name the branch and rename the current one to
+     it, except inside a `go-on` worker, which keeps its branch.
    - Before creating that branch, if it will be pushed, check its name on the remote:
      `git ls-remote --exit-code --heads <remote> refs/heads/<branch>` (exit 0: it exists, ask; exit 2: it does not).
    - A push rejected as non-fast-forward means the remote branch holds commits yours lacks: stop, and never
