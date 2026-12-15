@@ -813,6 +813,9 @@ def overview(path: Path, settings: dict, items: dict, now: datetime, calendar: C
     return result
 
 
+VERB_HELP = {"add": "date a new item in events.jsonl, after its line is written to todo.md"}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
@@ -823,7 +826,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--now", help="ISO 8601 time to act at, instead of the clock (for tests and backfill)")
     commands = parser.add_subparsers(dest="command", required=True)
     for verb in VERBS:
-        sub = commands.add_parser(verb, help=f"record a {verb} event")
+        about = VERB_HELP.get(verb, f"record a {verb} event")
+        sub = commands.add_parser(verb, help=about, description=about)
         sub.add_argument("item", nargs="?" if verb == "stop" else None)
         if verb == "wait":
             sub.add_argument("--by", required=True, help="who the item waits on")

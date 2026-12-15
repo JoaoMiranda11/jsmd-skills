@@ -1144,3 +1144,8 @@ def test_a_later_event_resets_the_age(todo):
     todo("add", "L-001", at="2026-10-20T09:00:00")
     todo("block", "L-001", "--note", "needs a decision", at="2026-11-29T09:00:00")
     assert todo("later", at="2026-11-30T10:00:00")[1][0]["stale"] is False
+
+
+def test_add_help_says_what_the_add_event_is_for(run_script):
+    out = run_script("todo.py", "add", "--help").stdout
+    assert "date a new item in events.jsonl" in out and "record a add event" not in out
