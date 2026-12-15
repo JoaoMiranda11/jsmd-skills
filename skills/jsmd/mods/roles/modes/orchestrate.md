@@ -65,11 +65,12 @@ which every other command, `brief` included, reads by itself. `parallel` and `ma
 
 ## go <item> ...
 
-1. `roles.py go show` first. With a run open, resume it: `go resume` when it shows `waiting`, and an item with a
-   state goes on with `next`, never `start`. Else show one table (item, class, level, profile, and whether `list`
-   marks a gate `alignment`), wait for one yes to the list, then `roles.py go open --profile <name> <item> ...`.
-   The run calls the user only as steps 2 and 3 say; each such message goes with `go wait`, its answer with
-   `go resume`.
+1. Runs of other chats go on beside this one: never wait on, close, or ask about them. `roles.py go show` first;
+   this chat's run is the one whose id it holds, or whose items are the ones asked: resume it (`go resume` when
+   `waiting`; an item with a state goes on with `next`, never `start`). Else show one table (item, class, level,
+   profile, and whether `list` marks a gate `alignment`), leaving out in one line items in another open run; on one
+   yes, `roles.py go open --profile <name> <item> ...`. Pass its id as `--run <id>` to every other `go` verb. The
+   run calls the user only as steps 2 and 3 say, each such message with `go wait`, its answer with `go resume`.
 2. Phase one, up to the alignment: `roles.py start` each item and run it as step 2 does, until `next` reports the
    gate marked `alignment: true`; write its page (step 3). An item with no such gate goes straight to phase two. A
    question `team.md` step 4 sends at once, or a gate the profile keeps before the alignment, holds only its item,

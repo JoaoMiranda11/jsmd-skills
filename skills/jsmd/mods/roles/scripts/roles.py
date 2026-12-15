@@ -145,23 +145,25 @@ Every pipeline command but start forgets a recorded alignment page (sets it to n
 has the hash the page recorded, or when the item's level, with the profile as it reads now, has no alignment gate
 that still waits or was passed after the page was written: covers never outlive the gate they were given at.
 
-A go run (one at a time): what /jsmd orchestrate go runs, kept in <state_dir>/go.json, written as pipeline.json is.
-Each go command prints what go show prints:
+Go runs: what /jsmd orchestrate go runs, several open at once (one per chat), each kept in
+<state_dir>/go/<id>.json, written as pipeline.json is; a go.json left there by an older version is one of them.
+An item is in at most one open run. Every verb but open and show takes --run ID, the id open printed, and prints
+what go show --run prints:
   go open ITEM... [--profile NAME]
-                       start a run of these items with this profile (default when left out); refused while a run
-                       is open
-  go wait              the run waits on the user from now; refused while a wait is open
-  go resume            the wait on the user ends now
-  go result ITEM ok|failed
+                       start a run of these items with this profile (default when left out); its id is opened_at
+                       with the colons left out, and -2, -3... when taken; refused when an item is in an open run
+  go wait --run ID     the run waits on the user from now; refused while a wait is open
+  go resume --run ID   the wait on the user ends now
+  go result ITEM ok|failed --run ID
                        how an item of the run ended: failed adds one to failures_in_row, ok sets it to 0
-  go show              {"run": null} with no run open; else {"run": {items, profile, opened_at, waits: [{start,
-                       end (null while open)}], failures_in_row, results: {item: ok|failed}}, "minutes_worked"
-                       (whole minutes from opened_at to now, less every wait, an open one counted to now),
-                       "waiting" (a wait is open), "stop": "minutes" past go_on.limits.max_minutes of the settings
-                       (240 when unset), "breaker" once failures_in_row reaches go_on.limits.breaker (3 when
-                       unset), else null}
-  go close             end the run: go.json is renamed go-<opened_at, colons left out>.json in the same folder
-A go.json that is not a run's record is refused and left as it is. The clock is now, or JSMD_ROLES_NOW (a time as
+  go show [--run ID]   with no --run, {"runs": [...]}: every open run, oldest first, each as --run prints it;
+                       with --run, {"id", "run": {items, profile, opened_at, waits: [{start, end (null while
+                       open)}], failures_in_row, results: {item: ok|failed}}, "minutes_worked" (whole minutes from
+                       opened_at to now, less every wait, an open one counted to now), "waiting" (a wait is open),
+                       "stop": "minutes" past go_on.limits.max_minutes of the settings (240 when unset), "breaker"
+                       once failures_in_row reaches go_on.limits.breaker (3 when unset), else null}
+  go close --run ID    end the run: its file is renamed go-<id>.json in <state_dir>
+A run file that is not a run's record is refused and left as it is. The clock is now, or JSMD_ROLES_NOW (a time as
 2026-01-31T09:00:00Z), which only tests set.
 
 The state is <folder>/pipeline.json and holds only what happened: version 1, item, level, text_only, rounds (failed
@@ -1790,10 +1792,12 @@ def command_profile(args) -> dict:
     return picked(profiles, [name for name in names if name not in left_out], args.cwd, broken)
 
 
-# A go run: what /jsmd orchestrate go runs, one at a time, in <state_dir>/go.json.
+# Go runs: what /jsmd orchestrate go runs, several at once (one per chat), each in <state_dir>/go/<run>.json.
 
-GO_FILE = "go.json"
+GO_FILE = "go.json"  # a run opened before runs had ids; it is read as one of the open runs
+GO_DIR = "go"
 GO_LOCK = ".go.lock"
+RUN_ID = re.compile(r"\d{4}-\d{2}-\d{2}T\d{6}Z(-[1-9][0-9]*)?")
 GO_KEYS = {"items", "profile", "opened_at", "waits", "failures_in_row", "results"}
 GO_LIMITS = {"max_minutes": 240, "breaker": 3}  # go_on.limits in the settings, and their defaults
 RESULTS = ("ok", "failed")
@@ -1808,7 +1812,7 @@ def is_time(value) -> bool:
 
 
 def go_problems(record) -> list[str]:
-    """What is wrong with a parsed go.json; empty when it can be used."""
+    """What is wrong with a parsed run file; empty when it can be used."""
     if not isinstance(record, dict) or set(record) != GO_KEYS:
         return [f"not an object with exactly {', '.join(sorted(GO_KEYS))}"]
     errors = []
@@ -1840,12 +1844,9 @@ def go_problems(record) -> list[str]:
     return errors
 
 
-def read_go(folder: Path) -> dict | None:
-    """The open run's checked record, or None when no run is open. A file that cannot be used stops here."""
-    path = folder / GO_FILE
+def read_go_file(path: Path) -> dict:
+    """A run's checked record. A file that cannot be used stops here."""
     record, errors = load(path)
-    if errors and errors[0] == f"{path}: no such file":
-        return None
     if not errors:
         try:
             errors = [f"{path}: {error}" for error in go_problems(record)]
@@ -1854,6 +1855,35 @@ def read_go(folder: Path) -> dict | None:
     if errors:
         raise Refused("\n".join(f"roles: {error}; the file is left as it is" for error in errors))
     return record
+
+
+def run_id(opened_at: str) -> str:
+    return opened_at.replace(":", "")
+
+
+def open_runs(folder: Path) -> dict:
+    """Every open run, {id: (path, record)}, oldest first."""
+    found = {}
+    legacy = folder / GO_FILE
+    if legacy.exists() or legacy.is_symlink():
+        record = read_go_file(legacy)
+        found[run_id(record["opened_at"])] = (legacy, record)
+    runs = folder / GO_DIR
+    if runs.is_dir():
+        for path in sorted(runs.glob("*.json")):
+            if RUN_ID.fullmatch(path.stem):
+                found[path.stem] = (path, read_go_file(path))
+    return dict(sorted(found.items(), key=lambda pair: (pair[1][1]["opened_at"], pair[0])))
+
+
+def new_run_id(folder: Path, opened_at: str, taken: dict) -> str:
+    """The run's id: opened_at with the colons left out, and -2, -3... when an open or closed run has it."""
+    base = run_id(opened_at)
+    rid, n = base, 1
+    while rid in taken or (folder / f"go-{rid}.json").exists():
+        n += 1
+        rid = f"{base}-{n}"
+    return rid
 
 
 def go_limits() -> dict:
@@ -1869,10 +1899,8 @@ def go_limits() -> dict:
     return limits
 
 
-def go_shown(record: dict | None) -> dict:
-    """What go show prints for the record."""
-    if record is None:
-        return {"run": None}
+def go_shown(rid: str, record: dict) -> dict:
+    """What go show --run prints for the run."""
     at = moment(now())
     seconds = (at - moment(record["opened_at"])).total_seconds()
     for wait in record["waits"]:
@@ -1882,13 +1910,27 @@ def go_shown(record: dict | None) -> dict:
     stop = ("minutes" if minutes > limits["max_minutes"]
             else "breaker" if record["failures_in_row"] >= limits["breaker"] else None)
     waiting = bool(record["waits"]) and record["waits"][-1]["end"] is None
-    return {"run": record, "minutes_worked": minutes, "waiting": waiting, "stop": stop}
+    return {"id": rid, "run": record, "minutes_worked": minutes, "waiting": waiting, "stop": stop}
+
+
+def named_run(runs: dict, rid: str | None) -> str:
+    """The id --run names, refused when it is missing or no open run has it."""
+    listed = ", ".join(runs) or "none"
+    if rid is None:
+        raise Refused(f"roles: --run ID names the run; open runs: {listed}")
+    if rid not in runs:
+        raise Refused(f"roles: no go run {rid} is open; open runs: {listed}")
+    return rid
 
 
 def command_go(args) -> dict:
     folder = state_dir()
     if args.verb == "show":
-        return go_shown(read_go(folder) if folder.is_dir() else None)
+        runs = open_runs(folder) if folder.is_dir() else {}
+        if args.run is None:
+            return {"runs": [go_shown(rid, record) for rid, (_, record) in runs.items()]}
+        rid = named_run(runs, args.run)
+        return go_shown(rid, runs[rid][1])
     if args.verb == "open":
         raw, path, profiles = read_map(args.map)
         use_profile(raw, profiles, args.profile, path.parent)
@@ -1897,25 +1939,31 @@ def command_go(args) -> dict:
             raise Refused(f"roles: {bad[0]!r} is not an item id")
         if twice(args.items):
             raise Refused(f"roles: {twice(args.items)[0]!r} is given twice")
-        make_folder(folder, "the roles state folder")
+        make_folder(folder / GO_DIR, "the go runs folder")
     elif not folder.is_dir():
-        raise Refused("roles: no go run is open; go open starts one")
+        named_run({}, args.run)
     with state_lock(folder, GO_LOCK):
-        record = read_go(folder)
+        runs = open_runs(folder)
         if args.verb == "open":
-            if record is not None:
-                raise Refused(f"roles: a go run is open since {record['opened_at']}; go close ends it")
+            for rid, (_, record) in runs.items():
+                shared = [item for item in args.items if item in record["items"]]
+                if shared:
+                    raise Refused(f"roles: {', '.join(shared)} already in the open go run {rid}; leave "
+                                  f"{'it' if len(shared) == 1 else 'them'} out or go close that run")
             record = {"items": args.items, "profile": profile_name(args.profile), "opened_at": now(), "waits": [],
                       "failures_in_row": 0, "results": {}}
-        elif record is None:
-            raise Refused("roles: no go run is open; go open starts one")
-        elif args.verb == "close":
-            target = folder / f"go-{record['opened_at'].replace(':', '')}.json"
+            rid = new_run_id(folder, record["opened_at"], runs)
+            path = folder / GO_DIR / f"{rid}.json"
+        else:
+            rid = named_run(runs, args.run)
+            path, record = runs[rid]
+        if args.verb == "close":
+            target = folder / f"go-{rid}.json"
             if target.exists():
-                raise Refused(f"roles: {target} already exists; go.json is left as it is")
-            os.replace(folder / GO_FILE, target)
-            return {"run": None, "closed": str(target)}
-        elif args.verb == "wait":
+                raise Refused(f"roles: {target} already exists; {path} is left as it is")
+            os.replace(path, target)
+            return {"id": rid, "run": None, "closed": str(target)}
+        if args.verb == "wait":
             if record["waits"] and record["waits"][-1]["end"] is None:
                 raise Refused(f"roles: the run already waits on the user since {record['waits'][-1]['start']}")
             record["waits"].append({"start": now(), "end": None})
@@ -1923,13 +1971,13 @@ def command_go(args) -> dict:
             if not record["waits"] or record["waits"][-1]["end"] is not None:
                 raise Refused("roles: the run is not waiting on the user; go wait starts a wait")
             record["waits"][-1]["end"] = now()
-        else:  # result
+        elif args.verb == "result":
             if args.item not in record["items"]:
                 raise Refused(f"roles: {args.item} is not an item of the run; its items: {', '.join(record['items'])}")
             record["results"][args.item] = args.result
             record["failures_in_row"] = record["failures_in_row"] + 1 if args.result == "failed" else 0
-        write_state(folder, record, GO_FILE)
-        return go_shown(record)
+        write_state(path.parent, record, path.name)
+        return go_shown(rid, record)
 
 
 STATE_COMMANDS = {"start": command_start, "next": command_next, "done": command_done, "gate": command_gate,
@@ -1997,15 +2045,18 @@ def main(argv: list[str] | None = None) -> int:
                      ).add_argument("name", metavar="NAME")
     go = commands.add_parser("go", help="open, wait, resume, result, show, or close: the record of a go run")
     runs = go.add_subparsers(dest="verb", required=True)
+    which = argparse.ArgumentParser(add_help=False)
+    which.add_argument("--run", metavar="ID", help="the run's id, as go open printed it")
     opening = runs.add_parser("open", parents=[profiled], help="open a run of these items")
     opening.add_argument("items", nargs="+", metavar="ITEM")
-    runs.add_parser("wait", help="the run waits on the user from now")
-    runs.add_parser("resume", help="the wait on the user ends now")
-    ending = runs.add_parser("result", help="record how an item of the run ended")
+    runs.add_parser("wait", parents=[which], help="the run waits on the user from now")
+    runs.add_parser("resume", parents=[which], help="the wait on the user ends now")
+    ending = runs.add_parser("result", parents=[which], help="record how an item of the run ended")
     ending.add_argument("item", metavar="ITEM")
     ending.add_argument("result", choices=RESULTS)
-    runs.add_parser("show", help="print the run, the minutes worked, and whether it must stop")
-    runs.add_parser("close", help="end the run, keeping its record as go-<opened_at>.json")
+    runs.add_parser("show", parents=[which], help="print every open run, or with --run that one: the minutes "
+                    "worked and whether it must stop")
+    runs.add_parser("close", parents=[which], help="end the run, keeping its record as go-<id>.json")
     args = parser.parse_args(argv)
     try:
         if args.command == "check":
