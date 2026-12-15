@@ -16,21 +16,23 @@ Run `review` alone, with no second agent and no install: the run's own check and
      and the planned change, one line of evidence each.
    - Class: every axis low → `trivial`; any medium → `standard`; any high → `critical`.
    - Type: `feature`, `bugfix`, or `spike`.
-   - Show class, type, and axes, and wait. The user may raise the class, never lower it below what a high axis
-     requires.
+   - Show them with step 2's recommendation.
 2. Ask how to run it, every time.
    - Recommend the entry for the class from `scripts/config.py get dispatch.<class>`: model, effort, and notes
      such as harness flags. A spike takes the next class up; `critical` stays `critical`.
    - Without that setting, recommend in words ("the strongest model, high effort") and offer to fill `dispatch`.
    - The user's answer wins over the setting. Switching this session's model is the user's to do.
+   - Show class, type, axes, and this recommendation in one message, and wait once; the user may raise the class,
+     never lower it below what a high axis requires.
 3. Check what the class requires before building:
 
    | Class | Before building | Review |
    |---|---|---|
    | `trivial` | nothing more | level 1 |
-   | `standard` | a `brief` in the conversation (offer one if missing); any open question goes to `grill` | level 3 |
-   | `critical` | a `brief` and a finished `grill`; the plan as a tracker comment, drafted through `comms` and posted only on the user's yes | level 4 or 5 |
+   | `standard` | a `brief` in the conversation, a ticket file in the repo as `tickets` writes it, or a plan file (offer a brief if none); any open question goes to `grill` | level 3 |
+   | `critical` | one of those and a finished `grill`; the plan as a tracker comment, drafted through `comms` and posted only on the user's yes, or for a ticket file, a plan file next to it | level 4, or 5 with two or more high axes (`modes/review.md` `## 1` step 3) |
 
+   - A plan file is `<ticket-stem>.plan.md` in the ticket's folder: what step 5 restates, and the `grill` outcome.
    - When something required is missing, stop and name the mode that supplies it.
 4. Let the type set the first step.
    - `bugfix`: a failing test that reproduces the failure, before any fix.
@@ -44,6 +46,10 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - Name it with `scripts/config.py branch --type <type> --id <ticket id> --title "<ticket title>"`: it prints
      the branch, the base to start from, and the worktree path. When it prints `worktree_use: always`, work in
      that worktree.
+   - When `git rev-parse --path-format=absolute --git-dir` differs from `git rev-parse --path-format=absolute
+     --git-common-dir`, this session already runs in a linked worktree (a `lead` session's, a harness's): work there
+     and create no worktree, even with `worktree_use: always`. Still name the branch and rename the current one to
+     it, except inside a `go-on` worker, which keeps its branch.
    - Before creating that branch, if it will be pushed, check its name on the remote:
      `git ls-remote --exit-code --heads <remote> refs/heads/<branch>` (exit 0: it exists, ask; exit 2: it does not).
    - A push rejected as non-fast-forward means the remote branch holds commits yours lacks: stop, and never
@@ -71,14 +77,24 @@ Run `review` alone, with no second agent and no install: the run's own check and
      edge says so. Run the edge's check; one you cannot run keeps the ticket out of the frontier.
    - Classify each frontier ticket (step 1). Ask once for the whole frontier, one line per ticket with its class
      and the recommended model and effort (step 2). Start each worker with the answer when the harness allows it.
+   - Before the first worker, name the integration branch with `scripts/config.py branch --type <the tickets' type>
+     --title "<graph> integration"`, `<graph>` being the spec folder's name. When the tickets' types differ, it
+     exits 1, or it prints `branch: null`, name it `implement/<graph>/run` and run `config.py branch --name
+     implement/<graph>/run` for its worktree path. When that exits 1 too, or prints `base: null`, take the base as
+     `templates/default-branch.md` § Default branch resolves it. Record the base sha, create the branch (`git
+     worktree add -b <name> <worktree> <base-sha>` when `worktree` is a path, else `git branch <name> <base-sha>`),
+     and record its tip.
    - Run one worker per frontier ticket in its own git worktree, at the path `config.py branch` prints.
      Claim each ticket as in step 7 before its worker starts.
-     When it prints `worktree_use: never`, ask before creating any worktree, or run the tickets one at a time.
+     When it prints `worktree: null`, or there are no `git` settings, say the path of each worker's worktree and
+     wait, or run the tickets one at a time; never start a worker without a path.
    - Pass pointers to the worker: spec path, ticket path, notes. Do not paste summaries.
    - Each worker merges the integration branch tip before reporting so the merge fast-forwards.
+     Merge their results into it one at a time; before each merge, `git rev-parse <integration>` must equal the tip
+     you recorded, else stop and ask; record the new tip.
    - Recompute the frontier after each merge and each deploy an edge waits on.
-   - Review once, at the end, on the integration branch, at the highest class among the tickets. Do not review
-     mid-run; it flags unbuilt tickets as failures and loops.
+   - Review once, at the end, on the integration branch named above, at the highest class among the tickets. Do
+     not review mid-run; it flags unbuilt tickets as failures and loops.
 9. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
    Without it, use a conventional summary.
    - Add decision trailers when useful: `Constraint:`, `Rejected:`, `Not-tested:`.
@@ -94,7 +110,6 @@ Run `review` alone, with no second agent and no install: the run's own check and
 
 ## Pitfalls
 
-- Tests that pass from cache: force a rerun.
 - A test server from another branch on the same port can give a false green: stop it or use another port.
 - Generated code edited by hand: edit the source and regenerate.
 - `<command> | tail` exits with the status of `tail`: read the command's own, with `set -o pipefail` or
@@ -102,4 +117,4 @@ Run `review` alone, with no second agent and no install: the run's own check and
 - Env vars that make a test hit a real external service: override or disconnect them.
 - A class picked from the ticket's wording alone: read the files the change touches before rating Criticality.
 
-Next: `review`, then `pr`; for `critical`, `watch` once the change is deployed.
+Next: `pr`; for `critical`, `watch` once the change is deployed.

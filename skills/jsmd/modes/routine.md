@@ -7,10 +7,11 @@ Produces the day's plan (`start`), the day's record (`end`), and a standup text 
 ## Setup
 
 1. Read the settings with `scripts/config.py get routine`. If they are missing, build the `routine` object with
-   the user from `templates/config.example.json` and `config.schema.json`, write it into the settings file
-   (`scripts/config.py path`), run `scripts/config.py check`, then continue.
+   the user from `templates/config.example.json` and `config.schema.json`, write it with
+   `scripts/config.py set routine '<json>'`, run `scripts/config.py check`, then continue.
 2. The settings name the routine directory (default `$HOME/.local/share/jsmd/routine`) and the sources. The directory
-   holds `todo.md` and `days/YYYY-MM-DD.md` (from `templates/day.md`). It is personal: never inside a project repo.
+   holds `todo.md`, `days/YYYY-MM-DD.md` (from `templates/day.md`), and `weeks/YYYY-Www.md` (from
+   `templates/week.md`). It is personal: never inside a project repo.
 3. Read each source the way its kind says:
    - `gh`: `gh search issues --assignee=@me --state=open`, `gh search prs --review-requested=@me --state=open`,
      `gh search prs --author=@me --state=open` (then `gh pr checks` on each).
@@ -46,15 +47,27 @@ here.
    someone today → work that blocks someone else (reviews requested, people waiting) → work already in progress
    (finish before starting) → tracker priority → fit with the free time between today's meetings. One line per
    item says why. Above Now, list each step `todo.py status` proposes for a waiting item: it takes two minutes.
+   Under their own heading, outside `todo.py limits` and outside Now, list each repo's open blockers: for each repo
+   in `routine.repos` (a parent dir scanned one level deep), run `scripts/config.py backlog --cwd <repo>`; where
+   `files.actions` is `state: ours`, list the open items of that file's Blocking section under the repo's name.
+   Show a repo whose command exits non-zero as `unavailable: <reason>`, never as empty. They stay in this reply:
+   never write them to the day file.
+   Last, when no `weeks/` file covers this week (normally its first working day, `routine.calendar.workdays`),
+   run `## week`.
 4. Tag each Now item `you` (needs the user: decisions, meetings, review of judgement) or `agent` (has a clear
-   finish line and can run without the user). Offer to dispatch each `agent` item in the background, with a brief of
-   pointers (ticket, spec, repo path). For each, recommend a model and effort from `dispatch.<class>` in the
-   settings, the class rated as `implement` step 1 does, and always ask. Dispatch only what the user approves, with
-   the model and effort the user picked.
+   finish line and can run without the user).
 5. Wait for the user to confirm or reorder, and to accept the proposed drops. Then write the start section of
    today's day file (above its `## Done` when a `done` already made the file) and update `todo.md`, dropping only
    the items the user accepted: run `todo.py done` for each, so the line moves to the day file.
 6. End with the first action, doable in under two minutes.
+
+## week
+
+Runs from `start` step 3, with the sources and meetings step 2 read; a rerun the same week finds the file and
+plans nothing.
+1. Per item of `todo.md` meant for this week, fill `templates/week.md`: the outcome by the week's end, the days it
+   needs around the calendar's meetings, and what it waits on; then the week's meetings and risks.
+2. Show it, wait for the user's edits, then write `weeks/YYYY-Www.md` and return to the step that called it.
 
 ## end
 
@@ -66,14 +79,17 @@ means it; its day file is `days/<date>.md`.
 2. Collect what happened that day, with evidence: per repo in the config,
    `git log --since="<date> 00:00" --until="<date> 24:00" --author="$(git config user.email)" --oneline`, plus PRs
    opened, merged, or reviewed that day (`gh search prs --author=@me --updated=">=<date>"`), tracker transitions where a
-   source exposes them, and the results of agents dispatched in `start`.
+   source exposes them.
 3. Compare with the plan, with the day file's `## Done` (what `todo.py done` moved there) for what finished: each
    Now item `done` (link the evidence), `partial`, or `not started` (blocked,
    interrupted, or reprioritized, and by what).
 4. List tracker fixes the user should make (the tracker rule). Apply none.
 5. Update `todo.md`: carry-over into Now or Next. For anything now waiting or blocked, run the `todo` verb.
 6. Write the end section, headed `## End` as in `templates/day.md`, into the day file (created with its `# <date>`
-   heading if missing): the clock, done with minutes, carry-over, blockers, and tomorrow's first action in one line.
+   heading if missing): the clock, done with minutes, carry-over, blockers, and tomorrow's first action in one line,
+   and, when `lead end` runs it, one `Sessions:` line per session.
+   When a `weeks/` file covers <date>, add the day's line to its Progress; on the week's last working day, add a
+   one-line summary.
 7. Offer a standup text (`standup` below).
 
 ## standup

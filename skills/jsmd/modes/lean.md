@@ -30,8 +30,8 @@ Shapes every code change to the smallest one that fully solves the task; it neve
     - When `focus` is on too, say in the same line that it stays on and that "stop focus" turns it off.
 
 ## Turning it on for every session
-- `/jsmd lean always`: set `reply.lean` to `true` in the settings file (`scripts/config.py path`), run
-  `scripts/config.py check`, and confirm.
+- `/jsmd lean always`: run `scripts/config.py set reply.lean true`, then `scripts/config.py check`, and
+  confirm.
 - The always-on effect needs the session-start hook from the README. Decide whether it is installed as
   `modes/config.md` step 13 does (the `SessionStart` hook in the harness settings), never from `scripts/config.py
   session` printing nothing; when it is missing, say so.

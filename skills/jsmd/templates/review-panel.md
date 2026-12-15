@@ -50,11 +50,13 @@ RULES: <paths of AGENTS.md, CLAUDE.md, review-criteria files>
 Read at the target, never at another checkout. Run any read-only command; change nothing. For scratch, make your
 own folder with `mktemp -d`, never write to or delete one you did not make, and remove yours before you reply.
 Run nothing in the background, not even a monitor: background work holds your reply until it ends.
-A finding needs a failure scenario: starting state or input → action → wrong result. Without one, drop it.
+A defect needs a failure scenario: starting state or input → action → wrong result. A Standards or Spec finding
+needs the rule or criterion it breaks. Without either, drop it.
 
 Reply with this JSON and nothing else:
 {"role": "<role>", "findings": [{"file": "<path>", "line": <n>, "claim": "<the defect in one sentence>",
-  "scenario": "<state or input → action → wrong result>", "evidence": "<path:line or command and its output>"}],
+  "scenario": "<state or input → action → wrong result; or the rule or criterion broken>",
+  "evidence": "<path:line or command and its output>"}],
  "not_checked": ["<what you could not check and why>"]}
 ```
 
@@ -68,7 +70,7 @@ a trace through the code with line numbers.
 
 TARGET: <repo path> at <sha>, base <base sha>.
 CLAIMS:
-1. <file:line> · <claim> · <scenario>
+1. <file:line> · <claim> · <scenario, or rule broken>
 
 Read at the target. Run any read-only command and any test; change nothing outside your own `mktemp -d` folder.
 Never write to or delete a temporary folder you did not make, and remove yours before you reply.

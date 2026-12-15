@@ -39,6 +39,9 @@ Each level includes everything above it. The security-review step runs at levels
      target as `working tree, not pinned`.
    - With a comparison branch, compare sequence-numbered files (migrations and the like) with its tip too: a
      number taken there since the merge base is a finding the pinned diff cannot show.
+   - For someone else's PR at level 2 or higher, run the tests the level needs in a checkout at the pinned sha:
+     `git worktree add --detach <path> <sha>` in a `mktemp -d` path, and confirm that `git -C <path> rev-parse HEAD`
+     equals the sha. Remove the worktree after.
 2. Collect what the chosen level needs: standards (AGENTS.md, CLAUDE.md, lint config, contributing docs,
    review-criteria files such as `REVIEW.md`), the spec's criteria, and from level 3, callers and tests.
    - Read at the comparison branch's tip, or, for a whole-repository review, at the pinned target (`git show <sha>:<path>`,
@@ -61,13 +64,16 @@ Each level includes everything above it. The security-review step runs at levels
    - Each new or changed environment variable or flag: read its deployed values where they are kept (infra files
      at the deployed sha through `scripts/deployed.py`, or the platform's settings when the user can read them);
      report a value you could not read as unverified. For a renamed one, check the old name is no longer set.
-5. Keep a candidate only if you can write its failure scenario: starting state or input → action → wrong result.
-   A failing check is not a finding: report the defect it revealed, at its line. At level 5, run `## panel` now.
+5. From level 3, keep a defect only with its failure scenario: starting state or input → action → wrong result.
+   At levels 1 and 2, a defect carries its line and what goes wrong. A Standards or Spec finding is kept at any
+   level with the rule or criterion it breaks cited. A failing check is not a finding: report the defect it
+   revealed, at its line. At level 5, run `## panel` now.
 6. Run security-review when the rule under `## 1` step 4 calls for it.
 7. Report: the level and the axis ratings, the pinned sha, then findings by severity (the scale in
    `templates/review-report.md`), security-review ones included, numbered from 1, as `file:line` · severity ·
-   defect in one sentence · scenario. If you wrote the diff, say so. Then the security-review result; for a PR,
-   the verdict the template describes.
+   defect in one sentence · scenario (level 3+ defect), what goes wrong (level 1-2 defect), or the rule or
+   criterion broken. If you wrote the diff, say so. Then the security-review result; for a PR, the verdict the
+   template describes.
 8. Before reporting a check of the level as skipped, try another way to run it: another runtime version through a
    version manager, a container, a smaller target; ask first when the way downloads or installs anything. Report
    it as skipped only with what you tried and the error each attempt gave.
@@ -82,8 +88,8 @@ below, and report the pinned sha and their result.
    working tree when it is not pinned). Follow the value: where it enters, where it is checked, where it is used.
    When a rule is applied site by site (a guard around each route, a cleanup on each delete), grep the sites the
    diff did not touch; a gap there goes under "outside the diff" (step 4).
-3. An item becomes a finding only when a changed line falls in it, with the failure scenario `## 2` step 5 asks
-   for. Something wrong that the diff did not touch goes under "outside the diff".
+3. An item becomes a finding only when a changed line falls in it, with what `## 2` step 5 asks for its kind (run
+   alone, a defect gives its failure scenario). Something wrong the diff did not touch goes under "outside the diff".
 4. With a comparison branch, before reporting a weakness outside the diff, check it at that branch's tip and drop
    it if it is fixed there. A finding in the diff is judged at the pinned target only.
 5. Report one line per section checked: `<letter> <name>: <number of each finding | clear>`, by its number in the
@@ -108,6 +114,7 @@ For someone else's PR, `/jsmd review post` after the report: follow `templates/r
 
 ## Stop when
 
-Every check of the chosen level is done or reported as skipped, and every finding has a location and a scenario.
+Every check of the chosen level is done or reported as skipped, and every finding has a location and what `## 2`
+step 5 asks for its kind.
 
-Next: `pr`.
+Next: `pr` when the PR is yours; otherwise none.

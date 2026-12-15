@@ -60,3 +60,232 @@ def test_implement_default_branch_and_worktree_base_live_in_a_template():
 def test_skill_files_list_names_the_new_templates():
     files = text("SKILL.md")
     assert "review levels" in files and "default branch)" in files
+
+
+@pytest.mark.parametrize("mode", ["validate", "help", "minutes"])
+def test_wait_back_and_done_go_through_the_todo_verbs(mode):
+    body = text(f"modes/{mode}.md")
+    assert not re.search(r"todo\.py (wait|back|done)", body)
+    assert re.search(r"the `todo` mode's `(wait|back|done) <[^`]*>` verb", body)
+
+
+def test_help_still_starts_the_item_with_todo_py():
+    assert "`scripts/todo.py start <id>`" in text("modes/help.md")
+
+
+def test_settings_writes_go_through_config_set():
+    for path in MODE_FILES:
+        assert not re.search(r"(in|into) the settings file", text(f"modes/{path.name}")), path.name
+    assert "`scripts/config.py set routine '<json>'`" in text("modes/routine.md")
+    assert "`scripts/config.py set reply.focus true`" in text("modes/focus.md")
+    assert "`scripts/config.py set reply.lean true`" in text("modes/lean.md")
+    comms = text("modes/comms.md")
+    assert "`scripts/config.py set voice '<json>'`" in comms
+    assert "`config.py get comms.places`" in comms and "`config.py set comms.places '<json>'`" in comms
+
+
+REPO = SKILL.parents[1]
+
+
+def test_routine_start_only_tags_you_or_agent_and_dispatches_nothing():
+    routine = text("modes/routine.md")
+    assert "dispatch" not in routine
+    assert "Tag each Now item `you`" in routine and "or `agent` (has a clear finish line" in routine
+    assert "that mode's dispatch offer" not in text("mods/roles/modes/orchestrate.md")
+    assert "in place of that mode's step 4 tags, one table" in text("mods/roles/modes/orchestrate.md")
+    row = next(line for line in (REPO / "README.md").read_text(encoding="utf-8").splitlines()
+               if line.startswith("| `dispatch` |"))
+    assert "routine start" not in row and "lead start" in row
+    assert "asks before dispatching" not in (REPO / "evals" / "routing.jsonl").read_text(encoding="utf-8")
+    assert "routine (dispatch" not in (REPO / "refs" / "REFS.md").read_text(encoding="utf-8")
+
+
+def test_the_week_plan_lives_in_routine_after_the_day_sources():
+    routine = raw("modes/routine.md")
+    assert re.search(r"^## week$", routine, re.MULTILINE)
+    assert routine.index("Propose **Now**") < routine.index("run `## week`") < routine.index("4. Tag each Now item")
+    assert routine.index("Blocking section") < routine.index("run `## week`")
+    assert "return to the step that called it" in routine and "go on with `start` step 4" not in routine
+    assert "`weeks/YYYY-Www.md`" in text("modes/routine.md").split("## start")[0]  # Setup names the file
+    end = text("modes/routine.md").split("## end")[1]
+    assert "When a `weeks/` file covers <date>, add the day's line to its Progress" in end
+    lead = text("modes/lead.md")
+    assert "plan the week" not in lead and "week file" not in lead and "weeks/" not in lead.split("## start")[0]
+    assert "The week plan, when due, came from `modes/routine.md` `start` step 3 (`## week`): plan nothing here." in lead
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    assert not [line for line in readme.splitlines() if "lead start" in line and "week" in line]
+    assert [line for line in readme.splitlines() if line.startswith("/jsmd routine start") and "week" in line]
+    assert "(`start` also plans the week when due)" in text("SKILL.md")
+
+
+def test_routine_start_shows_blocking_actions_apart_from_now():
+    routine = text("modes/routine.md")
+    step3 = routine[routine.index("3. Propose **Now**"):routine.index("4. Tag each Now item")]
+    assert "`scripts/config.py backlog --cwd <repo>`" in step3 and "`routine.repos`" in step3
+    assert "Blocking section" in step3 and "outside `todo.py limits` and outside Now" in step3
+    assert "never write them to the day file" in step3 and "`unavailable: <reason>`, never as empty" in step3
+    assert "Blocking" not in raw("templates/day.md")
+
+
+def test_lead_end_settles_sessions_before_routine_end_records_them():
+    lead = text("modes/lead.md")
+    end = lead[lead.index("## end"):lead.index("## Stop when")]
+    assert end.index("`lead.close`") < end.index("`modes/routine.md` `end`") < end.index("Delete the check-in")
+    assert "one `Sessions:` line per session" in end
+    assert re.search(r"^Sessions: ", raw("templates/day.md"), re.MULTILINE)
+    routine_end = text("modes/routine.md").split("## end")[1]
+    assert "when `lead end` runs it, one `Sessions:` line per session" in routine_end
+
+
+def test_lead_briefs_and_handoffs_take_the_worktree_slug():
+    lead = text("modes/lead.md")
+    assert "briefs/<id>" not in lead and "handoffs/<id>" not in lead
+    assert lead.count("<worktree>.md") >= 3
+    assert "`<worktree>` is the session's `{worktree}` value" in lead
+
+
+def test_implement_accepts_a_ticket_or_plan_file_and_waits_once():
+    implement = raw("modes/implement.md")
+    step1 = text_of(implement, "1. Classify", "2. Ask")
+    step2 = text_of(implement, "2. Ask", "3. Check")
+    step3 = text_of(implement, "3. Check", "4. Let the type")
+    assert "and wait" not in step1 and "Show them with step 2's recommendation." in step1
+    assert "in one message, and wait once" in step2 and "never lower it below what a high axis requires" in step2
+    assert "a ticket file in the repo as `tickets` writes it, or a plan file" in step3
+    assert "for a ticket file, a plan file next to it" in step3
+    assert "`<ticket-stem>.plan.md` in the ticket's folder" in step3
+    assert "level 4 or 5" not in step3 and "level 4, or 5 with two or more high axes (`modes/review.md` `## 1` step 3)" in step3
+    assert implement.rstrip().splitlines()[-1] == "Next: `pr`; for `critical`, `watch` once the change is deployed."
+    rules = (REPO / "evals" / "rules.jsonl").read_text(encoding="utf-8")
+    assert "names brief and grill as missing" not in rules and "accepts the ticket 07 file in place of a brief" in rules
+
+
+def text_of(body, start, end):
+    return " ".join(body[body.index(start):body.index(end)].split())
+
+
+def test_implement_graph_names_and_creates_the_integration_branch_first():
+    implement = raw("modes/implement.md")
+    graph = text_of(implement, "8. For `implement graph`", "9. Write the commit")
+    assert graph.index("--title \"<graph> integration\"") < graph.index("Run one worker per frontier ticket")
+    assert "`config.py branch --name implement/<graph>/run`" in graph
+    assert "git worktree add -b <name> <worktree> <base-sha>" in graph and "`git branch <name> <base-sha>`" in graph
+    assert "Claim each ticket as in step 7 before its worker starts." in graph
+    assert "`worktree: null`" in graph and "never start a worker without a path" in graph
+    assert "Each worker merges the integration branch tip before reporting so the merge fast-forwards." in graph
+    assert "`git rev-parse <integration>` must equal the tip you recorded, else stop and ask" in graph
+    assert "on the integration branch named above" in graph
+
+
+def test_implement_makes_no_second_worktree_inside_a_linked_one():
+    step6 = text_of(raw("modes/implement.md"), "6. Before committing", "7. For a single ticket")
+    assert "`git rev-parse --path-format=absolute --git-dir`" in step6
+    assert "`git rev-parse --path-format=absolute --git-common-dir`" in step6
+    assert "create no worktree, even with `worktree_use: always`" in step6
+    assert "except inside a `go-on` worker, which keeps its branch" in step6
+
+
+def test_investigate_proposes_a_mitigation_before_the_hunt():
+    body = raw("modes/investigate.md")
+    assert body.index("2. If users are affected, propose a mitigation that needs no deploy") < body.index("List hypotheses")
+    numbers = [int(n) for n in re.findall(r"^(\d+)\. ", body.split("## Steps")[1].split("## Stop when")[0], re.MULTILINE)]
+    assert numbers == list(range(1, len(numbers) + 1))
+
+
+def test_review_asks_a_scenario_only_of_defects_from_level_3():
+    review = text("modes/review.md")
+    assert "Keep a candidate only if" not in review
+    step5 = review[review.index("5. From level 3"):review.index("6. Run security-review")]
+    assert "keep a defect only with its failure scenario" in step5 and "At levels 1 and 2" in step5
+    assert "A Standards or Spec finding is kept at any level with the rule or criterion it breaks" in step5
+    assert "scenario (level 3+ defect), what goes wrong (level 1-2 defect), or the rule or criterion broken" in review
+    assert "with what `## 2` step 5 asks for its kind" in review
+    assert "every finding has a location and what `## 2` step 5 asks for its kind" in review
+    assert "and a scenario." not in review
+    levels = raw("templates/review-levels.md")
+    assert "Read at the pinned sha with callers" not in levels
+    assert "| 3 Standard | Read callers and tests; boundary questions; a failure scenario per defect |" in levels
+    panel = text("templates/review-panel.md")
+    assert "Without one, drop it" not in panel
+    assert "A Standards or Spec finding needs the rule or criterion it breaks. Without either, drop it." in panel
+    assert "<state or input → action → wrong result; or the rule or criterion broken>" in panel
+    assert "<file:line> · <claim> · <scenario, or rule broken>" in panel
+
+
+def test_review_checks_out_someone_elses_pr_at_the_pinned_sha():
+    body = raw("modes/review.md")
+    step1 = text_of(body, "1. Pin the target", "2. Collect what the chosen level needs")
+    assert "`git worktree add --detach <path> <sha>`" in step1 and "`mktemp -d`" in step1
+    assert "`git -C <path> rev-parse HEAD` equals the sha" in step1 and "Remove the worktree after" in step1
+    assert body.rstrip().splitlines()[-1] == "Next: `pr` when the PR is yours; otherwise none."
+
+
+def test_backlog_move_reports_dependents_of_a_demoted_item():
+    move = text_of(raw("modes/backlog.md"), "## move", "## pick")
+    assert "Release its old id as" not in move
+    assert "Remove its old id from every `blocked` and `unblocks`" in move
+    assert "\"blocker demoted to <I-id>, decide\", never as ready" in move
+    assert "an action left with no `unblocks` moves to Other" in move
+
+
+def test_focus_keeps_full_tables_and_estimates_only_timed_work():
+    focus = text("modes/focus.md")
+    assert "Give concrete time estimates" not in focus
+    assert "When the reply proposes work that takes time, estimate that work in minutes" in focus
+    assert "never commit the user to a date (shared rule 10)" in focus
+    assert "the review findings list" in focus and "prints it whole" in focus
+    assert "\"Soon\" and \"a bit\" are not estimates: when step 6 calls for one, give minutes." in focus
+
+
+CUT = {
+    "guide": ["Record source ref and short sha per repository.", "Use the production ref, not the working tree, for code claims.",
+              "In examples use synthetic data only.", "Reference env vars by name only, never values.",
+              "Cite every technical claim with path:line@sha.", "Mark deductions made without reading as `(inferred)`.",
+              "Mark claims the repository cannot prove as `(to confirm: who)`.",
+              "Do not build the module map from documentation; use the tree.", "Do not copy real data into examples."],
+    "drift": ["Code beats docs (shared rule 2)"],
+    "handoff": ["Decisions as pointers (spec, ADR, ticket, commit, URL), never copied."],
+    "config": ["Secrets never go in the settings: store the name of an env var, not its value."],
+    "implement": ["Tests that pass from cache: force a rerun."],
+    "quiet": ["Let the wrapper keep failures, errors, warnings, and the summary line.",
+              "The wrapper is never worse than raw output", "Do not derive file positions from compacted output.",
+              "Do not report a green summary as exit code 0"],
+    "explain": ["Do not turn \"shorter\" into telegram-style fragments.",
+                "Do not replace a known glossary term with a new coinage."],
+}
+
+
+@pytest.mark.parametrize("mode", sorted(CUT))
+def test_lines_that_repeat_a_shared_rule_or_an_earlier_step_are_gone(mode):
+    body = text(f"modes/{mode}.md")
+    for line in CUT[mode]:
+        assert line not in body, line
+    numbers = [int(n) for n in re.findall(r"^(\d+)\. ", raw(f"modes/{mode}.md"), re.MULTILINE)]
+    if mode in ("guide", "quiet"):
+        assert numbers == list(range(1, len(numbers) + 1))
+
+
+def test_kept_lines_of_the_cut_modes_stay():
+    assert "Redact secrets and personal data." in text("modes/handoff.md")
+    assert "Report the exit code the wrapper returns" in text("modes/quiet.md")
+    assert "Do not answer a question the user did not ask." in text("modes/explain.md")
+    assert "## Pitfalls" not in raw("modes/quiet.md")
+
+
+def test_comms_names_the_fields_the_scripts_print():
+    comms = text("modes/comms.md")
+    assert "On `null`" not in comms and "only on `true`" not in comms
+    assert "Run `comms.py circle <place>`. When its `circle` field is null" in comms
+    assert "run `comms.py sample` and review only when its `review` field is true" in comms
+
+
+def test_comms_step_4_takes_a_one_off_circle_and_says_the_guard_refuses_it():
+    comms = text("modes/comms.md")
+    step4 = comms[comms.index("4. Run `comms.py check"):comms.index("5. Select what")]
+    assert "none for a message with no facts" in step4 and "add `--dest-circle <circle>`" in step4
+    assert "the send guard and `comms.py approved` still refuse it" in step4
+
+
+def test_security_review_alone_and_mixed_ticket_types_have_a_rule():
+    assert "run alone, a defect gives its failure scenario" in text("modes/review.md")
+    assert "When the tickets' types differ, it exits 1, or it prints `branch: null`" in text("modes/implement.md")

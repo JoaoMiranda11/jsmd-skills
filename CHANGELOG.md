@@ -6,6 +6,60 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Added
+
+- `routine start` lists, under their own heading and outside Now and its limits, the open items of the Blocking
+  section of REQUIRE-ACTIONS in each repo of `routine.repos` that has a backlog, and shows a repo it cannot read as
+  unavailable. They stay in the plan reply and are not written to the day file.
+- `comms.py check --dest-circle <circle>` takes the circle the user gave for a place they chose not to save, for
+  that message only: unclassified recipients take it, saved rules keep theirs, and the most open wins; the output is
+  marked `one_off`. `check` with no `--fact` answers `allowed` with the note "nothing to check". `comms` step 4 uses
+  both, and says the send guard still refuses such a place, so it goes out as the code block unless the user saves
+  the rule.
+
+### Changed
+
+- `validate`, `help`, and `minutes` now run the `todo` verbs `wait`, `back`, and `done` instead of calling `todo.py`
+  directly, so they relay `moved: false`, ask Now or Next after a `back`, and check limits as the `todo` mode does.
+- `routine`, `focus always`, `lean always`, and `comms` (`learn` and a new place rule) now write settings with
+  `config.py set`, which validates the whole file and keeps a backup, instead of editing the settings file by hand.
+- `routine start` only tags each Now item `you` or `agent`: it no longer offers to dispatch agents or recommends a
+  model and effort for them, and `routine end` no longer collects their results. Use `lead` to run agent sessions.
+- The week plan moves from `lead` to `routine`: `routine start` plans the week once, after the day's sources and
+  Now, when no `weeks/` file covers this week, in a new `## week` section, and `routine end` adds the day's line to
+  the week's Progress. `lead start` gets the week from `routine start` and `lead end` no longer writes it, so a
+  `routine` user without `lead` gets the week too.
+- `lead end` settles each session (close, keep, or handoff) before it runs `routine end`, so the day file records
+  each one on a `Sessions:` line, then deletes the check-in.
+- `implement` accepts a ticket file as `tickets` writes it, or a plan file (`<ticket-stem>.plan.md` beside the
+  ticket), in place of a `brief`; a `critical` ticket file keeps its plan in that file instead of a tracker comment.
+  It shows class, axes, and the recommended model and effort in one message and waits once, names level 5 only with
+  two or more high axes, and its `Next:` is `pr`, since step 7 already runs `review`.
+- `implement graph` names and creates the integration branch before the first worker, through `config.py branch`
+  with the user's pattern, else `implement/<graph>/run`; it checks the branch tip before each merge, and never
+  starts a worker without a worktree path.
+- `implement` creates no second worktree when the session already runs in a linked one (its git dir differs from the
+  common git dir), even with `worktree_use: always`; it still names and renames the branch there, except inside a
+  `go-on` worker.
+- `investigate` proposes a mitigation that needs no deploy right after writing the symptom, before collecting ids
+  and hunting the cause, when users are affected.
+- `review` asks a failure scenario only of a defect, and only from level 3; at levels 1 and 2 a defect carries its
+  line and what goes wrong. A Standards or Spec finding is kept at any level with the rule or criterion it breaks,
+  in the report, in security-review, and in the panel's briefs.
+- `review` runs the tests of someone else's PR in a detached worktree at the pinned sha, checked with `rev-parse
+  HEAD` and removed after, and its `Next:` names `pr` only when the PR is yours.
+- `backlog move` of a TODO item to IDEAS lists each item it blocked as "blocker demoted to <I-id>, decide", never as
+  ready.
+- `focus` prints a mode's full table or collection whole (`todo`'s tables, the review findings), and gives a time
+  estimate only when the reply proposes work that takes time, never a date.
+
+### Fixed
+
+- `lead` names briefs and handoffs `lead/briefs/<worktree>.md` and `lead/handoffs/<worktree>.md`, with the session's
+  `{worktree}` slug, so an item id holding `/` or `#` no longer makes a nested or broken path.
+- `comms` names the fields its scripts print: it asks for a circle when the `circle` field of `comms.py circle` is
+  null, and reviews a sampled message when the `review` field of `comms.py sample` is true.
+
 ## 0.10.0 (2026-12-15)
 
 Profiles for the `roles` mod, and two new verbs of `orchestrate`. `orchestrate config` asks a fixed list of

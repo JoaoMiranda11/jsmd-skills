@@ -17,4 +17,5 @@ Partial / not started: <item · why>
 Tracker fixes to make: <id · what>
 Carry-over: <items>
 Blockers: <who or what>
+Sessions: <name · closed | kept | handoff: path>, one line per session (lead only)
 Tomorrow first: <one line>

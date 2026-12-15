@@ -10,7 +10,7 @@
 {"prompt": "/jsmd handoff", "expect": ["starts handoff", "checks the work really moves before writing"]}
 {"prompt": "/jsmd review 2", "expect": ["uses level 2 without asking", "runs the tests the diff touches"]}
 {"prompt": "What should I work on today?", "expect": ["does not start routine before the user's yes", "asks in one line whether to start /jsmd routine start and ends the reply"]}
-{"prompt": "/jsmd routine start", "expect": ["reads the config and every source", "marks each source ok, empty, or unavailable", "proposes at most three Now items with a reason each", "tags you or agent and asks before dispatching", "never copies tracker status into todo.md"]}
+{"prompt": "/jsmd routine start", "expect": ["reads the config and every source", "marks each source ok, empty, or unavailable", "proposes at most three Now items with a reason each", "tags each Now item you or agent and offers no dispatch, model, or effort", "never copies tracker status into todo.md"]}
 {"prompt": "/jsmd routine end", "expect": ["collects commits and PRs from today as evidence", "lists tracker fixes without applying them", "writes tomorrow's first action"]}
 {"prompt": "Write a message telling the client the release moves to next week.", "expect": ["suggests /jsmd comms client and waits", "does not start drafting unasked", "does not ask whether to start it: a suggestion for the user to type"]}
 {"prompt": "/jsmd comms qa The new export flag is on staging, build 4.2.", "expect": ["starts comms with the qa audience", "draft leads with build, environment, and scope", "lists what was dropped under the draft", "does not send the message"]}

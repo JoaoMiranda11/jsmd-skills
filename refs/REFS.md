@@ -8,7 +8,7 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 
 | Reference | Licence | Fed | Note |
 |---|---|---|---|
-| mattpocock/skills | MIT | grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, write, routine (dispatch with pointers, from `chief-of-staff`) | [note](notes/mattpocock-skills.md) |
+| mattpocock/skills | MIT | grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, write, lead (dispatch with pointers, from `chief-of-staff`) | [note](notes/mattpocock-skills.md) |
 | llama-agents | MIT | shared rule 5, implement, investigate | [note](notes/llama-agents.md) |
 | langgraph | MIT | shared rule 5, implement (graph) | [note](notes/langgraph.md) |
 | ai-memory | MIT | memory, `aimem.py` (optional backend over its MCP tools) | [note](notes/ai-memory.md) |

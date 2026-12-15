@@ -28,8 +28,8 @@ which every other command, `brief` included, reads by itself. `parallel` and `ma
 
 ## Steps
 
-1. With no item: `modes/lead.md` `start` steps 1 and 2, then `modes/routine.md` `start` step 5, showing in place of
-   that mode's dispatch offer one table of the day's items in order, each with its class and level, and waiting for
+1. With no item: `modes/lead.md` `start` steps 1 and 2, then `modes/routine.md` `start` step 5, showing, in place of
+   that mode's step 4 tags, one table of the day's items in order, each with its class and level, and waiting for
    one confirmation of the order and the drops. Then take the items in that order, each as steps 2 to 4. With an
    item: steps 2 to 4 for it.
 2. Run the item as `team.md` `<item>` says; when it starts, `/jsmd todo start` for it, as `lead start` step 6 does.

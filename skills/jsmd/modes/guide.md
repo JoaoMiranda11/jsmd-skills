@@ -3,8 +3,6 @@ Produce an onboarding guide for a codebase, from zero to first PR, anchored to a
 
 ## Steps
 1. Identify the repositories and production refs.
-   - Record source ref and short sha per repository.
-   - Use the production ref, not the working tree, for code claims.
 2. Build the module/package map from the repository tree, not from docs. Order it by how much each module is
    referenced, starting from the entry points, not alphabetically.
 3. Copy `templates/guide.md` to the guide's location (see "Where artifacts live" in the router; the template
@@ -23,33 +21,26 @@ Produce an onboarding guide for a codebase, from zero to first PR, anchored to a
    - Add typed callouts: Why, Gotcha, Outdated, Recipe.
    - Add a "where it lives in the code" table.
    - Add a checkpoint of 3 scenario questions with answers.
-6. In examples use synthetic data only.
-   - Reference env vars by name only, never values.
-7. Cite every technical claim with path:line@sha.
-   - Mark deductions made without reading as `(inferred)`.
-   - Mark claims the repository cannot prove as `(to confirm: who)`.
-8. Fill appendices:
+6. Fill appendices:
    - Glossary: term + tag + definition.
    - Package/module map.
    - Timeline from history.
    - Recipes and top gotchas.
    - Commands.
-9. Add three tracks with time estimates:
+7. Add three tracks with time estimates:
    - Express: 30-second blocks + diagrams.
    - Full.
    - Reference.
-10. Add footer.
-    - How it was made: date, sha, what was read.
-    - How to keep it alive: numbers age fast, mechanisms slowly.
-11. Optionally render the guide as a single HTML page with progress checkboxes.
-    - Keep markdown as the source.
+8. Add footer.
+   - How it was made: date, sha, what was read.
+   - How to keep it alive: numbers age fast, mechanisms slowly.
+9. Optionally render the guide as a single HTML page with progress checkboxes.
+   - Keep markdown as the source.
 
 ## Stop when
 - The guide covers levels 0–100, has appendices and tracks, and every claim cites a source.
 
 ## Pitfalls
-- Do not build the module map from documentation; use the tree.
-- Do not copy real data into examples.
 - Do not leave a callout type empty if the template asks for it.
 - A Recipe, the running-locally level, or the Commands appendix that runs the app or a script names every database
   and service it writes to, startup migrations included. Tell them apart only from the env var names and, where the
