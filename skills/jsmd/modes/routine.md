@@ -47,10 +47,7 @@ here.
    (finish before starting) → tracker priority → fit with the free time between today's meetings. One line per
    item says why. Above Now, list each step `todo.py status` proposes for a waiting item: it takes two minutes.
 4. Tag each Now item `you` (needs the user: decisions, meetings, review of judgement) or `agent` (has a clear
-   finish line and can run without the user). Offer to dispatch each `agent` item in the background, with a brief of
-   pointers (ticket, spec, repo path). For each, recommend a model and effort from `dispatch.<class>` in the
-   settings, the class rated as `implement` step 1 does, and always ask. Dispatch only what the user approves, with
-   the model and effort the user picked.
+   finish line and can run without the user).
 5. Wait for the user to confirm or reorder, and to accept the proposed drops. Then write the start section of
    today's day file (above its `## Done` when a `done` already made the file) and update `todo.md`, dropping only
    the items the user accepted: run `todo.py done` for each, so the line moves to the day file.
@@ -66,7 +63,7 @@ means it; its day file is `days/<date>.md`.
 2. Collect what happened that day, with evidence: per repo in the config,
    `git log --since="<date> 00:00" --until="<date> 24:00" --author="$(git config user.email)" --oneline`, plus PRs
    opened, merged, or reviewed that day (`gh search prs --author=@me --updated=">=<date>"`), tracker transitions where a
-   source exposes them, and the results of agents dispatched in `start`.
+   source exposes them.
 3. Compare with the plan, with the day file's `## Done` (what `todo.py done` moved there) for what finished: each
    Now item `done` (link the evidence), `partial`, or `not started` (blocked,
    interrupted, or reprioritized, and by what).

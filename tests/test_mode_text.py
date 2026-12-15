@@ -82,3 +82,19 @@ def test_settings_writes_go_through_config_set():
     comms = text("modes/comms.md")
     assert "`scripts/config.py set voice '<json>'`" in comms
     assert "`config.py get comms.places`" in comms and "`config.py set comms.places '<json>'`" in comms
+
+
+REPO = SKILL.parents[1]
+
+
+def test_routine_start_only_tags_you_or_agent_and_dispatches_nothing():
+    routine = text("modes/routine.md")
+    assert "dispatch" not in routine
+    assert "Tag each Now item `you`" in routine and "or `agent` (has a clear finish line" in routine
+    assert "that mode's dispatch offer" not in text("mods/roles/modes/orchestrate.md")
+    assert "in place of that mode's step 4 tags, one table" in text("mods/roles/modes/orchestrate.md")
+    row = next(line for line in (REPO / "README.md").read_text(encoding="utf-8").splitlines()
+               if line.startswith("| `dispatch` |"))
+    assert "routine start" not in row and "lead start" in row
+    assert "asks before dispatching" not in (REPO / "evals" / "routing.jsonl").read_text(encoding="utf-8")
+    assert "routine (dispatch" not in (REPO / "refs" / "REFS.md").read_text(encoding="utf-8")

@@ -12,6 +12,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   directly, so they relay `moved: false`, ask Now or Next after a `back`, and check limits as the `todo` mode does.
 - `routine`, `focus always`, `lean always`, and `comms` (`learn` and a new place rule) now write settings with
   `config.py set`, which validates the whole file and keeps a backup, instead of editing the settings file by hand.
+- `routine start` only tags each Now item `you` or `agent`: it no longer offers to dispatch agents or recommends a
+  model and effort for them, and `routine end` no longer collects their results. Use `lead` to run agent sessions.
 
 ## 0.10.0 (2026-12-15)
 
