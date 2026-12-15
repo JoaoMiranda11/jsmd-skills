@@ -1125,3 +1125,10 @@ def test_diverge_compares_a_competitors_case_by_its_first_skill(tmp_path, monkey
     assert sorted(runs) == [("claude", "competitors"), ("codex", "competitors")]
     assert result["confirmed"][0]["expects"] == [{"expect": case["expect"][0], "first": {"claude": True, "codex": False},
                                                   "repeat": {"claude": True, "codex": False}}]
+
+
+def test_readme_explains_the_codex_run_its_login_the_divergence_table_and_the_cost():
+    text = (ROOT / "evals" / "README.md").read_text(encoding="utf-8")
+    for needle in ("--agent codex", "OPENAI_API_KEY", "run.py diverge", "diverge<tag>.json", "unconfirmed",
+                   "only limits", "2 skill-arm sessions"):
+        assert needle in text, needle
