@@ -499,6 +499,7 @@ def test_implement_revise_brings_the_head_here_and_pushes_only_to_its_branch():
     assert "`isCrossRepository`" in push and "`maintainerCanModify`" in push and "keep the commits local" in push
     assert "`git push <remote> HEAD:<headRefName>`" in push
     assert not re.search(r"git push(?! <remote> HEAD:<headRefName>)", body)
+    assert "whose URL is the head's" in push and "`git remote -v`" in push
 
 
 def test_implement_revise_sends_a_red_verification_back_to_fix():

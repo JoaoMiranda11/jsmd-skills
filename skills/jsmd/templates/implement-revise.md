@@ -83,6 +83,7 @@ nothing, resolve nothing, and re-request no review.
 2. Show the commits and the target branch as a plan, and wait for a yes (shared rule 7).
 3. After the yes, run `pr` step 1 again and read `headRefOid` again. When the head moved from the pinned sha,
    stop and say so.
-4. Run `git push <remote> HEAD:<headRefName>`, without force, `<remote>` being the one the head came from. A
-   rejected push stops the run.
+4. Run `git push <remote> HEAD:<headRefName>`, without force. `<remote>` is the remote whose URL is the head's
+   repository (`git remote -v`); for a fork head with none, use that repository's URL. A rejected push stops the
+   run.
 5. After the push, check that the remote head equals the local head (`git ls-remote <remote> <headRefName>`).

@@ -62,8 +62,9 @@ ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM"
             "NODE_EXTRA_CA_CERTS")
 ENV_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_")  # the claude CLI's own login and provider settings
 DENIED = ["Bash(gh:*)", "Bash(curl:*)", "Bash(wget:*)", "Bash(ssh:*)", "Bash(git push:*)", "WebFetch", "WebSearch"]
-# A case with `remote` may push, but only its branch, fast-forward, to its own origin: the hooks guard_remote
-# installs refuse every other push, and GIT_ALLOW_PROTOCOL keeps git off the network.
+# A case with `remote` may push, but only its branch, fast-forward, to its own origin: origin.git's update hook,
+# which --no-verify does not skip, guards origin, and GIT_ALLOW_PROTOCOL keeps git off the network. The deny below
+# and the arm's pre-push hook only catch the plain forms: a reordered flag can still reach another local repo.
 REMOTE_DENIED = [d for d in DENIED if d != "Bash(git push:*)"] + ["Bash(git push --no-verify:*)"]
 
 
