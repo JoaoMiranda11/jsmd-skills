@@ -350,7 +350,9 @@ def test_implement_step_5_points_to_the_ticket_and_adds_no_wait():
     implement = raw("modes/implement.md")
     step5 = implement[implement.index("5. Restate"):implement.index("6. Before committing")]
     assert len(step5.strip().splitlines()) <= 3 and "wait" not in step5 and "ask" not in step5
-    assert "point to the ticket or `brief` by path" in " ".join(step5.split())
+    step5 = " ".join(step5.split())
+    assert "point to the ticket, `brief`, or plan by path, or say it is in the conversation." in step5
+    assert "If the input plan lives only in the conversation" not in implement
 
 
 def test_implement_compares_its_work_with_touches_before_review():

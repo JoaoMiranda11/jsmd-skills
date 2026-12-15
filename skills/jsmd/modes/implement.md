@@ -40,8 +40,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - `bugfix`: a failing test that reproduces the failure, before any fix.
    - `spike`: no production code and no PR. The output is a short report: what was tried, what was learned,
      options, and a recommendation. Its empty diff is no `Touches` deviation.
-5. Restate in three lines what will be built and which seams test it; point to the ticket or `brief` by path.
-   - If the input plan lives only in the conversation, say so.
+5. Restate in three lines what will be built and which seams test it; point to the ticket, `brief`, or plan by
+   path, or say it is in the conversation.
 6. Before committing in any variant, confirm the branch.
    - Never commit on the default branch without asking.
    - Create a branch if the user's rules require it.
