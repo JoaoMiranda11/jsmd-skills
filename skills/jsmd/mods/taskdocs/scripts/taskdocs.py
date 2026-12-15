@@ -41,6 +41,7 @@ item's id, and `**`: `where` is every mode's first call and must not walk a tree
 import argparse
 import contextlib
 import datetime
+import errno
 import glob
 import json
 import os
@@ -48,6 +49,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import unicodedata
 
 try:
@@ -63,6 +65,8 @@ DEFAULTS = {"dir": "~/.local/share/jsmd/taskdocs", "no_epic": "_no-epic", "slug_
 ITEM_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._#/-]*$")
 PLAN = re.compile(r"^plan-v(\d+)\.(\d+)\.(\d+)\.md$")
 FILES = ("scope.md", "timeline.md", "resume.md")
+LOCK_WAIT = 30  # seconds an init waits for another init before it refuses
+LOCK_UNSUPPORTED = {errno.ENOSYS, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOLCK}  # no lock here, not a busy one
 
 
 def settings(root: str | None) -> dict:
@@ -234,15 +238,32 @@ def append_line(path: Path, line: str) -> None:
         handle.write((line + "\n").encode("utf-8"))
 
 
+class LockBusy(Exception):
+    """Another init held the lock for LOCK_WAIT seconds."""
+
+
 @contextlib.contextmanager
 def init_lock(root: Path):
     """Hold <root>/.init.lock: `init` looks for the item and for epic.md and then creates them, and sessions a
-    lead starts together run it at the same time. The system frees the lock when an init dies, so none is ever
-    left behind to break."""
+    lead starts together run it at the same time. Waits LOCK_WAIT seconds for another init, then raises LockBusy:
+    an init stuck with the lock must not hang every other session. The system frees the lock when an init dies,
+    so none is ever left behind to break; where the filesystem cannot lock at all, init goes on without one."""
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".init.lock").open("a") as handle:
         if fcntl is not None:
-            fcntl.flock(handle, fcntl.LOCK_EX)
+            deadline = time.monotonic() + LOCK_WAIT
+            while True:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise LockBusy() from None
+                    time.sleep(0.05)
+                except OSError as error:
+                    if error.errno not in LOCK_UNSUPPORTED:
+                        raise
+                    break
         yield
 
 
@@ -251,6 +272,10 @@ def command_init(conf: dict, item: str, title: str, epic: str | None, epic_title
     try:
         with init_lock(conf["dir"]):
             return create(conf, item, title, epic, epic_title, link)
+    except LockBusy:
+        print(f"{item} was not created: another taskdocs.py init has held {conf['dir'] / '.init.lock'} for "
+              f"{LOCK_WAIT} s", file=sys.stderr)
+        return 1
     except FileExistsError as error:
         print(f"{item} was not created: {error.filename} exists", file=sys.stderr)
         return 1

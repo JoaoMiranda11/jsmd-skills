@@ -278,6 +278,80 @@ def test_inits_started_together_keep_every_row_and_never_crash(tmp_path):
     assert run("init", "ABC-16", "--title", "One").returncode == 0, "the lock is released"
 
 
+def load_taskdocs():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("taskdocs_mod", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_init_waits_thirty_seconds_for_the_lock():
+    assert load_taskdocs().LOCK_WAIT == 30
+
+
+@pytest.mark.skipif(os.name != "posix", reason="holds the lock with fcntl")
+def test_init_gives_up_when_another_init_holds_the_lock(tmp_path, monkeypatch, capsys):
+    import fcntl
+    import threading
+    taskdocs = load_taskdocs()
+    monkeypatch.setattr(taskdocs, "LOCK_WAIT", 0.3)
+    monkeypatch.setenv("JSMD_CONFIG", str(tmp_path / "missing.json"))
+    root = tmp_path / "docs"
+    root.mkdir()
+    result = {}
+    with (root / ".init.lock").open("a") as holder:
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        started = time.monotonic()
+        waiting = threading.Thread(target=lambda: result.update(rc=taskdocs.main(
+            ["--dir", str(root), "init", "ABC-12", "--title", "One", "--epic", "ABC-1"])), daemon=True)
+        waiting.start()
+        waiting.join(10)
+        elapsed = time.monotonic() - started
+        assert not waiting.is_alive(), "init still waits for the lock"
+    assert result["rc"] == 1 and elapsed >= 0.3
+    error = capsys.readouterr().err
+    assert "another taskdocs.py init" in error and "0.3 s" in error, error
+    assert not list(root.glob("**/ABC-12*")) and not list(root.glob("**/epic.md"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="holds the lock with fcntl")
+def test_init_waits_for_a_lock_freed_before_the_deadline(tmp_path):
+    root = tmp_path / "docs"
+    root.mkdir()
+    holder = subprocess.Popen([sys.executable, "-c", (
+        "import fcntl, sys, time\n"
+        "handle = open(sys.argv[1], 'a')\n"
+        "fcntl.flock(handle, fcntl.LOCK_EX)\n"
+        "print('held', flush=True)\n"
+        "time.sleep(1)\n"), str(root / ".init.lock")], stdout=subprocess.PIPE, encoding="utf-8")
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        result = subprocess.run([sys.executable, str(SCRIPT), "--dir", str(root), "init", "ABC-12", "--title", "One",
+                                 "--epic", "ABC-1"], capture_output=True, encoding="utf-8", timeout=20,
+                                env={**os.environ, "JSMD_CONFIG": str(tmp_path / "missing.json")})
+    finally:
+        holder.wait(timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert (root / "ABC-1" / "ABC-12-one").is_dir()
+    assert "| [ABC-12](" in (root / "ABC-1" / "epic.md").read_text(encoding="utf-8")
+
+
+def test_init_goes_on_where_the_filesystem_cannot_lock(tmp_path, monkeypatch):
+    import errno
+    from types import SimpleNamespace
+    taskdocs = load_taskdocs()
+
+    def refuse(handle, operation):
+        raise OSError(errno.ENOLCK, "No locks available")
+    monkeypatch.setattr(taskdocs, "fcntl", SimpleNamespace(LOCK_EX=2, LOCK_NB=4, LOCK_UN=8, flock=refuse))
+    monkeypatch.setattr(taskdocs, "msvcrt", None, raising=False)
+    monkeypatch.setenv("JSMD_CONFIG", str(tmp_path / "missing.json"))
+    root = tmp_path / "docs"
+    assert taskdocs.main(["--dir", str(root), "init", "ABC-12", "--title", "One"]) == 0
+    assert (root / "_no-epic" / "ABC-12-one" / "scope.md").is_file()
+
+
 def test_log_keeps_a_last_line_that_has_no_line_break(td):
     timeline = Path(json.loads(td("init", "ABC-12", "--title", "One").stdout)["files"]["timeline.md"])
     timeline.write_text(timeline.read_text(encoding="utf-8").rstrip("\n") + "\n- by hand", encoding="utf-8")
