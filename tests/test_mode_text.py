@@ -359,7 +359,7 @@ def test_implement_compares_its_work_with_touches_before_review():
     implement = raw("modes/implement.md")
     step7 = text_of(implement, "7. For a single ticket", "8. For `implement graph`")
     assert step7.index("compare your work with the ticket's `Touches`") < step7.index("Run `review`")
-    assert "`git diff --name-status -M <from>`" in step7 and "`git status --porcelain`" in step7
+    assert "`git add -A -N` so new and moved files show, then `git diff --name-status -M <from>`" in step7
     assert "step 6's `<base-sha>`, else `git merge-base HEAD <base>`" in step7
     assert "one line per file touched but not listed and per file listed but not touched" in step7
     assert "never wait on it" in step7 and "With no `Touches` or no ticket, skip it and say so." in step7
@@ -383,3 +383,8 @@ def test_implement_folds_the_worker_report_and_skipped_test_rules():
     implement = text("modes/implement.md")
     assert "10. A worker reports done with the test command and its output, never with a marker string." in implement
     assert "11. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run." in implement
+
+
+def test_implement_runs_typecheck_and_lint_apart_from_the_suite_once_at_the_end():
+    step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. For `implement graph`")
+    assert "Run typecheck and lint; once at the end, run the full relevant suite." in step7
