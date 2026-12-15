@@ -65,8 +65,7 @@ Run `review` alone, with no second agent and no install: the run's own check and
      The tracker write waits for the user's yes (shared rule 7); the ticket file does not.
      When the repo has a backlog, also write `taken: <branch>` on the ticket's backlog line.
    - Test-first at the agreed seams: write one failing test, make it pass, then move to the next.
-   - Run typecheck and lint.
-   - Run the full relevant suite once at the end.
+   - Run typecheck and lint, and the full relevant suite once at the end.
    - Before `review`, compare your work with the ticket's `Touches`: `git diff --name-status -M <from>` and
      `git status --porcelain` for untracked files, `<from>` being step 6's `<base-sha>`, else `git merge-base HEAD
      <base>`. In the report or PR, one line per file touched but not listed and per file listed but not touched;
