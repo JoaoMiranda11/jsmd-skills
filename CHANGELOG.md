@@ -6,6 +6,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+## 0.11.0 (2026-12-15)
+
+Seams between the modes, and planning that works the same whatever model runs it. A spec puts its open questions
+right after the decisions, a ticket lists the files it touches, and `implement` explains each file it touched but
+did not list. `implement revise <PR>` answers a PR's review comments and failing checks with drafted replies. The
+state scripts close their shapes and lock their writes, and `orchestrate go` runs beside another chat's run. The
+evals also run under Codex. Upgrade note: `todo add` now writes an `add` event, and an older `todo.py` refuses an
+events.jsonl that holds one, so update every checkout that reads the same board.
+
 ### Added
 
 - `routine start` lists, under their own heading and outside Now and its limits, the open items of the Blocking
