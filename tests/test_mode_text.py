@@ -114,3 +114,12 @@ def test_the_week_plan_lives_in_routine_after_the_day_sources():
     assert not [line for line in readme.splitlines() if "lead start" in line and "week" in line]
     assert [line for line in readme.splitlines() if line.startswith("/jsmd routine start") and "week" in line]
     assert "(`start` also plans the week when due)" in text("SKILL.md")
+
+
+def test_routine_start_shows_blocking_actions_apart_from_now():
+    routine = text("modes/routine.md")
+    step3 = routine[routine.index("3. Propose **Now**"):routine.index("4. Tag each Now item")]
+    assert "`scripts/config.py backlog --cwd <repo>`" in step3 and "`routine.repos`" in step3
+    assert "Blocking section" in step3 and "outside `todo.py limits` and outside Now" in step3
+    assert "never write them to the day file" in step3 and "`unavailable: <reason>`, never as empty" in step3
+    assert "Blocking" not in raw("templates/day.md")

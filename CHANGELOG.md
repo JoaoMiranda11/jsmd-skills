@@ -6,6 +6,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Added
+
+- `routine start` lists, under their own heading and outside Now and its limits, the open items of the Blocking
+  section of REQUIRE-ACTIONS in each repo of `routine.repos` that has a backlog, and shows a repo it cannot read as
+  unavailable. They stay in the plan reply and are not written to the day file.
+
 ### Changed
 
 - `validate`, `help`, and `minutes` now run the `todo` verbs `wait`, `back`, and `done` instead of calling `todo.py`

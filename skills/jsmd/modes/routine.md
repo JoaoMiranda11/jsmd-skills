@@ -49,6 +49,11 @@ here.
    item says why. Above Now, list each step `todo.py status` proposes for a waiting item: it takes two minutes.
    Then, when no `weeks/` file covers this week (normally its first working day, `routine.calendar.workdays`),
    run `## week`.
+   Under their own heading, outside `todo.py limits` and outside Now, list each repo's open blockers: for each repo
+   in `routine.repos` (a parent dir scanned one level deep), run `scripts/config.py backlog --cwd <repo>`; where
+   `files.actions` is `state: ours`, list the open items of that file's Blocking section under the repo's name.
+   Show a repo whose command exits non-zero as `unavailable: <reason>`, never as empty. They stay in this reply:
+   never write them to the day file.
 4. Tag each Now item `you` (needs the user: decisions, meetings, review of judgement) or `agent` (has a clear
    finish line and can run without the user).
 5. Wait for the user to confirm or reorder, and to accept the proposed drops. Then write the start section of
