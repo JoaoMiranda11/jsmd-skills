@@ -60,6 +60,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `todo add` takes a local id from a `next id:` marker on the first line of `todo.md` and raises it in the same
+  write, so an id closed with `done` is never given again; a board without the marker gets one, one past the
+  highest id in `todo.md` and the day files.
 - `todo.py wait` on an item already waiting on the same person, and `block` on one already blocked for the same
   reason, record nothing and say so, keeping since, working days and nudges; a `block` with a new reason keeps
   since and shows the new note. A repeated wait already in events.jsonl is read the same way.

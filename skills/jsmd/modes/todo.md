@@ -65,8 +65,10 @@ So does a `wait` on the same person or a `block` for the same reason, keeping si
 1. Ask which section.
 2. Ask `from` in one line, offering `team`, `personal`, `other-team`. With no answer, write `to-confirm`.
 3. With a tracker id, store only the fields the tracker lacks.
-4. Without one, give the item the next local id (`routine.todo.local_prefix`, default `L`: `L-001`, `L-002`,
-   ...), then ask for the name, `next`, and, in one line, the optional fields.
+4. Without one, give the item the local id the `next id:` marker on the first line of `todo.md` holds, and raise
+   the marker in the same write. No marker: write it above `## Now` as one past the highest id with
+   `routine.todo.local_prefix` (default `L`) in `todo.md` and the day files' `## Done`. Then ask for the name,
+   `next`, and, in one line, the optional fields.
 5. Run `todo.py limits`. When anything is over, ask which item moves out. Move nothing yourself.
 
 ## review

@@ -1092,3 +1092,15 @@ def test_a_block_with_a_new_note_keeps_since_and_shows_the_new_note(todo):
     out = todo("block", "L-001", "--note", "server down", at="2026-12-02T09:00:00")[1][0]
     assert out["blocked"] == {"note": "server down", "since": "2026-11-30T09:00:00-03:00", "workdays": 2}
     assert event_kinds(todo) == ["block", "block"]
+
+
+def test_edits_keep_the_next_id_marker_above_the_sections(todo):
+    marker = "<!-- jsmd todo · next id: X-004 -->\n"
+    path = write_board(todo, marker + BOARD)
+    assert todo("move", "L-003", "now")[0] == 0
+    assert todo("next", "L-001", "check the marker")[0] == 0
+    assert todo("done", "L-002", at="2026-11-30T09:00:00")[0] == 0
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(marker) and text.count("next id:") == 1
+    assert section_ids(todo, "Now") == ["ABC-1", "L-001", "L-003"]
+    assert section_ids(todo, "Next") == []
