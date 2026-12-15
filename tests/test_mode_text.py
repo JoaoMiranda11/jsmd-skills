@@ -397,3 +397,9 @@ def test_todo_add_writes_a_missing_next_id_marker_as_the_first_line():
     step4 = add[add.index("4. Without one"):add.index("5. Once the line")]
     assert "No marker: write it as the first line of `todo.md`" in step4 and "above `## Now`" not in step4
     assert "is the first line of the file, above any title" in text("templates/todo.md")
+
+
+def test_todo_review_warns_that_a_moved_item_keeps_its_old_date():
+    review = text("modes/todo.md")
+    step3 = review[review.index("3. Run `todo.py later`"):review.index("4. Change nothing")]
+    assert "`move` records no event, so an item moved into Later is dated by its last event" in step3

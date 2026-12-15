@@ -79,7 +79,8 @@ So does a `wait` on the same person or a `block` for the same reason, keeping si
    - `nudge` and `nudge-again`: a short message for the person it waits on, through `comms`.
    - `escalate`: ask the user who to escalate to.
 3. Run `todo.py later`. Flag each `stale` row (drop?), list the `no date` rows as such, and flag items whose
-   `from` is `to-confirm` (ask the user).
+   `from` is `to-confirm` (ask the user). `move` records no event, so an item moved into Later is dated by its last
+   event from before the move: check when it moved before proposing to drop a flagged item.
 4. Change nothing without the user's yes.
 
 ## Stop when
