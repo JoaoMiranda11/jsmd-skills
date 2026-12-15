@@ -156,10 +156,11 @@ def find(parent: Path, item: str) -> Path | None:
 
 
 def owner(folder: Path) -> str | None:
-    """The id an item folder belongs to: its `.id` file, else the `# <id>: ` heading of its scope.md, else None
-    (unknown, as for a folder made before either existed)."""
+    """The id an item folder belongs to: its `.id` file, else (missing or blank) the `# <id>: ` heading of its
+    scope.md, else None (unknown, as for a folder made before either existed)."""
     with contextlib.suppress(OSError, UnicodeDecodeError):
-        return (folder / ".id").read_text(encoding="utf-8").strip() or None
+        if text := (folder / ".id").read_text(encoding="utf-8").strip():
+            return text
     with contextlib.suppress(OSError, UnicodeDecodeError):
         with (folder / "scope.md").open(encoding="utf-8") as handle:
             heading = re.match(r"# (.+?): ", handle.readline())

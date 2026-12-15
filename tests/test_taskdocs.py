@@ -320,6 +320,15 @@ def test_an_old_folder_without_the_id_file_is_owned_by_its_scope_heading(td):
     assert json.loads(td("where", "part/a#3").stdout)["dir"] == first["dir"]
 
 
+@pytest.mark.parametrize("blank", ["", "  \n"])
+def test_a_blank_id_file_falls_back_to_the_scope_heading(td, blank):
+    first = json.loads(td("init", "part/a#3", "--title", "One").stdout)
+    (Path(first["dir"]) / ".id").write_text(blank, encoding="utf-8")
+    assert td("init", "part-a-3", "--title", "Two").returncode == 1
+    assert json.loads(td("where", "part-a-3").stdout)["dir"] is None
+    assert json.loads(td("where", "part/a#3").stdout)["dir"] == first["dir"]
+
+
 def test_an_id_that_prefixes_another_finds_its_own_folder(td):
     longer = json.loads(td("init", "ABC-1-2", "--title", "x", "--epic", "E-1").stdout)
     made = td("init", "ABC-1", "--title", "title", "--epic", "E-1")
