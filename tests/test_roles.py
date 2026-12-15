@@ -1,3 +1,4 @@
+import datetime
 import html
 import importlib.util
 import io
@@ -6,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -249,8 +251,8 @@ def test_list_level_1_and_level_4_follow_the_map(roles):
     assert [s["stage"] for s in four["stages"]] == ["situate", "scope", "plan", "plan-review", "build", "review",
                                                     "ship", "watch", "close"]
     assert (one["review_rounds"], four["review_rounds"]) == (1, 3)
-    assert one["gates"] == [] and four["gates"] == [{"after": "plan-review", "who": "user"},
-                                                   {"after": "ship", "who": "user"}]
+    assert one["gates"] == [] and four["gates"] == [{"after": "plan-review", "who": "user", "alignment": True},
+                                                   {"after": "ship", "who": "user", "alignment": False}]
 
 
 def test_list_class_picks_the_level_the_class_starts_at(roles):
@@ -1042,7 +1044,7 @@ BAD_STATES = {
     "nested_too_deep": ("[" * 100000 + "]" * 100000, "nested too deep"),
 }
 VALID = {"version": 1, "item": "ABC-12", "level": 3, "text_only": False, "rounds": 0, "extra_rounds": 0, "seq": 2,
-         "sent_back": {}, "alignment": None,
+         "sent_back": {}, "alignment": None, "profile": None,
          "done": [{"stage": "scope", "at": "2026-01-02T03:04:05Z"}, {"stage": "plan", "at": "2026-01-02T03:04:05Z"}],
          "gates": [{"after": "plan", "by": "user", "at": "2026-01-02T03:04:05Z"}], "log": []}
 CHANGES = {"wrong_version": {"version": 2}, "another_item": {"item": "ABC-13"}, "level_9": {"level": 9},
@@ -1794,7 +1796,9 @@ def test_align_records_the_alignment_in_the_state(team, copy):
          ("done", "plan-review", "--map", path))
     aligned(team, "ABC-12", {**PAGE, "covers": {"push": {"branch": "b", "remote": "r"}}}, "--map", path)
     found = out(team("status", "ABC-12", "--map", path))["alignment"]
-    assert set(found) == {"at", "covers"} and found["covers"] == {"push": {"branch": "b", "remote": "r"}}
+    assert set(found) == {"at", "covers", "level", "profile_hash"}
+    assert found["covers"] == {"push": {"branch": "b", "remote": "r"}}
+    assert (found["level"], found["profile_hash"]) == (3, None)
 
 
 def test_align_takes_an_empty_covers_object_with_the_option_off(team):
@@ -1945,3 +1949,857 @@ def test_the_state_check_takes_a_recorded_alignment(team, tmp_path):
     state = {**VALID, "sent_back": {"plan": 2}, "alignment": {"at": "t", "covers": FULL_COVERS}}
     (tmp_path / "pipeline.json").write_text(json.dumps(state), encoding="utf-8")
     assert out(team("status", "ABC-12", "--dir", tmp_path))["alignment"]["covers"] == FULL_COVERS
+
+
+# profiles: what differs from the map, per name, in mods.roles.settings.profiles
+
+WORK = {"only_in": ["/srv/work"], "models": {"build": {"model": "m-build"}}, "tendencies": ["Keep each change small."]}
+
+
+def with_profiles(settings, team, profiles, **more):
+    """Rewrite the team fixture's settings file with these profiles, keeping its state_dir."""
+    return settings({"mods": {"roles": {"settings": {"state_dir": str(team.state), "profiles": profiles, **more}}}})
+
+
+def config_check(path):
+    return subprocess.run([sys.executable, str(CONFIG), "--file", str(path), "check"], capture_output=True,
+                          encoding="utf-8", timeout=20)
+
+
+def shipped_map():
+    return json.loads((MOD / "roles.json").read_text(encoding="utf-8"))
+
+
+BAD_PROFILES = {  # profiles, what the schema names, what roles.py's own check says
+    "profiles_a_list": ([], "/mods/roles/settings/profiles: expected object", "profiles: must be an object"),
+    "bad_name": ({"Work": {}}, "/profiles/Work (name): does not match",
+                 'profiles."Work": a name matches ^[a-z][a-z0-9-]{0,23}$ and is not default'),
+    "name_too_long": ({"a" * 25: {}}, f"/profiles/{'a' * 25} (name)", "a name matches"),
+    "default_as_name": ({"default": {}}, "/profiles/default (name)", "profiles.default: a name matches"),
+    "profile_a_list": ({"work": []}, "/profiles/work: expected object", "profiles.work: must be an object"),
+    "unknown_key": ({"work": {"colour": "red"}}, "/profiles/work: unknown key colour",
+                    "profiles.work: unknown key colour"),
+    "unknown_group": ({"work": {"models": {"ship": {}}}}, "/profiles/work/models: unknown key ship",
+                      "profiles.work.models: unknown group ship"),
+    "model_entry_a_string": ({"work": {"models": {"build": "m"}}}, "/profiles/work/models/build: expected object",
+                             "profiles.work.models.build: must be an object"),
+    "model_a_number": ({"work": {"models": {"build": {"model": 4}}}}, "/models/build/model: expected string",
+                       "profiles.work.models.build.model: must be a string, not 4"),
+    "effort_blank": ({"work": {"models": {"review": {"effort": " "}}}}, "/models/review/effort: does not match",
+                     "profiles.work.models.review.effort: is blank"),
+    "tendency_with_a_line_break": ({"work": {"tendencies": ["one\ntwo"]}}, "/tendencies/0: does not match",
+                                   "profiles.work.tendencies.0: must be one line"),
+    "tendency_301_characters": ({"work": {"tendencies": ["x" * 301]}}, "/tendencies/0: does not match",
+                                "profiles.work.tendencies.0: has 301 characters; at most 300"),
+    "no_tendency": ({"work": {"tendencies": []}}, "/tendencies: must not be empty",
+                    "profiles.work.tendencies: must be a list of 1 to 10 lines"),
+    "stops_unknown": ({"work": {"stops": "never"}}, "/profiles/work/stops: must be one of",
+                      "profiles.work.stops: must be map or alignment-and-delivery or delivery"),
+    "review_rounds_6": ({"work": {"review_rounds": 6}}, "/profiles/work/review_rounds: must be one of",
+                        "profiles.work.review_rounds: must be an integer from 0 to 5, not 6"),
+    "review_rounds_true": ({"work": {"review_rounds": True}}, "/profiles/work/review_rounds: expected integer",
+                           "must be an integer from 0 to 5, not true"),
+    "after_last_round_unknown": ({"work": {"after_last_round": "retry"}}, "/after_last_round: must be one of",
+                                 "profiles.work.after_last_round: must be ask-user or stop"),
+    "plan_review_text": ({"work": {"plan_review": "no"}}, "/profiles/work/plan_review: expected boolean",
+                         "profiles.work.plan_review: must be true or false"),
+    "parallel_a_number": ({"work": {"parallel": 1}}, "/profiles/work/parallel: expected boolean",
+                          "profiles.work.parallel: must be true or false"),
+    "max_parallel_11": ({"work": {"max_parallel": 11}}, "/profiles/work/max_parallel: must be one of",
+                        "profiles.work.max_parallel: must be an integer from 1 to 10, not 11"),
+    "max_parallel_0": ({"work": {"max_parallel": 0}}, "/profiles/work/max_parallel: must be one of",
+                       "must be an integer from 1 to 10, not 0"),
+    "relative_only_in": ({"work": {"only_in": ["work/repo"]}}, "/profiles/work/only_in/0: does not match",
+                         "profiles.work.only_in: entry 0 (work/repo) must be an absolute or ~/ folder"),
+    "only_in_a_string": ({"work": {"only_in": "/srv"}}, "/profiles/work/only_in: expected array",
+                         "profiles.work.only_in: must be a list of folders"),
+}
+
+
+@pytest.mark.parametrize("name", BAD_PROFILES)
+def test_the_settings_schema_refuses_a_bad_profile_and_roles_stops_on_it(settings, team, name):
+    profiles, schema_error, _ = BAD_PROFILES[name]
+    result = config_check(with_profiles(settings, team, profiles))
+    assert result.returncode == 1 and schema_error in result.stderr, result.stderr
+    found = team("check")
+    assert found.returncode == 1 and "the settings could not be read" in found.stderr
+    assert "Traceback" not in found.stderr
+
+
+@pytest.mark.parametrize("name", BAD_PROFILES)
+def test_roles_check_refuses_a_bad_profile_without_the_schema(name):
+    profiles, _, error = BAD_PROFILES[name]
+    errors = load_roles_module().profiles_problems(profiles, shipped_map(), MOD)
+    assert [line for line in errors if error in line], errors
+
+
+def test_check_refuses_eleven_tendencies_which_the_schema_cannot_count(settings, team):
+    path = with_profiles(settings, team, {"work": {"tendencies": [f"Line {n}." for n in range(11)]}})
+    assert config_check(path).returncode == 0
+    refused(team("check"), "roles: profiles.work.tendencies: must be a list of 1 to 10 lines")
+    refused(team("list", "--level", 1, "--profile", "work"), "roles: profiles.work.tendencies")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a backslash is a separator on Windows")
+def test_check_refuses_an_only_in_that_home_expansion_cannot_use(settings, team):
+    path = with_profiles(settings, team, {"work": {"only_in": ["~\\work"]}})
+    assert config_check(path).returncode == 0
+    refused(team("check"), "roles: profiles.work.only_in: entry 0 (~\\work) must be an absolute or ~/ folder")
+    found = out(team("profile", "pick", "--cwd", team.state.parent))
+    assert [entry["name"] for entry in found["broken"]] == ["work"] and found["choices"] == ["default"]
+    assert found["broken"][0]["errors"][0].startswith("profiles.work.only_in: entry 0")
+
+
+def test_check_refuses_a_profile_that_breaks_a_rule_of_the_map_and_names_it(settings, team, copy):
+    path = copy(set_in("levels", "3", "gates", value=[{"after": "plan-review", "who": "plan_reviewer"},
+                                                      {"after": "ship", "who": "user"}]))
+    with_profiles(settings, team, {"lean": {"plan_review": False}, "work": {}})
+    error = "roles: profiles.lean: levels.3.gates.0.who: plan_reviewer runs in no stage of level 3"
+    refused(team("check", "--map", path), error)
+    refused(team("list", "--level", 1, "--map", path, "--profile", "lean"), error)
+    assert out(team("list", "--level", 1, "--map", path, "--profile", "work"))["profile"] == "work"
+
+
+def test_check_says_ok_and_names_the_profiles(settings, team):
+    with_profiles(settings, team, {"work": WORK, "home": {}})
+    result = team("check")
+    assert result.returncode == 0 and result.stdout.strip().endswith(", profiles home, work"), result.stderr
+
+
+def test_profile_list_show_and_pick_with_no_profile(team):
+    assert out(team("profile", "list")) == {"profiles": [], "default": True}
+    assert out(team("profile", "pick", "--cwd", team.state.parent)) == {"pick": None, "matches": [],
+                                                                       "choices": ["default"], "broken": []}
+    shown_default = out(team("profile", "show", "default"))
+    assert (shown_default["name"], shown_default["profile"]) == ("default", {})
+    assert shown_default["levels"] == [out(team("list", "--level", n, "--profile", "default")) for n in range(1, 6)]
+
+
+def test_profile_list_prints_names_sorted_with_their_folders(settings, team):
+    with_profiles(settings, team, {"work": WORK, "home": {}})
+    assert out(team("profile", "list")) == {"profiles": [{"name": "home", "only_in": []},
+                                                         {"name": "work", "only_in": ["/srv/work"]}],
+                                            "default": True}
+
+
+def test_profile_show_prints_it_as_stored_and_every_level_with_it(settings, team):
+    with_profiles(settings, team, {"work": {**WORK, "stops": "delivery"}})
+    found = out(team("profile", "show", "work"))
+    assert found["name"] == "work" and found["profile"] == {**WORK, "stops": "delivery"}
+    assert found["levels"] == [out(team("list", "--level", n, "--profile", "work")) for n in range(1, 6)]
+    assert found["levels"][4]["gates"] == [{"after": "ship", "who": "user", "alignment": False}]
+
+
+def test_profile_show_refuses_an_unknown_name_listing_the_names(settings, team):
+    with_profiles(settings, team, {"work": WORK, "home": {}})
+    refused(team("profile", "show", "office"), "roles: no profile office; the profiles: default, home, work")
+
+
+@pytest.fixture
+def folders(tmp_path):
+    for part in ("repos/one/src", "repos/one-more", "repos/two"):
+        (tmp_path / part).mkdir(parents=True)
+    return tmp_path / "repos"
+
+
+def test_profile_pick_takes_the_one_match_and_a_folder_below_it(settings, team, folders):
+    with_profiles(settings, team, {"work": {"only_in": [str(folders / "one")]}, "home": {}})
+    for cwd in (folders / "one", folders / "one" / "src"):
+        assert out(team("profile", "pick", "--cwd", cwd)) == {"pick": "work", "matches": ["work"],
+                                                              "choices": ["default", "home", "work"], "broken": []}
+    assert out(team("profile", "pick", "--cwd", folders / "one-more"))["matches"] == []
+    assert out(team("profile", "pick", "--cwd", folders))["pick"] is None
+
+
+def test_profile_pick_with_nested_matches_takes_the_deepest_folder(settings, team, folders):
+    with_profiles(settings, team, {"work": {"only_in": [str(folders)]}, "team": {"only_in": [str(folders / "one")]}})
+    found = out(team("profile", "pick", "--cwd", folders / "one" / "src"))
+    assert (found["pick"], found["matches"]) == ("team", ["team", "work"])
+    assert out(team("profile", "pick", "--cwd", folders / "two"))["pick"] == "work"
+
+
+def test_profile_pick_with_two_matches_at_the_same_depth_picks_none(settings, team, folders):
+    with_profiles(settings, team, {"work": {"only_in": [str(folders / "one")]},
+                                   "team": {"only_in": ["/srv", str(folders / "one")]}})
+    found = out(team("profile", "pick", "--cwd", folders / "one" / "src"))
+    assert (found["pick"], found["matches"]) == (None, ["team", "work"])
+
+
+def test_profile_pick_expands_home_and_defaults_to_the_current_folder(settings, team):
+    home = Path(team.env["HOME"])
+    (home / "code" / "app").mkdir(parents=True)
+    with_profiles(settings, team, {"personal": {"only_in": ["~/code"]}})
+    result = subprocess.run([sys.executable, str(SCRIPT), "profile", "pick"], capture_output=True, encoding="utf-8",
+                            env=team.env, cwd=home / "code" / "app", timeout=20)
+    assert out(result)["pick"] == "personal"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs a symbolic link")
+def test_profile_pick_compares_folders_with_links_resolved(settings, team, folders):
+    (folders / "link").symlink_to(folders / "one")
+    with_profiles(settings, team, {"work": {"only_in": [str(folders / "link")]}})
+    assert out(team("profile", "pick", "--cwd", folders / "one" / "src"))["pick"] == "work"
+
+
+def test_list_without_profile_prints_the_parallel_defaults_but_no_profile_name(settings, team):
+    with_profiles(settings, team, {"work": WORK})
+    one, every = out(team("list", "--level", 1)), out(team("list"))
+    assert "profile" not in one and "profile" not in every
+    assert (one["parallel"], one["max_parallel"]) == (every["parallel"], every["max_parallel"]) == (True, 3)
+
+
+def test_list_with_a_profile_prints_its_name_and_parallel_or_the_defaults(settings, team):
+    with_profiles(settings, team, {"work": {"parallel": False, "max_parallel": 5}, "home": {}})
+    one = out(team("list", "--level", 1, "--profile", "work"))
+    assert (one["profile"], one["parallel"], one["max_parallel"]) == ("work", False, 5)
+    every = out(team("list", "--profile", "home"))
+    assert (every["profile"], every["parallel"], every["max_parallel"]) == ("home", True, 3)
+    assert len(every["levels"]) == 5
+    assert out(team("list", "--level", 1, "--profile", "default"))["profile"] == "default"
+
+
+def test_list_refuses_an_unknown_profile(settings, team):
+    with_profiles(settings, team, {"work": WORK})
+    refused(team("list", "--level", 1, "--profile", "office"), "no profile office; the profiles: default, work")
+
+
+GROUP_OF_STAGE = {"situate": "plan", "scope": "plan", "plan": "plan", "plan-review": "plan", "build": "build",
+                  "review": "review", "ship": "delivery", "watch": "delivery", "close": "delivery"}
+MODELS = {"plan": {"model": "m-plan", "effort": "low"}, "build": {"model": "m-build"},
+          "review": {"effort": "high"}, "delivery": {"model": "m-ship", "effort": "medium"}}
+
+
+def test_each_group_of_models_reaches_its_stages_with_source_profile(settings, team):
+    with_profiles(settings, team, {"work": {"models": MODELS}})
+    for stage in out(team("list", "--level", 4, "--profile", "work"))["stages"]:
+        given = MODELS[GROUP_OF_STAGE[stage["stage"]]]
+        for row in stage["roles"]:
+            assert {key: row[key] for key in ("model", "effort")} == {key: given.get(key) for key in
+                                                                      ("model", "effort")}, stage["stage"]
+            assert row["source"] == {key: "profile" if key in given else None for key in ("model", "effort")}
+
+
+def test_a_group_the_profile_leaves_out_keeps_the_map_and_dispatch(settings, team):
+    settings({"dispatch": {"standard": {"model": "d-model", "effort": "d-effort"}},
+              "mods": {"roles": {"settings": {"state_dir": str(team.state),
+                                              "profiles": {"work": {"models": {"build": {"effort": "max"}}}}}}}})
+    stages = {s["stage"]: s["roles"][0] for s in out(team("list", "--level", 3, "--profile", "work"))["stages"]}
+    assert (stages["build"]["model"], stages["build"]["effort"]) == ("d-model", "max")
+    assert stages["build"]["source"] == {"model": "dispatch", "effort": "profile"}
+    assert stages["scope"]["source"] == {"model": "dispatch", "effort": "dispatch"}
+
+
+def test_brief_takes_the_group_model_and_adds_the_tendencies_before_the_writes(settings, team):
+    tendencies = ["Keep each change small.", "Write the failing test first."]
+    with_profiles(settings, team, {"work": {"models": MODELS, "tendencies": tendencies}})
+    found = out(team("brief", "dev", "--level", 3, "--item", "ABC-12", *DEV_VARS, "--profile", "work"))
+    assert (found["model"], found["source"]["model"]) == ("m-build", "profile")
+    block = "Standing guidance from the user, for every role:\n- Keep each change small.\n- Write the failing test first."
+    assert f"\n\n{block}\n\nYou may write: " in found["prompt"]
+    reviewer = out(team("brief", "reviewer", "--level", 3, "--item", "ABC-12", *VARS, "--var", "diff=a..b",
+                        "--profile", "work"))
+    assert f"\n\n{block}\n\nRead only: change nothing." in reviewer["prompt"] and reviewer["effort"] == "high"
+
+
+def test_brief_without_tendencies_adds_no_guidance(settings, team):
+    with_profiles(settings, team, {"work": {"models": MODELS}})
+    for extra in ((), ("--profile", "work"), ("--profile", "default")):
+        found = out(team("brief", "dev", "--level", 1, "--item", "ABC-12", *DEV_VARS, *extra))
+        assert "Standing guidance" not in found["prompt"]
+
+
+@pytest.mark.parametrize("stops, level, kept", [
+    ("alignment-and-delivery", 3, [("plan-review", "user"), ("ship", "user")]),
+    ("alignment-and-delivery", 5, [("plan-review", "user"), ("ship", "user")]),
+    ("delivery", 3, [("ship", "user")]),
+    ("delivery", 5, [("ship", "user")]),
+    ("map", 5, [("scope", "user"), ("plan-review", "user"), ("review", "user"), ("ship", "user")]),
+])
+def test_stops_keep_only_the_gates_they_name(settings, team, stops, level, kept):
+    with_profiles(settings, team, {"work": {"stops": stops}})
+    gates = out(team("list", "--level", level, "--profile", "work"))["gates"]
+    assert [(gate["after"], gate["who"]) for gate in gates] == kept
+
+
+def test_stops_never_remove_a_gate_a_role_passes(settings, team, copy):
+    path = copy(lambda d: d["levels"]["5"]["gates"].insert(0, {"after": "review", "who": "qa"}))
+    with_profiles(settings, team, {"work": {"stops": "delivery"}})
+    gates = out(team("list", "--level", 5, "--profile", "work", "--map", path))["gates"]
+    assert gates == [{"after": "review", "who": "qa", "alignment": False},
+                     {"after": "ship", "who": "user", "alignment": False}]
+
+
+def test_with_stops_delivery_no_gate_is_marked_alignment(settings, team):
+    with_profiles(settings, team, {"work": {"stops": "delivery"}})
+    found = walk(team, "ABC-12", ("start", "--level", 3, "--profile", "work"), ("done", "scope"), ("done", "plan"),
+                 ("done", "plan-review"))
+    assert (found["action"], found["stage"]) == ("run", "build")
+
+
+def test_review_rounds_and_after_last_round_apply_to_every_level(settings, team):
+    with_profiles(settings, team, {"work": {"review_rounds": 0, "after_last_round": "stop"}})
+    levels = out(team("list", "--profile", "work"))["levels"]
+    assert {(level["review_rounds"], level["after_last_round"]) for level in levels} == {(0, "stop")}
+    found = walk(team, "ABC-12", ("start", "--level", 1, "--profile", "work"), ("done", "build"),
+                 ("done", "review", "--fail"))
+    assert (found["action"], found["review_rounds"], found["after_last_round"]) == ("rounds-exhausted", 0, "stop")
+
+
+def test_plan_review_off_walks_level_3_from_plan_to_the_gate_to_build(settings, team):
+    with_profiles(settings, team, {"lean": {"plan_review": False}})
+    level = out(team("list", "--level", 3, "--profile", "lean"))
+    assert [s["stage"] for s in level["stages"]] == ["scope", "plan", "build", "review", "ship"]
+    assert level["gates"] == [{"after": "plan", "who": "user", "alignment": True},
+                              {"after": "ship", "who": "user", "alignment": False}]
+    found = walk(team, "ABC-12", ("start", "--level", 3, "--profile", "lean"), ("done", "scope"), ("done", "plan"))
+    assert (found["action"], found["after"], found["who"], found["alignment"]) == ("gate", "plan", "user", True)
+    found = out(team("gate", "ABC-12", "plan", "--by", "user"))
+    assert (found["action"], found["stage"]) == ("run", "build")
+
+
+def test_plan_review_off_keeps_one_gate_where_a_moved_gate_meets_the_same_one(settings, team, copy):
+    path = copy(lambda d: d["levels"]["3"]["gates"].insert(0, {"after": "plan", "who": "user"}))
+    with_profiles(settings, team, {"lean": {"plan_review": False}})
+    gates = out(team("list", "--level", 3, "--profile", "lean", "--map", path))["gates"]
+    assert gates == [{"after": "plan", "who": "user", "alignment": True},
+                     {"after": "ship", "who": "user", "alignment": False}]
+
+
+def test_plan_review_on_keeps_the_map(settings, team):
+    with_profiles(settings, team, {"work": {"plan_review": True}})
+    assert out(team("list", "--level", 4, "--profile", "work")) == {
+        **out(team("list", "--level", 4)), "profile": "work", "parallel": True, "max_parallel": 3}
+
+
+def test_alignment_covers_pr_of_the_profile_lets_align_take_covers(settings, team):
+    with_profiles(settings, team, {"covers": {"alignment_covers_pr": True}})
+    assert out(team("list", "--level", 3, "--profile", "covers"))["options"] == {"alignment_covers_pr": True}
+    at_alignment_gate(team, "ABC-12", "--profile", "covers")
+    assert len(aligned(team, "ABC-12", {**PAGE, "covers": FULL_COVERS})["covers"]) == 3
+
+
+def test_alignment_covers_pr_off_in_the_profile_wins_over_the_map(settings, team, copy):
+    path = covering_map(copy)
+    with_profiles(settings, team, {"plain": {"alignment_covers_pr": False}})
+    at_alignment_gate(team, "ABC-12", "--profile", "plain", "--map", path)
+    result = align(team, "ABC-12", {**PAGE, "covers": FULL_COVERS}, "--map", path)
+    assert result.returncode == 1 and b"alignment_covers_pr is off" in result.stderr
+
+
+def test_start_records_the_profile_and_next_uses_it(settings, team):
+    with_profiles(settings, team, {"work": {"models": MODELS}})
+    found = out(team("start", "ABC-12", "--level", 1, "--profile", "work"))
+    assert (found["roles"][0]["model"], found["roles"][0]["source"]["model"]) == ("m-build", "profile")
+    state = state_of(team)
+    assert state["profile"] == "work" and state["log"][0]["what"] == "started at level 1, profile work"
+    assert out(team("next", "ABC-12")) == found
+    assert out(team("status", "ABC-12"))["profile"] == "work"
+
+
+def test_start_without_a_profile_or_with_default_records_null(settings, team):
+    with_profiles(settings, team, {"work": WORK})
+    out(team("start", "ABC-1", "--level", 1))
+    out(team("start", "ABC-2", "--level", 1, "--profile", "default"))
+    assert state_of(team, "ABC-1")["profile"] is None and state_of(team, "ABC-2")["profile"] is None
+
+
+def test_start_refuses_an_unknown_profile_and_makes_nothing(settings, team):
+    with_profiles(settings, team, {"work": WORK})
+    refused(team("start", "ABC-12", "--level", 1, "--profile", "office"), "no profile office")
+    assert not team.state.exists()
+
+
+def test_a_profile_edited_between_two_next_calls_is_followed(settings, team):
+    with_profiles(settings, team, {"work": {"models": {"build": {"model": "m-one"}}}})
+    assert out(team("start", "ABC-12", "--level", 1, "--profile", "work"))["roles"][0]["model"] == "m-one"
+    with_profiles(settings, team, {"work": {"models": {"build": {"model": "m-two"}}, "review_rounds": 4}})
+    found = out(team("next", "ABC-12"))
+    assert (found["roles"][0]["model"], found["review_rounds"]) == ("m-two", 4)
+
+
+def test_a_profile_deleted_from_the_settings_is_refused_naming_it(settings, team):
+    with_profiles(settings, team, {"work": WORK, "home": {}})
+    out(team("start", "ABC-12", "--level", 1, "--profile", "work"))
+    with_profiles(settings, team, {"home": {}})
+    error = "ABC-12 runs with profile work, which the settings no longer have; the profiles: default, home"
+    for command in (("next",), ("status",), ("done", "build"), ("gate", "build", "--by", "user")):
+        refused(team(command[0], "ABC-12", *command[1:]), error)
+
+
+def test_a_profile_that_differs_from_the_state_is_refused(settings, team):
+    with_profiles(settings, team, {"work": WORK, "home": {}})
+    out(team("start", "ABC-12", "--level", 1, "--profile", "work"))
+    refused(team("next", "ABC-12", "--profile", "home"), "ABC-12 runs with profile work, not home")
+    refused(team("done", "ABC-12", "build", "--profile", "default"), "runs with profile work, not default")
+    before = state_of(team)
+    assert out(team("done", "ABC-12", "build", "--profile", "work"))["stage"] == "review"
+    assert len(state_of(team)["done"]) == len(before["done"]) + 1
+    out(team("start", "ABC-13", "--level", 1))
+    refused(team("next", "ABC-13", "--profile", "work"), "ABC-13 runs with profile default, not work")
+    assert out(team("next", "ABC-13", "--profile", "default"))["stage"] == "build"
+
+
+def test_relevel_to_another_level_forgets_the_alignment_page(team):
+    at_alignment_gate(team)
+    aligned(team, "ABC-12", PAGE)
+    assert state_of(team)["alignment"] is not None
+    out(team("relevel", "ABC-12", "--level", 4))
+    assert state_of(team)["alignment"] is None
+    assert state_of(team)["log"][-1]["what"] == "alignment page forgotten: the level or the profile changed"
+
+
+def test_relevel_profile_changes_the_items_profile_and_logs_it(settings, team):
+    with_profiles(settings, team, {"work": {"models": {"build": {"model": "m-work"}}},
+                                   "home": {"models": {"build": {"model": "m-home"}}}})
+    out(team("start", "ABC-12", "--level", 1, "--profile", "work"))
+    found = out(team("relevel", "ABC-12", "--profile", "home"))
+    assert found["roles"][0]["model"] == "m-home" and out(team("next", "ABC-12"))["roles"][0]["model"] == "m-home"
+    state = state_of(team)
+    assert state["profile"] == "home" and state["log"][-1]["what"] == "profile work to home"
+    out(team("relevel", "ABC-12", "--profile", "default"))
+    assert state_of(team)["profile"] is None and state_of(team)["log"][-1]["what"] == "profile home to default"
+    refused(team("relevel", "ABC-12", "--profile", "office"), "no profile office")
+
+
+def test_relevel_profile_moves_an_item_off_a_deleted_profile(settings, team):
+    with_profiles(settings, team, {"work": WORK})
+    out(team("start", "ABC-12", "--level", 1, "--profile", "work"))
+    with_profiles(settings, team, {})
+    refused(team("next", "ABC-12"), "runs with profile work, which the settings no longer have")
+    assert out(team("relevel", "ABC-12", "--profile", "default"))["stage"] == "build"
+
+
+PROFILE_STATES = {
+    "profile_default": ({"profile": "default"}, "profile default is neither null nor a profile name"),
+    "profile_a_number": ({"profile": 3}, "profile 3 is neither null nor a profile name"),
+    "profile_bad_name": ({"profile": "Bad Name"}, "profile Bad Name is neither null nor a profile name"),
+}
+
+
+@pytest.mark.parametrize("name", PROFILE_STATES)
+def test_the_state_check_refuses_a_bad_profile(team, tmp_path, name):
+    change, error = PROFILE_STATES[name]
+    state = {**VALID, **change}
+    path = tmp_path / "pipeline.json"
+    path.write_text(json.dumps(state), encoding="utf-8")
+    before = path.read_bytes()
+    refused(team("status", "ABC-12", "--dir", tmp_path), error)
+    assert path.read_bytes() == before
+
+
+def test_help_names_profile_the_profile_option_and_every_key():
+    text = run("--help").stdout
+    assert all(part in text for part in ("  profile list", "  profile show NAME", "  profile pick", "--profile NAME",
+                                         "Standing guidance from the user, for every role:"))
+    keys = ("only_in", "models", "tendencies", "stops", "review_rounds", "after_last_round", "plan_review",
+            "alignment_covers_pr", "parallel", "max_parallel", "alignment-and-delivery", "delivery")
+    assert [key for key in keys if key not in text[text.index("Profiles:"):]] == []
+
+
+# no settings shape makes roles.py print a traceback
+
+JUNK = [None, True, False, 0, -1, 11, 2.5, float("nan"), "", " ", "x", "map", "a\nb", " ", "\0", "~x", "~\\x",
+        "/ok", "x" * 400, [], [None], ["/ok", "/ok"], [[]], ["x"] * 11, {}, {"model": None}, {"x": 1},
+        {"build": {"model": []}}]
+
+
+def junk_shapes():
+    """Every junk value at every position of a profiles object."""
+    for junk in JUNK:
+        yield junk
+        yield {"work": junk}
+        for key in ("only_in", "models", "tendencies", "stops", "review_rounds", "after_last_round", "plan_review",
+                    "alignment_covers_pr", "parallel", "max_parallel", "unknown"):
+            yield {"work": {key: junk}}
+        for group in ("plan", "build", "review", "delivery", "ship"):
+            yield {"work": {"models": {group: junk}}}
+            yield {"work": {"models": {group: {"model": junk, "effort": junk}}}}
+        yield {"work": {"tendencies": [junk]}, "x" * 30: {}}
+        yield {"work": {"only_in": [junk]}}
+
+
+def test_the_profile_check_refuses_every_junk_shape_the_schema_refuses_and_never_raises(tmp_path, monkeypatch):
+    import config
+    monkeypatch.setenv("HOME", str(tmp_path))
+    module, data = load_roles_module(), shipped_map()
+    schema = json.loads((MOD / "settings.schema.json").read_text(encoding="utf-8"))
+    for shape in junk_shapes():
+        errors = module.profiles_problems(shape, data, MOD)
+        assert isinstance(errors, list) and all(isinstance(line, str) for line in errors), shape
+        if config.validate({"profiles": shape}, schema, schema):
+            assert errors, shape
+
+
+NASTY_SETTINGS = {
+    "nested_too_deep": '{"version": 1, "mods": {"roles": {"settings": {"profiles": {"work": {"models": '
+                       + "[" * 100000 + "]" * 100000 + "}}}}}}",
+    "profiles_a_list": {"profiles": [{"work": {}}]},
+    "a_line_separator_in_a_tendency": {"profiles": {"work": {"tendencies": ["a b"]}}},
+    "a_name_with_a_newline": {"profiles": {"work\n": {}}},
+    "a_huge_max_parallel": '{"version": 1, "mods": {"roles": {"settings": {"profiles": {"work": '
+                           '{"max_parallel": 1e309}}}}}}',
+    "an_only_in_home_cannot_expand": {"profiles": {"work": {"only_in": ["~\\x"]}}},
+    "models_holding_null": {"profiles": {"work": {"models": None}}},
+}
+
+
+@pytest.mark.parametrize("name", NASTY_SETTINGS)
+@pytest.mark.parametrize("command", [("check",), ("list", "--profile", "work"), ("profile", "pick", "--cwd", "/"),
+                                     ("next", "ABC-12")])
+def test_a_nasty_settings_shape_is_refused_without_a_traceback(settings, team, name, command):
+    given = NASTY_SETTINGS[name]
+    if isinstance(given, str):
+        settings.path.write_text(given, encoding="utf-8")
+    else:
+        with_profiles(settings, team, given["profiles"])
+    result = team(*command)
+    if command[0] == "profile" and result.returncode == 0:  # pick leaves a broken profile out instead of refusing
+        found = json.loads(result.stdout)
+        assert found["broken"] and found["choices"] == ["default"] and result.stderr == "", result.stderr
+        return
+    assert result.returncode == 1 and result.stderr.startswith("roles: ") and "Traceback" not in result.stderr, (
+        result.stderr[-2000:])
+
+
+# round 1 of fixes to profiles: old states, stale pages, brief, pick, check, try, and the go run record
+
+def test_a_state_written_before_profiles_reads_as_default_and_runs(team, tmp_path):
+    state = {key: value for key, value in VALID.items() if key != "profile"}
+    path = tmp_path / "pipeline.json"
+    path.write_text(json.dumps(state), encoding="utf-8")
+    assert out(team("status", "ABC-12", "--dir", tmp_path))["profile"] is None
+    assert out(team("next", "ABC-12", "--dir", tmp_path))["stage"] == "plan-review"
+    found = out(team("done", "ABC-12", "plan-review", "--dir", tmp_path))
+    assert (found["action"], found["after"]) == ("gate", "plan-review")
+    assert json.loads(path.read_text(encoding="utf-8"))["profile"] is None
+
+
+def stored(team, item="ABC-12"):
+    """The item's state as the file holds it, read without running a command."""
+    return json.loads(next(team.state.glob(f"items/{item}-*/pipeline.json")).read_text(encoding="utf-8"))
+
+
+def test_a_profile_changed_to_stops_delivery_forgets_the_page_and_its_covers(settings, team):
+    with_profiles(settings, team, {"fast": {"stops": "alignment-and-delivery", "alignment_covers_pr": True}})
+    at_alignment_gate(team, "ABC-12", "--profile", "fast")
+    aligned(team, "ABC-12", {**PAGE, "covers": FULL_COVERS})
+    page = stored(team)["alignment"]
+    assert page["covers"] == FULL_COVERS and page["level"] == 3 and re.fullmatch(r"[0-9a-f]{64}", page["profile_hash"])
+    with_profiles(settings, team, {"fast": {"stops": "delivery"}})
+    status = out(team("status", "ABC-12"))
+    assert status["alignment"] is None and stored(team)["alignment"] is None
+    assert status["log"][-1]["what"] == "alignment page forgotten: the profile changed"
+    assert (status["next"]["action"], status["next"]["stage"]) == ("run", "build")
+
+
+def test_tendencies_edited_while_the_page_waits_forget_the_page(settings, team):
+    with_profiles(settings, team, {"work": {"tendencies": ["Keep each change small."]}})
+    at_alignment_gate(team, "ABC-12", "--profile", "work")
+    aligned(team, "ABC-12", PAGE)
+    out(team("next", "ABC-12"))
+    assert stored(team)["alignment"] is not None
+    with_profiles(settings, team, {"work": {"tendencies": ["Keep each change small.", "Name every risk."]}})
+    found = out(team("next", "ABC-12"))
+    assert (found["action"], found["alignment"]) == ("gate", True)
+    state = stored(team)
+    assert state["alignment"] is None and state["log"][-1]["what"] == "alignment page forgotten: the profile changed"
+
+
+def test_a_map_that_drops_the_alignment_gate_forgets_the_page(team, copy):
+    at_alignment_gate(team)
+    aligned(team, "ABC-12", PAGE)
+    path = copy(lambda d: d["levels"]["3"].update(gates=[{"after": "ship", "who": "user"}]))
+    assert out(team("next", "ABC-12", "--map", path))["stage"] == "build"
+    state = stored(team)
+    assert state["alignment"] is None and state["log"][-1]["what"] == "alignment page forgotten: the gate is gone"
+
+
+def test_a_page_whose_gate_was_passed_after_it_is_kept(team):
+    at_alignment_gate(team)
+    aligned(team, "ABC-12", PAGE)
+    out(team("gate", "ABC-12", "plan-review", "--by", "user"))
+    assert out(team("status", "ABC-12"))["alignment"] is not None
+    assert out(team("done", "ABC-12", "build"))["stage"] == "review" and stored(team)["alignment"] is not None
+
+
+def test_brief_uses_the_profile_the_items_state_records(settings, team, tmp_path):
+    with_profiles(settings, team, {"work": {"tendencies": ["Keep each change small."]}, "home": {}})
+    out(team("start", "ABC-12", "--level", 1, "--profile", "work"))
+    brief = ("brief", "dev", "--level", 1, *DEV_VARS, "--item")
+    assert "Keep each change small." in out(team(*brief, "ABC-12"))["prompt"]
+    refused(team(*brief, "ABC-12", "--profile", "home"), "roles: ABC-12 runs with profile work, not home")
+    assert "Keep each change small." in out(team(*brief, "ABC-12", "--profile", "work"))["prompt"]
+    folder = tmp_path / "item"
+    folder.mkdir()
+    out(team("start", "ABC-13", "--level", 1, "--profile", "work", "--dir", folder))
+    assert "Keep each change small." in out(team(*brief, "ABC-13", "--dir", folder))["prompt"]
+    assert "Standing guidance" not in out(team(*brief, "ABC-14"))["prompt"]
+    assert "Keep each change small." in out(team(*brief, "ABC-14", "--profile", "work"))["prompt"]
+
+
+def walked_past_plan_review(settings, team):
+    """Level 3 on profile lean, its gate after plan-review passed, then lean turned plan_review off."""
+    with_profiles(settings, team, {"lean": {}})
+    at_alignment_gate(team, "ABC-12", "--profile", "lean")
+    out(team("gate", "ABC-12", "plan-review", "--by", "user"))
+    with_profiles(settings, team, {"lean": {"plan_review": False}})
+
+
+def test_plan_review_turned_off_after_its_gate_passed_does_not_ask_the_moved_gate(settings, team):
+    walked_past_plan_review(settings, team)
+    found = out(team("next", "ABC-12"))
+    assert (found["action"], found["stage"], found["ignored"]) == ("run", "build", ["plan-review"])
+
+
+def test_reopen_takes_out_the_stages_a_profile_drops_and_their_gates(settings, team):
+    walked_past_plan_review(settings, team)
+    assert out(team("reopen", "ABC-12", "plan"))["stage"] == "plan"
+    state = stored(team)
+    assert [entry["stage"] for entry in state["done"]] == ["scope"] and state["gates"] == []
+    found = out(team("done", "ABC-12", "plan"))
+    assert (found["action"], found["after"], found["alignment"]) == ("gate", "plan", True)
+
+
+def test_plan_review_off_keeps_both_gates_where_a_role_gate_after_plan_meets_the_moved_user_gate(settings, team,
+                                                                                               copy):
+    path = copy(lambda d: d["levels"]["3"]["gates"].insert(0, {"after": "plan", "who": "plan"}))
+    with_profiles(settings, team, {"lean": {"plan_review": False}})
+    gates = out(team("list", "--level", 3, "--profile", "lean", "--map", path))["gates"]
+    assert gates == [{"after": "plan", "who": "plan", "alignment": False},
+                     {"after": "plan", "who": "user", "alignment": True},
+                     {"after": "ship", "who": "user", "alignment": False}]
+    found = walk(team, "ABC-12", ("start", "--level", 3, "--profile", "lean", "--map", path),
+                 ("done", "scope", "--map", path), ("done", "plan", "--map", path))
+    assert (found["after"], found["who"], found["alignment"]) == ("plan", "plan", False)
+    found = out(team("gate", "ABC-12", "plan", "--by", "plan", "--map", path))
+    assert (found["after"], found["who"], found["alignment"]) == ("plan", "user", True)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_profile_pick_in_a_linked_worktree_matches_the_main_checkout(settings, team, tmp_path):
+    main = tmp_path / "repos" / "app"
+    (main / "src").mkdir(parents=True)
+    (main / "src" / "a.txt").write_text("a", encoding="utf-8")
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=main, check=True,
+                       capture_output=True, env=team.env, timeout=20)
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "a")
+    tree = tmp_path / "trees" / "app-item"
+    git("worktree", "add", "-q", str(tree))
+    with_profiles(settings, team, {"work": {"only_in": [str(main)]}, "src": {"only_in": [str(main / "src")]}})
+    assert out(team("profile", "pick", "--cwd", tree))["pick"] == "work"
+    found = out(team("profile", "pick", "--cwd", tree / "src"))
+    assert (found["pick"], found["matches"]) == ("src", ["src", "work"])
+    assert out(team("profile", "pick", "--cwd", tmp_path / "trees"))["matches"] == []
+
+
+def test_check_refuses_stops_delivery_with_alignment_covers_pr_naming_the_profile(settings, team):
+    with_profiles(settings, team, {"fast": {"stops": "delivery", "alignment_covers_pr": True}})
+    refused(team("check"), "roles: profiles.fast.alignment_covers_pr: true needs the alignment gate, which stops "
+                           "delivery removes")
+    with_profiles(settings, team, {"fast": {"stops": "delivery", "alignment_covers_pr": False}})
+    assert team("check").returncode == 0
+
+
+ELEVEN = {"tendencies": [f"Line {n}." for n in range(11)]}  # what the schema lets through and check refuses
+
+
+def test_a_broken_profile_blocks_only_itself(settings, team):
+    with_profiles(settings, team, {"work": {"tendencies": ["Keep each change small."]}, "home": {}})
+    out(team("start", "ABC-1", "--level", 1))
+    out(team("start", "ABC-2", "--level", 1, "--profile", "work"))
+    path = with_profiles(settings, team, {"work": {"tendencies": ["Keep each change small."]}, "home": {},
+                                          "broken": ELEVEN})
+    assert config_check(path).returncode == 0
+    error = "roles: profiles.broken.tendencies: must be a list of 1 to 10 lines"
+    for command in (("check",), ("profile", "list"), ("list", "--profile", "broken"), ("profile", "show", "broken"),
+                    ("start", "ABC-3", "--level", 1, "--profile", "broken")):
+        refused(team(*command), error)
+    assert out(team("done", "ABC-1", "build"))["stage"] == "review"
+    assert out(team("next", "ABC-2"))["stage"] == "build" and out(team("status", "ABC-2"))["profile"] == "work"
+    assert out(team("list", "--profile", "work"))["profile"] == "work"
+    assert out(team("profile", "show", "home"))["name"] == "home"
+    assert "Keep each change small." in out(team("brief", "dev", "--level", 1, "--item", "ABC-2", *DEV_VARS))["prompt"]
+    with_profiles(settings, team, {"work": ELEVEN})
+    refused(team("next", "ABC-2"), "roles: profiles.work.tendencies: must be a list of 1 to 10 lines")
+    assert out(team("next", "ABC-1"))["stage"] == "review"
+
+
+def profile_try(team, name, payload):
+    data = payload if isinstance(payload, str) else json.dumps(payload)
+    return subprocess.run([sys.executable, str(SCRIPT), "profile", "try", name], input=data, capture_output=True,
+                          encoding="utf-8", env=team.env, timeout=20)
+
+
+def test_profile_try_prints_the_levels_as_show_would_and_saves_nothing(settings, team):
+    path = with_profiles(settings, team, {"work": WORK})
+    before = path.read_bytes()
+    result = profile_try(team, "lean", {"plan_review": False, "max_parallel": 2})
+    found = json.loads(result.stdout)
+    assert result.returncode == 0 and (found["ok"], found["errors"]) == (True, [])
+    assert found["levels"][2]["gates"] == [{"after": "plan", "who": "user", "alignment": True},
+                                           {"after": "ship", "who": "user", "alignment": False}]
+    assert path.read_bytes() == before
+    with_profiles(settings, team, {"lean": {"plan_review": False, "max_parallel": 2}})
+    assert found["levels"] == out(team("profile", "show", "lean"))["levels"]
+
+
+@pytest.mark.parametrize("name, payload, error", [
+    ("default", {}, 'profiles.default: a name matches ^[a-z][a-z0-9-]{0,23}$ and is not default'),
+    ("Fast", {}, 'profiles."Fast": a name matches'),
+    ("fast", {"stops": "delivery", "alignment_covers_pr": True}, "profiles.fast.alignment_covers_pr: true needs"),
+    ("fast", {"colour": "red", "review_rounds": 6}, "profiles.fast: unknown key colour"),
+    ("fast", {"review": {}, "plan_review": False}, "profiles.fast: unknown key review"),
+    ("fast", "{not json", "stdin is not JSON"),
+    ("fast", "", "stdin is empty"),
+    ("fast", [], "profiles.fast: must be an object"),
+])
+def test_profile_try_lists_the_errors_and_exits_1(team, name, payload, error):
+    result = profile_try(team, name, payload)
+    found = json.loads(result.stdout)
+    assert result.returncode == 1 and (found["ok"], found["levels"]) == (False, None)
+    assert any(error in line for line in found["errors"]), found["errors"]
+
+
+def test_profile_try_lists_every_error_not_only_the_first(team):
+    found = json.loads(profile_try(team, "fast", {"colour": "red", "review_rounds": 6}).stdout)
+    assert found["errors"] == ["profiles.fast: unknown key colour",
+                               "profiles.fast.review_rounds: must be an integer from 0 to 5, not 6"]
+
+
+START = datetime.datetime(2026, 1, 31, 9, 0, tzinfo=datetime.timezone.utc)
+
+
+def minute(n):
+    return (START + datetime.timedelta(minutes=n)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def go(team, *args, at=0):
+    """roles.py go at START plus `at` minutes, through the clock only tests set."""
+    return team("go", *args, env={"JSMD_ROLES_NOW": minute(at)})
+
+
+def with_limits(settings, team, **limits):
+    return settings({"mods": {"roles": {"settings": {"state_dir": str(team.state)}}}, "go_on": {"limits": limits}})
+
+
+def test_go_show_with_no_run_open_is_null_and_makes_nothing(team):
+    assert out(go(team, "show")) == {"run": None}
+    assert not team.state.exists()
+    for verb in (("wait",), ("resume",), ("result", "ABC-1", "ok"), ("close",)):
+        refused(go(team, *verb), "roles: no go run is open; go open starts one")
+
+
+def test_go_open_records_the_run_and_refuses_a_second(settings, team):
+    with_profiles(settings, team, {"work": WORK})
+    found = out(go(team, "open", "ABC-1", "ABC-2", "--profile", "work"))
+    assert found == {"run": {"items": ["ABC-1", "ABC-2"], "profile": "work", "opened_at": minute(0), "waits": [],
+                             "failures_in_row": 0, "results": {}},
+                     "minutes_worked": 0, "waiting": False, "stop": None}
+    assert json.loads((team.state / "go.json").read_text(encoding="utf-8")) == found["run"]
+    assert stat.S_IMODE((team.state / "go.json").stat().st_mode) == 0o600
+    refused(go(team, "open", "ABC-3", at=1), "roles: a go run is open since 2026-01-31T09:00:00Z; go close ends it")
+
+
+@pytest.mark.parametrize("args, error", [
+    (("ABC-1", "--profile", "office"), "no profile office"),
+    (("ABC-1", "ABC-1"), "'ABC-1' is given twice"),
+    (("bad id",), "'bad id' is not an item id"),
+])
+def test_go_open_refuses_a_bad_profile_or_items_and_makes_nothing(team, args, error):
+    refused(go(team, "open", *args), error)
+    assert not (team.state / "go.json").exists()
+
+
+def test_go_minutes_worked_leave_out_every_wait_an_open_one_to_now(team):
+    out(go(team, "open", "ABC-1"))
+    assert out(go(team, "wait", at=30))["waiting"] is True
+    refused(go(team, "wait", at=31), "roles: the run already waits on the user since 2026-01-31T09:30:00Z")
+    shown = out(go(team, "show", at=50))
+    assert (shown["minutes_worked"], shown["waiting"]) == (30, True)
+    out(go(team, "resume", at=90))
+    refused(go(team, "resume", at=91), "roles: the run is not waiting on the user")
+    shown = out(go(team, "show", at=100))
+    assert (shown["minutes_worked"], shown["waiting"]) == (40, False)
+    assert shown["run"]["waits"] == [{"start": minute(30), "end": minute(90)}]
+
+
+def test_go_stops_past_max_minutes_from_the_settings_or_240(settings, team):
+    out(go(team, "open", "ABC-1"))
+    assert out(go(team, "show", at=240))["stop"] is None
+    assert out(go(team, "show", at=241))["stop"] == "minutes"
+    with_limits(settings, team, max_minutes=60)
+    assert out(go(team, "show", at=60))["stop"] is None
+    assert out(go(team, "show", at=61))["stop"] == "minutes"
+
+
+def test_go_result_counts_failures_in_a_row_and_trips_the_breaker(settings, team):
+    out(go(team, "open", "A-1", "A-2", "A-3"))
+    assert out(go(team, "result", "A-1", "failed"))["run"]["failures_in_row"] == 1
+    assert out(go(team, "result", "A-2", "failed"))["stop"] is None
+    found = out(go(team, "result", "A-3", "ok"))
+    assert (found["run"]["failures_in_row"], found["run"]["results"]) == (0, {"A-1": "failed", "A-2": "failed",
+                                                                                "A-3": "ok"})
+    for item in ("A-1", "A-2"):
+        out(go(team, "result", item, "failed"))
+    assert out(go(team, "show"))["stop"] is None
+    assert out(go(team, "result", "A-3", "failed"))["stop"] == "breaker"
+    with_limits(settings, team, breaker=5)
+    assert out(go(team, "show"))["stop"] is None
+    refused(go(team, "result", "B-9", "ok"), "roles: B-9 is not an item of the run; its items: A-1, A-2, A-3")
+
+
+def test_go_close_keeps_the_record_beside_and_lets_another_run_open(team):
+    out(go(team, "open", "ABC-1"))
+    kept = team.state / "go-2026-01-31T090000Z.json"
+    assert out(go(team, "close", at=5)) == {"run": None, "closed": str(kept)}
+    assert json.loads(kept.read_text(encoding="utf-8"))["items"] == ["ABC-1"]
+    assert not (team.state / "go.json").exists() and out(go(team, "show")) == {"run": None}
+    assert out(go(team, "open", "ABC-2", at=10))["run"]["opened_at"] == minute(10)
+
+
+def test_go_refuses_a_record_that_is_not_a_run_and_leaves_it(team):
+    team.state.mkdir(parents=True)
+    (team.state / "go.json").write_text('{"items": []}', encoding="utf-8")
+    refused(go(team, "show"), "the file is left as it is")
+    assert (team.state / "go.json").read_text(encoding="utf-8") == '{"items": []}'
+
+
+def test_help_names_go_profile_try_brief_dir_and_the_stale_page():
+    text = run("--help").stdout
+    parts = ("  profile try NAME", "  go open ITEM...", "  go wait", "  go resume", "  go result ITEM ok|failed",
+             "  go show", "  go close", "[--dir PATH]", "JSMD_ROLES_NOW", "minutes_worked", "profile_hash",
+             "alignment page forgotten: the profile changed", "deepest", "linked git worktree")
+    assert [part for part in parts if part not in text] == []
+
+
+def test_profile_pick_leaves_out_a_broken_profile_even_when_its_only_in_matches(settings, team, folders):
+    with_profiles(settings, team, {"work": {"only_in": [str(folders / "one")], "stops": "delivery",
+                                            "alignment_covers_pr": True},
+                                   "home": {"only_in": [str(folders)]}})
+    found = out(team("profile", "pick", "--cwd", folders / "one" / "src"))
+    assert (found["pick"], found["matches"], found["choices"]) == ("home", ["home"], ["default", "home"])
+    assert [entry["name"] for entry in found["broken"]] == ["work"]
+    assert found["broken"][0]["errors"] == ["profiles.work.alignment_covers_pr: true needs the alignment gate, "
+                                            "which stops delivery removes"]
+    refused(team("check"), "roles: profiles.work.alignment_covers_pr")
+    refused(team("profile", "list"), "roles: profiles.work.alignment_covers_pr")
+
+
+def test_list_show_and_try_mark_only_the_alignment_gate(settings, team):
+    marks = [(gate["after"], gate["alignment"]) for gate in out(team("list", "--level", 5))["gates"]]
+    assert marks == [("scope", False), ("plan-review", True), ("review", False), ("ship", False)]
+    with_profiles(settings, team, {"work": {}})
+    shown_levels = out(team("profile", "show", "work"))["levels"]
+    tried = json.loads(profile_try(team, "lean", {}).stdout)["levels"]
+    for levels in (shown_levels, tried, out(team("list"))["levels"]):
+        assert [(gate["after"], gate["alignment"]) for gate in levels[4]["gates"]] == marks
+
+
+def test_help_of_profile_and_go_names_every_verb():
+    profile = run("profile", "--help").stdout + run("--help").stdout
+    assert "list, show, pick, or try the profiles" in profile
+    assert "open, wait, resume, result, show, or close" in profile

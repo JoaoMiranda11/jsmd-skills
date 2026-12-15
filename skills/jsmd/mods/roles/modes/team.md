@@ -13,8 +13,8 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
 3. The item's folder is where its `pipeline.json` is (`file` in every answer); you write only under `stages/` there.
    Find it with `roles.py status <item>`: `started: true` means every state command (`start`, `next`, `done`, `gate`,
    `reopen`, `relevel`, `status`, `align`) runs with no `--dir`. Else, with the taskdocs mod on and a folder for the
-   item (`taskdocs.py where <item>`), those commands take `--dir <that folder>`. `check`, `list`, and `brief` never
-   take `--dir`.
+   item (`taskdocs.py where <item>`), those commands take `--dir <that folder>`. `brief` takes the same `--dir`;
+   `check` and `list` never take it.
 4. You conduct and never do a role's work: you do not read the code, judge a diff, or settle a technical point.
    Each role is a subagent with no access to this conversation.
 
