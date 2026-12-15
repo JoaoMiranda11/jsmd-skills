@@ -15,16 +15,16 @@ theirs is restated or changed here.
 |---|---|---|
 | `lead` | One agent session per task, opened with `lead.open` and followed through a ledger | No session and no ledger: each item runs in this chat as `team <item>` |
 | `team` | At a gate, what the stages since the last gate produced is shown by path, in six lines | At the gate `next` marks `alignment: true`, an alignment page is written first (step 3) |
-| `team` | Each push and pull request waits for its own yes | With `alignment_covers_pr` on in the map, the yes to the page covers the ones it lists (step 4) |
+| `team` | Each push and pull request waits for its own yes | With `alignment_covers_pr` on as `roles.py list` shows it, the yes to the page covers the ones it lists (step 4) |
 | `team` | A request about the day or the queue gets one line pointing to `lead` | It is answered here, from `todo.md` and each item's `status` |
 
 ## Profile
 
 Before step 1 or `go`: `--profile <name>` when given, else `roles.py profile pick --cwd <dir>`. A `pick` takes it.
 With no pick, when `choices` holds a name besides `default`, ask which, listing them, and go on with the answer;
-else go on with `default`. Say the profile in the first line. Pass `--profile <name>` to `roles.py start` and
-`list`; an item already started keeps the profile its state records, which every other command, `brief`
-included, reads by itself. `parallel` and `max_parallel` come from `list`.
+else go on with `default`. Say the profile in the first line, and each `broken` one pick left out with its errors.
+Pass `--profile <name>` to `roles.py start` and `list`; an item already started keeps the profile its state records,
+which every other command, `brief` included, reads by itself. `parallel` and `max_parallel` come from `list`.
 
 ## Steps
 
@@ -65,28 +65,30 @@ included, reads by itself. `parallel` and `max_parallel` come from `list`.
 
 ## go <item> ...
 
-1. `roles.py go show` first. With a run open, resume it: an item with a state goes on with `next`, never `start`.
-   Else show one table (item, class, level, profile, and whether `list` marks a gate `alignment`) and wait for one
-   yes to the list; then `roles.py go open`. The run calls the user only as steps 2 and 3 say; each such message
-   goes with `go wait`, and its answer with `go resume`.
+1. `roles.py go show` first. With a run open, resume it: `go resume` when it shows `waiting`, and an item with a
+   state goes on with `next`, never `start`. Else show one table (item, class, level, profile, and whether `list`
+   marks a gate `alignment`), wait for one yes to the list, then `roles.py go open --profile <name> <item> ...`.
+   The run calls the user only as steps 2 and 3 say; each such message goes with `go wait`, its answer with
+   `go resume`.
 2. Phase one, up to the alignment: `roles.py start` each item and run it as step 2 does, until `next` reports the
    gate marked `alignment: true`; write its page (step 3). An item with no such gate goes straight to phase two. A
    question `team.md` step 4 sends at once, or a gate the profile keeps before the alignment, holds only its item,
    before `done` for that stage. When every item has its page or holds, send one message: each page's path, its two
    sentences and its `covers`, then the held questions and gates, numbered per item. An item goes on as soon as it
    has its own answer; a change is handled as step 3 says, and that page waits again alone.
-3. Phase two, to the delivery: run each approved item through every stage, passing a gate the profile's `stops`
-   leave to the user only on their word, and its `watch` and `close` once the user passes the gate after `ship`.
-   Call the user, with every item waiting at that moment in one message, only for a gate the profile keeps, a
-   question `team.md` step 4 sends, exhausted rounds, a watch `team.md` takes to the user, a failing test or
-   check, or step 4's delivery. Everything else goes on.
+3. Phase two, to the delivery: run each item with its yes, or with no alignment gate, through every stage, passing a
+   gate the profile's `stops` leave to the user only on their word, and its `watch` and `close` once the user passes
+   the gate after `ship`. Call the user, with every item waiting at that moment in one message, only for a gate the
+   profile keeps, a question `team.md` step 4 sends, exhausted rounds, a watch `team.md` takes to the user, a
+   failing test or check, or step 4's delivery. Everything else goes on.
 4. Run `max_parallel` items at once when `parallel` is true and `git.worktree.use` is not `never`, each in its own
    worktree, but one after the other when their plans name the same files; else one by one.
 5. An item that stops on a failure (rounds exhausted, a stage failed twice, a failing test or check) gets
    `go result <item> failed`; one that reaches the delivery, `go result <item> ok`. Read `go show` after each: a
    `stop` ends the run, saying why. When `stop` is set or no item can go on without the user, send the report:
    per item, where its change is (branch, pull request, or none), what it waits on, and the stages run. A run
-   whose items are all finished or failed ends with `go close`.
+   whose items are all finished or failed ends with `go close`; after a `stop`, ask whether to close it, and
+   `go close` on the user's word.
 
 ## config
 
@@ -99,7 +101,8 @@ included, reads by itself. `parallel` and `max_parallel` come from `list`.
    they touch. `ok`: show the profile as JSON and, per level, what its `levels` change from `roles.py list` without
    a profile; wait for a yes.
 4. Write it with `scripts/config.py set mods.roles.settings.profiles.<name> '<json>'` (the skill's folder), then
-   run `roles.py check`. It fails: put the old value back (`set` it, or `unset` a new profile) and say why.
+   run `roles.py check`. It fails on this profile: put the old value back (`set` it, or `unset` a new profile)
+   and say why; it fails only on others: keep this one and say which others to fix.
 
 ## Stop when
 

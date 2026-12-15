@@ -43,9 +43,10 @@ every key is optional:
   alignment_covers_pr  true or false, in place of the map's option; true is refused with stops delivery, which
                        leaves no alignment gate
   parallel             true or false (true when left out), and max_parallel, 1 to 10 (3 when left out)
-The map with a profile applied must pass every rule of check. check, profile list, and profile pick check the
-map and every profile, naming each (profiles.<name>: ...); every other command checks the map and only the profile
-it uses (its --profile, or the item's), so a broken profile blocks only the items and calls that use it.
+The map with a profile applied must pass every rule of check. check and profile list check the map and every
+profile, naming each (profiles.<name>: ...); profile pick checks every profile too but, instead of refusing,
+leaves the broken ones out and names them; every other command checks the map and only the profile it uses (its
+--profile, or the item's), so a broken profile blocks only the items and calls that use it.
 
 Commands (all but check print JSON; errors go to stderr with exit 1; nothing is guessed):
   check [--map PATH]   list every error in the map and its profiles, one per line, or print "ok: <n> roles,
@@ -54,7 +55,8 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
   list [--level N | --class C] [--text-only] [--profile NAME] [--map PATH]
                        print one level (--class picks the level the class starts at) or, without either, every
                        level: its stages with each role's display, model, effort, and their source ("map",
-                       "profile", "dispatch", or null), its gates, review_rounds, and after_last_round.
+                       "profile", "dispatch", or null), its gates (each with alignment, true for the level's
+                       alignment gate, as next marks it), review_rounds, and after_last_round.
                        --text-only keeps, in a stage with text_only, only those roles. Both forms also print the
                        map's "options", "parallel", and "max_parallel" (true and 3 without a profile).
                        --profile: the map with that profile applied (default: as it is), and "profile" (its name)
@@ -71,12 +73,14 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
   profile show NAME    {name, profile (as stored; {} for default), levels: [each level as list --level N
                        --profile NAME prints it]}; an unknown name is refused, listing the names
   profile pick [--cwd DIR]
-                       {"pick", "matches", "choices"}: matches are the profiles whose only_in holds DIR (default:
+                       {"pick", "matches", "choices", "broken"}: only profiles without errors count; broken lists
+                       the others, [{name, errors}] ([] when none), and no other field names them. matches are
+                       the profiles whose only_in holds DIR (default:
                        the current folder) or a folder above it, compared with ~ expanded and links resolved.
                        Inside a linked git worktree, DIR's place in the main checkout (the parent of git
                        rev-parse --git-common-dir, the same folder below it) matches too. pick is the match whose
                        matching folder is deepest, else null (none, or a tie at the same depth); choices are
-                       default and every profile
+                       default and every profile that is not broken
   profile try NAME < profile.json
                        check one candidate profile, a JSON object on stdin, as check would check it under NAME
                        (name rules included), and save nothing: {"ok", "errors": [...], "levels": [as profile
@@ -636,8 +640,8 @@ def profile_shape(at: str, profile) -> list[str]:
 
 
 def drop_plan_review(entry: dict) -> None:
-    """Take the stage named plan-review out of a level and move each gate after it to the stage before it. That
-    stage keeps one gate: the one with who user when either had it, so the alignment mark stays."""
+    """Take the stage named plan-review out of a level and move each gate after it to the stage before it. A moved
+    gate the stage before already has, the same after and who, is kept once; gates that differ in who all stay."""
     names = [stage["stage"] for stage in entry["stages"]]
     if "plan-review" not in names:
         return
@@ -650,10 +654,7 @@ def drop_plan_review(entry: dict) -> None:
             if before is None:
                 continue
             gate = {**gate, "after": before}
-        same = [index for index, kept in enumerate(gates) if gate["after"] == before == kept["after"]]
-        if same:
-            if gate["who"] == "user":
-                gates[same[0]] = gate
+        if any((gate["after"], gate["who"]) == (kept["after"], kept["who"]) for kept in gates):
             continue
         gates.append(gate)
     entry["gates"] = gates
@@ -716,7 +717,8 @@ def profiles_problems(profiles, data, base: Path) -> list[str]:
 
 def read_map(given: str | None, every_profile: bool = False) -> tuple[dict, Path, dict]:
     """The checked map, its path, and the settings' profiles; errors in the map stop here. every_profile: every
-    profile is checked too (check, profile list and pick); else only the profile a call uses, in use_profile."""
+    profile is checked too (check and profile list); else only the profile a call uses, in use_profile (profile
+    pick checks each one itself, in broken_profiles)."""
     settings = roles_settings()
     path = map_path(given, settings)
     data, errors = load(path)
@@ -797,7 +799,9 @@ def describe_level(data: dict, level: int, risk: str | None, text_only: bool, di
             rows.append({"role": rid, "display": data["roles"][rid]["display"], **values, "source": source})
         stages.append({"stage": stage["stage"], "roles": rows, "text_only": list(reduced),
                        "panel": stage.get("panel", False)})
-    return {"level": level, "class": risk, "stages": stages, "gates": entry["gates"],
+    aligning = alignment_gate(entry)
+    gates = [{**gate, "alignment": (gate["after"], gate["who"]) == aligning} for gate in entry["gates"]]
+    return {"level": level, "class": risk, "stages": stages, "gates": gates,
             "review_rounds": entry["review_rounds"], "after_last_round": entry["after_last_round"]}
 
 
@@ -1717,9 +1721,22 @@ def main_checkout_place(here: Path) -> Path | None:
         return None
 
 
-def picked(profiles: dict, names: list[str], cwd: str) -> dict:
-    """What profile pick prints: every profile whose only_in holds the folder (or its place in the main checkout)
-    or a folder above it, and the one whose matching folder is deepest, None with none or a tie."""
+def broken_profiles(profiles: dict, data: dict, base: Path) -> list[dict]:
+    """Each profile with errors, as {name, errors}, names sorted; base is the map's folder."""
+    found = []
+    for name in sorted(profiles):
+        try:
+            errors = profiles_problems({name: profiles[name]}, data, base)
+        except RecursionError:
+            errors = [f"profiles.{name}: nested too deep"]
+        found += [{"name": name, "errors": errors}] if errors else []
+    return found
+
+
+def picked(profiles: dict, names: list[str], cwd: str, broken: list[dict]) -> dict:
+    """What profile pick prints: of the profiles without errors (names), every one whose only_in holds the folder
+    (or its place in the main checkout) or a folder above it, and the one whose matching folder is deepest, None
+    with none or a tie; and the profiles left out for their errors (broken)."""
     here = resolved(cwd)
     places = [here, *filter(None, [main_checkout_place(here)])]
     depth = {}
@@ -1729,7 +1746,8 @@ def picked(profiles: dict, names: list[str], cwd: str) -> dict:
                 depth[name] = max(depth.get(name, 0), len(folder.parts))
     matches = [name for name in names if name in depth]
     deepest = [name for name in matches if depth[name] == max(depth.values())]
-    return {"pick": deepest[0] if len(deepest) == 1 else None, "matches": matches, "choices": [DEFAULT, *names]}
+    return {"pick": deepest[0] if len(deepest) == 1 else None, "matches": matches, "choices": [DEFAULT, *names],
+            "broken": broken}
 
 
 def read_candidate(raw: bytes) -> tuple[object, list[str]]:
@@ -1749,7 +1767,7 @@ def read_candidate(raw: bytes) -> tuple[object, list[str]]:
 
 
 def command_profile(args) -> dict:
-    data, path, profiles = read_map(args.map, every_profile=args.verb in ("list", "pick"))
+    data, path, profiles = read_map(args.map, every_profile=args.verb == "list")
     names = sorted(profiles)
     if args.verb == "list":
         return {"profiles": [{"name": name, "only_in": profiles[name].get("only_in", [])} for name in names],
@@ -1767,7 +1785,9 @@ def command_profile(args) -> dict:
         levels = None if errors else [listed(apply_profile(data, candidate), level, None, False, args.name,
                                              candidate) for level in range(1, 6)]
         return {"ok": not errors, "errors": errors, "levels": levels}
-    return picked(profiles, names, args.cwd)
+    broken = broken_profiles(profiles, data, path.parent)
+    left_out = {entry["name"] for entry in broken}
+    return picked(profiles, [name for name in names if name not in left_out], args.cwd, broken)
 
 
 # A go run: what /jsmd orchestrate go runs, one at a time, in <state_dir>/go.json.
@@ -1967,7 +1987,7 @@ def main(argv: list[str] | None = None) -> int:
     relevel.add_argument("--more-rounds", type=int, metavar="N", help="give N more review rounds (1 to 5)")
     commands.add_parser("status", parents=[item], help="print the item's state and what it does now")
     commands.add_parser("align", parents=[item], help="write the item's alignment page from JSON on stdin")
-    profile = commands.add_parser("profile", help="list, show, or pick the profiles in the settings")
+    profile = commands.add_parser("profile", help="list, show, pick, or try the profiles in the settings")
     verbs = profile.add_subparsers(dest="verb", required=True)
     verbs.add_parser("list", parents=[shared], help="print every profile's name and only_in")
     verbs.add_parser("show", parents=[shared], help="print a profile and the map with it applied").add_argument("name")
@@ -1975,7 +1995,7 @@ def main(argv: list[str] | None = None) -> int:
         "--cwd", default=".", metavar="DIR", help="the folder to match (default: the current one)")
     verbs.add_parser("try", parents=[shared], help="check a candidate profile read on stdin, saving nothing"
                      ).add_argument("name", metavar="NAME")
-    go = commands.add_parser("go", help="open, show, or close the record of a go run")
+    go = commands.add_parser("go", help="open, wait, resume, result, show, or close: the record of a go run")
     runs = go.add_subparsers(dest="verb", required=True)
     opening = runs.add_parser("open", parents=[profiled], help="open a run of these items")
     opening.add_argument("items", nargs="+", metavar="ITEM")

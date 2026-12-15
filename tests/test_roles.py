@@ -251,8 +251,8 @@ def test_list_level_1_and_level_4_follow_the_map(roles):
     assert [s["stage"] for s in four["stages"]] == ["situate", "scope", "plan", "plan-review", "build", "review",
                                                     "ship", "watch", "close"]
     assert (one["review_rounds"], four["review_rounds"]) == (1, 3)
-    assert one["gates"] == [] and four["gates"] == [{"after": "plan-review", "who": "user"},
-                                                   {"after": "ship", "who": "user"}]
+    assert one["gates"] == [] and four["gates"] == [{"after": "plan-review", "who": "user", "alignment": True},
+                                                   {"after": "ship", "who": "user", "alignment": False}]
 
 
 def test_list_class_picks_the_level_the_class_starts_at(roles):
@@ -2045,7 +2045,9 @@ def test_check_refuses_an_only_in_that_home_expansion_cannot_use(settings, team)
     path = with_profiles(settings, team, {"work": {"only_in": ["~\\work"]}})
     assert config_check(path).returncode == 0
     refused(team("check"), "roles: profiles.work.only_in: entry 0 (~\\work) must be an absolute or ~/ folder")
-    refused(team("profile", "pick", "--cwd", team.state.parent), "profiles.work.only_in")
+    found = out(team("profile", "pick", "--cwd", team.state.parent))
+    assert [entry["name"] for entry in found["broken"]] == ["work"] and found["choices"] == ["default"]
+    assert found["broken"][0]["errors"][0].startswith("profiles.work.only_in: entry 0")
 
 
 def test_check_refuses_a_profile_that_breaks_a_rule_of_the_map_and_names_it(settings, team, copy):
@@ -2067,7 +2069,7 @@ def test_check_says_ok_and_names_the_profiles(settings, team):
 def test_profile_list_show_and_pick_with_no_profile(team):
     assert out(team("profile", "list")) == {"profiles": [], "default": True}
     assert out(team("profile", "pick", "--cwd", team.state.parent)) == {"pick": None, "matches": [],
-                                                                       "choices": ["default"]}
+                                                                       "choices": ["default"], "broken": []}
     shown_default = out(team("profile", "show", "default"))
     assert (shown_default["name"], shown_default["profile"]) == ("default", {})
     assert shown_default["levels"] == [out(team("list", "--level", n, "--profile", "default")) for n in range(1, 6)]
@@ -2085,7 +2087,7 @@ def test_profile_show_prints_it_as_stored_and_every_level_with_it(settings, team
     found = out(team("profile", "show", "work"))
     assert found["name"] == "work" and found["profile"] == {**WORK, "stops": "delivery"}
     assert found["levels"] == [out(team("list", "--level", n, "--profile", "work")) for n in range(1, 6)]
-    assert found["levels"][4]["gates"] == [{"after": "ship", "who": "user"}]
+    assert found["levels"][4]["gates"] == [{"after": "ship", "who": "user", "alignment": False}]
 
 
 def test_profile_show_refuses_an_unknown_name_listing_the_names(settings, team):
@@ -2104,7 +2106,7 @@ def test_profile_pick_takes_the_one_match_and_a_folder_below_it(settings, team, 
     with_profiles(settings, team, {"work": {"only_in": [str(folders / "one")]}, "home": {}})
     for cwd in (folders / "one", folders / "one" / "src"):
         assert out(team("profile", "pick", "--cwd", cwd)) == {"pick": "work", "matches": ["work"],
-                                                              "choices": ["default", "home", "work"]}
+                                                              "choices": ["default", "home", "work"], "broken": []}
     assert out(team("profile", "pick", "--cwd", folders / "one-more"))["matches"] == []
     assert out(team("profile", "pick", "--cwd", folders))["pick"] is None
 
@@ -2223,7 +2225,8 @@ def test_stops_never_remove_a_gate_a_role_passes(settings, team, copy):
     path = copy(lambda d: d["levels"]["5"]["gates"].insert(0, {"after": "review", "who": "qa"}))
     with_profiles(settings, team, {"work": {"stops": "delivery"}})
     gates = out(team("list", "--level", 5, "--profile", "work", "--map", path))["gates"]
-    assert gates == [{"after": "review", "who": "qa"}, {"after": "ship", "who": "user"}]
+    assert gates == [{"after": "review", "who": "qa", "alignment": False},
+                     {"after": "ship", "who": "user", "alignment": False}]
 
 
 def test_with_stops_delivery_no_gate_is_marked_alignment(settings, team):
@@ -2246,7 +2249,8 @@ def test_plan_review_off_walks_level_3_from_plan_to_the_gate_to_build(settings, 
     with_profiles(settings, team, {"lean": {"plan_review": False}})
     level = out(team("list", "--level", 3, "--profile", "lean"))
     assert [s["stage"] for s in level["stages"]] == ["scope", "plan", "build", "review", "ship"]
-    assert level["gates"] == [{"after": "plan", "who": "user"}, {"after": "ship", "who": "user"}]
+    assert level["gates"] == [{"after": "plan", "who": "user", "alignment": True},
+                              {"after": "ship", "who": "user", "alignment": False}]
     found = walk(team, "ABC-12", ("start", "--level", 3, "--profile", "lean"), ("done", "scope"), ("done", "plan"))
     assert (found["action"], found["after"], found["who"], found["alignment"]) == ("gate", "plan", "user", True)
     found = out(team("gate", "ABC-12", "plan", "--by", "user"))
@@ -2257,7 +2261,8 @@ def test_plan_review_off_keeps_one_gate_where_a_moved_gate_meets_the_same_one(se
     path = copy(lambda d: d["levels"]["3"]["gates"].insert(0, {"after": "plan", "who": "user"}))
     with_profiles(settings, team, {"lean": {"plan_review": False}})
     gates = out(team("list", "--level", 3, "--profile", "lean", "--map", path))["gates"]
-    assert gates == [{"after": "plan", "who": "user"}, {"after": "ship", "who": "user"}]
+    assert gates == [{"after": "plan", "who": "user", "alignment": True},
+                     {"after": "ship", "who": "user", "alignment": False}]
 
 
 def test_plan_review_on_keeps_the_map(settings, team):
@@ -2448,6 +2453,10 @@ def test_a_nasty_settings_shape_is_refused_without_a_traceback(settings, team, n
     else:
         with_profiles(settings, team, given["profiles"])
     result = team(*command)
+    if command[0] == "profile" and result.returncode == 0:  # pick leaves a broken profile out instead of refusing
+        found = json.loads(result.stdout)
+        assert found["broken"] and found["choices"] == ["default"] and result.stderr == "", result.stderr
+        return
     assert result.returncode == 1 and result.stderr.startswith("roles: ") and "Traceback" not in result.stderr, (
         result.stderr[-2000:])
 
@@ -2551,13 +2560,18 @@ def test_reopen_takes_out_the_stages_a_profile_drops_and_their_gates(settings, t
     assert (found["action"], found["after"], found["alignment"]) == ("gate", "plan", True)
 
 
-def test_plan_review_off_keeps_the_user_gate_where_a_role_gate_after_plan_meets_it(settings, team, copy):
+def test_plan_review_off_keeps_both_gates_where_a_role_gate_after_plan_meets_the_moved_user_gate(settings, team,
+                                                                                               copy):
     path = copy(lambda d: d["levels"]["3"]["gates"].insert(0, {"after": "plan", "who": "plan"}))
     with_profiles(settings, team, {"lean": {"plan_review": False}})
     gates = out(team("list", "--level", 3, "--profile", "lean", "--map", path))["gates"]
-    assert gates == [{"after": "plan", "who": "user"}, {"after": "ship", "who": "user"}]
+    assert gates == [{"after": "plan", "who": "plan", "alignment": False},
+                     {"after": "plan", "who": "user", "alignment": True},
+                     {"after": "ship", "who": "user", "alignment": False}]
     found = walk(team, "ABC-12", ("start", "--level", 3, "--profile", "lean", "--map", path),
                  ("done", "scope", "--map", path), ("done", "plan", "--map", path))
+    assert (found["after"], found["who"], found["alignment"]) == ("plan", "plan", False)
+    found = out(team("gate", "ABC-12", "plan", "--by", "plan", "--map", path))
     assert (found["after"], found["who"], found["alignment"]) == ("plan", "user", True)
 
 
@@ -2626,7 +2640,8 @@ def test_profile_try_prints_the_levels_as_show_would_and_saves_nothing(settings,
     result = profile_try(team, "lean", {"plan_review": False, "max_parallel": 2})
     found = json.loads(result.stdout)
     assert result.returncode == 0 and (found["ok"], found["errors"]) == (True, [])
-    assert found["levels"][2]["gates"] == [{"after": "plan", "who": "user"}, {"after": "ship", "who": "user"}]
+    assert found["levels"][2]["gates"] == [{"after": "plan", "who": "user", "alignment": True},
+                                           {"after": "ship", "who": "user", "alignment": False}]
     assert path.read_bytes() == before
     with_profiles(settings, team, {"lean": {"plan_review": False, "max_parallel": 2}})
     assert found["levels"] == out(team("profile", "show", "lean"))["levels"]
@@ -2759,3 +2774,32 @@ def test_help_names_go_profile_try_brief_dir_and_the_stale_page():
              "  go show", "  go close", "[--dir PATH]", "JSMD_ROLES_NOW", "minutes_worked", "profile_hash",
              "alignment page forgotten: the profile changed", "deepest", "linked git worktree")
     assert [part for part in parts if part not in text] == []
+
+
+def test_profile_pick_leaves_out_a_broken_profile_even_when_its_only_in_matches(settings, team, folders):
+    with_profiles(settings, team, {"work": {"only_in": [str(folders / "one")], "stops": "delivery",
+                                            "alignment_covers_pr": True},
+                                   "home": {"only_in": [str(folders)]}})
+    found = out(team("profile", "pick", "--cwd", folders / "one" / "src"))
+    assert (found["pick"], found["matches"], found["choices"]) == ("home", ["home"], ["default", "home"])
+    assert [entry["name"] for entry in found["broken"]] == ["work"]
+    assert found["broken"][0]["errors"] == ["profiles.work.alignment_covers_pr: true needs the alignment gate, "
+                                            "which stops delivery removes"]
+    refused(team("check"), "roles: profiles.work.alignment_covers_pr")
+    refused(team("profile", "list"), "roles: profiles.work.alignment_covers_pr")
+
+
+def test_list_show_and_try_mark_only_the_alignment_gate(settings, team):
+    marks = [(gate["after"], gate["alignment"]) for gate in out(team("list", "--level", 5))["gates"]]
+    assert marks == [("scope", False), ("plan-review", True), ("review", False), ("ship", False)]
+    with_profiles(settings, team, {"work": {}})
+    shown_levels = out(team("profile", "show", "work"))["levels"]
+    tried = json.loads(profile_try(team, "lean", {}).stdout)["levels"]
+    for levels in (shown_levels, tried, out(team("list"))["levels"]):
+        assert [(gate["after"], gate["alignment"]) for gate in levels[4]["gates"]] == marks
+
+
+def test_help_of_profile_and_go_names_every_verb():
+    profile = run("profile", "--help").stdout + run("--help").stdout
+    assert "list, show, pick, or try the profiles" in profile
+    assert "open, wait, resume, result, show, or close" in profile
