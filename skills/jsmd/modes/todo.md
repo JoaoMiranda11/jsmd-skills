@@ -66,7 +66,7 @@ So does a `wait` on the same person or a `block` for the same reason, keeping si
 2. Ask `from` in one line, offering `team`, `personal`, `other-team`. With no answer, write `to-confirm`.
 3. With a tracker id, store only the fields the tracker lacks.
 4. Without one, give the item the local id the `next id:` marker on the first line of `todo.md` holds, and raise
-   the marker in the same write. No marker: write it above `## Now` as one past the highest id with
+   the marker in the same write. No marker: write it as the first line of `todo.md`, one past the highest id with
    `routine.todo.local_prefix` (default `L`) in `todo.md` and the day files' `## Done`. Then ask for the name,
    `next`, and, in one line, the optional fields.
 5. Once the line is written, run `todo.py add <id>`: it dates the item for `review`.

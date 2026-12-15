@@ -391,3 +391,9 @@ def test_implement_folds_the_worker_report_and_skipped_test_rules():
 def test_implement_runs_typecheck_and_lint_apart_from_the_suite_once_at_the_end():
     step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. For `implement graph`")
     assert "Run typecheck and lint; once at the end, run the full relevant suite." in step7
+
+def test_todo_add_writes_a_missing_next_id_marker_as_the_first_line():
+    add = text("modes/todo.md")
+    step4 = add[add.index("4. Without one"):add.index("5. Once the line")]
+    assert "No marker: write it as the first line of `todo.md`" in step4 and "above `## Now`" not in step4
+    assert "is the first line of the file, above any title" in text("templates/todo.md")

@@ -2,7 +2,7 @@
 
 Lives at `<routine dir>/todo.md`. Sections in this order; file order inside a section is the user's priority order.
 
-The file starts with its marker line, which holds the next free local id, then the sections:
+The marker line is the first line of the file, above any title, and holds the next free local id; the sections follow:
 
 ```markdown
 <!-- jsmd todo · next id: <prefix>-001 -->
