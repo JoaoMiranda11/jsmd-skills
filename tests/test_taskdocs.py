@@ -352,6 +352,68 @@ def test_init_goes_on_where_the_filesystem_cannot_lock(tmp_path, monkeypatch):
     assert (root / "_no-epic" / "ABC-12-one" / "scope.md").is_file()
 
 
+FAKE_MSVCRT = """
+import errno, fcntl, runpy, subprocess, sys, types  # subprocess picks Windows when msvcrt imports
+calls = sys.argv.pop(1)
+def locking(fd, mode, size):
+    if mode == msvcrt.LK_UNLCK:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise OSError(errno.EACCES, "busy") from None
+    with open(calls, "a") as handle:
+        handle.write("locked\\n")
+msvcrt = types.SimpleNamespace(LK_NBLCK=2, LK_UNLCK=0, locking=locking)
+sys.modules["msvcrt"] = msvcrt
+sys.modules["fcntl"] = None
+sys.argv[0] = sys.argv.pop(1)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="backs the fake msvcrt with fcntl")
+def test_inits_lock_with_msvcrt_where_there_is_no_fcntl(tmp_path):
+    wrapper, calls = tmp_path / "no_fcntl.py", tmp_path / "calls"
+    wrapper.write_text(FAKE_MSVCRT, encoding="utf-8")
+    env = {**os.environ, "JSMD_CONFIG": str(tmp_path / "missing.json")}
+    started = [subprocess.Popen([sys.executable, str(wrapper), str(calls), str(SCRIPT), "--dir", str(tmp_path / "docs"),
+                                 "init", f"ABC-{n}", "--title", "One", "--epic", "ABC-1"],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", env=env)
+               for n in range(10, 16)]
+    results = [(process.wait(timeout=60), process.communicate()[1]) for process in started]
+    assert [code for code, _ in results] == [0] * 6, results
+    rows = (tmp_path / "docs" / "ABC-1" / "epic.md").read_text(encoding="utf-8")
+    assert all(rows.count(f"| [ABC-{n}](") == 1 for n in range(10, 16)), rows
+    assert calls.is_file() and len(calls.read_text(encoding="utf-8").splitlines()) >= 6, "init did not lock"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="needs the real msvcrt")
+def test_init_gives_up_on_a_held_msvcrt_lock_and_goes_on_once_freed(tmp_path, monkeypatch, capsys):
+    taskdocs = load_taskdocs()
+    monkeypatch.setattr(taskdocs, "LOCK_WAIT", 0.3)
+    monkeypatch.setenv("JSMD_CONFIG", str(tmp_path / "missing.json"))
+    root = tmp_path / "docs"
+    root.mkdir()
+    holder = subprocess.Popen([sys.executable, "-c", (
+        "import msvcrt, sys\n"
+        "handle = open(sys.argv[1], 'a')\n"
+        "handle.seek(0)\n"
+        "msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)\n"
+        "print('held', flush=True)\n"
+        "sys.stdin.readline()\n"), str(root / ".init.lock")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        assert taskdocs.main(["--dir", str(root), "init", "ABC-12", "--title", "One"]) == 1
+        assert "another taskdocs.py init" in capsys.readouterr().err
+        assert not list(root.glob("**/ABC-12*"))
+    finally:
+        holder.communicate("\n", timeout=10)
+    assert taskdocs.main(["--dir", str(root), "init", "ABC-12", "--title", "One"]) == 0
+
+
 def test_log_keeps_a_last_line_that_has_no_line_break(td):
     timeline = Path(json.loads(td("init", "ABC-12", "--title", "One").stdout)["files"]["timeline.md"])
     timeline.write_text(timeline.read_text(encoding="utf-8").rstrip("\n") + "\n- by hand", encoding="utf-8")

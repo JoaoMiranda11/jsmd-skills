@@ -24,8 +24,9 @@ Commands:
   init ID --title T [--epic EPIC --epic-title T] [--link URL]
                        create the item's folder and its scope, timeline, and resume from the mod's
                        templates, and the epic's folder and epic.md when new; never overwrites. One
-                       init runs at a time under the root, so sessions started together lose no row
-                       (where Python has no `fcntl`, as on Windows, it does not lock)
+                       init runs at a time under the root, so sessions started together lose no row; it
+                       locks with `fcntl`, or with `msvcrt` on Windows. An init that waits 30 s for
+                       another one gives up and exits 1
   log ID TEXT [--source S]
                        append "- YYYY-MM-DD HH:MM · TEXT · S" to the item's timeline, local time now
   plan ID --bump major|minor|patch
@@ -56,6 +57,12 @@ try:
     import fcntl
 except ImportError:
     fcntl = None
+msvcrt = None
+if fcntl is None:
+    try:
+        import msvcrt
+    except ImportError:
+        pass
 
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
@@ -251,20 +258,35 @@ def init_lock(root: Path):
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".init.lock").open("a") as handle:
         if fcntl is not None:
-            deadline = time.monotonic() + LOCK_WAIT
-            while True:
-                try:
-                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if time.monotonic() >= deadline:
-                        raise LockBusy() from None
-                    time.sleep(0.05)
-                except OSError as error:
-                    if error.errno not in LOCK_UNSUPPORTED:
-                        raise
-                    break
-        yield
+            lock = lambda: fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            busy = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES)
+        elif msvcrt is not None:
+            handle.seek(0)
+            lock = lambda: msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            busy = (errno.EACCES, errno.EDEADLK)
+        else:
+            lock = None
+        deadline = time.monotonic() + LOCK_WAIT
+        held = False
+        while lock is not None:
+            try:
+                lock()
+                held = True
+                break
+            except OSError as error:
+                if error.errno in LOCK_UNSUPPORTED:
+                    break  # this filesystem cannot lock: go on without one
+                if error.errno not in busy:
+                    raise
+                if time.monotonic() >= deadline:
+                    raise LockBusy() from None
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            if held and fcntl is None:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def command_init(conf: dict, item: str, title: str, epic: str | None, epic_title: str | None,

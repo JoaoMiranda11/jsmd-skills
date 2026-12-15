@@ -109,6 +109,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   lists the folder as `new` until the scope cites the folder's own path, and `start` says to cite it that way.
 - `taskdocs.py init` gives up after 30 s when another init holds the lock, exits 1 and says how long it
   waited; where the filesystem cannot lock, it goes on without a lock.
+- `taskdocs.py init` now locks on Windows too, with `msvcrt`, so inits started together lose no row of
+  `epic.md`.
 
 ## 0.10.0 (2026-12-15)
 
