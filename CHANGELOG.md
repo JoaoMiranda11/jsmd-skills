@@ -6,6 +6,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+## 0.9.0 (2026-12-14)
+
+Routing in three tiers, so most modes no longer need `/jsmd <mode>` typed. Modes that read and answer start by
+themselves; modes that write files or change the conversation's course are asked in one line and run on a plain
+yes; modes that start agents, spend a run's budget, or reach people outside are still only suggested.
+`conduct.offer: suggest` keeps the old behaviour. No new mode.
+
 ### Changed
 
 - Routing: a plain request now starts a mode as its tier says, so most modes no longer need `/jsmd <mode>` typed.
