@@ -224,3 +224,12 @@ def test_backlog_move_reports_dependents_of_a_demoted_item():
     assert "Remove its old id from every `blocked` and `unblocks`" in move
     assert "\"blocker demoted to <I-id>, decide\", never as ready" in move
     assert "an action left with no `unblocks` moves to Other" in move
+
+
+def test_focus_keeps_full_tables_and_estimates_only_timed_work():
+    focus = text("modes/focus.md")
+    assert "Give concrete time estimates" not in focus
+    assert "When the reply proposes work that takes time, estimate that work in minutes" in focus
+    assert "never commit the user to a date (shared rule 10)" in focus
+    assert "the review findings list" in focus and "prints it whole" in focus
+    assert "\"Soon\" and \"a bit\" are not estimates: when step 6 calls for one, give minutes." in focus

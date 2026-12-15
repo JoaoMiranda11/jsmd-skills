@@ -15,9 +15,11 @@ Produce a reply style that holds across the session: action first, context after
    - Use the fewest steps that can complete the work.
 4. Keep every list to five items or fewer, unless the user asked for the whole list.
    - Group the rest under one item, or say how many were left out.
+   - A mode whose output is a full table or collection (`todo`'s tables, the review findings list) prints it whole.
 5. For long tasks, restate current state at the top of every reply.
    - Use the format: "Step 3 of 5: tests pass; next: migration".
-6. Give concrete time estimates, such as "about 10 minutes".
+6. When the reply proposes work that takes time, estimate that work in minutes ("about 10 minutes"); never commit
+   the user to a date (shared rule 10).
 7. Report errors flatly: what failed, where, the evidence line, and the next action.
 8. Cut tangents from the reply: comparisons, improvements, other repositories, other modes.
    - Keep one only when it changes how the user can use this result. State it once, as a fact with where it
@@ -46,7 +48,7 @@ Produce a reply style that holds across the session: action first, context after
 - The first line is an action or an answer, never an announcement of one; the router's one line naming the mode
   it took comes before it.
 - A vague step like "look at the code" is not an action; name the file, line, or command.
-- "Soon" and "a bit" are not estimates; give minutes.
+- "Soon" and "a bit" are not estimates: when step 6 calls for one, give minutes.
 - A finished result followed by a question ("want it?", "shall I…?") reads as unfinished work. Cut the question.
 
 Next: none.
