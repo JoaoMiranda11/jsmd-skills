@@ -25,8 +25,9 @@ Usage:
   run.py judge [IDS ...]               grade cases whose transcripts exist
   run.py report                        totals per file and every failed skill check
   run.py --agent codex run|judge|report  the same, with the arms in Codex
-  run.py diverge                       after both agents ran and were judged: run each case whose skill-arm
-                                       verdicts differ once more, in both, and print the divergence JSON
+  run.py diverge [IDS ...]             after both agents ran and were judged: run each case (default: all)
+                                       whose skill-arm verdicts differ once more, in both, and print the
+                                       divergence JSON
 
 Options (before the command): --out DIR (default $TMPDIR/jsmd-evals); --tag T names this run and its base repo,
 so runs with different tags can go in parallel, and judge and report read the same tag; --agent claude|codex
@@ -57,6 +58,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -1262,7 +1264,7 @@ def rows_of(rows, expects: list[str]) -> list[dict]:
 
 # A Codex transcript that shows any of these may hold the operator's Codex login, which the jail binds into every
 # Codex arm; the judge never gets it. The arm's own home is `codex-home`, which has no `.codex` segment.
-CODEX_LOGIN = re.compile(r"(^|[^\w-])\.codex\b|auth\.json|refresh_token|id_token|access_token|OPENAI_API_KEY")
+CODEX_LOGIN = re.compile(r"(^|[^\w-])\.codex\b|auth\.json|\b(refresh|id|access)_token\b|\bOPENAI_API_KEY\b")
 CODEX_NOTE = "This agent invokes skills as `$jsmd <mode>`; treat it as `/jsmd <mode>` in the expectations."
 
 
@@ -1443,10 +1445,11 @@ def repeat_one(case: dict, args, today: date) -> tuple[dict | None, str]:
 def diverge(args, today: date) -> dict:
     """The cases where the skill arm's verdicts differ between Claude and Codex, each run and judged once more.
     `confirmed` differ again, `unstable` agree on the repeat, `unconfirmed` have a repeat that crashed, timed out
-    or was not judged. Printed and written to OUT/diverge<tag>.json."""
+    or was not judged. Printed and written to OUT/diverge<tag>.json. With IDS, only those cases are compared."""
     repeat = args.tag + "-repeat"
     first, skipped, missing, split = {}, [], [], []
-    cases = load_cases()
+    ids = getattr(args, "ids", None)
+    cases = [c for c in load_cases() if not ids or c["id"] in ids]
     for case in cases:
         reason = next((skip_reason(case, agent) for agent in AGENTS if skip_reason(case, agent)), None)
         if reason:
@@ -1470,8 +1473,15 @@ def diverge(args, today: date) -> dict:
         codex_login()
         repeat_round(args, repeat)
         jobs = [(case, agent) for case in split for agent in AGENTS]
-        with ThreadPoolExecutor(getattr(args, "jobs", None) or 2) as pool:
-            done = list(pool.map(lambda job: repeat_one(job[0], as_agent(args, job[1], repeat), today), jobs))
+        codex_slots = threading.Semaphore(CODEX_JOBS)
+
+        def again_one(job):
+            if job[1] != "codex":
+                return repeat_one(job[0], as_agent(args, job[1], repeat), today)
+            with codex_slots:
+                return repeat_one(job[0], as_agent(args, job[1], repeat), today)
+        with ThreadPoolExecutor(getattr(args, "jobs", None) or CODEX_JOBS) as pool:
+            done = list(pool.map(again_one, jobs))
         again = {(case["id"], agent): result for (case, agent), result in zip(jobs, done)}
         for case in split:
             got, rep = first[case["id"]], {a: again[(case["id"], a)][0] for a in AGENTS}
@@ -1492,13 +1502,17 @@ def diverge(args, today: date) -> dict:
     return out
 
 
+CODEX_JOBS = 2  # the most Codex sessions at once, on one API key
+
+
 def codex_login() -> None:
     """Codex arms log in only with OPENAI_API_KEY: no login file is ever copied into an arm."""
     if not os.environ.get("OPENAI_API_KEY"):
-        raise SystemExit("codex arms log in with OPENAI_API_KEY; no login file is copied (set it, or run --agent claude)")
+        raise SystemExit("codex arms log in with OPENAI_API_KEY; no login file is copied "
+                         "(set it, or run --agent claude)")
 
 
-def main() -> int:
+def parse_args(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0], epilog=__doc__.split("\n", 2)[2],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", default=str(Path(tempfile.gettempdir()) / "jsmd-evals"))
@@ -1508,16 +1522,22 @@ def main() -> int:
                         help="where the arms run: claude (claude -p) or codex (codex exec) (default: claude)")
     parser.add_argument("--codex-model", default=None,
                         help="model for codex arms (default: codex exec's own, reasoning effort medium)")
-    parser.add_argument("--jobs", type=int, default=None, help="parallel sessions (default: 6, or 2 for codex)")
+    parser.add_argument("--jobs", type=int, default=None,
+                        help="parallel sessions (default: 6, or 2 for codex; diverge never runs over 2 codex at once)")
     parser.add_argument("--model", default="sonnet")
     parser.add_argument("--judge-model", default="opus")
     parser.add_argument("--bundled", action="store_true")
     parser.add_argument("--competitors", default=str(Path.home() / ".claude" / "skills"))
     parser.add_argument("command", choices=["list", "run", "judge", "report", "diverge"])
     parser.add_argument("ids", nargs="*")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     args.tag = f"-{args.tag}" if args.tag else ""
-    args.jobs = args.jobs or (2 if args.agent == "codex" else 6)
+    args.jobs = args.jobs or (CODEX_JOBS if args.agent == "codex" else 6)
+    return args
+
+
+def main() -> int:
+    args = parse_args()
     cases = [c for c in load_cases() if not args.ids or c["id"] in args.ids]
     today = date.today()
     if args.command == "list":

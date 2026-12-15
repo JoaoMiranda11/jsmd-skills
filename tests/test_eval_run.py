@@ -1132,3 +1132,69 @@ def test_readme_explains_the_codex_run_its_login_the_divergence_table_and_the_co
     for needle in ("--agent codex", "OPENAI_API_KEY", "run.py diverge", "diverge<tag>.json", "unconfirmed",
                    "only limits", "2 skill-arm sessions"):
         assert needle in text, needle
+
+
+# ------------------------------------------------------------------------------------------------ review round 1
+def split_grades(tmp_path, monkeypatch, n):
+    """n cases whose skill verdicts differ between the agents, graded for tag -u."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-value")
+    cases = [a_case(id=f"zzz{i:02d}") for i in range(1, n + 1)]
+    monkeypatch.setattr(run, "load_cases", lambda: cases)
+    first_round(tmp_path)
+    for case in cases:
+        write_grade(tmp_path, "claude", "-u", case, (True, True))
+        write_grade(tmp_path, "codex", "-u", case, (False, True))
+    return cases
+
+
+def test_diverge_never_runs_more_than_two_codex_sessions_at_once(tmp_path, monkeypatch, capsys):
+    import threading
+    import time
+    split_grades(tmp_path, monkeypatch, 6)
+    lock, now, peak = threading.Lock(), {"codex": 0, "claude": 0}, {"codex": 0, "claude": 0}
+
+    def run_one(case, arm, args, today):
+        with lock:
+            now[args.agent] += 1
+            peak[args.agent] = max(peak[args.agent], now[args.agent])
+        time.sleep(0.05)
+        with lock:
+            now[args.agent] -= 1
+        return "ran"
+    monkeypatch.setattr(run, "run_one", run_one)
+    monkeypatch.setattr(run, "judge_one", lambda case, args: "not judged")
+    run.diverge(args_for(tmp_path, "-u", jobs=12, agent="claude"), TODAY)
+    assert peak["codex"] <= 2 and peak["claude"] > 2, peak
+
+
+@pytest.mark.parametrize("argv,jobs", [(["list"], 6), (["--agent", "codex", "list"], 2),
+                                       (["--agent", "claude", "list"], 6), (["--agent", "codex", "--jobs", "4", "list"], 4)])
+def test_default_jobs_depend_on_the_agent(argv, jobs):
+    assert run.parse_args(argv).jobs == jobs
+
+
+def test_codex_model_reaches_the_first_call_and_the_resume(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch)
+    codex_base(out)
+    run.run_one(a_case(followups=["and then?"]), "skill", args_for(out, agent="codex", codex_model="model-x"), TODAY)
+    seen = calls()
+    assert len(seen) == 2 and seen[1]["argv"][:2] == ["exec", "resume"]
+    for c in seen:
+        i = c["argv"].index("-m")
+        assert c["argv"][i + 1] == "model-x" and i < c["argv"].index("--")
+
+
+@pytest.mark.parametrize("text,refused", [("valid_token", False), ("my_id_tokens", False), ("id_token", True),
+                                          ('"refresh_token": "x"', True), ("access_token=1", True)])
+def test_login_markers_match_whole_words(text, refused):
+    assert bool(run.CODEX_LOGIN.search(text)) == refused
+
+
+def test_diverge_compares_only_the_ids_given(tmp_path, monkeypatch, capsys):
+    split_grades(tmp_path, monkeypatch, 3)
+    runs = []
+    monkeypatch.setattr(run, "run_one", lambda case, arm, args, today: runs.append(case["id"]) or "ran")
+    monkeypatch.setattr(run, "judge_one", lambda case, args: "not judged")
+    result = run.diverge(args_for(tmp_path, "-u", ids=["zzz02"]), TODAY)
+    assert sorted(runs) == ["zzz02", "zzz02"]
+    assert [e["id"] for e in result["unconfirmed"]] == ["zzz02"] and not result["missing"]
