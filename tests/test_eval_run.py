@@ -996,3 +996,132 @@ def test_replied_reads_a_codex_transcript(tmp_path):
     with open(path, "a") as f:
         f.write(json.dumps(codex_shell("git push")) + "\n")
     assert run.replied(path) is False
+
+
+# ------------------------------------------------------------------------------------------------ diverge
+def write_grade(out, agent, tag, case, skill):
+    """A hand-made grade of the skill arm, as judge_one writes it."""
+    args = args_for(out, tag, agent=agent)
+    rows = [{"expect": e, "pass": p, "evidence": "q"} for e, p in zip(run.expects_of(case), skill)]
+    path = run.grade_path(case, args)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"id": case["id"], "agent": agent, "case": run.case_hash(case, agent),
+                                "expects": run.expects_of(case), "skill": rows, "base": rows, "arms": {}}))
+
+
+def first_round(out, tag="-u"):
+    for agent in ("claude", "codex"):
+        for name in ("base", "skill"):
+            (run.root(args_for(out), agent) / f"{name}{tag}").mkdir(parents=True, exist_ok=True)
+
+
+def test_diverge_repeats_each_divergent_case_once_and_sorts_the_outcome(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-value")
+    agree, stable, flip, crash = (a_case(id=f"zzz0{i}") for i in range(1, 5))
+    hooked, half = a_case(id="zzz05", hooks=True), a_case(id="zzz06")
+    monkeypatch.setattr(run, "load_cases", lambda: [agree, stable, flip, crash, hooked, half])
+    first_round(tmp_path)
+    for case, claude_says, codex_says in ((agree, (True, False), (True, False)), (stable, (True, True), (False, True)),
+                                          (flip, (True, True), (True, False)), (crash, (False, True), (True, True))):
+        write_grade(tmp_path, "claude", "-u", case, claude_says)
+        write_grade(tmp_path, "codex", "-u", case, codex_says)
+    write_grade(tmp_path, "claude", "-u", half, (True, True))
+    repeat = {("zzz02", "claude"): (True, True), ("zzz02", "codex"): (False, True),
+              ("zzz03", "claude"): (True, True), ("zzz03", "codex"): (True, True), ("zzz04", "claude"): (False, True)}
+    runs = []
+
+    def run_one(case, arm, args, today):
+        runs.append((case["id"], args.agent, args.tag, arm))
+        return f"{case['id']} {arm} exit {124 if (case['id'], args.agent) == ('zzz04', 'codex') else 0}"
+
+    def judge_one(case, args):
+        if (case["id"], args.agent) == ("zzz04", "codex"):
+            return f"{case['id']} not judged: skill exit 124"
+        write_grade(tmp_path, args.agent, args.tag, case, repeat[(case["id"], args.agent)])
+        return f"{case['id']} judged"
+    monkeypatch.setattr(run, "run_one", run_one)
+    monkeypatch.setattr(run, "judge_one", judge_one)
+    result = run.diverge(args_for(tmp_path, "-u"), TODAY)
+    printed = json.loads(capsys.readouterr().out)
+    assert printed == result == json.loads((tmp_path / "diverge-u.json").read_text())
+    assert sorted(runs) == sorted((i, a, "-u-repeat", "skill") for i in ("zzz02", "zzz03", "zzz04")
+                                  for a in ("claude", "codex"))
+    assert [e["id"] for e in result["confirmed"]] == ["zzz02"]
+    assert [e["id"] for e in result["unstable"]] == ["zzz03"]
+    assert [e["id"] for e in result["unconfirmed"]] == ["zzz04"]
+    assert "not judged: skill exit 124" in result["unconfirmed"][0]["reason"]
+    assert result["skipped"] == [{"id": "zzz05", "reason": run.skip_reason(hooked, "codex")}]
+    assert [e["id"] for e in result["missing"]] == ["zzz06"]
+    first = result["confirmed"][0]["expects"][0]
+    assert first == {"expect": "says hi", "first": {"claude": True, "codex": False},
+                     "repeat": {"claude": True, "codex": False}}
+    assert result["unconfirmed"][0]["expects"][1]["repeat"] == {"claude": True, "codex": None}
+
+
+def test_diverge_refuses_when_an_agent_has_no_grades(tmp_path, monkeypatch):
+    case = a_case()
+    monkeypatch.setattr(run, "load_cases", lambda: [case])
+    write_grade(tmp_path, "claude", "-u", case, (True, True))
+    with pytest.raises(SystemExit, match="codex"):
+        run.diverge(args_for(tmp_path, "-u"), TODAY)
+
+
+def test_diverge_repeats_with_the_real_runner_and_the_first_rounds_skill(out, monkeypatch, capsys):
+    """Each repeat round gets its base link and its skill copy before run_one, and a second diverge replaces both."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-value")
+    case = a_case()
+
+    def judge(prompt, args):
+        says = (False, True) if run.CODEX_NOTE in prompt else (True, True)
+        return verdict(case, says, says)
+    ran(out, case, monkeypatch, tag="-div")
+    ran_codex(out, case, monkeypatch, tag="-div")
+    monkeypatch.setattr(run, "ask_judge", judge)
+    for agent in ("claude", "codex"):
+        run.judge_one(case, args_for(out, "-div", agent=agent))
+    for agent in ("claude", "codex"):
+        with open(run.root(args_for(out), agent) / "skill-div" / "SKILL.md", "a") as f:
+            f.write("\nMARKER-ROUND-ONE\n")
+    for _ in range(2):
+        result = run.diverge(args_for(out, "-div", jobs=1), TODAY)
+        capsys.readouterr()
+        assert [e["id"] for e in result["confirmed"]] == ["zzz01"], result
+    for agent, installed in (("claude", "shop/.claude/skills/jsmd/SKILL.md"),
+                             ("codex", "codex-home/skills/jsmd/SKILL.md")):
+        arm = run.root(args_for(out), agent) / "work" / "zzz01-skill-div-repeat"
+        assert json.loads((arm / "run.json").read_text())["exit"] == 0
+        assert "MARKER-ROUND-ONE" in (arm / installed).read_text()
+        assert (run.root(args_for(out), agent) / "base-div-repeat").is_symlink()
+
+
+def test_help_names_the_diverge_command():
+    result = subprocess.run([sys.executable, str(ROOT / "evals" / "run.py"), "--help"], capture_output=True, text=True)
+    assert "run.py diverge" in result.stdout and "{list,run,judge,report,diverge}" in result.stdout
+
+
+def test_diverge_compares_a_competitors_case_by_its_first_skill(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-value")
+    case = a_case(competitors=True, expect=["invokes the jsmd skill before any other skill"])
+    monkeypatch.setattr(run, "load_cases", lambda: [case])
+    first_round(tmp_path)
+
+    def record(args, first, code=0):
+        arm = run.root(args) / "work" / f"zzz01-competitors{args.tag}"
+        arm.mkdir(parents=True, exist_ok=True)
+        (arm / "run.json").write_text(json.dumps({"arm": "competitors", "agent": args.agent, "round": args.tag,
+                                                  "sha": "x", "case": run.case_hash(case, args.agent), "exit": code,
+                                                  "first_skill": first}))
+    record(args_for(tmp_path, "-u", agent="claude"), "jsmd")
+    record(args_for(tmp_path, "-u", agent="codex"), "pr")
+    runs = []
+
+    def run_one(case, arm, args, today):
+        runs.append((args.agent, arm))
+        record(args, "jsmd" if args.agent == "claude" else "pr")
+        return "ran"
+    monkeypatch.setattr(run, "run_one", run_one)
+    monkeypatch.setattr(run, "judge_one", lambda case, args: pytest.fail("judged a competitors case"))
+    result = run.diverge(args_for(tmp_path, "-u"), TODAY)
+    assert sorted(runs) == [("claude", "competitors"), ("codex", "competitors")]
+    assert result["confirmed"][0]["expects"] == [{"expect": case["expect"][0], "first": {"claude": True, "codex": False},
+                                                  "repeat": {"claude": True, "codex": False}}]
