@@ -45,7 +45,5 @@ missing sections were offered.
   yet deployed does not count, even when it is merged into another branch.
 - Globs are broad: `*` also crosses folders. When a doc keeps matching unrelated commits, suggest narrowing its
   Source of truth.
-- Code beats docs (shared rule 2): when the doc and the deployed code disagree, the edit follows the code, and the
-  report says both.
 
 Next: none.

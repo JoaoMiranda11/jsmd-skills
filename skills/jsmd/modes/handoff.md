@@ -11,7 +11,6 @@ Produces one markdown file that lets another agent or person continue the work, 
    - Goal and current state, with where each piece lives.
    - Verified: each item with the command that checked it. Assumed: everything else, labelled as unverified.
      A bare "X does not exist" will be read as fact.
-   - Decisions as pointers (spec, ADR, ticket, commit, URL), never copied.
    - For each lookup that came back with nothing, its kind and what the receiver does:
      - empty (the source answered, nothing matched): the query, so it is not run again;
      - cut off (a limit stopped it): where it stopped and the narrower query to run next;

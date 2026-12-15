@@ -105,7 +105,6 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
   override that matches it, not a global habit that fights it.
 - Settings are habits, not actions. Do not create branches or worktrees, rename branches, or run `git config`.
 - `set` rewrites the file with two-space indentation; say so the first time, since the user's layout changes.
-- Secrets never go in the settings: store the name of an env var, not its value.
 - Do not fill sections the user did not pick, even with obvious defaults.
 
 Next: `implement` reads `git` when it branches and commits.

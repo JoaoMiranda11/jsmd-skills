@@ -109,7 +109,6 @@ Run `review` alone, with no second agent and no install: the run's own check and
 
 ## Pitfalls
 
-- Tests that pass from cache: force a rerun.
 - A test server from another branch on the same port can give a false green: stop it or use another port.
 - Generated code edited by hand: edit the source and regenerate.
 - `<command> | tail` exits with the status of `tail`: read the command's own, with `set -o pipefail` or

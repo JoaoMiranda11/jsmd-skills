@@ -233,3 +233,38 @@ def test_focus_keeps_full_tables_and_estimates_only_timed_work():
     assert "never commit the user to a date (shared rule 10)" in focus
     assert "the review findings list" in focus and "prints it whole" in focus
     assert "\"Soon\" and \"a bit\" are not estimates: when step 6 calls for one, give minutes." in focus
+
+
+CUT = {
+    "guide": ["Record source ref and short sha per repository.", "Use the production ref, not the working tree, for code claims.",
+              "In examples use synthetic data only.", "Reference env vars by name only, never values.",
+              "Cite every technical claim with path:line@sha.", "Mark deductions made without reading as `(inferred)`.",
+              "Mark claims the repository cannot prove as `(to confirm: who)`.",
+              "Do not build the module map from documentation; use the tree.", "Do not copy real data into examples."],
+    "drift": ["Code beats docs (shared rule 2)"],
+    "handoff": ["Decisions as pointers (spec, ADR, ticket, commit, URL), never copied."],
+    "config": ["Secrets never go in the settings: store the name of an env var, not its value."],
+    "implement": ["Tests that pass from cache: force a rerun."],
+    "quiet": ["Let the wrapper keep failures, errors, warnings, and the summary line.",
+              "The wrapper is never worse than raw output", "Do not derive file positions from compacted output.",
+              "Do not report a green summary as exit code 0"],
+    "explain": ["Do not turn \"shorter\" into telegram-style fragments.",
+                "Do not replace a known glossary term with a new coinage."],
+}
+
+
+@pytest.mark.parametrize("mode", sorted(CUT))
+def test_lines_that_repeat_a_shared_rule_or_an_earlier_step_are_gone(mode):
+    body = text(f"modes/{mode}.md")
+    for line in CUT[mode]:
+        assert line not in body, line
+    numbers = [int(n) for n in re.findall(r"^(\d+)\. ", raw(f"modes/{mode}.md"), re.MULTILINE)]
+    if mode in ("guide", "quiet"):
+        assert numbers == list(range(1, len(numbers) + 1))
+
+
+def test_kept_lines_of_the_cut_modes_stay():
+    assert "Redact secrets and personal data." in text("modes/handoff.md")
+    assert "Report the exit code the wrapper returns" in text("modes/quiet.md")
+    assert "Do not answer a question the user did not ask." in text("modes/explain.md")
+    assert "## Pitfalls" not in raw("modes/quiet.md")

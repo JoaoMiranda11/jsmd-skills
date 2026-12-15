@@ -34,8 +34,6 @@ Produce a rewritten explanation of a message the user did not follow; shorter an
 - A second explanation would not be drier than the first.
 
 ## Pitfalls
-- Do not turn "shorter" into telegram-style fragments.
-- Do not replace a known glossary term with a new coinage.
 - Do not answer a question the user did not ask.
 
 Next: none.
