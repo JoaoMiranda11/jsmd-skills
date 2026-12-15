@@ -216,3 +216,11 @@ def test_review_checks_out_someone_elses_pr_at_the_pinned_sha():
     assert "`git worktree add --detach <path> <sha>`" in step1 and "`mktemp -d`" in step1
     assert "`git -C <path> rev-parse HEAD` equals the sha" in step1 and "Remove the worktree after" in step1
     assert body.rstrip().splitlines()[-1] == "Next: `pr` when the PR is yours; otherwise none."
+
+
+def test_backlog_move_reports_dependents_of_a_demoted_item():
+    move = text_of(raw("modes/backlog.md"), "## move", "## pick")
+    assert "Release its old id as" not in move
+    assert "Remove its old id from every `blocked` and `unblocks`" in move
+    assert "\"blocker demoted to <I-id>, decide\", never as ready" in move
+    assert "an action left with no `unblocks` moves to Other" in move

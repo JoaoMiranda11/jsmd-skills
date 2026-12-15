@@ -78,7 +78,8 @@ the user can do (`REQUIRE-ACTIONS.md`), and unrefined ideas (`IDEAS.md`). Run as
 1. Only on the user's word. Reorder within a file or section, or move a TODO item to IDEAS. A `taken` item
    moves only after the user confirms its branch is dropped.
 2. A demoted item gets a new `I-` id and today as `added`; the idea's line is its `name`, then its `ticket` or
-   `accept`. Release its old id as `done` step 2 says.
+   `accept`. Remove its old id from every `blocked` and `unblocks`, and list each item that had it as "blocker
+   demoted to <I-id>, decide", never as ready; an action left with no `unblocks` moves to Other.
 3. IDEAS to TODO is `refine`, never `move`. A SUPPORT item leaves only through `done`.
 
 ## pick
