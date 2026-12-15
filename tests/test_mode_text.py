@@ -98,3 +98,19 @@ def test_routine_start_only_tags_you_or_agent_and_dispatches_nothing():
     assert "routine start" not in row and "lead start" in row
     assert "asks before dispatching" not in (REPO / "evals" / "routing.jsonl").read_text(encoding="utf-8")
     assert "routine (dispatch" not in (REPO / "refs" / "REFS.md").read_text(encoding="utf-8")
+
+
+def test_the_week_plan_lives_in_routine_after_the_day_sources():
+    routine = raw("modes/routine.md")
+    assert re.search(r"^## week$", routine, re.MULTILINE)
+    assert routine.index("Propose **Now**") < routine.index("run `## week`") < routine.index("4. Tag each Now item")
+    assert "`weeks/YYYY-Www.md`" in text("modes/routine.md").split("## start")[0]  # Setup names the file
+    end = text("modes/routine.md").split("## end")[1]
+    assert "When a `weeks/` file covers <date>, add the day's line to its Progress" in end
+    lead = text("modes/lead.md")
+    assert "plan the week" not in lead and "week file" not in lead and "weeks/" not in lead.split("## start")[0]
+    assert "The week plan, when due, came from `modes/routine.md` `start` step 3 (`## week`): plan nothing here." in lead
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    assert not [line for line in readme.splitlines() if "lead start" in line and "week" in line]
+    assert [line for line in readme.splitlines() if line.startswith("/jsmd routine start") and "week" in line]
+    assert "(`start` also plans the week when due)" in text("SKILL.md")

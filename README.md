@@ -127,8 +127,8 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd config git     set worktrees, branch names, and commit style, one question at a time
 /jsmd cite           answer with quotes I can check
 /jsmd guide          write an onboarding guide for this repo
-/jsmd routine start  plan today from trackers, PRs, calendar and yesterday's notes
-/jsmd lead start     plan the day (the week on its first working day), open one agent session per task, then relay between you and them
+/jsmd routine start  plan today from trackers, PRs, calendar and yesterday's notes (the week on its first working day)
+/jsmd lead start     plan the day, open one agent session per task, then relay between you and them
 /jsmd go-on start    work through a task list alone: one worker per task, a check as each one's proof; you get only questions
 /jsmd brief ABC-123  one screen on a task: ask, state, decisions, open questions, people, conflicts
 /jsmd minutes <doc>  decisions, actions, owners, and open questions from a transcript, each with a timestamp

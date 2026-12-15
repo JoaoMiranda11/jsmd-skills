@@ -1,6 +1,6 @@
 # lead
-Runs the user's day as their lead over agent sessions: plans the day (and the week on its first working day),
-opens one session per task, then relays between the user and the sessions, keeping only each task's state. Run as
+Runs the user's day as their lead over agent sessions: plans the day, opens one session per task, then relays
+between the user and the sessions, keeping only each task's state. Run as
 `/jsmd lead start|status|end` or by `lead.call` (router); its words pick the verb, the rest is a reactive event.
 
 ## Setup
@@ -8,8 +8,8 @@ opens one session per task, then relays between the user and the sessions, keepi
 1. Read `scripts/config.py get lead` and `get routine`. Without `routine`, build it as `modes/routine.md` Setup
    says. Missing `lead` keys take the defaults below and in `templates/lead.md`.
 2. State lives in the routine directory, never in a repo: `lead/YYYY-MM-DD.md` (the ledger, `templates/lead.md`),
-   `lead/briefs/<id>.md`, `lead/handoffs/<id>.md`, and `weeks/YYYY-Www.md` (`templates/week.md`). Ledger rows and
-   decisions change only through `scripts/lead.py` (`--help`), never by hand; Asks for the user is a hand edit.
+   `lead/briefs/<id>.md`, and `lead/handoffs/<id>.md`. Ledger rows and decisions change only through
+   `scripts/lead.py` (`--help`), never by hand; Asks for the user is a hand edit.
 3. Session commands (`lead.open`, `lead.send`, `lead.reply`, `lead.status`, `lead.close`), their fields and
    defaults: read "Session commands" in `templates/lead.md` before running the first one.
 4. Filling a command's fields: follow "Filling a command" in `templates/lead.md`.
@@ -22,9 +22,7 @@ opens one session per task, then relays between the user and the sessions, keepi
 
 1. Run `lead.py day`; with a `rollover`, first do what "An earlier day left open" in `templates/lead.md` says for a
    `start` the user asked for. Then `modes/routine.md` Setup and `start` steps 1–3.
-2. Only on the week's first working day (`routine.calendar.workdays`), or when no `weeks/` file covers today:
-   plan the week. Per item: the outcome by the week's end, the days it needs around the calendar's meetings, and
-   what it waits on. Show it, wait for the user's edits, write it.
+2. The week plan, when due, came from `modes/routine.md` `start` step 3 (`## week`): plan nothing here.
 3. For each item the user will work on today, draft a session line:
    - Name from `lead.name` (default `[{epic}] {id}: {title}`; drop a part whose field is empty), with the fields
      reduced as Setup step 4 says, so the name shown, opened, and looked up is the same. It is the session's key:
@@ -99,7 +97,6 @@ shape, then `row add` it.
 3. Per session, propose: close it (`lead.close`; evidence linked), keep it, or close it after it writes a `handoff`
    to `lead/handoffs/<id>.md` (name the path). For each closed session whose branch is pushed, offer to remove its
    worktree (`git worktree remove <path>`). Act on the user's choices, then delete the check-in.
-4. Add the day's line to the week file's progress. On the week's last working day, add a one-line week summary.
 
 ## Stop when
 

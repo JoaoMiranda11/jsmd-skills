@@ -14,6 +14,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `config.py set`, which validates the whole file and keeps a backup, instead of editing the settings file by hand.
 - `routine start` only tags each Now item `you` or `agent`: it no longer offers to dispatch agents or recommends a
   model and effort for them, and `routine end` no longer collects their results. Use `lead` to run agent sessions.
+- The week plan moves from `lead` to `routine`: `routine start` plans the week once, after the day's sources and
+  Now, when no `weeks/` file covers this week, in a new `## week` section, and `routine end` adds the day's line to
+  the week's Progress. `lead start` gets the week from `routine start` and `lead end` no longer writes it, so a
+  `routine` user without `lead` gets the week too.
 
 ## 0.10.0 (2026-12-15)
 
