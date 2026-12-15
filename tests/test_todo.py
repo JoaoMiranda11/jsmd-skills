@@ -1043,3 +1043,52 @@ def test_done_run_again_after_midnight_files_the_item_under_the_day_it_was_done(
         assert plain("--now", "2026-12-01T22:30:00-03:00", "done", "L-002")[1][0]["board"]["moved"] is False
     out = plain("--now", "2026-12-02T10:00:00+00:00", "done", "L-002")[1]
     assert out[0]["board"]["to"].endswith("2026-12-01.md")
+
+
+def event_kinds(todo):
+    return [json.loads(line)["event"] for line in (todo.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def test_a_repeated_wait_on_the_same_person_keeps_since_and_nudges(todo):
+    todo("wait", "L-001", "--by", "qa", at="2026-11-30T09:00:00")
+    todo("nudge", "L-001", at="2026-12-01T09:00:00")
+    code, out, _ = todo("wait", "L-001", "--by", "qa", at="2026-12-02T09:00:00")
+    assert code == 0 and out[0]["note"] == "already waiting on qa; nothing recorded"
+    waiting = todo("status", "L-001", at="2026-12-02T10:00:00")[1][0]["waiting"]
+    assert (waiting["since"], waiting["nudges_done"], waiting["workdays"]) == ("2026-11-30T09:00:00-03:00", 1, 2)
+    assert event_kinds(todo) == ["wait", "nudge"]
+
+
+def test_a_wait_after_work_between_two_waits_starts_again(todo):
+    todo("wait", "L-001", "--by", "qa", at="2026-11-30T09:00:00")
+    todo("nudge", "L-001", at="2026-11-30T10:00:00")
+    todo("start", "L-001", at="2026-12-01T09:00:00")
+    todo("wait", "L-001", "--by", "qa", at="2026-12-02T09:00:00")
+    waiting = todo("status", "L-001", at="2026-12-02T10:00:00")[1][0]["waiting"]
+    assert (waiting["since"], waiting["nudges_done"]) == ("2026-12-02T09:00:00-03:00", 0)
+
+
+def test_a_replayed_duplicate_wait_keeps_since(todo):
+    todo.dir.mkdir(parents=True)
+    (todo.dir / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in [
+        {"ts": "2026-11-30T09:00:00-03:00", "item": "L-001", "event": "wait", "by": "qa"},
+        {"ts": "2026-12-01T09:00:00-03:00", "item": "L-001", "event": "nudge"},
+        {"ts": "2026-12-02T09:00:00-03:00", "item": "L-001", "event": "wait", "by": "qa"},
+    ]), encoding="utf-8")
+    waiting = todo("status", "L-001", at="2026-12-02T10:00:00")[1][0]["waiting"]
+    assert (waiting["since"], waiting["nudges_done"]) == ("2026-11-30T09:00:00-03:00", 1)
+
+
+def test_a_repeated_block_with_the_same_note_keeps_since(todo):
+    todo("block", "L-001", "--note", "no access", at="2026-11-30T09:00:00")
+    code, out, _ = todo("block", "L-001", "--note", "no access", at="2026-12-02T09:00:00")
+    assert code == 0 and out[0]["note"] == "already blocked for that reason; nothing recorded"
+    assert out[0]["blocked"]["since"] == "2026-11-30T09:00:00-03:00"
+    assert event_kinds(todo) == ["block"]
+
+
+def test_a_block_with_a_new_note_keeps_since_and_shows_the_new_note(todo):
+    todo("block", "L-001", "--note", "no access", at="2026-11-30T09:00:00")
+    out = todo("block", "L-001", "--note", "server down", at="2026-12-02T09:00:00")[1][0]
+    assert out["blocked"] == {"note": "server down", "since": "2026-11-30T09:00:00-03:00", "workdays": 2}
+    assert event_kinds(todo) == ["block", "block"]

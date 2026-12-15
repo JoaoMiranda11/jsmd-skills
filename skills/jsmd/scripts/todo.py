@@ -15,10 +15,13 @@ Commands (all print JSON):
   stop [ITEM]              close the open period of ITEM, or of every item without ITEM; for an ITEM with
                            none open it records nothing and says so
   wait ITEM --by WHO       the ball is with someone else (closes an open period first); moves the item in
-                           todo.md to Waiting, and prints under `board` whether it did, or why not
+                           todo.md to Waiting, and prints under `board` whether it did, or why not. On an item
+                           already waiting on WHO it records nothing and says so, keeping since and nudges
   back ITEM                the ball is back with the user; returns the item from Waiting to the section the
                            wait took it from, and prints `board` the same way
-  block ITEM --note WHY    blocked by something that is not a person (closes an open period first)
+  block ITEM --note WHY    blocked by something that is not a person (closes an open period first); on an item
+                           already blocked for WHY it records nothing and says so, and with another WHY it
+                           keeps since and takes the new note
   unblock ITEM             no longer blocked
   nudge ITEM               the user sent a nudge to whoever the item waits on
   done ITEM                finished (closes an open period first); moves the item, with its notes, from todo.md
@@ -159,13 +162,16 @@ def replay(events: list[dict]) -> dict:
         elif kind == "stop":
             if item["state"] == "active":
                 item["state"] = "idle"
+        elif kind == "wait" and item["state"] == "waiting" and item["wait"]["by"] == event.get("by"):
+            pass  # the same wait again (a log written before it was skipped live): keeps since and nudges
         elif kind == "wait":  # a wait while already waiting (who it waits on changed) keeps the first origin
             origin = event.get("from") or (item.get("came_from") if item["state"] == "waiting" else None)
             item.update(state="waiting", wait={"by": event.get("by"), "since": ts, "nudges": 0}, came_from=origin)
         elif kind == "back":
             item.update(state="idle", wait=None)
-        elif kind == "block":
-            item.update(state="blocked", block={"note": event.get("note"), "since": ts})
+        elif kind == "block":  # a block while blocked keeps since and takes the new note
+            since = item["block"]["since"] if item["state"] == "blocked" else ts
+            item.update(state="blocked", block={"note": event.get("note"), "since": since})
         elif kind == "unblock":
             item.update(state="idle", block=None)
         elif kind == "nudge" and item["wait"]:
@@ -869,6 +875,15 @@ def main(argv: list[str] | None = None) -> int:
                 if args.command == "start" and item_id in items and items[item_id]["open_since"]:
                     notes[item_id] = {"note": "already active; nothing recorded"}
                     continue
+                current = items.get(item_id)
+                if (args.command == "wait" and current and current["state"] == "waiting"
+                        and current["wait"]["by"] == args.by):
+                    notes[item_id] = {"note": f"already waiting on {args.by}; nothing recorded"}
+                    continue
+                if (args.command == "block" and current and current["state"] == "blocked"
+                        and current["block"]["note"] == args.note):
+                    notes[item_id] = {"note": "already blocked for that reason; nothing recorded"}
+                    continue
                 if (args.command == "done" and item_id in items and items[item_id]["state"] == "done"
                         and section_on_board(todo_file, item_id) is not None):
                     notes[item_id] = {"note": "already done; nothing recorded"}
@@ -884,10 +899,10 @@ def main(argv: list[str] | None = None) -> int:
             append(path, records)
             items = replay(read_events(path))
             if args.command == "wait":  # a line already under Waiting stays where it is in the section
-                notes = {item_id: {"board": ({"moved": False, "section": "waiting", "from": "waiting"}
-                                             if section_on_board(todo_file, item_id) == "waiting" else
-                                             follow(todo_file, item_id, "Waiting", path, True))}
-                         for item_id in targets}
+                stays = {"moved": False, "section": "waiting", "from": "waiting"}
+                notes = {item_id: {**notes.get(item_id, {}), "board": (
+                    stays if section_on_board(todo_file, item_id) == "waiting" else
+                    follow(todo_file, item_id, "Waiting", path, True))} for item_id in targets}
             elif args.command == "done":
                 notes = {item_id: {**notes.get(item_id, {}), "board": file_done(
                     todo_file, item_id, root / "days" / f"{done_day(items, item_id, now).isoformat()}.md",

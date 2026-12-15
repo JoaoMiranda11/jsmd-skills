@@ -60,6 +60,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `todo.py wait` on an item already waiting on the same person, and `block` on one already blocked for the same
+  reason, record nothing and say so, keeping since, working days and nudges; a `block` with a new reason keeps
+  since and shows the new note. A repeated wait already in events.jsonl is read the same way.
 - `taskdocs.py` keeps each item's exact id in a `.id` file of its folder (an older folder is known by its
   `scope.md` heading), so two ids that give the same folder name, such as `part/a#3` and `part-a-3`, never share
   it: `init` of the second refuses naming the clash, and `log`, `plan` and `where` never reach the other's folder.

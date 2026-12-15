@@ -35,6 +35,7 @@ trackers. Run as `/jsmd todo [verb] [args]`; `/jsmd routine todo ...` is the sam
 
 Each verb runs `todo.py <verb>`. When it prints `refused:`, relay the reason and do not retry. A `start` of an
 item that is already active records nothing and says so in `note`: the item stays active since its `open_since`.
+So does a `wait` on the same person or a `block` for the same reason, keeping since and nudges.
 
 | Verb | Runs | Then |
 |---|---|---|
