@@ -16,21 +16,23 @@ Run `review` alone, with no second agent and no install: the run's own check and
      and the planned change, one line of evidence each.
    - Class: every axis low → `trivial`; any medium → `standard`; any high → `critical`.
    - Type: `feature`, `bugfix`, or `spike`.
-   - Show class, type, and axes, and wait. The user may raise the class, never lower it below what a high axis
-     requires.
+   - Show them with step 2's recommendation.
 2. Ask how to run it, every time.
    - Recommend the entry for the class from `scripts/config.py get dispatch.<class>`: model, effort, and notes
      such as harness flags. A spike takes the next class up; `critical` stays `critical`.
    - Without that setting, recommend in words ("the strongest model, high effort") and offer to fill `dispatch`.
    - The user's answer wins over the setting. Switching this session's model is the user's to do.
+   - Show class, type, axes, and this recommendation in one message, and wait once; the user may raise the class,
+     never lower it below what a high axis requires.
 3. Check what the class requires before building:
 
    | Class | Before building | Review |
    |---|---|---|
    | `trivial` | nothing more | level 1 |
-   | `standard` | a `brief` in the conversation (offer one if missing); any open question goes to `grill` | level 3 |
-   | `critical` | a `brief` and a finished `grill`; the plan as a tracker comment, drafted through `comms` and posted only on the user's yes | level 4 or 5 |
+   | `standard` | a `brief` in the conversation, a ticket file in the repo as `tickets` writes it, or a plan file (offer a brief if none); any open question goes to `grill` | level 3 |
+   | `critical` | one of those and a finished `grill`; the plan as a tracker comment, drafted through `comms` and posted only on the user's yes, or for a ticket file, a plan file next to it | level 4, or 5 with two or more high axes (`modes/review.md` `## 1` step 3) |
 
+   - A plan file is `<ticket-stem>.plan.md` in the ticket's folder: what step 5 restates, and the `grill` outcome.
    - When something required is missing, stop and name the mode that supplies it.
 4. Let the type set the first step.
    - `bugfix`: a failing test that reproduces the failure, before any fix.
@@ -102,4 +104,4 @@ Run `review` alone, with no second agent and no install: the run's own check and
 - Env vars that make a test hit a real external service: override or disconnect them.
 - A class picked from the ticket's wording alone: read the files the change touches before rating Criticality.
 
-Next: `review`, then `pr`; for `critical`, `watch` once the change is deployed.
+Next: `pr`; for `critical`, `watch` once the change is deployed.

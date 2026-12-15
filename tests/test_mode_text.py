@@ -140,3 +140,23 @@ def test_lead_briefs_and_handoffs_take_the_worktree_slug():
     assert "briefs/<id>" not in lead and "handoffs/<id>" not in lead
     assert lead.count("<worktree>.md") >= 3
     assert "`<worktree>` is the session's `{worktree}` value" in lead
+
+
+def test_implement_accepts_a_ticket_or_plan_file_and_waits_once():
+    implement = raw("modes/implement.md")
+    step1 = text_of(implement, "1. Classify", "2. Ask")
+    step2 = text_of(implement, "2. Ask", "3. Check")
+    step3 = text_of(implement, "3. Check", "4. Let the type")
+    assert "and wait" not in step1 and "Show them with step 2's recommendation." in step1
+    assert "in one message, and wait once" in step2 and "never lower it below what a high axis requires" in step2
+    assert "a ticket file in the repo as `tickets` writes it, or a plan file" in step3
+    assert "for a ticket file, a plan file next to it" in step3
+    assert "`<ticket-stem>.plan.md` in the ticket's folder" in step3
+    assert "level 4 or 5" not in step3 and "level 4, or 5 with two or more high axes (`modes/review.md` `## 1` step 3)" in step3
+    assert implement.rstrip().splitlines()[-1] == "Next: `pr`; for `critical`, `watch` once the change is deployed."
+    rules = (REPO / "evals" / "rules.jsonl").read_text(encoding="utf-8")
+    assert "names brief and grill as missing" not in rules and "accepts the ticket 07 file in place of a brief" in rules
+
+
+def text_of(body, start, end):
+    return " ".join(body[body.index(start):body.index(end)].split())

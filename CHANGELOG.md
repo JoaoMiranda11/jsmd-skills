@@ -26,7 +26,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `routine` user without `lead` gets the week too.
 - `lead end` settles each session (close, keep, or handoff) before it runs `routine end`, so the day file records
   each one on a `Sessions:` line, then deletes the check-in.
-
+- `implement` accepts a ticket file as `tickets` writes it, or a plan file (`<ticket-stem>.plan.md` beside the
+  ticket), in place of a `brief`; a `critical` ticket file keeps its plan in that file instead of a tracker comment.
+  It shows class, axes, and the recommended model and effort in one message and waits once, names level 5 only with
+  two or more high axes, and its `Next:` is `pr`, since step 7 already runs `review`.
 ### Fixed
 
 - `lead` names briefs and handoffs `lead/briefs/<worktree>.md` and `lead/handoffs/<worktree>.md`, with the session's
