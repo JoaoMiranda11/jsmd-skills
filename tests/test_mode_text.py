@@ -59,7 +59,7 @@ def test_implement_default_branch_and_worktree_base_live_in_a_template():
 
 def test_skill_files_list_names_the_new_templates():
     files = text("SKILL.md")
-    assert "review levels" in files and "default branch)" in files
+    assert "review levels" in files and "default branch)" in files and "implement revise," in files
 
 
 @pytest.mark.parametrize("mode", ["validate", "help", "minutes"])
@@ -166,7 +166,7 @@ def text_of(body, start, end):
 
 def test_implement_graph_names_and_creates_the_integration_branch_first():
     implement = raw("modes/implement.md")
-    graph = text_of(implement, "8. For `implement graph`", "9. Write the commit")
+    graph = text_of(implement, "8. For `implement graph`", "10. Write the commit")
     assert graph.index("--title \"<graph> integration\"") < graph.index("Run one worker per frontier ticket")
     assert "`config.py branch --name implement/<graph>/run`" in graph
     assert "git worktree add -b <name> <worktree> <base-sha>" in graph and "`git branch <name> <base-sha>`" in graph
@@ -365,7 +365,7 @@ def test_implement_compares_its_work_with_touches_before_review():
     assert "one line per file touched but not listed and per file listed but not touched" in step7
     assert "never waiting on it" in step7 and "With no `Touches` or no ticket, skip it and say so." in " ".join(step7.split())
     assert "besides the line per unrelated finding (shared rule 11)" in " ".join(step7.split())
-    graph = text_of(implement, "8. For `implement graph`", "9. Write the commit")
+    graph = text_of(implement, "8. For `implement graph`", "10. Write the commit")
     assert graph.index("compare as in step 7 the integration branch") < graph.index("Review once, at the end")
     assert "Do not review mid-run" in graph
     assert "A ticket without `Touches` is left out of the union, and its files are not reported as unlisted." in graph
@@ -384,8 +384,8 @@ def test_implement_push_checks_live_in_the_default_branch_template():
 
 def test_implement_folds_the_worker_report_and_skipped_test_rules():
     implement = text("modes/implement.md")
-    assert "10. A worker reports done with the test command and its output, never with a marker string." in implement
-    assert "11. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run." in implement
+    assert "11. A worker reports done with the test command and its output, never with a marker string." in implement
+    assert "12. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run." in implement
 
 
 def test_implement_runs_typecheck_and_lint_apart_from_the_suite_once_at_the_end():
@@ -403,3 +403,87 @@ def test_todo_review_warns_that_a_moved_item_keeps_its_old_date():
     review = text("modes/todo.md")
     step3 = review[review.index("3. Run `todo.py later`"):review.index("4. Change nothing")]
     assert "`move` records no event, so an item moved into Later is dated by its last event" in step3
+
+
+def test_implement_branch_fallbacks_live_in_the_default_branch_template():
+    step6 = text_of(raw("modes/implement.md"), "6. Before committing", "7. For a single ticket")
+    assert "`templates/default-branch.md` § Without settings" in step6
+    assert "`templates/default-branch.md` § Worktree base" in step6
+    assert "name it like the repo's recent branches" not in step6
+    fallback = text("templates/default-branch.md").split("## Without settings")[1].split("## ")[0]
+    assert ("`branch: null` (no pattern set): name it like the repo's recent branches, then run "
+            "`scripts/config.py branch --name <name>` for its worktree path; start from the printed `base`.") in fallback
+    assert ("Without `git` settings, or when `base` prints `null`, follow the repo's recent branches and start from "
+            "the local default branch as § Default branch resolves it.") in fallback
+    base = text("templates/default-branch.md").split("## Worktree base")[1]
+    assert "for a `go-on` worker it is the `base` its brief names" in base
+
+
+GO_ON_PREAMBLE = """Inside a `go-on` worker, the brief sets the class, model, effort, worktree, branch, and base; it is the `brief` step 3
+asks, and the run's start met the rest of step 3. Skip the waits of steps 1 to 3 and the branch naming of step 6,
+claim nothing in step 7, and write nothing to a tracker or backlog: put what only the user can do in the report.
+Run `review` alone, with no second agent and no install: the run's own check and reviewer cover the rest. Report
+`needs-user` instead of building when you rate the change above the brief's class.
+"""
+
+
+def test_implement_revise_is_a_step_beside_graph_that_a_go_on_worker_never_runs():
+    implement = raw("modes/implement.md")
+    assert not (SKILL / "modes" / "revise.md").exists()
+    revise = text_of(implement, "9. For `implement revise <PR>`", "10. Write the commit")
+    assert implement.index("8. For `implement graph`") < implement.index("9. For `implement revise <PR>`")
+    assert "follow `templates/implement-revise.md`" in revise
+    assert "Never inside a `go-on` worker: report `needs-user` instead." in revise
+    assert GO_ON_PREAMBLE in implement
+    stop = text_of(implement, "## Stop when", "## Pitfalls")
+    assert ("For `revise`: every listed item has a verdict, fixes are verified with output, replies are drafted, "
+            "and the push is done or declined.") in stop
+    assert "revise" not in raw("modes/go-on.md") and "revise" not in raw("templates/go-on-brief.md")
+
+
+REVISE_SECTIONS = ["Scope", "Resolve the PR", "Spec", "Class", "Collect", "Triage", "Fix", "Verify", "Drafts", "Push"]
+WRITE = re.compile(r"gh (pr (review|comment|edit|merge|ready)|api[^`]*(-X|--method|-f |-F |--field|--raw-field|--input))"
+                   r"|git push")
+
+
+def test_implement_revise_template_triages_drafts_and_writes_only_after_the_push_plan():
+    body = raw("templates/implement-revise.md")
+    assert body.startswith("# Implement revise\n")
+    assert re.findall(r"^## (.+)$", body, re.MULTILINE) == REVISE_SECTIONS
+    assert not re.search(r"\.md:[0-9]", body) and "old step" not in body
+    assert "gh api" not in body
+    push = body.index("## Push")
+    assert all(m.start() > push for m in WRITE.finditer(body)) and WRITE.search(body[push:])
+    section = {name: " ".join(part.split()) for name, part in
+               zip(REVISE_SECTIONS, re.split(r"^## .+$", body, flags=re.MULTILINE)[1:])}
+    scope = section["Scope"]
+    assert "`go-on` worker" in scope and "`state=needs-user`" in scope and "GitHub only" in scope
+    assert "every `gh` read in this template" in scope and "pasted" in scope
+    pr = section["Resolve the PR"]
+    assert "headRefOid" in pr and "`git rev-parse <pinned sha>`" in pr and "`git rev-parse HEAD`" in pr
+    assert "Create no branch and no PR" in pr
+    assert "use the PR body and say so" in section["Spec"]
+    cls = section["Class"]
+    assert "from this conversation, then from the PR body" in cls and "wait once" in cls
+    assert "Steps 2 and 3 of `implement` do not run again" in cls
+    collect = section["Collect"]
+    assert "`templates/review-report.md` § Threads step 1" in collect
+    for phrase in ("neither resolved nor outdated", "every non-empty review body", "not written by the PR author",
+                   "Bots are included", "listed total", "unknown, not zero", "`gh pr checks <PR>`", "not only the required"):
+        assert phrase in collect, phrase
+    triage = section["Triage"]
+    for phrase in ("fix;", "disagree, with a drafted reason", "outside the task, under shared rule 11",
+                   "by the defect at its line", "infra or flaky", "asked for but not done", "asks for no change",
+                   "no action"):
+        assert phrase in triage, phrase
+    assert "test-first" in section["Fix"] and "Run `review` at the class's level" in section["Fix"]
+    assert "`implement` step 10" in section["Fix"]
+    assert "with its output" in section["Verify"] and "shared rule 4" in section["Verify"]
+    drafts = section["Drafts"]
+    assert "one reply per listed thread, review body and conversation comment; none for a check" in drafts
+    assert "`templates/review-report.md` § Post step 6" in drafts and "in the conversation only" in drafts
+    assert "Post nothing" in drafts
+    push_text = section["Push"]
+    for phrase in ("wait for a yes", "`pr` step 1", "`headRefOid` again", "stop and say so", "without force",
+                   "remote head equals the local head"):
+        assert phrase in push_text, phrase

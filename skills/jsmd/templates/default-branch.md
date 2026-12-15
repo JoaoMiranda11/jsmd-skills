@@ -1,6 +1,14 @@
 # Default branch
 
-How `implement` step 6 finds the base when the settings give none, brings a new worktree to its base, and pushes.
+How `implement` step 6 names a branch and finds the base when the settings give none, brings a new worktree to its
+base, and pushes.
+
+## Without settings
+
+- `branch: null` (no pattern set): name it like the repo's recent branches, then run
+  `scripts/config.py branch --name <name>` for its worktree path; start from the printed `base`.
+- Without `git` settings, or when `base` prints `null`, follow the repo's recent branches and start from the
+  local default branch as § Default branch resolves it.
 
 ## Default branch
 
