@@ -286,7 +286,13 @@ def in_projects(cwd: str, prefixes: list[str]) -> bool:
     if under(cwd, prefixes) or not Path(cwd).is_dir():
         return under(cwd, prefixes)
     resolved = [str(Path(p).resolve()) for p in prefixes]
-    return any(under(str(place), resolved) for place in config_module().places(Path(cwd))[1:])
+    return any(under(str(place), resolved) for place in places_of(cwd)[1:])
+
+
+@functools.lru_cache(maxsize=None)
+def places_of(cwd: str) -> tuple:
+    """config.places for a cwd, once per cwd: it runs git, and a day holds many sessions in the same folder."""
+    return tuple(config_module().places(Path(cwd)))
 
 
 def tokens_of(sessions: list[Session], prices: dict) -> dict:

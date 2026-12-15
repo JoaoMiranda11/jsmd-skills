@@ -495,3 +495,23 @@ def test_a_session_in_a_linked_worktree_of_a_counted_repo_is_counted(world, tmp_
                                                         line("assistant", 5, hour=12, msg_id="w1", **there)])
     out = world("day", DAY, metrics={"projects": [str(repo)]})
     assert out["clock_minutes"] == 5
+
+
+def test_sessions_in_one_cwd_resolve_its_places_once(tmp_path, monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "metrics_under_test", Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "scripts" / "metrics.py")
+    metrics = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(metrics)
+    calls = []
+
+    class Config:
+        @staticmethod
+        def places(cwd):
+            calls.append(cwd)
+            return [cwd]
+
+    monkeypatch.setattr(metrics, "config_module", lambda: Config)
+    for _ in range(2):
+        assert metrics.in_projects(str(tmp_path), [str(tmp_path / "other")]) is False
+    assert calls == [tmp_path]
