@@ -82,10 +82,55 @@ def test_raw_fallback_when_compaction_drops_a_signal(monkeypatch, tmp_path):
     assert body == raw
 
 
+def test_a_tap_not_ok_line_survives_80_lines_of_progress(tmp_path):
+    raw = "not ok 1 - sample\n" + "".join(f"ok progress {index}\n" for index in range(80))
+    header, _, body = split_output(quiet_run.render_output(raw, 1, tmp_path / "log"))
+
+    assert "not ok 1 - sample\n" in body
+
+
+def test_a_failing_run_with_no_recognised_line_is_raw_up_to_the_cap(tmp_path):
+    raw = "".join(f"step {index} done\n" for index in range(60))
+    header, _, body = split_output(quiet_run.render_output(raw, 2, tmp_path / "log"))
+
+    assert "raw 60 lines" in header
+    assert body == raw
+
+
+def test_above_the_raw_cap_it_compacts_with_a_warning(tmp_path):
+    raw = "".join(f"step {index} done\n" for index in range(300))
+    output = quiet_run.render_output(raw, 2, tmp_path / "log")
+
+    header, second = output.splitlines()[:2]
+    assert "kept" in header
+    assert second.startswith("[quiet_run] warning: exit 2 and no failure line recognised")
+
+
+def test_the_warning_is_printed_when_compaction_falls_back_to_raw(tmp_path):
+    raw = "".join(f"s{index}\n" for index in range(41))
+    output = quiet_run.render_output(raw, 2, tmp_path / "log", tail=41, raw_cap=0)
+
+    header, second, rest = output.split("\n", 2)
+    assert "raw 41 lines" in header
+    assert second.startswith("[quiet_run] warning: exit 2 and no failure line recognised")
+    assert rest == raw
+
+
+def test_an_exit_0_run_has_no_warning(tmp_path):
+    raw = "".join(f"step {index} done\n" for index in range(300))
+    assert "warning:" not in quiet_run.render_output(raw, 0, tmp_path / "log")
+
+
+def test_help_names_the_raw_cap(run_script):
+    result = run_script("quiet_run.py", "--help")
+    assert "--raw-cap N" in result.stdout.splitlines()[0]
+
+
 @pytest.mark.parametrize("line", [
     "\x1b[31mE   1 != 2\x1b[0m", "--- FAIL: TestName", "✕ opens the panel",
     "× opens the panel", "thread 'test' panicked", "src/x.js:14:7", "x.ts(2,3):",
     "fatal: bad revision", "WARNING: stale result", "ValueError: bad value",
+    "not ok 3 - x",
 ])
 def test_signal_formats(line):
     assert quiet_run.is_signal(line)

@@ -60,6 +60,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `quiet_run.py` keeps a TAP `not ok` line, and prints raw output when a command fails with no line it recognises
+  as a failure, up to `--raw-cap` lines (default 200); past that it compacts with a warning on the second line, and
+  `quiet` opens the full output before naming a cause.
 - `lead` names briefs and handoffs `lead/briefs/<worktree>.md` and `lead/handoffs/<worktree>.md`, with the session's
   `{worktree}` slug, so an item id holding `/` or `#` no longer makes a nested or broken path.
 - `comms` names the fields its scripts print: it asks for a circle when the `circle` field of `comms.py circle` is

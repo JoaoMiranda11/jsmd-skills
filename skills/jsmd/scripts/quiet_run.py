@@ -21,7 +21,7 @@ def is_signal(line: str) -> bool:
         r"\b(?:fail(?:s|ed|ing|ures?)?|errors?|exceptions?|traceback|"
         r"panic(?:ked)?|warn(?:s|ings?)?|assert(?:s|ed|ion(?:s|error)?)?|"
         r"fatal|conflict|internalerror)\b|\b(?-i:\w*(?:Error|Exception))\b|"
-        r"^\s*E {3}|[✕×✖]|[^\s:]:\d+:\d+\b|\S\(\d+,\d+\):",
+        r"^\s*E {3}|^\s*not ok\b|[✕×✖]|[^\s:]:\d+:\d+\b|\S\(\d+,\d+\):",
         visible,
         re.IGNORECASE,
     ))
@@ -73,17 +73,25 @@ def signals_preserved(lines: list[str], compact: str) -> bool:
 
 def render_output(
     raw: str, exit_code: int, path: Path, context: int = 3, tail: int = 15,
-    max_lines: int = 40,
+    max_lines: int = 40, raw_cap: int = 200,
 ) -> str:
+    """Compact long output; a failing run with no recognised failure line stays raw up to raw_cap lines."""
     lines = raw.splitlines(keepends=True)
     header = f"[quiet_run] exit={exit_code}"
     location = f"; full output: {path}\n"
+    unexplained = exit_code != 0 and not any(is_signal(line) for line in lines)
+    if unexplained and len(lines) <= raw_cap:
+        return f"{header} raw {len(lines)} lines{location}{raw}"
+    warning = (
+        f"[quiet_run] warning: exit {exit_code} and no failure line recognised; read the full output\n"
+        if unexplained else ""
+    )
     if len(lines) > max_lines:
         body, kept = compact_lines(lines, context, tail)
-        compact = f"{header} kept {kept}/{len(lines)} lines{location}{body}"
+        compact = f"{header} kept {kept}/{len(lines)} lines{location}{warning}{body}"
         if len(compact) < len(raw) and signals_preserved(lines, body):
             return compact
-    return f"{header} raw {len(lines)} lines{location}{raw}"
+    return f"{header} raw {len(lines)} lines{location}{warning}{raw}"
 
 
 def run_command(command: list[str], shell: bool, log: BinaryIO) -> int:
@@ -129,7 +137,7 @@ def nonnegative(value: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__,
-        usage="%(prog)s [--context N] [--tail N] [--max-lines N] [--shell] -- COMMAND [ARGS ...]",
+        usage="%(prog)s [--context N] [--tail N] [--max-lines N] [--raw-cap N] [--shell] -- COMMAND [ARGS ...]",
     )
     parser.add_argument("--context", type=nonnegative, default=3, metavar="N",
                         help="keep N lines on each side of a diagnostic (default 3)")
@@ -137,6 +145,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="keep the final N lines (default 15)")
     parser.add_argument("--max-lines", type=nonnegative, default=40, metavar="N",
                         help="show raw output for N or fewer lines (default 40)")
+    parser.add_argument("--raw-cap", type=nonnegative, default=200, metavar="N",
+                        help="when the command fails and no line is recognised as a failure, "
+                             "show raw output up to N lines, then compact with a warning (default 200)")
     parser.add_argument("--shell", action="store_true",
                         help="run a single command string through the shell")
     parser.add_argument("command", nargs=argparse.REMAINDER,
@@ -155,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
         exit_code = run_command(command, args.shell, log)
     raw = path.read_bytes().decode("utf-8", errors="replace")
     sys.stdout.write(render_output(
-        raw, exit_code, path, args.context, args.tail, args.max_lines,
+        raw, exit_code, path, args.context, args.tail, args.max_lines, args.raw_cap,
     ))
     return exit_code
 
