@@ -33,8 +33,8 @@ Produce a reply style that holds across the session: action first, context after
     - When `lean` is on too, say in the same line that it stays on and that "stop lean" turns it off.
 
 ## Turning it on for every session
-- `/jsmd focus always`: set `reply.focus` to `true` in the settings file (`scripts/config.py path`), run
-  `scripts/config.py check`, and confirm.
+- `/jsmd focus always`: run `scripts/config.py set reply.focus true`, then `scripts/config.py check`, and
+  confirm.
 - The always-on effect needs the session-start hook from the README. Decide whether it is installed as
   `modes/config.md` step 13 does (the `SessionStart` hook in the harness settings), never from `scripts/config.py
   session` printing nothing; when it is missing, say so.

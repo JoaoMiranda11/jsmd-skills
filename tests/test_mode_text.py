@@ -71,3 +71,14 @@ def test_wait_back_and_done_go_through_the_todo_verbs(mode):
 
 def test_help_still_starts_the_item_with_todo_py():
     assert "`scripts/todo.py start <id>`" in text("modes/help.md")
+
+
+def test_settings_writes_go_through_config_set():
+    for path in MODE_FILES:
+        assert not re.search(r"(in|into) the settings file", text(f"modes/{path.name}")), path.name
+    assert "`scripts/config.py set routine '<json>'`" in text("modes/routine.md")
+    assert "`scripts/config.py set reply.focus true`" in text("modes/focus.md")
+    assert "`scripts/config.py set reply.lean true`" in text("modes/lean.md")
+    comms = text("modes/comms.md")
+    assert "`scripts/config.py set voice '<json>'`" in comms
+    assert "`config.py get comms.places`" in comms and "`config.py set comms.places '<json>'`" in comms

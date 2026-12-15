@@ -32,15 +32,16 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
    (shared rule 8). `learned_from` records kinds and counts only, such as "40 commit bodies via git".
 6. Merge: keep traits the new samples confirm, add new ones, and list contradictions for the user to settle.
    When `prompts` is the only source, leave `traits` unchanged and update only `prefer` and `avoid`.
-7. Show the new `voice` object as a diff. After the user's yes, write it with today's date in `updated`, then
-   run `scripts/config.py check`.
+7. Show the new `voice` object as a diff. After the user's yes, write it with today's date in `updated` with
+   `scripts/config.py set voice '<json>'`, then run `scripts/config.py check`.
 ## <audience>
 1. Resolve the audience: a built-in name, a name under `audiences`, or else ask in one line, listing the names.
 2. Resolve the place: the channel, thread, or recipients, as the sending tool names them.
    - Read the place in full before writing: the whole thread, or the channel's topic and recent messages.
    - Run `comms.py circle <place>`. On `null`, ask the user for the circle, listing the four with no pick of your
-     own: a channel's name does not show who reads it. After the answer, offer the rule for `comms.places`, then
-     run `config.py check`.
+     own: a channel's name does not show who reads it. After the answer, offer the rule for `comms.places`; on the
+     user's yes, add it to `config.py get comms.places`, write the list with `config.py set comms.places '<json>'`,
+     then run `config.py check`.
 3. Fill the card. Every fact keeps its source and that source's circle; turn each unsourced number, date, owner,
    commitment, cause, or "does not exist" claim into a question for the user. Stop at a missing place or goal.
 4. Run `comms.py check --dest <place> --fact <circle>` (one `--fact` per fact). A fact in `too_closed` leaves

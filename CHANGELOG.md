@@ -10,6 +10,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 - `validate`, `help`, and `minutes` now run the `todo` verbs `wait`, `back`, and `done` instead of calling `todo.py`
   directly, so they relay `moved: false`, ask Now or Next after a `back`, and check limits as the `todo` mode does.
+- `routine`, `focus always`, `lean always`, and `comms` (`learn` and a new place rule) now write settings with
+  `config.py set`, which validates the whole file and keeps a backup, instead of editing the settings file by hand.
 
 ## 0.10.0 (2026-12-15)
 
