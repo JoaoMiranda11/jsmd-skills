@@ -88,7 +88,8 @@ below, and report the pinned sha and their result.
    working tree when it is not pinned). Follow the value: where it enters, where it is checked, where it is used.
    When a rule is applied site by site (a guard around each route, a cleanup on each delete), grep the sites the
    diff did not touch; a gap there goes under "outside the diff" (step 4).
-3. An item becomes a finding only when a changed line falls in it, with what `## 2` step 5 asks for its kind. Something wrong that the diff did not touch goes under "outside the diff".
+3. An item becomes a finding only when a changed line falls in it, with what `## 2` step 5 asks for its kind (run
+   alone, a defect gives its failure scenario). Something wrong the diff did not touch goes under "outside the diff".
 4. With a comparison branch, before reporting a weakness outside the diff, check it at that branch's tip and drop
    it if it is fixed there. A finding in the diff is judged at the pinned target only.
 5. Report one line per section checked: `<letter> <name>: <number of each finding | clear>`, by its number in the

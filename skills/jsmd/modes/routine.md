@@ -47,13 +47,13 @@ here.
    someone today → work that blocks someone else (reviews requested, people waiting) → work already in progress
    (finish before starting) → tracker priority → fit with the free time between today's meetings. One line per
    item says why. Above Now, list each step `todo.py status` proposes for a waiting item: it takes two minutes.
-   Then, when no `weeks/` file covers this week (normally its first working day, `routine.calendar.workdays`),
-   run `## week`.
    Under their own heading, outside `todo.py limits` and outside Now, list each repo's open blockers: for each repo
    in `routine.repos` (a parent dir scanned one level deep), run `scripts/config.py backlog --cwd <repo>`; where
    `files.actions` is `state: ours`, list the open items of that file's Blocking section under the repo's name.
    Show a repo whose command exits non-zero as `unavailable: <reason>`, never as empty. They stay in this reply:
    never write them to the day file.
+   Last, when no `weeks/` file covers this week (normally its first working day, `routine.calendar.workdays`),
+   run `## week`.
 4. Tag each Now item `you` (needs the user: decisions, meetings, review of judgement) or `agent` (has a clear
    finish line and can run without the user).
 5. Wait for the user to confirm or reorder, and to accept the proposed drops. Then write the start section of
@@ -67,7 +67,7 @@ Runs from `start` step 3, with the sources and meetings step 2 read; a rerun the
 plans nothing.
 1. Per item of `todo.md` meant for this week, fill `templates/week.md`: the outcome by the week's end, the days it
    needs around the calendar's meetings, and what it waits on; then the week's meetings and risks.
-2. Show it, wait for the user's edits, then write `weeks/YYYY-Www.md` and go on with `start` step 4.
+2. Show it, wait for the user's edits, then write `weeks/YYYY-Www.md` and return to the step that called it.
 
 ## end
 

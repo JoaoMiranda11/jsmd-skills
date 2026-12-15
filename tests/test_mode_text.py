@@ -66,7 +66,7 @@ def test_skill_files_list_names_the_new_templates():
 def test_wait_back_and_done_go_through_the_todo_verbs(mode):
     body = text(f"modes/{mode}.md")
     assert not re.search(r"todo\.py (wait|back|done)", body)
-    assert re.search(r"`todo (wait|back|done) <", body)
+    assert re.search(r"the `todo` mode's `(wait|back|done) <[^`]*>` verb", body)
 
 
 def test_help_still_starts_the_item_with_todo_py():
@@ -104,6 +104,8 @@ def test_the_week_plan_lives_in_routine_after_the_day_sources():
     routine = raw("modes/routine.md")
     assert re.search(r"^## week$", routine, re.MULTILINE)
     assert routine.index("Propose **Now**") < routine.index("run `## week`") < routine.index("4. Tag each Now item")
+    assert routine.index("Blocking section") < routine.index("run `## week`")
+    assert "return to the step that called it" in routine and "go on with `start` step 4" not in routine
     assert "`weeks/YYYY-Www.md`" in text("modes/routine.md").split("## start")[0]  # Setup names the file
     end = text("modes/routine.md").split("## end")[1]
     assert "When a `weeks/` file covers <date>, add the day's line to its Progress" in end
@@ -282,3 +284,8 @@ def test_comms_step_4_takes_a_one_off_circle_and_says_the_guard_refuses_it():
     step4 = comms[comms.index("4. Run `comms.py check"):comms.index("5. Select what")]
     assert "none for a message with no facts" in step4 and "add `--dest-circle <circle>`" in step4
     assert "the send guard and `comms.py approved` still refuse it" in step4
+
+
+def test_security_review_alone_and_mixed_ticket_types_have_a_rule():
+    assert "run alone, a defect gives its failure scenario" in text("modes/review.md")
+    assert "When the tickets' types differ, it exits 1, or it prints `branch: null`" in text("modes/implement.md")

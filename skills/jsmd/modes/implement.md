@@ -78,11 +78,12 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - Classify each frontier ticket (step 1). Ask once for the whole frontier, one line per ticket with its class
      and the recommended model and effort (step 2). Start each worker with the answer when the harness allows it.
    - Before the first worker, name the integration branch with `scripts/config.py branch --type <the tickets' type>
-     --title "<graph> integration"`, `<graph>` being the spec folder's name. When it exits 1 or prints
-     `branch: null`, name it `implement/<graph>/run` and run `config.py branch --name implement/<graph>/run` for its
-     worktree path. When that exits 1 too, or prints `base: null`, take the base as `templates/default-branch.md`
-     § Default branch resolves it. Record the base sha, create the branch (`git worktree add -b <name> <worktree>
-     <base-sha>` when `worktree` is a path, else `git branch <name> <base-sha>`), and record its tip.
+     --title "<graph> integration"`, `<graph>` being the spec folder's name. When the tickets' types differ, it
+     exits 1, or it prints `branch: null`, name it `implement/<graph>/run` and run `config.py branch --name
+     implement/<graph>/run` for its worktree path. When that exits 1 too, or prints `base: null`, take the base as
+     `templates/default-branch.md` § Default branch resolves it. Record the base sha, create the branch (`git
+     worktree add -b <name> <worktree> <base-sha>` when `worktree` is a path, else `git branch <name> <base-sha>`),
+     and record its tip.
    - Run one worker per frontier ticket in its own git worktree, at the path `config.py branch` prints.
      Claim each ticket as in step 7 before its worker starts.
      When it prints `worktree: null`, or there are no `git` settings, say the path of each worker's worktree and
