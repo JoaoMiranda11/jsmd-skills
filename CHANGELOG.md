@@ -52,6 +52,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   ready.
 - `focus` prints a mode's full table or collection whole (`todo`'s tables, the review findings), and gives a time
   estimate only when the reply proposes work that takes time, never a date.
+- Planning works the same whatever model runs it: a spec puts Open questions right after Decisions, adds Risks
+  only for a concrete risk with its consequence and where to check it, and gives every edge found a destination; a
+  ticket lists the files it touches under `## Touches` and its criteria must fail on the base for the reason they
+  state; `implement` reads the touched files before rating the class and, before `review`, explains each file it
+  touched but did not list, or listed but did not touch.
 
 ### Fixed
 

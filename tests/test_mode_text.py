@@ -289,3 +289,28 @@ def test_comms_step_4_takes_a_one_off_circle_and_says_the_guard_refuses_it():
 def test_security_review_alone_and_mixed_ticket_types_have_a_rule():
     assert "run alone, a defect gives its failure scenario" in text("modes/review.md")
     assert "When the tickets' types differ, it exits 1, or it prints `branch: null`" in text("modes/implement.md")
+
+
+SPEC_ORDER = ["Problem", "Decisions", "Open questions", "Risks", "Contract", "Seams", "Out of scope", "Rollout"]
+
+
+def test_spec_puts_open_questions_after_decisions_and_risks_only_when_concrete():
+    template = raw("templates/spec.md")
+    assert re.findall(r"^## (.+)$", template, re.MULTILINE) == SPEC_ORDER
+    risks = text("templates/spec.md").split("## Risks")[1].split("## Contract")[0]
+    assert "unless a concrete risk changes the contract, a test, or the rollout" in risks
+    assert "its consequence; where to check it" in risks
+    assert "link to source" in template and "delete this whole section if no service or front/back boundary" in template
+    step6 = text_of(raw("modes/spec.md"), "6. Use these sections", "7. Before finishing")
+    found = [name for name in SPEC_ORDER if f"- {name}" in step6]
+    assert found == SPEC_ORDER and sorted(found, key=step6.index) == SPEC_ORDER
+    assert "Decisions, each with a link to its source" in step6 and "Contract, if any" in step6
+    assert "only when a concrete risk changes the contract, a test, or the rollout" in step6
+    assert "its consequence and where to check it; otherwise drop the section" in step6
+
+
+def test_spec_gives_every_relevant_edge_a_destination():
+    step7 = text_of(raw("modes/spec.md"), "7. Before finishing", "8. Keep the spec")
+    assert "Give every relevant edge you found a destination" in step7
+    assert "a recorded decision, an Open questions line, or an Out of scope line" in step7
+    assert "never drop one silently" in step7

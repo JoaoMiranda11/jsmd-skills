@@ -6,6 +6,13 @@
 ## Decisions
 - <decision; link to source: conversation, ADR, code path@sha, or GLOSSARY term>
 
+## Open questions
+- <question; who can decide it>
+
+## Risks
+<delete this whole section unless a concrete risk changes the contract, a test, or the rollout>
+- <risk; its consequence; where to check it>
+
 ## Contract
 <delete this whole section if no service or front/back boundary is involved>
 - <field: type; who produces it; who consumes it; compatibility for old consumers>
@@ -16,9 +23,6 @@
 
 ## Out of scope
 - <explicit non-goal>
-
-## Open questions
-- <question; who can decide it>
 
 ## Rollout
 - <feature flag, migration, env var per environment, or backfill>
