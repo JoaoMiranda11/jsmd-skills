@@ -65,9 +65,9 @@ Run `review` alone, with no second agent and no install: the run's own check and
      When the repo has a backlog, also write `taken: <branch>` on the ticket's backlog line.
    - Test-first at the agreed seams: write one failing test, make it pass, then move to the next.
    - Run typecheck and lint; once at the end, run the full relevant suite.
-   - Before `review`, compare your work with the ticket's `Touches`: `git add -A -N` so new and moved files show,
-     then `git diff --name-status -M <from>`, `<from>` being step 6's `<base-sha>`, else `git merge-base HEAD
-     <base>`. In the report or PR, one line per file touched but not listed and per file listed but not touched;
+   - Before `review`, compare your work with the ticket's `Touches`: `git diff --name-status -M <from>` and `git
+     status --porcelain` (a `D` with a `??` of the same file is a move), `<from>` being step 6's `<base-sha>`, else
+     `git merge-base HEAD <base>`. In the report or PR, one line per file touched but not listed and per file listed but not touched;
      never wait on it. With no `Touches` or no ticket, skip it and say so.
    - Run `review` at the class's level on the diff.
    - Commit after review.
