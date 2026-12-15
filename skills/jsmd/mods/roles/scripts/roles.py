@@ -25,25 +25,71 @@ The map (roles.json, version 1):
 Where the map is: --map PATH; else mods.roles.settings.map in the settings (~ expanded); else the roles.json
 beside this script's folder. Prompt paths resolve from the folder of the map in use. Blank text counts as empty.
 
+Profiles: mods.roles.settings.profiles, an object from name to profile. A name matches ^[a-z][a-z0-9-]{0,23}$ and
+is not "default", which means no profile: the map as it is. A profile holds only what differs from the map, and
+every key is optional:
+  only_in              absolute or ~/ folders where profile pick takes the profile
+  models               {plan, build, review, delivery}, each {model, effort}, either one optional. Per level, plan
+                       is the roles of the stages before build, build its role, review the roles of the stage
+                       named review, delivery the roles of the stages after it. Their source is then "profile"
+  tendencies           1 to 10 lines of at most 300 characters, given to every role in its brief
+  stops                map (as the map); alignment-and-delivery (of the gates with who user, only the level's
+                       alignment gate and the one after ship stay); delivery (only the one after ship). A gate
+                       whose who is a role always stays
+  review_rounds        0 to 5, and after_last_round, ask-user or stop: in place of the map's, at every level
+  plan_review          false: every stage named plan-review goes, and its gates move to the stage before it, one
+                       gate after that stage at most (who user kept when either was). A gate passed after
+                       plan-review counts as passed for the gate moved from it
+  alignment_covers_pr  true or false, in place of the map's option; true is refused with stops delivery, which
+                       leaves no alignment gate
+  parallel             true or false (true when left out), and max_parallel, 1 to 10 (3 when left out)
+The map with a profile applied must pass every rule of check. check, profile list, and profile pick check the
+map and every profile, naming each (profiles.<name>: ...); every other command checks the map and only the profile
+it uses (its --profile, or the item's), so a broken profile blocks only the items and calls that use it.
+
 Commands (all but check print JSON; errors go to stderr with exit 1; nothing is guessed):
-  check [--map PATH]   list every error in the map, one per line, or print "ok: <n> roles, levels 1-5, map
-                       <path>". Every other command runs the same check first and refuses a map with errors
-  list [--level N | --class C] [--text-only] [--map PATH]
+  check [--map PATH]   list every error in the map and its profiles, one per line, or print "ok: <n> roles,
+                       levels 1-5, map <path>" (then ", profiles <names>" when there are any). Every other
+                       command runs the same check first and refuses a map with errors
+  list [--level N | --class C] [--text-only] [--profile NAME] [--map PATH]
                        print one level (--class picks the level the class starts at) or, without either, every
                        level: its stages with each role's display, model, effort, and their source ("map",
-                       "dispatch", or null), its gates, review_rounds, and after_last_round. --text-only keeps,
-                       in a stage with text_only, only those roles. Both forms also print the map's "options"
-  brief ROLE --level N --item ID [--stage S] [--var KEY=VALUE ...] [--text-only] [--map PATH]
-                       print the role's brief: role, display, level, stage, model, effort, source,
+                       "profile", "dispatch", or null), its gates, review_rounds, and after_last_round.
+                       --text-only keeps, in a stage with text_only, only those roles. Both forms also print the
+                       map's "options", "parallel", and "max_parallel" (true and 3 without a profile).
+                       --profile: the map with that profile applied (default: as it is), and "profile" (its name)
+  brief ROLE --level N --item ID [--stage S] [--var KEY=VALUE ...] [--text-only] [--profile NAME] [--dir PATH]
+        [--map PATH]   print the role's brief: role, display, level, stage, model, effort, source,
                        description ("<role>: <item>"), prompt, returns, writes. The prompt is the role's file
-                       with its variables filled, then what the role may write and the fields of its reply.
-                       --stage is needed when the role runs in two stages of the level. The prompt file is
-                       read at every call
+                       with its variables filled, then the profile's tendencies, when it has any, under
+                       "Standing guidance from the user, for every role:", then what the role may write and the
+                       fields of its reply. --stage is needed when the role runs in two stages of the level. The
+                       prompt file is read at every call. When the item has a pipeline (found as the pipeline
+                       commands find it, --dir included), brief uses the profile its state records, and a
+                       --profile that is not that one is refused as next refuses it
+  profile list         {"profiles": [{name, only_in}], "default": true}, names sorted
+  profile show NAME    {name, profile (as stored; {} for default), levels: [each level as list --level N
+                       --profile NAME prints it]}; an unknown name is refused, listing the names
+  profile pick [--cwd DIR]
+                       {"pick", "matches", "choices"}: matches are the profiles whose only_in holds DIR (default:
+                       the current folder) or a folder above it, compared with ~ expanded and links resolved.
+                       Inside a linked git worktree, DIR's place in the main checkout (the parent of git
+                       rev-parse --git-common-dir, the same folder below it) matches too. pick is the match whose
+                       matching folder is deepest, else null (none, or a tie at the same depth); choices are
+                       default and every profile
+  profile try NAME < profile.json
+                       check one candidate profile, a JSON object on stdin, as check would check it under NAME
+                       (name rules included), and save nothing: {"ok", "errors": [...], "levels": [as profile
+                       show prints them, or null when not ok]}; exit 1 when not ok
+                       (each profile command also takes --map PATH)
 
-An item's pipeline (each of these takes [--dir PATH] [--map PATH]; all but status and align print what next
-prints, and all but start and status refuse an item with no pipeline, saying to run start):
-  start ITEM --level N [--text-only]
-                       create the item's state; refused when it has one (use next, or relevel)
+An item's pipeline (each of these takes [--dir PATH] [--map PATH] [--profile NAME]; all but status and align
+print what next prints, and all but start and status refuse an item with no pipeline, saying to run start). The
+item runs with the profile its state records, read from the settings at every call: one the settings no longer
+have is refused, and so is a --profile that is not the state's (but on start and relevel):
+  start ITEM --level N [--text-only] [--profile NAME]
+                       create the item's state, with the profile to run with (default when left out); refused
+                       when it has one (use next, or relevel)
   next ITEM            what the item does now, from the map read at this call:
                        {"action": "run", stage, roles, panel, n, round, review_rounds, extra_rounds}: each role
                        with display, model, effort, source, and vars (the names its prompt takes from brief's
@@ -69,15 +115,18 @@ prints, and all but start and status refuse an item with no pipeline, saying to 
   reopen ITEM STAGE [--note TEXT]
                        take a done STAGE of the level, every stage after it, and the gates after them out of
                        done, to run again; not a failed review round. Logged
-  relevel ITEM [--level N] [--text-only | --code] [--more-rounds N]
-                       change the level or the kind of item (done stages and gates are kept by name), or give N
-                       (1 to 5) more review rounds, at most 20 in all; at least one of them. Each change is logged
+  relevel ITEM [--level N] [--text-only | --code] [--more-rounds N] [--profile NAME]
+                       change the level, the kind of item, or the profile (done stages and gates are kept by
+                       name), or give N (1 to 5) more review rounds, at most 20 in all; at least one of them.
+                       Each change is logged
   status ITEM          {"item", "started": false, "file"} when the item has no pipeline (nothing is made);
                        else the state as stored, plus "started": true, "file", and "next"
   align ITEM < page.json
                        only while next reports the alignment gate: write alignment.md and alignment.html (from
                        this mod's templates/alignment.html, every text HTML-escaped) beside pipeline.json, both
-                       or neither, under the lock; record alignment in the state, log it, and print {"md",
+                       or neither, under the lock; record alignment in the state (with the item's level and
+                       profile_hash, the sha256 of the profile's JSON with sorted keys, null for default), log it,
+                       and print {"md",
                        "html", "covers": [the lines the yes covers]}. stdin is one JSON object of at most 1 MiB:
                        summary (1 to 5 lines), decisions, risks, out, validation (0 to 30 each), and covers, an
                        optional object {"push": {branch, remote}, "pr": {base}, "review": {reviewers: [1 to
@@ -85,12 +134,39 @@ prints, and all but start and status refuse an item with no pipeline, saying to 
                        map's alignment_covers_pr is true. Each entry is one non-blank line, with no line break,
                        of at most 400 characters; each name, of at most 200. Anything else is refused and nothing
                        written; another run while the gate waits replaces both files
---note is one non-blank line of at most 300 characters.
+--note is one non-blank line of at most 300 characters. reopen, and done --fail, take out of done every stage after
+the one reopened in the level's order as the map has it, stages the profile drops included, with their gates.
+Every pipeline command but start forgets a recorded alignment page (sets it to null, writes the state, and logs
+"alignment page forgotten: the profile changed", or "...: the gate is gone") when the profile's content no longer
+has the hash the page recorded, or when the item's level, with the profile as it reads now, has no alignment gate
+that still waits or was passed after the page was written: covers never outlive the gate they were given at.
+
+A go run (one at a time): what /jsmd orchestrate go runs, kept in <state_dir>/go.json, written as pipeline.json is.
+Each go command prints what go show prints:
+  go open ITEM... [--profile NAME]
+                       start a run of these items with this profile (default when left out); refused while a run
+                       is open
+  go wait              the run waits on the user from now; refused while a wait is open
+  go resume            the wait on the user ends now
+  go result ITEM ok|failed
+                       how an item of the run ended: failed adds one to failures_in_row, ok sets it to 0
+  go show              {"run": null} with no run open; else {"run": {items, profile, opened_at, waits: [{start,
+                       end (null while open)}], failures_in_row, results: {item: ok|failed}}, "minutes_worked"
+                       (whole minutes from opened_at to now, less every wait, an open one counted to now),
+                       "waiting" (a wait is open), "stop": "minutes" past go_on.limits.max_minutes of the settings
+                       (240 when unset), "breaker" once failures_in_row reaches go_on.limits.breaker (3 when
+                       unset), else null}
+  go close             end the run: go.json is renamed go-<opened_at, colons left out>.json in the same folder
+A go.json that is not a run's record is refused and left as it is. The clock is now, or JSMD_ROLES_NOW (a time as
+2026-01-31T09:00:00Z), which only tests set.
 
 The state is <folder>/pipeline.json and holds only what happened: version 1, item, level, text_only, rounds (failed
 reviews, never lowered), extra_rounds, seq (one more at every done), done ({stage, at, note?}), gates ({after, by,
-at, passed_by?}), log ({at, what}), sent_back ({stage: times sent back by its <stage>-review}), and alignment
-(null, or {at, covers} once align wrote the page). <folder> is --dir (an existing folder, its mode left alone), else
+at, passed_by?}), log ({at, what}), sent_back ({stage: times sent back by its <stage>-review}), alignment (null,
+or {at, covers, level, profile_hash} once align wrote the page; a page recorded before level and profile_hash
+existed reads as approved at the item's level with the default profile), and profile (null for default, or a
+profile's name; a state written before profiles, without the key, reads as null). <folder> is --dir (an existing
+folder, its mode left alone), else
 <state_dir>/items/<id>-<8 hex of its sha256>, made 0700, with every character of the id outside [A-Za-z0-9._-]
 written as -. state_dir is mods.roles.settings.state_dir, else $XDG_STATE_HOME/jsmd/roles when that is absolute,
 else ~/.local/state/jsmd/roles. The file is written whole (0600, a temp file renamed over it) under a lock. A state
@@ -115,6 +191,7 @@ stays as typed. Write a literal brace as {{ or }}. The shipped prompts take:
 
 import argparse
 import contextlib
+import copy
 import datetime
 import hashlib
 import html
@@ -151,6 +228,17 @@ ITEM_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._#/-]*")
 VARIABLE = re.compile(r"[a-z_]+")
 FILLED = ("item", "level", "stage", "role", "display", "peers")
 TOKEN = re.compile(r"\{\{|\}\}|\{([^{}]*)\}|[{}]")
+PROFILE_NAME = re.compile(r"[a-z][a-z0-9-]{0,23}")
+DEFAULT = "default"  # the name that means no profile: the map as it is
+PROFILE_KEYS = ("only_in", "models", "tendencies", "stops", "review_rounds", "after_last_round", "plan_review",
+                "alignment_covers_pr", "parallel", "max_parallel")
+GROUPS = ("plan", "build", "review", "delivery")
+STOPS = ("map", "alignment-and-delivery", "delivery")
+FOLDER = re.compile(r"~[\\/]|/|[A-Za-z]:[\\/]")  # the start of an absolute or ~/ path, as the settings' map
+TENDENCIES_MAX = 10
+TENDENCY_MAX = 300
+PARALLEL = {"parallel": True, "max_parallel": 3}  # what list prints when the profile leaves them out
+PARALLEL_MAX = 10
 
 
 class Refused(Exception):
@@ -165,14 +253,21 @@ def config_get(key: str) -> dict | None:
         return json.loads(result.stdout)
     if "not set" in result.stderr or "no settings file" in result.stderr:
         return None
-    sys.exit(f"roles: the settings could not be read ({key}):\n{result.stderr.strip()}")
+    error = result.stderr.strip()
+    if "Traceback (most recent call last)" in error:  # config.py crashed: its last line says why, the rest is noise
+        error = error.splitlines()[-1]
+    sys.exit(f"roles: the settings could not be read ({key}):\n{error}")
 
 
-def map_path(given: str | None) -> Path:
+def roles_settings() -> dict:
+    found = config_get("mods.roles.settings")
+    return found if isinstance(found, dict) else {}
+
+
+def map_path(given: str | None, settings: dict) -> Path:
     if given is not None and not given.strip():
         raise Refused("roles: --map is empty; give the map's path or leave --map out")
     if given is None:
-        settings = config_get("mods.roles.settings") or {}
         if not settings.get("map"):
             return DEFAULT_MAP
         given = settings["map"]
@@ -482,18 +577,187 @@ def problems(data, base: Path) -> list[str]:
     return errors
 
 
-def read_map(given: str | None) -> tuple[dict, Path]:
-    """The checked map and its path; a map with errors stops here."""
-    path = map_path(given)
+def folder_ok(entry) -> bool:
+    """An absolute or ~/ folder, one line, that ~ expansion can use."""
+    if not is_text(entry) or "\0" in entry or LINE_BREAKS.intersection(entry) or not FOLDER.match(entry):
+        return False
+    try:
+        Path(entry).expanduser()
+    except RuntimeError:  # ~\ on a system where \ is no separator: ~ names a user that does not exist
+        return False
+    return True
+
+
+def profile_text(entry, most: int) -> str | None:
+    """Why a profile's text is not one non-blank line of at most `most` characters with no NUL, or None."""
+    return "holds a NUL character" if isinstance(entry, str) and "\0" in entry else text_problem(entry, most)
+
+
+def profile_shape(at: str, profile) -> list[str]:
+    """What is wrong with one profile's keys and values, before it is applied to any map."""
+    if not isinstance(profile, dict):
+        return [f"{at}: must be an object"]
+    errors = [f"{at}: unknown key {key}" for key in sorted(set(profile) - set(PROFILE_KEYS))]
+    if "only_in" in profile:
+        errors += check_list(f"{at}.only_in", profile["only_in"], "folders", folder_ok,
+                             "must be an absolute or ~/ folder", empty_ok=True)
+    if "models" in profile:
+        models = profile["models"]
+        if not isinstance(models, dict):
+            errors.append(f"{at}.models: must be an object with {', '.join(GROUPS)}, each optional")
+            models = {}
+        errors += [f"{at}.models: unknown group {group}" for group in sorted(set(models) - set(GROUPS))]
+        for group in (group for group in GROUPS if group in models):
+            picked = models[group]
+            if not isinstance(picked, dict):
+                errors.append(f"{at}.models.{group}: must be an object with model and effort, each optional")
+                continue
+            errors += [f"{at}.models.{group}: unknown key {key}" for key in sorted(set(picked) - {"model", "effort"})]
+            errors += [f"{at}.models.{group}.{key}: {problem}" for key in ("model", "effort") if key in picked
+                       for problem in [profile_text(picked[key], NAME_MAX)] if problem]
+    if "tendencies" in profile:
+        tendencies = profile["tendencies"]
+        if not isinstance(tendencies, list) or not 1 <= len(tendencies) <= TENDENCIES_MAX:
+            errors.append(f"{at}.tendencies: must be a list of 1 to {TENDENCIES_MAX} lines")
+        else:
+            errors += [f"{at}.tendencies.{index}: {problem}" for index, entry in enumerate(tendencies)
+                       for problem in [profile_text(entry, TENDENCY_MAX)] if problem]
+    for key, allowed in (("stops", STOPS), ("after_last_round", AFTER_LAST)):
+        if key in profile and not (isinstance(profile[key], str) and profile[key] in allowed):
+            errors.append(f"{at}.{key}: must be {' or '.join(allowed)}")
+    for key, lowest, highest in (("review_rounds", 0, MAX_ROUNDS), ("max_parallel", 1, PARALLEL_MAX)):
+        if key in profile and not (is_int(profile[key]) and lowest <= profile[key] <= highest):
+            errors.append(f"{at}.{key}: must be an integer from {lowest} to {highest}, not {shown(profile[key])}")
+    errors += [f"{at}.{key}: must be true or false" for key in ("plan_review", "alignment_covers_pr", "parallel")
+               if key in profile and not isinstance(profile[key], bool)]
+    if profile.get("stops") == "delivery" and profile.get("alignment_covers_pr") is True:
+        errors.append(f"{at}.alignment_covers_pr: true needs the alignment gate, which stops delivery removes")
+    return errors
+
+
+def drop_plan_review(entry: dict) -> None:
+    """Take the stage named plan-review out of a level and move each gate after it to the stage before it. That
+    stage keeps one gate: the one with who user when either had it, so the alignment mark stays."""
+    names = [stage["stage"] for stage in entry["stages"]]
+    if "plan-review" not in names:
+        return
+    index = names.index("plan-review")
+    before = names[index - 1] if index else None
+    entry["stages"] = [stage for stage in entry["stages"] if stage["stage"] != "plan-review"]
+    gates = []
+    for gate in entry["gates"]:
+        if gate["after"] == "plan-review":
+            if before is None:
+                continue
+            gate = {**gate, "after": before}
+        same = [index for index, kept in enumerate(gates) if gate["after"] == before == kept["after"]]
+        if same:
+            if gate["who"] == "user":
+                gates[same[0]] = gate
+            continue
+        gates.append(gate)
+    entry["gates"] = gates
+
+
+def keep_stops(entry: dict, stops: str) -> None:
+    """Of the level's gates with who user, keep those the profile's stops leave to the user."""
+    aligning = alignment_gate(entry) if stops == "alignment-and-delivery" else None
+    entry["gates"] = [gate for gate in entry["gates"] if gate["who"] != "user" or gate["after"] == "ship"
+                      or (gate["after"], gate["who"]) == aligning]
+
+
+def apply_profile(data: dict, profile: dict) -> dict:
+    """A new map: the checked map data as the profile changes it (data is left as it is). models are not in it:
+    they change no stage, only what model and effort the roles of a group get (stage_models)."""
+    data = copy.deepcopy(data)
+    if "alignment_covers_pr" in profile:
+        data["options"] = {**data.get("options", {}), "alignment_covers_pr": profile["alignment_covers_pr"]}
+    for entry in data["levels"].values():
+        if profile.get("plan_review") is False:
+            drop_plan_review(entry)
+        if profile.get("stops", "map") != "map":
+            keep_stops(entry, profile["stops"])
+        entry.update({key: profile[key] for key in ("review_rounds", "after_last_round") if key in profile})
+    return data
+
+
+def stage_models(entry: dict, profile: dict) -> dict[str, dict]:
+    """Each stage name of a (profiled) level and the model and effort the profile gives its roles, {} for none."""
+    models = profile.get("models", {})
+    names = [stage["stage"] for stage in entry["stages"]]
+    build, review = names.index("build"), names.index("review")
+
+    def group(index: int) -> str | None:
+        if index < build:
+            return "plan"
+        if index == build:
+            return "build"
+        return "review" if index == review else "delivery" if index > review else None
+    return {name: models.get(group(index)) or {} for index, name in enumerate(names)}
+
+
+def profiles_problems(profiles, data, base: Path) -> list[str]:
+    """Every error in the settings' profiles; with a map that has no errors (data), also every rule of check the
+    map with each profile applied breaks. Each error names its profile."""
+    if not isinstance(profiles, dict):
+        return ["profiles: must be an object from name to profile"]
+    errors = []
+    for name in sorted(profiles):
+        at = f"profiles.{name if PROFILE_NAME.fullmatch(name) else json.dumps(name)}"
+        if not PROFILE_NAME.fullmatch(name) or name == DEFAULT:
+            errors.append(f"{at}: a name matches ^{PROFILE_NAME.pattern}$ and is not {DEFAULT}")
+            continue
+        found = profile_shape(at, profiles[name])
+        if not found and data is not None:
+            found = [f"{at}: {error}" for error in problems(apply_profile(data, profiles[name]), base)]
+        errors += found
+    return errors
+
+
+def read_map(given: str | None, every_profile: bool = False) -> tuple[dict, Path, dict]:
+    """The checked map, its path, and the settings' profiles; errors in the map stop here. every_profile: every
+    profile is checked too (check, profile list and pick); else only the profile a call uses, in use_profile."""
+    settings = roles_settings()
+    path = map_path(given, settings)
     data, errors = load(path)
-    if not errors:
-        try:
+    profiles = settings.get("profiles", {})
+    try:
+        if not errors:
             errors = problems(data, path.parent)
-        except RecursionError:
-            errors = [f"{path}: nested too deep"]
+        if every_profile or not isinstance(profiles, dict):
+            errors += profiles_problems(profiles, None if errors else data, path.parent)
+    except RecursionError:
+        errors = [f"{path}: nested too deep"]
     if errors:
         raise Refused("\n".join(f"roles: {error}" for error in errors))
-    return data, path
+    return data, path, profiles
+
+
+def profile_name(given: str | None) -> str | None:
+    """The profile a --profile names, None for default (and for none given)."""
+    return None if given is None or given == DEFAULT else given
+
+
+def use_profile(data: dict, profiles: dict, name: str | None, base: Path) -> tuple[dict, dict]:
+    """The checked map with the profile, checked here, applied, and the profile itself; None or default: the map
+    as it is and {}. base is the map's folder."""
+    name = profile_name(name)
+    if name is None:
+        return data, {}
+    if name not in profiles:
+        raise Refused(f"roles: no profile {name}; the profiles: {', '.join([DEFAULT, *sorted(profiles)])}")
+    errors = profiles_problems({name: profiles[name]}, data, base)
+    if errors:
+        raise Refused("\n".join(f"roles: {error}" for error in errors))
+    return apply_profile(data, profiles[name]), profiles[name]
+
+
+def profile_hash(name: str | None, profile: dict) -> str | None:
+    """The sha256 of the profile's JSON with sorted keys, None for default: what an alignment page was given at."""
+    if name is None:
+        return None
+    text = json.dumps(profile, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
 def class_of(data: dict, level: int) -> str | None:
@@ -502,12 +766,15 @@ def class_of(data: dict, level: int) -> str | None:
     return reached[-1] if reached else None
 
 
-def pick(role: dict, dispatch: dict, risk: str | None) -> tuple[dict, dict]:
-    """The role's model and effort, from the map or else from dispatch.<class>, and where each came from."""
+def pick(role: dict, dispatch: dict, risk: str | None, chosen: dict | None = None) -> tuple[dict, dict]:
+    """The role's model and effort, from the profile's group (chosen), else the map, else dispatch.<class>, and
+    where each came from."""
     fallback = (dispatch.get(risk) or {}) if risk else {}
     values, source = {}, {}
     for key in ("model", "effort"):
-        if role[key] is not None:
+        if (chosen or {}).get(key):
+            values[key], source[key] = chosen[key], "profile"
+        elif role[key] is not None:
             values[key], source[key] = role[key], "map"
         elif fallback.get(key):
             values[key], source[key] = fallback[key], "dispatch"
@@ -516,15 +783,17 @@ def pick(role: dict, dispatch: dict, risk: str | None) -> tuple[dict, dict]:
     return values, source
 
 
-def describe_level(data: dict, level: int, risk: str | None, text_only: bool, dispatch: dict) -> dict:
+def describe_level(data: dict, level: int, risk: str | None, text_only: bool, dispatch: dict,
+                   profile: dict) -> dict:
     entry = data["levels"][str(level)]
     risk = risk or class_of(data, level)
+    chosen = stage_models(entry, profile)
     stages = []
     for stage in entry["stages"]:
         reduced = stage.get("text_only", stage["roles"])
         rows = []
         for rid in (reduced if text_only else stage["roles"]):
-            values, source = pick(data["roles"][rid], dispatch, risk)
+            values, source = pick(data["roles"][rid], dispatch, risk, chosen[stage["stage"]])
             rows.append({"role": rid, "display": data["roles"][rid]["display"], **values, "source": source})
         stages.append({"stage": stage["stage"], "roles": rows, "text_only": list(reduced),
                        "panel": stage.get("panel", False)})
@@ -543,8 +812,20 @@ def level_arg(value: int | None) -> int | None:
     return value
 
 
+def listed(data: dict, level: int | None, risk: str | None, text_only: bool, name: str | None,
+            profile: dict) -> dict:
+    """What list prints for the (profiled) map: one level, or every level when level is None. With a --profile
+    (name), also its name; always how many items may run at once."""
+    dispatch = config_get("dispatch") or {}
+    head = {"options": options_of(data), **({"profile": profile_name(name) or DEFAULT} if name is not None else {}),
+            **{key: profile.get(key, value) for key, value in PARALLEL.items()}}
+    if level is None:
+        return {**head, "levels": [describe_level(data, n, None, text_only, dispatch, profile) for n in range(1, 6)]}
+    return {**head, **describe_level(data, level, risk, text_only, dispatch, profile)}
+
+
 def command_list(args) -> dict:
-    data, _ = read_map(args.map)
+    data, path, profiles = read_map(args.map)
     if args.level is not None and args.risk is not None:
         raise Refused("roles: give --level or --class, not both")
     level = level_arg(args.level)
@@ -552,11 +833,8 @@ def command_list(args) -> dict:
         if args.risk not in CLASSES:
             raise Refused(f"roles: no class {args.risk}; classes are {', '.join(CLASSES)}")
         level = data["classes"][args.risk]
-    dispatch = config_get("dispatch") or {}
-    if level is None:
-        return {"options": options_of(data),
-                "levels": [describe_level(data, n, None, args.text_only, dispatch) for n in range(1, 6)]}
-    return {"options": options_of(data), **describe_level(data, level, args.risk, args.text_only, dispatch)}
+    data, profile = use_profile(data, profiles, args.profile, path.parent)
+    return listed(data, level, args.risk, args.text_only, args.profile, profile)
 
 
 def parse_vars(pairs: list[str]) -> dict[str, str]:
@@ -579,11 +857,16 @@ def peers_of(data: dict, stage: dict, role: str, text_only: bool) -> str:
 
 
 def command_brief(args) -> dict:
-    data, path = read_map(args.map)
+    data, path, profiles = read_map(args.map)
     if level_arg(args.level) is None:
         raise Refused("roles: brief needs --level")
     if not ITEM_ID.fullmatch(args.item):
         raise Refused(f"roles: {args.item!r} is not an item id")
+    state = read_state(item_folder(args.item, args.dir, create=False), args.item)
+    if state is not None:  # the item runs with the profile its state records
+        data, profile = item_profile(args, data, profiles, state, path.parent)
+    else:
+        data, profile = use_profile(data, profiles, args.profile, path.parent)
     given = parse_vars(args.var)
     stages = data["levels"][str(args.level)]["stages"]
     named = list(dict.fromkeys(rid for stage in stages for rid in stage["roles"]))
@@ -625,10 +908,13 @@ def command_brief(args) -> dict:
     writes = (f"You may write: {', '.join(role['writes'])}. Nothing else." if role["writes"]
               else "Read only: change nothing.")
     reply = f"Reply with one JSON object with exactly these fields and nothing else: {', '.join(role['returns'])}."
-    picked, source = pick(role, config_get("dispatch") or {}, class_of(data, args.level))
+    guidance = "".join(f"\n- {line}" for line in profile.get("tendencies", []))
+    guidance = f"Standing guidance from the user, for every role:{guidance}\n\n" if guidance else ""
+    chosen = stage_models(data["levels"][str(args.level)], profile)[stage["stage"]]
+    picked, source = pick(role, config_get("dispatch") or {}, class_of(data, args.level), chosen)
     return {"role": args.role, "display": role["display"], "level": args.level, "stage": stage["stage"], **picked,
             "source": source, "description": f"{args.role}: {args.item}",
-            "prompt": f"{fill(text, values).rstrip()}\n\n{writes}\n\n{reply}\n", "returns": role["returns"],
+            "prompt": f"{fill(text, values).rstrip()}\n\n{guidance}{writes}\n\n{reply}\n", "returns": role["returns"],
             "writes": role["writes"]}
 
 
@@ -637,15 +923,32 @@ def command_brief(args) -> dict:
 STATE_FILE = "pipeline.json"
 LOCK_FILE = ".pipeline.lock"
 STATE_KEYS = {"version", "item", "level", "text_only", "rounds", "extra_rounds", "seq", "done", "gates", "log",
-              "sent_back", "alignment"}
+              "sent_back", "alignment", "profile"}
+LATER_KEYS = {"profile": None}  # keys a state written before them lacks, and what that state reads as
 ENTRY_KEYS = {"done": ({"stage", "at"}, {"note"}), "gates": ({"after", "by", "at"}, {"passed_by"}),
               "log": ({"at", "what"}, set())}
 NOTE_MAX = 300
 MAX_EXTRA_ROUNDS = 20  # the most review rounds relevel --more-rounds may add, in all
 
 
+TIME = "%Y-%m-%dT%H:%M:%SZ"
+CLOCK = "JSMD_ROLES_NOW"  # a fixed now, which only tests set
+
+
+def moment(text: str) -> datetime.datetime:
+    """A time as now() writes it; ValueError otherwise."""
+    return datetime.datetime.strptime(text, TIME).replace(tzinfo=datetime.timezone.utc)
+
+
 def now() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    fixed = os.environ.get(CLOCK)
+    if fixed:
+        try:
+            moment(fixed)
+        except ValueError:
+            raise Refused(f"roles: {CLOCK} {fixed!r} is not a time as 2026-01-31T09:00:00Z")
+        return fixed
+    return datetime.datetime.now(datetime.timezone.utc).strftime(TIME)
 
 
 def slug(item: str) -> str:
@@ -684,24 +987,29 @@ def item_folder(item: str, given: str | None, create: bool) -> Path:
         return folder
     folder = state_dir() / "items" / slug(item)
     if create:
-        missing = [part for part in (folder, *folder.parents) if not part.exists()]
-        try:
-            for part in reversed(missing):
-                try:
-                    part.mkdir(mode=0o700)
-                except FileExistsError:
-                    continue
-                os.chmod(part, 0o700)
-        except OSError as error:
-            raise Refused(f"roles: cannot make the item's folder {folder} ({error})")
+        make_folder(folder, "the item's folder")
     return folder
 
 
+def make_folder(folder: Path, what: str) -> None:
+    """Make the folder and each missing parent 0700; one another call made meanwhile is left as it is."""
+    missing = [part for part in (folder, *folder.parents) if not part.exists()]
+    try:
+        for part in reversed(missing):
+            try:
+                part.mkdir(mode=0o700)
+            except FileExistsError:
+                continue
+            os.chmod(part, 0o700)
+    except OSError as error:
+        raise Refused(f"roles: cannot make {what} {folder} ({error})")
+
+
 @contextlib.contextmanager
-def state_lock(folder: Path):
-    """Hold <folder>/.pipeline.lock while a command reads, changes, and writes the state. The system frees it
-    when a call dies. Where Python has no fcntl, as on Windows, it does not lock."""
-    handle = os.open(folder / LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+def state_lock(folder: Path, name: str = LOCK_FILE):
+    """Hold <folder>/.pipeline.lock (or name) while a command reads, changes, and writes the state. The system
+    frees it when a call dies. Where Python has no fcntl, as on Windows, it does not lock."""
+    handle = os.open(folder / name, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         if fcntl is not None:
             fcntl.flock(handle, fcntl.LOCK_EX)
@@ -715,7 +1023,7 @@ def state_problems(state, item: str) -> list[str]:
     if not isinstance(state, dict):
         return ["not a JSON object"]
     errors = [f"unknown key {key}" for key in sorted(set(state) - STATE_KEYS)]
-    errors += [f"{key} is missing" for key in sorted(STATE_KEYS - set(state))]
+    errors += [f"{key} is missing" for key in sorted(STATE_KEYS - set(state) - set(LATER_KEYS))]
     if errors:
         return errors
     if not (is_int(state["version"]) and state["version"] == 1):
@@ -750,6 +1058,9 @@ def state_problems(state, item: str) -> list[str]:
     errors += [f"gates holds a gate after {after}, which is not done" for after, _ in passed if after not in stages]
     if "review" in stages and "build" not in stages:
         errors.append("done holds review without build")
+    named = state.get("profile")
+    if named is not None and not (isinstance(named, str) and PROFILE_NAME.fullmatch(named) and named != DEFAULT):
+        errors.append(f"profile {shown(named)} is neither null nor a profile name")
     return errors + sent_back_problems(state["sent_back"]) + alignment_problems(state["alignment"])
 
 
@@ -763,9 +1074,16 @@ def sent_back_problems(value) -> list[str]:
 def alignment_problems(value) -> list[str]:
     if value is None:
         return []
-    if not isinstance(value, dict) or set(value) != {"at", "covers"} or not is_text(value["at"]):
-        return ["alignment is neither null nor an object with at and covers"]
-    return [f"alignment.{problem}" for problem in covers_problems(value["covers"])]
+    if (not isinstance(value, dict) or not {"at", "covers"} <= set(value) <= {"at", "covers", "level", "profile_hash"}
+            or not is_text(value["at"])):
+        return ["alignment is neither null nor an object with at and covers, and optionally level and profile_hash"]
+    errors = [f"alignment.{problem}" for problem in covers_problems(value["covers"])]
+    if "level" in value and not (is_int(value["level"]) and str(value["level"]) in LEVELS):
+        errors.append(f"alignment.level {shown(value['level'])} is not one of 1 to 5")
+    found = value.get("profile_hash")
+    if found is not None and not (isinstance(found, str) and re.fullmatch(r"[0-9a-f]{64}", found)):
+        errors.append(f"alignment.profile_hash {shown(found)} is neither null nor a sha256 in hex")
+    return errors
 
 
 def read_state(folder: Path, item: str) -> dict | None:
@@ -782,19 +1100,21 @@ def read_state(folder: Path, item: str) -> dict | None:
         found = ["nested too deep"]
     if found:
         raise Refused("\n".join(f"roles: {path}: {error}; the file is left as it is" for error in found))
+    for key, value in LATER_KEYS.items():
+        data.setdefault(key, value)
     return data
 
 
-def write_state(folder: Path, state: dict) -> None:
-    """Write pipeline.json whole: a 0600 temp file in the same folder, then a rename over the old one."""
-    handle, temp = tempfile.mkstemp(prefix=".pipeline.", suffix=".tmp", dir=folder)
+def write_state(folder: Path, state: dict, name: str = STATE_FILE) -> None:
+    """Write pipeline.json (or name) whole: a 0600 temp file in the same folder, then a rename over the old one."""
+    handle, temp = tempfile.mkstemp(prefix=f".{Path(name).stem}.", suffix=".tmp", dir=folder)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
             stream.write(json.dumps(state, indent=2, ensure_ascii=False) + "\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.chmod(temp, 0o600)
-        os.replace(temp, folder / STATE_FILE)
+        os.replace(temp, folder / name)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(temp)
@@ -809,15 +1129,39 @@ def needs_from_var(data: dict, base: Path, rid: str) -> list[str]:
     return [name for name in placeholders(text)[0] if name not in FILLED]
 
 
-def next_step(data: dict, base: Path, state: dict, folder: Path) -> dict:
-    """What the item does now, from the map as it is: run a stage, pass a gate, ask past the last review round,
-    or nothing left. base is the map's folder."""
+def stage_names(entry: dict) -> list[str]:
+    return [stage["stage"] for stage in entry["stages"]]
+
+
+def full_names(raw: dict, level: int) -> list[str]:
+    """The level's stages in order as the map has them, before any profile drops one."""
+    return stage_names(raw["levels"][str(level)])
+
+
+def passed_gates(state: dict, names: list[str], full: list[str]) -> dict[tuple[str, str], str]:
+    """Each gate the state records as passed, as (after, who), and when. One passed after a stage the profile
+    drops (in full but not in names) counts for the gate moved from it: after the last stage before it still kept."""
+    found = {}
+    for entry in state["gates"]:
+        after = entry["after"]
+        if after not in names and after in full:
+            kept = [name for name in full[:full.index(after)] if name in names]
+            after = kept[-1] if kept else after
+        key = (after, entry["by"])
+        found[key] = max(found.get(key, entry["at"]), entry["at"])
+    return found
+
+
+def next_step(data: dict, raw: dict, base: Path, state: dict, folder: Path, profile: dict) -> dict:
+    """What the item does now, from the map as it is with the item's profile applied (data), the map without it
+    (raw), and that profile: run a stage, pass a gate, ask past the last review round, or nothing left. base is
+    the map's folder."""
     level = state["level"]
     entry = data["levels"][str(level)]
     stages = entry["stages"]
-    names = [stage["stage"] for stage in stages]
+    names = stage_names(entry)
     done = {item["stage"] for item in state["done"]}
-    passed = {(item["after"], item["by"]) for item in state["gates"]}
+    passed = passed_gates(state, names, full_names(raw, level))
     head = {"item": state["item"], "level": level}
     rounds = {"review_rounds": entry["review_rounds"], "extra_rounds": state["extra_rounds"]}
     tail = {"ignored": [item["stage"] for item in state["done"] if item["stage"] not in names],
@@ -825,6 +1169,7 @@ def next_step(data: dict, base: Path, state: dict, folder: Path) -> dict:
     waiting = [gate for name in names for gate in entry["gates"]
                if gate["after"] == name and (gate["after"], gate["who"]) not in passed]
     aligning = alignment_gate(entry)
+    chosen = stage_models(entry, profile)
 
     def gate(found: dict) -> dict:
         return {"action": "gate", **head, "after": found["after"], "who": found["who"],
@@ -842,7 +1187,7 @@ def next_step(data: dict, base: Path, state: dict, folder: Path) -> dict:
         dispatch = config_get("dispatch") or {}
         rows = []
         for rid in members:
-            values, source = pick(data["roles"][rid], dispatch, class_of(data, level))
+            values, source = pick(data["roles"][rid], dispatch, class_of(data, level), chosen[stage["stage"]])
             rows.append({"role": rid, "display": data["roles"][rid]["display"], **values, "source": source,
                          "vars": needs_from_var(data, base, rid)})
         reviewed = reviewed_stage(stage["stage"])
@@ -872,11 +1217,55 @@ def no_pipeline(item: str) -> Refused:
     return Refused(f"roles: {item} has no pipeline; run start first")
 
 
+def item_profile(args, raw: dict, profiles: dict, state: dict, base: Path,
+                 switching: bool = False) -> tuple[dict, dict]:
+    """The map with the profile the item's state records, as the settings hold it at this call, and that profile.
+    A --profile that is not the state's is refused, but when switching (relevel), where it is the one to use."""
+    if switching and args.profile is not None:
+        return use_profile(raw, profiles, args.profile, base)
+    name = state["profile"]
+    if args.profile is not None and profile_name(args.profile) != name:
+        raise Refused(f"roles: {args.item} runs with profile {name or DEFAULT}, not {args.profile}; relevel "
+                      f"--profile changes it")
+    if name is not None and name not in profiles:
+        raise Refused(f"roles: {args.item} runs with profile {name}, which the settings no longer have; the "
+                      f"profiles: {', '.join([DEFAULT, *sorted(profiles)])}; relevel --profile picks another")
+    return use_profile(raw, profiles, name, base)
+
+
+def stale_alignment(data: dict, raw: dict, state: dict, profile: dict) -> str | None:
+    """Why the recorded alignment page no longer holds, or None: the profile's content is not the one the page was
+    given at, or the item's level (with the profile applied: data) has no alignment gate that still waits or was
+    passed after the page was written."""
+    page = state["alignment"]
+    if page is None:
+        return None
+    if page.get("profile_hash") != profile_hash(state["profile"], profile):
+        return "the profile changed"
+    entry = data["levels"][str(state["level"])]
+    gate = alignment_gate(entry)
+    if gate is None or page.get("level", state["level"]) != state["level"]:
+        return "the gate is gone"
+    passed = passed_gates(state, stage_names(entry), full_names(raw, state["level"]))
+    return "the gate is gone" if gate in passed and passed[gate] < page["at"] else None
+
+
+def forget_stale_alignment(data: dict, raw: dict, state: dict, profile: dict) -> bool:
+    """Forget a page stale_alignment finds no longer holding, and log why; whether it did."""
+    reason = stale_alignment(data, raw, state, profile)
+    if reason is not None:
+        state["alignment"] = None
+        log(state, f"alignment page forgotten: {reason}")
+    return reason is not None
+
+
 @contextlib.contextmanager
-def changing(args):
-    """The checked map, its folder, the item's folder, and its state, held under the lock while a command changes
-    it. An item with no pipeline is refused before anything is made, the lock file included."""
-    data, path = read_map(args.map)
+def changing(args, switching: bool = False):
+    """The map with the item's profile applied, the map without it, its folder, the item's folder, its state, and
+    the profile, held under the lock while a command changes it. An item with no pipeline is refused before
+    anything is made, the lock file included. A stale alignment page is forgotten, and the state written, first.
+    switching: relevel, where --profile is the profile to change to, and which forgets a stale page itself."""
+    raw, path, profiles = read_map(args.map)
     folder = item_folder(args.item, args.dir, create=False)
     if not (folder / STATE_FILE).is_file():
         if (folder / STATE_FILE).exists():
@@ -886,20 +1275,41 @@ def changing(args):
         state = read_state(folder, args.item)
         if state is None:
             raise no_pipeline(args.item)
-        yield data, path.parent, folder, state
+        data, profile = item_profile(args, raw, profiles, state, path.parent, switching)
+        if not switching and forget_stale_alignment(data, raw, state, profile):
+            write_state(folder, state)
+        yield data, raw, path.parent, folder, state, profile
 
 
-def drop_stale_alignment(entry: dict, state: dict) -> None:
+def reading(args, raw: dict, path: Path, profiles: dict, folder: Path, state: dict) -> tuple[dict, dict, dict]:
+    """For a command that only reads the state (next, status): the profiled map, the profile, and the state, after
+    a stale alignment page was forgotten and the state written under the lock; no lock when nothing is stale."""
+    data, profile = item_profile(args, raw, profiles, state, path.parent)
+    if stale_alignment(data, raw, state, profile) is None:
+        return data, profile, state
+    with state_lock(folder):
+        state = read_state(folder, args.item)
+        if state is None:
+            raise no_pipeline(args.item)
+        data, profile = item_profile(args, raw, profiles, state, path.parent)
+        if forget_stale_alignment(data, raw, state, profile):
+            write_state(folder, state)
+    return data, profile, state
+
+
+def drop_stale_alignment(data: dict, raw: dict, state: dict) -> None:
     """Forget the page once its gate is no longer passed: a yes given later was not given to that page."""
+    entry = data["levels"][str(state["level"])]
     gate = alignment_gate(entry)
-    passed = {(item["after"], item["by"]) for item in state["gates"]}
+    passed = passed_gates(state, stage_names(entry), full_names(raw, state["level"]))
     if state["alignment"] is not None and (gate is None or gate not in passed):
         state["alignment"] = None
 
 
-def reopen_from(state: dict, names: list[str], stage: str) -> None:
-    """Take out of done the stage and every stage after it in the level's order, and the gates passed after them."""
-    dropped = set(names[names.index(stage):])
+def reopen_from(state: dict, full: list[str], stage: str) -> None:
+    """Take out of done the stage and every stage after it in the level's order as the map has it (full: stages a
+    profile drops included), and the gates passed after them."""
+    dropped = set(full[full.index(stage):])
     state["done"] = [entry for entry in state["done"] if entry["stage"] not in dropped]
     state["gates"] = [entry for entry in state["gates"] if entry["after"] not in dropped]
 
@@ -910,36 +1320,41 @@ def log(state: dict, what: str, note: str | None = None) -> None:
 
 def command_start(args) -> dict:
     level_arg(args.level)
-    data, path = read_map(args.map)
+    raw, path, profiles = read_map(args.map)
+    data, profile = use_profile(raw, profiles, args.profile, path.parent)
     folder = item_folder(args.item, args.dir, create=True)
     with state_lock(folder):
         if read_state(folder, args.item) is not None:
             raise Refused(f"roles: {args.item} already has a pipeline in {folder / STATE_FILE}; use next, or "
                           f"relevel to change its level")
         state = {"version": 1, "item": args.item, "level": args.level, "text_only": args.text_only, "rounds": 0,
-                 "extra_rounds": 0, "seq": 0, "done": [], "gates": [], "log": [], "sent_back": {}, "alignment": None}
-        log(state, f"started at level {args.level}" + (", text-only" if args.text_only else ""))
+                 "extra_rounds": 0, "seq": 0, "done": [], "gates": [], "log": [], "sent_back": {}, "alignment": None,
+                 "profile": profile_name(args.profile)}
+        log(state, f"started at level {args.level}" + (", text-only" if args.text_only else "")
+            + (f", profile {state['profile']}" if state["profile"] else ""))
         write_state(folder, state)
-    return next_step(data, path.parent, state, folder)
+    return next_step(data, raw, path.parent, state, folder, profile)
 
 
 def command_next(args) -> dict:
-    data, path = read_map(args.map)
+    raw, path, profiles = read_map(args.map)
     folder = item_folder(args.item, args.dir, create=False)
     state = read_state(folder, args.item)
     if state is None:
         raise no_pipeline(args.item)
-    return next_step(data, path.parent, state, folder)
+    data, profile, state = reading(args, raw, path, profiles, folder, state)
+    return next_step(data, raw, path.parent, state, folder, profile)
 
 
 def command_status(args) -> dict:
-    data, path = read_map(args.map)
+    raw, path, profiles = read_map(args.map)
     folder = item_folder(args.item, args.dir, create=False)
     state = read_state(folder, args.item)
     if state is None:
         return {"item": args.item, "started": False, "file": str(folder / STATE_FILE)}
+    data, profile, state = reading(args, raw, path, profiles, folder, state)
     return {**state, "started": True, "file": str(folder / STATE_FILE),
-            "next": next_step(data, path.parent, state, folder)}
+            "next": next_step(data, raw, path.parent, state, folder, profile)}
 
 
 def one_line(note: str | None) -> str | None:
@@ -950,11 +1365,11 @@ def one_line(note: str | None) -> str | None:
 
 def command_done(args) -> dict:
     note = one_line(args.note)
-    with changing(args) as (data, base, folder, state):
+    with changing(args) as (data, raw, base, folder, state, profile):
         if args.n is not None and args.n != state["seq"] + 1:
             raise Refused(f"roles: --n {args.n} is not {state['seq'] + 1}: another session already recorded "
                           f"something for {args.item}; run next again")
-        step = next_step(data, base, state, folder)
+        step = next_step(data, raw, base, state, folder, profile)
         if step["action"] != "run" or step["stage"] != args.stage:
             raise Refused(f"roles: {expected(step)}, not done {args.stage}")
         reviewed = reviewed_stage(args.stage)
@@ -962,27 +1377,26 @@ def command_done(args) -> dict:
             raise Refused(f"roles: --fail is only for the stage named review or a stage named <stage>-review, not "
                           f"{args.stage}")
         state["seq"] += 1
+        full = full_names(raw, state["level"])
         if args.fail and reviewed is not None:
-            names = [stage["stage"] for stage in data["levels"][str(state["level"])]["stages"]]
-            reopen_from(state, names, reviewed)
-            drop_stale_alignment(data["levels"][str(state["level"])], state)
+            reopen_from(state, full, reviewed)
+            drop_stale_alignment(data, raw, state)
             state["sent_back"][reviewed] = state["sent_back"].get(reviewed, 0) + 1
             log(state, f"{args.stage} failed", note)
         elif args.fail:
             state["rounds"] += 1
-            names = [stage["stage"] for stage in data["levels"][str(state["level"])]["stages"]]
-            reopen_from(state, names, "build")
+            reopen_from(state, full, "build")
             log(state, f"review failed, round {state['rounds']}", note)
         else:
             state["done"].append({"stage": args.stage, "at": now(), **({"note": note} if note else {})})
             log(state, f"done {args.stage}", note)
         write_state(folder, state)
-    return next_step(data, base, state, folder)
+    return next_step(data, raw, base, state, folder, profile)
 
 
 def command_gate(args) -> dict:
-    with changing(args) as (data, base, folder, state):
-        step = next_step(data, base, state, folder)
+    with changing(args) as (data, raw, base, folder, state, profile):
+        step = next_step(data, raw, base, state, folder, profile)
         if (step["action"] != "gate" or step["after"] != args.after
                 or (args.by != "user" and step["who"] != args.by)):
             raise Refused(f"roles: {expected(step)}, not the gate after {args.after} by {args.by}")
@@ -992,40 +1406,51 @@ def command_gate(args) -> dict:
         state["gates"].append(passing)
         log(state, f"gate after {args.after} passed by {args.by}")
         write_state(folder, state)
-    return next_step(data, base, state, folder)
+    return next_step(data, raw, base, state, folder, profile)
 
 
 def command_reopen(args) -> dict:
     note = one_line(args.note)
-    with changing(args) as (data, base, folder, state):
-        names = [stage["stage"] for stage in data["levels"][str(state["level"])]["stages"]]
+    with changing(args) as (data, raw, base, folder, state, profile):
+        names = stage_names(data["levels"][str(state["level"])])
         done = [entry["stage"] for entry in state["done"]]
         if args.stage not in names or args.stage not in done:
             raise Refused(f"roles: {args.stage} is not a done stage of level {state['level']}; done there: "
                           f"{', '.join(name for name in names if name in done) or 'none'}")
-        reopen_from(state, names, args.stage)
-        drop_stale_alignment(data["levels"][str(state["level"])], state)
+        reopen_from(state, full_names(raw, state["level"]), args.stage)
+        drop_stale_alignment(data, raw, state)
         log(state, f"reopened {args.stage}", note)
         write_state(folder, state)
-    return next_step(data, base, state, folder)
+    return next_step(data, raw, base, state, folder, profile)
 
 
 def command_relevel(args) -> dict:
-    if args.level is None and args.kind is None and args.more_rounds is None:
-        raise Refused("roles: relevel needs --level, --text-only or --code, or --more-rounds")
+    if args.level is None and args.kind is None and args.more_rounds is None and args.profile is None:
+        raise Refused("roles: relevel needs --level, --text-only or --code, or --more-rounds (or --profile, to "
+                      "change the item's profile)")
     level_arg(args.level)
     if args.more_rounds is not None and not 1 <= args.more_rounds <= MAX_ROUNDS:
         raise Refused(f"roles: --more-rounds must be from 1 to {MAX_ROUNDS}")
-    with changing(args) as (data, base, folder, state):
+    with changing(args, switching=True) as (data, raw, base, folder, state, profile):
         if args.more_rounds is not None and state["extra_rounds"] + args.more_rounds > MAX_EXTRA_ROUNDS:
             raise Refused(f"roles: {args.item} already has {state['extra_rounds']} extra review rounds; at most "
                           f"{MAX_EXTRA_ROUNDS} in all")
+        before = {"level": state["level"], "profile": state["profile"]}
         if args.level is not None and args.level != state["level"]:
             log(state, f"level {state['level']} to {args.level}")
             state["level"] = args.level
         if args.kind is not None and (args.kind == "text") != state["text_only"]:
             state["text_only"] = args.kind == "text"
             log(state, "now text-only" if state["text_only"] else "now changes code")
+        if args.profile is not None and profile_name(args.profile) != state["profile"]:
+            log(state, f"profile {state['profile'] or DEFAULT} to {profile_name(args.profile) or DEFAULT}")
+            state["profile"] = profile_name(args.profile)
+        if state["alignment"] is not None and (
+                (args.level is not None and args.level != before["level"])
+                or (args.profile is not None and profile_name(args.profile) != before["profile"])):
+            state["alignment"] = None  # the page was approved for another level or profile
+            log(state, "alignment page forgotten: the level or the profile changed")
+        forget_stale_alignment(data, raw, state, profile)
         if args.more_rounds is not None:
             # N rounds past where the item stands: a level lowered after failed rounds may sit far past its limit
             limit = data["levels"][str(state["level"])]["review_rounds"]
@@ -1036,7 +1461,7 @@ def command_relevel(args) -> dict:
             log(state, f"{args.more_rounds} more review rounds: extra_rounds {state['extra_rounds']} to {extra}")
             state["extra_rounds"] = extra
         write_state(folder, state)
-    return next_step(data, base, state, folder)
+    return next_step(data, raw, base, state, folder, profile)
 
 
 # The alignment page: what the user reads before saying yes, written beside the item's pipeline.json.
@@ -1248,8 +1673,8 @@ def command_align(args) -> dict:
         template = TEMPLATE.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         raise Refused(f"roles: {TEMPLATE} cannot be read ({error})")
-    with changing(args) as (data, base, folder, state):
-        step = next_step(data, base, state, folder)
+    with changing(args) as (data, raw, base, folder, state, profile):
+        step = next_step(data, raw, base, state, folder, profile)
         if step["action"] != "gate" or not step["alignment"]:
             raise Refused(f"roles: align writes the page only while the alignment gate waits; {expected(step)}; "
                           f"nothing was written")
@@ -1259,11 +1684,232 @@ def command_align(args) -> dict:
         texts = {"alignment.md": page_markdown(args.item, state["level"], page),
                  "alignment.html": page_html(template, args.item, state["level"], page)}
         write_pair(folder, texts)
-        state["alignment"] = {"at": now(), "covers": page["covers"]}
+        state["alignment"] = {"at": now(), "covers": page["covers"], "level": state["level"],
+                              "profile_hash": profile_hash(state["profile"], profile)}
         log(state, "alignment page written")
         write_state(folder, state)
     return {"md": str(folder / "alignment.md"), "html": str(folder / "alignment.html"),
             "covers": covers_lines(page["covers"])}
+
+
+def resolved(folder: str) -> Path:
+    try:
+        return Path(folder).expanduser().resolve()
+    except (OSError, RuntimeError, ValueError) as error:
+        raise Refused(f"roles: the folder {folder} cannot be used ({error})")
+
+
+def main_checkout_place(here: Path) -> Path | None:
+    """Where here sits in the main checkout when here is inside a linked git worktree: the same folder below the
+    parent of git's common dir. None without git, outside a repository, or in the main checkout itself."""
+    try:
+        result = subprocess.run(["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--show-toplevel",
+                                 "--git-common-dir"], capture_output=True, encoding="utf-8", timeout=10)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    lines = result.stdout.splitlines()
+    if result.returncode != 0 or len(lines) != 2:
+        return None
+    try:
+        top, main = Path(lines[0]).resolve(), Path(lines[1]).resolve().parent
+        return None if main == top else main / here.relative_to(top)
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def picked(profiles: dict, names: list[str], cwd: str) -> dict:
+    """What profile pick prints: every profile whose only_in holds the folder (or its place in the main checkout)
+    or a folder above it, and the one whose matching folder is deepest, None with none or a tie."""
+    here = resolved(cwd)
+    places = [here, *filter(None, [main_checkout_place(here)])]
+    depth = {}
+    for name in names:
+        for folder in map(resolved, profiles[name].get("only_in", [])):
+            if any(place == folder or folder in place.parents for place in places):
+                depth[name] = max(depth.get(name, 0), len(folder.parts))
+    matches = [name for name in names if name in depth]
+    deepest = [name for name in matches if depth[name] == max(depth.values())]
+    return {"pick": deepest[0] if len(deepest) == 1 else None, "matches": matches, "choices": [DEFAULT, *names]}
+
+
+def read_candidate(raw: bytes) -> tuple[object, list[str]]:
+    """The candidate profile on stdin for profile try, or why it cannot be read."""
+    if len(raw) > STDIN_MAX:
+        return None, [f"stdin holds more than {STDIN_MAX} bytes"]
+    if not raw.strip():
+        return None, ["profile try reads one JSON object on stdin, and stdin is empty"]
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=no_duplicates), []
+    except RecursionError:
+        return None, ["stdin is nested too deep"]
+    except UnicodeDecodeError as error:
+        return None, [f"stdin is not UTF-8 ({error.reason})"]
+    except ValueError as error:
+        return None, [f"stdin is not JSON ({error})"]
+
+
+def command_profile(args) -> dict:
+    data, path, profiles = read_map(args.map, every_profile=args.verb in ("list", "pick"))
+    names = sorted(profiles)
+    if args.verb == "list":
+        return {"profiles": [{"name": name, "only_in": profiles[name].get("only_in", [])} for name in names],
+                "default": True}
+    if args.verb == "show":
+        profiled, profile = use_profile(data, profiles, args.name, path.parent)
+        return {"name": args.name, "profile": profile,
+                "levels": [listed(profiled, level, None, False, args.name, profile) for level in range(1, 6)]}
+    if args.verb == "try":
+        candidate, errors = read_candidate(sys.stdin.buffer.read(STDIN_MAX + 1))
+        try:
+            errors = errors or profiles_problems({args.name: candidate}, data, path.parent)
+        except RecursionError:
+            errors = ["stdin is nested too deep"]
+        levels = None if errors else [listed(apply_profile(data, candidate), level, None, False, args.name,
+                                             candidate) for level in range(1, 6)]
+        return {"ok": not errors, "errors": errors, "levels": levels}
+    return picked(profiles, names, args.cwd)
+
+
+# A go run: what /jsmd orchestrate go runs, one at a time, in <state_dir>/go.json.
+
+GO_FILE = "go.json"
+GO_LOCK = ".go.lock"
+GO_KEYS = {"items", "profile", "opened_at", "waits", "failures_in_row", "results"}
+GO_LIMITS = {"max_minutes": 240, "breaker": 3}  # go_on.limits in the settings, and their defaults
+RESULTS = ("ok", "failed")
+
+
+def is_time(value) -> bool:
+    try:
+        moment(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def go_problems(record) -> list[str]:
+    """What is wrong with a parsed go.json; empty when it can be used."""
+    if not isinstance(record, dict) or set(record) != GO_KEYS:
+        return [f"not an object with exactly {', '.join(sorted(GO_KEYS))}"]
+    errors = []
+    items = record["items"]
+    if not isinstance(items, list) or not items or not all(isinstance(i, str) and ITEM_ID.fullmatch(i) for i in items):
+        errors.append("items is not a non-empty list of item ids")
+        items = []
+    elif twice(items):
+        errors.append(f"items holds {', '.join(twice(items))} twice")
+    named = record["profile"]
+    if named is not None and not (isinstance(named, str) and PROFILE_NAME.fullmatch(named) and named != DEFAULT):
+        errors.append(f"profile {shown(named)} is neither null nor a profile name")
+    if not is_time(record["opened_at"]):
+        errors.append(f"opened_at {shown(record['opened_at'])} is not a time")
+    waits = record["waits"]
+    if not isinstance(waits, list):
+        errors.append("waits is not a list")
+        waits = []
+    for index, wait in enumerate(waits):
+        if (not isinstance(wait, dict) or set(wait) != {"start", "end"} or not is_time(wait["start"])
+                or not (wait["end"] is None or is_time(wait["end"]))
+                or (wait["end"] is None and index != len(waits) - 1)):
+            errors.append(f"waits.{index} is not {{start, end}} with times, end null only on the last")
+    if not (is_int(record["failures_in_row"]) and record["failures_in_row"] >= 0):
+        errors.append(f"failures_in_row {shown(record['failures_in_row'])} is not an integer of 0 or more")
+    results = record["results"]
+    if not isinstance(results, dict) or not all(item in items and value in RESULTS for item, value in results.items()):
+        errors.append("results is not an object from the run's items to ok or failed")
+    return errors
+
+
+def read_go(folder: Path) -> dict | None:
+    """The open run's checked record, or None when no run is open. A file that cannot be used stops here."""
+    path = folder / GO_FILE
+    record, errors = load(path)
+    if errors and errors[0] == f"{path}: no such file":
+        return None
+    if not errors:
+        try:
+            errors = [f"{path}: {error}" for error in go_problems(record)]
+        except RecursionError:
+            errors = [f"{path}: nested too deep"]
+    if errors:
+        raise Refused("\n".join(f"roles: {error}; the file is left as it is" for error in errors))
+    return record
+
+
+def go_limits() -> dict:
+    """go_on.limits.max_minutes and breaker from the settings, each default when unset."""
+    found = config_get("go_on.limits")
+    found = found if isinstance(found, dict) else {}
+    limits = {}
+    for key, default in GO_LIMITS.items():
+        value = found.get(key, default)
+        if not (is_int(value) and value >= 1):
+            raise Refused(f"roles: go_on.limits.{key} must be an integer of 1 or more, not {shown(value)}")
+        limits[key] = value
+    return limits
+
+
+def go_shown(record: dict | None) -> dict:
+    """What go show prints for the record."""
+    if record is None:
+        return {"run": None}
+    at = moment(now())
+    seconds = (at - moment(record["opened_at"])).total_seconds()
+    for wait in record["waits"]:
+        seconds -= ((moment(wait["end"]) if wait["end"] else at) - moment(wait["start"])).total_seconds()
+    minutes = max(int(seconds // 60), 0)
+    limits = go_limits()
+    stop = ("minutes" if minutes > limits["max_minutes"]
+            else "breaker" if record["failures_in_row"] >= limits["breaker"] else None)
+    waiting = bool(record["waits"]) and record["waits"][-1]["end"] is None
+    return {"run": record, "minutes_worked": minutes, "waiting": waiting, "stop": stop}
+
+
+def command_go(args) -> dict:
+    folder = state_dir()
+    if args.verb == "show":
+        return go_shown(read_go(folder) if folder.is_dir() else None)
+    if args.verb == "open":
+        raw, path, profiles = read_map(args.map)
+        use_profile(raw, profiles, args.profile, path.parent)
+        bad = [item for item in args.items if not ITEM_ID.fullmatch(item)]
+        if bad:
+            raise Refused(f"roles: {bad[0]!r} is not an item id")
+        if twice(args.items):
+            raise Refused(f"roles: {twice(args.items)[0]!r} is given twice")
+        make_folder(folder, "the roles state folder")
+    elif not folder.is_dir():
+        raise Refused("roles: no go run is open; go open starts one")
+    with state_lock(folder, GO_LOCK):
+        record = read_go(folder)
+        if args.verb == "open":
+            if record is not None:
+                raise Refused(f"roles: a go run is open since {record['opened_at']}; go close ends it")
+            record = {"items": args.items, "profile": profile_name(args.profile), "opened_at": now(), "waits": [],
+                      "failures_in_row": 0, "results": {}}
+        elif record is None:
+            raise Refused("roles: no go run is open; go open starts one")
+        elif args.verb == "close":
+            target = folder / f"go-{record['opened_at'].replace(':', '')}.json"
+            if target.exists():
+                raise Refused(f"roles: {target} already exists; go.json is left as it is")
+            os.replace(folder / GO_FILE, target)
+            return {"run": None, "closed": str(target)}
+        elif args.verb == "wait":
+            if record["waits"] and record["waits"][-1]["end"] is None:
+                raise Refused(f"roles: the run already waits on the user since {record['waits'][-1]['start']}")
+            record["waits"].append({"start": now(), "end": None})
+        elif args.verb == "resume":
+            if not record["waits"] or record["waits"][-1]["end"] is not None:
+                raise Refused("roles: the run is not waiting on the user; go wait starts a wait")
+            record["waits"][-1]["end"] = now()
+        else:  # result
+            if args.item not in record["items"]:
+                raise Refused(f"roles: {args.item} is not an item of the run; its items: {', '.join(record['items'])}")
+            record["results"][args.item] = args.result
+            record["failures_in_row"] = record["failures_in_row"] + 1 if args.result == "failed" else 0
+        write_state(folder, record, GO_FILE)
+        return go_shown(record)
 
 
 STATE_COMMANDS = {"start": command_start, "next": command_next, "done": command_done, "gate": command_gate,
@@ -1280,18 +1926,21 @@ def main(argv: list[str] | None = None) -> int:
     shared.add_argument("--map", help="the map to read, instead of the settings or the shipped roles.json")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", parents=[shared], help="list every error in the map, or print ok")
-    listing = commands.add_parser("list", parents=[shared], help="print the stages and roles of one level or all")
+    profiled = argparse.ArgumentParser(add_help=False, parents=[shared])
+    profiled.add_argument("--profile", metavar="NAME", help="the profile to apply to the map (default: none)")
+    listing = commands.add_parser("list", parents=[profiled], help="print the stages and roles of one level or all")
     listing.add_argument("--level", type=int)
     listing.add_argument("--class", dest="risk", metavar="CLASS")
     listing.add_argument("--text-only", action="store_true", help="keep each stage's text_only roles")
-    brief = commands.add_parser("brief", parents=[shared], help="print one role's brief for an item")
+    brief = commands.add_parser("brief", parents=[profiled], help="print one role's brief for an item")
     brief.add_argument("role")
     brief.add_argument("--level", type=int, required=True)
     brief.add_argument("--item", required=True)
     brief.add_argument("--stage")
     brief.add_argument("--var", action="append", default=[], metavar="KEY=VALUE")
     brief.add_argument("--text-only", action="store_true", help="refuse a role the stage leaves out for text-only")
-    item = argparse.ArgumentParser(add_help=False, parents=[shared])
+    brief.add_argument("--dir", help="the item's folder, where its pipeline is, instead of one under state_dir")
+    item = argparse.ArgumentParser(add_help=False, parents=[profiled])
     item.add_argument("item", metavar="ITEM")
     item.add_argument("--dir", help="the item's folder, instead of one under state_dir")
     start = commands.add_parser("start", parents=[item], help="start the item's pipeline at a level")
@@ -1318,14 +1967,38 @@ def main(argv: list[str] | None = None) -> int:
     relevel.add_argument("--more-rounds", type=int, metavar="N", help="give N more review rounds (1 to 5)")
     commands.add_parser("status", parents=[item], help="print the item's state and what it does now")
     commands.add_parser("align", parents=[item], help="write the item's alignment page from JSON on stdin")
+    profile = commands.add_parser("profile", help="list, show, or pick the profiles in the settings")
+    verbs = profile.add_subparsers(dest="verb", required=True)
+    verbs.add_parser("list", parents=[shared], help="print every profile's name and only_in")
+    verbs.add_parser("show", parents=[shared], help="print a profile and the map with it applied").add_argument("name")
+    verbs.add_parser("pick", parents=[shared], help="print the profile whose only_in holds a folder").add_argument(
+        "--cwd", default=".", metavar="DIR", help="the folder to match (default: the current one)")
+    verbs.add_parser("try", parents=[shared], help="check a candidate profile read on stdin, saving nothing"
+                     ).add_argument("name", metavar="NAME")
+    go = commands.add_parser("go", help="open, show, or close the record of a go run")
+    runs = go.add_subparsers(dest="verb", required=True)
+    opening = runs.add_parser("open", parents=[profiled], help="open a run of these items")
+    opening.add_argument("items", nargs="+", metavar="ITEM")
+    runs.add_parser("wait", help="the run waits on the user from now")
+    runs.add_parser("resume", help="the wait on the user ends now")
+    ending = runs.add_parser("result", help="record how an item of the run ended")
+    ending.add_argument("item", metavar="ITEM")
+    ending.add_argument("result", choices=RESULTS)
+    runs.add_parser("show", help="print the run, the minutes worked, and whether it must stop")
+    runs.add_parser("close", help="end the run, keeping its record as go-<opened_at>.json")
     args = parser.parse_args(argv)
     try:
         if args.command == "check":
-            data, path = read_map(args.map)
-            print(f"ok: {len(data['roles'])} roles, levels 1-5, map {path}")
+            data, path, profiles = read_map(args.map, every_profile=True)
+            named = f", profiles {', '.join(sorted(profiles))}" if profiles else ""
+            print(f"ok: {len(data['roles'])} roles, levels 1-5, map {path}{named}")
             return 0
         if args.command in STATE_COMMANDS:
             result = STATE_COMMANDS[args.command](args)
+        elif args.command == "profile":
+            result = command_profile(args)
+        elif args.command == "go":
+            result = command_go(args)
         else:
             result = command_list(args) if args.command == "list" else command_brief(args)
     except Refused as refusal:
@@ -1335,7 +2008,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"roles: {error}", file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2, ensure_ascii=False))
-    return 0
+    return 1 if args.command == "profile" and args.verb == "try" and not result["ok"] else 0
 
 
 if __name__ == "__main__":

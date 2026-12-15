@@ -6,6 +6,25 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+### Added
+
+- `roles` mod: `orchestrate go` and `orchestrate config`, and profiles. `/jsmd orchestrate go <item> ...` takes a list
+  through in two phases: every item up to its alignment page, then one message with every page and question, one yes
+  per item; then the approved items to delivery, calling you only for a gate your profile keeps, a decision, exhausted
+  rounds, a failure, or the delivery, and a report at the end. The run is recorded by `roles.py go`, so it resumes
+  after a lost session, and stops past `go_on.limits.max_minutes` of work (waits on you not counted) or after
+  `go_on.limits.breaker` failed items in a row. `/jsmd orchestrate config` asks a fixed list of questions, each with
+  options and a free answer, checks the profile with `roles.py profile try` before saving it under
+  `mods.roles.settings.profiles`, and puts the old one back if `roles.py check` then fails. A profile sets models per
+  stage group, standing guidance added to every role's brief, where the run stops for you, review rounds, the plan
+  review on or off, whether the page's yes covers the push and the pull request, and items in parallel (on by
+  default, at most 3). It holds only what differs from the map. A profile whose `only_in` holds the current folder,
+  or the main checkout of a linked worktree, is taken without asking (the deepest folder wins); else `orchestrate`
+  offers `default` and the profiles, and goes straight on when only `default` exists. `roles.py profile list | show
+  | pick | try` and `--profile`. An item keeps the name of the profile it started with; the profile's content is
+  read at every call, so an edit reaches items already running, and an alignment page not yet approved is forgotten
+  when its profile changes. A profile that `roles.py check` refuses stops only the items that use it.
+
 ## 0.9.0 (2026-12-14)
 
 Routing in three tiers, so most modes no longer need `/jsmd <mode>` typed. Modes that read and answer start by

@@ -1,8 +1,9 @@
 # orchestrate
 
 Opens the day and takes each item to delivery in this one chat, with the role agents of `team`, coming back to the
-user only for decisions. Run as `/jsmd orchestrate` (the day), `/jsmd orchestrate <item>` (one item), or
-`/jsmd orchestrate end` (close the day).
+user only for decisions. Run as `/jsmd orchestrate` (the day), `/jsmd orchestrate <item>` (one item),
+`/jsmd orchestrate go <item> ...` (a list, run through with no stop but the needed ones), `/jsmd orchestrate end`
+(close the day), or `/jsmd orchestrate config` (create or change a profile). `--profile <name>` picks one.
 
 It is `modes/routine.md` for the day, as `modes/lead.md` `start` uses it, and `team.md` (this folder) for each item.
 Read them from disk at the start of every run and follow them, but for the differences below; nothing else of
@@ -17,6 +18,14 @@ theirs is restated or changed here.
 | `team` | Each push and pull request waits for its own yes | With `alignment_covers_pr` on in the map, the yes to the page covers the ones it lists (step 4) |
 | `team` | A request about the day or the queue gets one line pointing to `lead` | It is answered here, from `todo.md` and each item's `status` |
 
+## Profile
+
+Before step 1 or `go`: `--profile <name>` when given, else `roles.py profile pick --cwd <dir>`. A `pick` takes it.
+With no pick, when `choices` holds a name besides `default`, ask which, listing them, and go on with the answer;
+else go on with `default`. Say the profile in the first line. Pass `--profile <name>` to `roles.py start` and
+`list`; an item already started keeps the profile its state records, which every other command, `brief`
+included, reads by itself. `parallel` and `max_parallel` come from `list`.
+
 ## Steps
 
 1. With no item: `modes/lead.md` `start` steps 1 and 2, then `modes/routine.md` `start` step 5, showing in place of
@@ -29,15 +38,8 @@ theirs is restated or changed here.
    the chat (a release, a review by someone else). Every question and every yes names its item: a reply that could
    be for two items is asked again in one line.
 3. At a gate that `next` reports with `alignment: true`, before asking:
-   - `roles.py align <item>`, with one JSON object on stdin: `{"summary": [at most five lines: what will be done and
-     why], "decisions": [each one made, with who made it], "risks": [each with what guards it], "out": [what stays
-     out], "validation": [how it will be checked, criterion by criterion], "covers": {...}}`. Every line comes from
-     the saved replies of the stages, `stages/decisions.md`, and `stages/notes.md`; a section no stage has produced is
-     left empty, never filled from memory. `risks` holds every flaw a failed plan review left open.
-   - `covers` is what the yes allows with no further question. Leave it out unless `roles.py list` shows
-     `alignment_covers_pr` on; then `{"push": {"branch": ..., "remote": ...}, "pr": {"base": ...}, "review":
-     {"reviewers": [...]}}`, with the exact names: the branch and base of `team.md`'s `build` step, and reviewers
-     only as the user or the repository's rule files name them. An unknown one leaves its key out.
+   - `roles.py align <item>`, with the JSON object `templates/alignment-input.md` (this mod's folder) describes on
+     stdin, filled as it says.
    - Give the user the page's path, say in two sentences what you understood the item to be, and repeat the
      `covers` lines `align` printed. Wait.
    - Only a yes to the page passes the gate: a reply that says yes, approves, or says to go ahead, about this item
@@ -61,10 +63,50 @@ theirs is restated or changed here.
    Delete an item's checks when it is `finished`, and all of them at `end`.
 6. `end`: `modes/routine.md` `end`; then, for each item not `finished`, one line with what it waits on.
 
+## go <item> ...
+
+1. `roles.py go show` first. With a run open, resume it: an item with a state goes on with `next`, never `start`.
+   Else show one table (item, class, level, profile, and whether `list` marks a gate `alignment`) and wait for one
+   yes to the list; then `roles.py go open`. The run calls the user only as steps 2 and 3 say; each such message
+   goes with `go wait`, and its answer with `go resume`.
+2. Phase one, up to the alignment: `roles.py start` each item and run it as step 2 does, until `next` reports the
+   gate marked `alignment: true`; write its page (step 3). An item with no such gate goes straight to phase two. A
+   question `team.md` step 4 sends at once, or a gate the profile keeps before the alignment, holds only its item,
+   before `done` for that stage. When every item has its page or holds, send one message: each page's path, its two
+   sentences and its `covers`, then the held questions and gates, numbered per item. An item goes on as soon as it
+   has its own answer; a change is handled as step 3 says, and that page waits again alone.
+3. Phase two, to the delivery: run each approved item through every stage, passing a gate the profile's `stops`
+   leave to the user only on their word, and its `watch` and `close` once the user passes the gate after `ship`.
+   Call the user, with every item waiting at that moment in one message, only for a gate the profile keeps, a
+   question `team.md` step 4 sends, exhausted rounds, a watch `team.md` takes to the user, a failing test or
+   check, or step 4's delivery. Everything else goes on.
+4. Run `max_parallel` items at once when `parallel` is true and `git.worktree.use` is not `never`, each in its own
+   worktree, but one after the other when their plans name the same files; else one by one.
+5. An item that stops on a failure (rounds exhausted, a stage failed twice, a failing test or check) gets
+   `go result <item> failed`; one that reaches the delivery, `go result <item> ok`. Read `go show` after each: a
+   `stop` ends the run, saying why. When `stop` is set or no item can go on without the user, send the report:
+   per item, where its change is (branch, pull request, or none), what it waits on, and the stages run. A run
+   whose items are all finished or failed ends with `go close`.
+
+## config
+
+1. Ask `templates/profile-questions.md` (this mod's folder) in its order, one question per message, or in rounds
+   when `conduct.questions` is `rounds`, each with its options and a free answer. A free answer to a closed
+   question is taken as one of its options, or asked again. A profile stores only what differs from the map.
+2. To change a profile, start from `roles.py profile show <name>` and ask only what the user wants changed; the
+   profile written is the whole object, with its other keys kept.
+3. `roles.py profile try <name>` with the profile on stdin. Not `ok`: say the errors and ask again the questions
+   they touch. `ok`: show the profile as JSON and, per level, what its `levels` change from `roles.py list` without
+   a profile; wait for a yes.
+4. Write it with `scripts/config.py set mods.roles.settings.profiles.<name> '<json>'` (the skill's folder), then
+   run `roles.py check`. It fails: put the old value back (`set` it, or `unset` a new profile) and say why.
+
 ## Stop when
 
 - The day: every item is `finished` or waits on the user or on something outside, each one's state said in a line.
 - One item: as `team.md` says. `end`: the day file is written and the checks are deleted.
+- `go`: the report is sent. `config`: the profile is written and `roles.py check` passes, the old value is back,
+  or the user stopped.
 
 ## Pitfalls
 
