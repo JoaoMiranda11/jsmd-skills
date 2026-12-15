@@ -60,6 +60,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `metrics.py` counts a session run in a linked worktree of a repo under `metrics.projects`, also when the
+  worktree lives outside that folder, as `implement` makes it. `routine end` closes the day when `metrics.py day`
+  refuses or finds no transcripts, and records the metrics as unavailable with the reason.
 - `drift.py` reports in `unparsed` each Source of truth bullet that is not one glob (a glob with a space), which
   used to look like a section with no bullets, and `drift` offers to rewrite it.
 - `drift.py` gives, in `git`, the repo path, ref and path of every doc it names that was read from a

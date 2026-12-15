@@ -76,6 +76,8 @@ means it; its day file is `days/<date>.md`.
 1. Clear active items: for today's date, `scripts/todo.py stop`; for a past date, `todo.py stop <item>`, one item
    per call, only for each item `todo.py status` marks `stale: true`, leaving today's active items running. Then
    `scripts/metrics.py day <date>` for the clock and the minutes per item.
+   - When it refuses or finds no transcripts (another harness), close the day anyway and write in the end section
+     that metrics were unavailable, with the reason.
 2. Collect what happened that day, with evidence: per repo in the config,
    `git log --since="<date> 00:00" --until="<date> 24:00" --author="$(git config user.email)" --oneline`, plus PRs
    opened, merged, or reviewed that day (`gh search prs --author=@me --updated=">=<date>"`), tracker transitions where a

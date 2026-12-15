@@ -214,7 +214,7 @@
         "idle_minutes": {"description": "A gap longer than this between messages is idle. Default 10.", "type": "integer"},
         "id_pattern": {"description": "Regex for item ids in branches and first messages, case-insensitive. Default [A-Z][A-Z0-9]*-\\d+, which also matches local ids such as L-007.", "type": "string", "minLength": 1, "format": "regex"},
         "projects": {
-          "description": "Path prefixes a session's cwd must start with to count. Absent: every project.",
+          "description": "Path prefixes a session's cwd must start with to count, or a linked worktree of a repo under one. Absent: every project.",
           "type": "array",
           "items": {"type": "string", "minLength": 1}
         },

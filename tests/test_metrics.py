@@ -480,3 +480,18 @@ def test_an_invalid_id_pattern_is_refused_not_a_traceback(tmp_path):
     result = run_raw(tmp_path, "day", DAY)
     assert result.returncode == 1 and result.stderr.startswith("refused:")
     assert "Traceback" not in result.stderr
+
+
+def test_a_session_in_a_linked_worktree_of_a_counted_repo_is_counted(world, tmp_path):
+    repo, worktree = tmp_path / "repo", tmp_path / "elsewhere" / "wt"
+    repo.mkdir()
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_GLOBAL": os.devnull}
+    for args in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "init"],
+                 ["worktree", "add", "-q", "-b", "side", str(worktree)]):
+        subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
+    there = dict(cwd=str(worktree), branch="side")
+    write(tmp_path / "projects" / "wt" / "ddd.jsonl", [line("user", 0, hour=12, **there),
+                                                        line("assistant", 5, hour=12, msg_id="w1", **there)])
+    out = world("day", DAY, metrics={"projects": [str(repo)]})
+    assert out["clock_minutes"] == 5

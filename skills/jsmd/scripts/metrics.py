@@ -36,13 +36,14 @@ fork replays its parent's messages) belongs to its first reader: the main transc
 path order. Session totals count each id once, as before.
 
 Settings (`metrics` in config.json): idle_minutes, id_pattern, projects (path prefixes a session's cwd must start
-with; absent: all), prices (per model, USD per million tokens: input, output, cache_read, cache_write; absent: tokens
+with, or a linked worktree of a repo under one; absent: all), prices (per model, USD per million tokens: input, output, cache_read, cache_write; absent: tokens
 only), transcripts (default ~/.claude/projects). Rework comes from the routine's events.jsonl: items started again
 after `done`, and sessions on an item after its `done`.
 """
 
 import argparse
 import contextlib
+import functools
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 import importlib.util
@@ -265,10 +266,27 @@ def load_sessions(root: Path, start: datetime | None, end: datetime | None, proj
     for session in sessions.values():
         if not session.stamps or not session.cwd:
             continue
-        if prefixes and not any(session.cwd == p or session.cwd.startswith(p.rstrip("/") + "/") for p in prefixes):
+        if prefixes and not in_projects(session.cwd, prefixes):
             continue
         kept.append(session)
     return kept
+
+
+@functools.lru_cache(maxsize=None)
+def config_module():
+    return load_sibling("config")
+
+
+def in_projects(cwd: str, prefixes: list[str]) -> bool:
+    """cwd starts with a prefix, or is in a linked worktree whose main checkout does (config.places resolves it; a
+    cwd that is gone or not in git keeps the plain test)."""
+    def under(path: str, prefixes: list[str]) -> bool:
+        return any(path == p or path.startswith(p.rstrip("/") + "/") for p in prefixes)
+
+    if under(cwd, prefixes) or not Path(cwd).is_dir():
+        return under(cwd, prefixes)
+    resolved = [str(Path(p).resolve()) for p in prefixes]
+    return any(under(str(place), resolved) for place in config_module().places(Path(cwd))[1:])
 
 
 def tokens_of(sessions: list[Session], prices: dict) -> dict:
