@@ -41,6 +41,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `review` asks a failure scenario only of a defect, and only from level 3; at levels 1 and 2 a defect carries its
   line and what goes wrong. A Standards or Spec finding is kept at any level with the rule or criterion it breaks,
   in the report, in security-review, and in the panel's briefs.
+- `review` runs the tests of someone else's PR in a detached worktree at the pinned sha, checked with `rev-parse
+  HEAD` and removed after, and its `Next:` names `pr` only when the PR is yours.
 ### Fixed
 
 - `lead` names briefs and handoffs `lead/briefs/<worktree>.md` and `lead/handoffs/<worktree>.md`, with the session's

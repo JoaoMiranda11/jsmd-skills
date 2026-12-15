@@ -208,3 +208,11 @@ def test_review_asks_a_scenario_only_of_defects_from_level_3():
     assert "A Standards or Spec finding needs the rule or criterion it breaks. Without either, drop it." in panel
     assert "<state or input → action → wrong result; or the rule or criterion broken>" in panel
     assert "<file:line> · <claim> · <scenario, or rule broken>" in panel
+
+
+def test_review_checks_out_someone_elses_pr_at_the_pinned_sha():
+    body = raw("modes/review.md")
+    step1 = text_of(body, "1. Pin the target", "2. Collect what the chosen level needs")
+    assert "`git worktree add --detach <path> <sha>`" in step1 and "`mktemp -d`" in step1
+    assert "`git -C <path> rev-parse HEAD` equals the sha" in step1 and "Remove the worktree after" in step1
+    assert body.rstrip().splitlines()[-1] == "Next: `pr` when the PR is yours; otherwise none."

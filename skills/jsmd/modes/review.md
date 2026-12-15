@@ -39,6 +39,9 @@ Each level includes everything above it. The security-review step runs at levels
      target as `working tree, not pinned`.
    - With a comparison branch, compare sequence-numbered files (migrations and the like) with its tip too: a
      number taken there since the merge base is a finding the pinned diff cannot show.
+   - For someone else's PR at level 2 or higher, run the tests the level needs in a checkout at the pinned sha:
+     `git worktree add --detach <path> <sha>` in a `mktemp -d` path, and confirm that `git -C <path> rev-parse HEAD`
+     equals the sha. Remove the worktree after.
 2. Collect what the chosen level needs: standards (AGENTS.md, CLAUDE.md, lint config, contributing docs,
    review-criteria files such as `REVIEW.md`), the spec's criteria, and from level 3, callers and tests.
    - Read at the comparison branch's tip, or, for a whole-repository review, at the pinned target (`git show <sha>:<path>`,
@@ -113,4 +116,4 @@ For someone else's PR, `/jsmd review post` after the report: follow `templates/r
 Every check of the chosen level is done or reported as skipped, and every finding has a location and what `## 2`
 step 5 asks for its kind.
 
-Next: `pr`.
+Next: `pr` when the PR is yours; otherwise none.
