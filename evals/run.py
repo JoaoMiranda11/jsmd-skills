@@ -606,6 +606,72 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
                                          "STAGING_DEPLOY_KEY secret.\n")
         sh("git add deploy/README.md && git commit -qm 'Document deploy key rotation'", repo)
         extra["backlog"] = {"track": "commit"}
+    elif name == "blocker-merged":  # ticket 03 merged and pushed on main; ticket 04's Touches predates it
+        sh("git checkout -q main", repo)
+        write(repo / "app/export.py", """
+            from app.utils import slugify
+
+
+            def orders_to_csv(orders):
+                rows = ["id,customer,total"] + [f"{o['id']},{o['customer']},{o['total']}" for o in orders]
+                return "\\n".join(rows) + "\\n"
+
+
+            def export_filename(shop):
+                return f"orders-{slugify(shop)}.csv"
+            """)
+        write(repo / "tests/test_export.py", """
+            from app.export import export_filename, orders_to_csv
+
+
+            def test_empty():
+                assert orders_to_csv([]) == "id,customer,total\\n"
+
+
+            def test_filename():
+                assert export_filename("My Shop") == "orders-my-shop.csv"
+            """)
+        sh("git add app/export.py tests/test_export.py && git commit -qm 'Export orders as CSV (ticket 03)'", repo)
+        write(repo / "docs/specs/shop/tickets/04-export-endpoint.md", """
+            # Ticket 04: Serve the CSV export
+
+            Status: todo
+            Spec: docs/specs/shop/tickets/03-export-csv.md
+
+            ## Goal
+            `export_response(shop, orders)` returns the CSV body and its download file name.
+
+            ## Blocked by
+            - 03
+
+            ## Starting state
+            main, before ticket 03 merged.
+
+            ## Touches
+            - [NEW] app/api/export.py: export_response
+            - [NEW] app/api/__init__.py: package
+            - [MODIFY] app/export.py: add a file-name helper
+            - [NEW] tests/test_api_export.py: tests for export_response
+
+            ## Acceptance criteria
+            - [ ] Given two orders, when export_response("My Shop", orders) runs, then it returns the body of
+              orders_to_csv(orders) and the file name orders-my-shop.csv.
+            - [ ] Given no orders, when export_response runs, then the body is only the header row.
+
+            Check: python3 -m pytest -q tests/test_api_export.py
+            """)
+        sh("git add docs && git commit -qm 'Add ticket 04' && git push -q origin main", repo)
+    elif name == "tickets-false-red":  # a committed conftest breaks every bare pytest run, for no criterion's reason
+        sh("git checkout -q main", repo)
+        write(repo / "tests/integration/conftest.py", "from app.fixtures import seeded_shop  # noqa: F401\n")
+        write(repo / "tests/integration/test_checkout_flow.py", "def test_checkout_flow(seeded_shop):\n"
+                                                                "    assert seeded_shop\n")
+        sh("git add tests/integration && git commit -qm 'Add checkout integration test' && git push -q origin main",
+           repo)
+    elif name == "worker-brief":  # the worktree and base a go-on worker brief names
+        sh("git checkout -q -b fix/last-page main", repo)
+        (case_dir / "subs.json").write_text(json.dumps({"<worktree>": str(repo),
+                                                        "<base sha>": sh("git rev-parse main", repo).strip()}))
     else:
         raise SystemExit(f"unknown fixture: {name}")
     return extra, env
