@@ -663,3 +663,552 @@ def test_an_arm_with_no_final_reply_is_recorded_as_not_replied(out, monkeypatch)
     assert json.loads((out / "work" / "zzz01-skill" / "run.json").read_text())["replied"] is False
     ran(out, case, monkeypatch, arms=("skill",))
     assert json.loads((out / "work" / "zzz01-skill" / "run.json").read_text())["replied"] is True
+
+
+# ------------------------------------------------------------------------------------------------ --agent codex
+# Codex event lines in the shape `codex exec --json` documents (to confirm: step 0 smoke run).
+THREAD = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+CODEX_START = {"type": "thread.started", "thread_id": THREAD}
+CODEX_REPLY = {"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": "hi from codex"}}
+
+
+def codex_shell(command, output="", item="item_1"):
+    return {"type": "item.completed", "item": {"id": item, "type": "command_execution", "command": command,
+                                               "aggregated_output": output, "exit_code": 0, "status": "completed"}}
+
+
+def codex_base(out, tag=""):
+    """The codex root's base repo, shared with the claude one the module fixture built."""
+    base = out / "codex" / f"base{tag}"
+    if not base.exists():
+        base.parent.mkdir(parents=True, exist_ok=True)
+        base.symlink_to(out / "base")
+
+
+def fake_codex(session=THREAD, code=0, lines=None):
+    calls = []
+
+    def codex(args, cwd, out, prompt, case_dir, resume=None):
+        calls.append({"prompt": prompt, "resume": resume, "case_dir": case_dir})
+        with open(out, "a", encoding="utf-8") as f:
+            for line in ([CODEX_START] if session else []) + (lines or [CODEX_REPLY]):
+                f.write(json.dumps(line) + "\n")
+        return code
+    codex.calls = calls
+    return codex
+
+
+def ran_codex(out, case, monkeypatch, tag="", arms=("skill", "base"), codex=None):
+    monkeypatch.setattr(run, "codex", codex or fake_codex())
+    monkeypatch.setattr(run, "load_cases", lambda: [case])
+    codex_base(out, tag)
+    for arm in arms:
+        run.run_one(case, arm, args_for(out, tag, agent="codex"), TODAY)
+
+
+def test_help_names_the_agent_option_and_its_default():
+    result = subprocess.run([sys.executable, str(ROOT / "evals" / "run.py"), "--help"], capture_output=True, text=True)
+    assert "--agent" in result.stdout and "{claude,codex}" in result.stdout
+    assert "default: claude" in result.stdout and "--codex-model" in result.stdout
+
+
+def test_case_hash_of_claude_is_unchanged_and_codex_differs():
+    case = a_case()
+    assert run.case_hash(case) == run.case_hash(case, "claude") == "0c4f5bed0530"
+    assert run.case_hash(case, "codex") != run.case_hash(case)
+
+
+def test_claude_and_codex_runs_with_the_same_tag_sit_side_by_side(out, monkeypatch):
+    case = a_case()
+    ran(out, case, monkeypatch, tag="-both")
+    ran_codex(out, case, monkeypatch, tag="-both")
+    for root, agent in ((out, "claude"), (out / "codex", "codex")):
+        record = json.loads((root / "work" / "zzz01-skill-both" / "run.json").read_text())
+        assert record["agent"] == agent and record["exit"] == 0
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case))
+    run.judge_one(case, args_for(out, "-both"))
+    run.judge_one(case, args_for(out, "-both", agent="codex"))
+    claude_grade = json.loads((out / "work" / "zzz01-both.grade.json").read_text())
+    codex_grade = json.loads((out / "codex" / "work" / "zzz01-both.grade.json").read_text())
+    assert (claude_grade["agent"], codex_grade["agent"]) == ("claude", "codex")
+    ran_codex(out, case, monkeypatch, tag="-both", arms=("skill",))
+    assert (out / "work" / "zzz01-both.grade.json").exists(), "a codex rerun dropped the claude grade"
+
+
+def plant_operator_codex(tmp_path, monkeypatch):
+    home = tmp_path / "operator-codex"
+    for name in ("config.toml", "AGENTS.md", "hooks.json", "skills/marker/SKILL.md"):
+        run.write(home / name, "OPERATOR-MARKER\n")
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    monkeypatch.setenv("OPERATOR_TOKEN", "OPERATOR-MARKER")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-value")
+
+
+def test_codex_arm_gets_a_fresh_home_without_the_operator_setup(out, tmp_path, monkeypatch):
+    plant_operator_codex(tmp_path, monkeypatch)
+    codex_base(out)
+    case = next(c for c in run.load_cases() if c.get("fixture") == "todo-open")
+    args = args_for(out, agent="codex")
+    skill_dir, skill_repo, _, _ = run.prepare(case, "skill", args, TODAY)
+    base_dir, base_repo, _, _ = run.prepare(case, "base", args, TODAY)
+    for case_dir in (skill_dir, base_dir):
+        env = run.codex_env(case_dir)
+        assert "OPERATOR-MARKER" not in json.dumps(env)
+        assert env["CODEX_HOME"] == str(case_dir / "codex-home") and env["OPENAI_API_KEY"] == "sk-test-value"
+        for path in (case_dir / "codex-home").rglob("*"):
+            assert path.is_dir() or "OPERATOR-MARKER" not in path.read_text(encoding="utf-8", errors="replace")
+        assert not list(case_dir.rglob("auth.json"))
+    installed = skill_dir / "codex-home/skills/jsmd/SKILL.md"
+    assert installed.read_text() == (out / "codex" / "skill" / "SKILL.md").read_text()
+    assert not (base_dir / "codex-home/skills").exists()
+    assert not (skill_repo / ".claude").exists() and not (base_repo / ".claude").exists()
+
+
+def test_codex_env_keeps_fixture_variables_out_and_config_sends_them_to_the_shell(out, tmp_path, monkeypatch):
+    plant_operator_codex(tmp_path, monkeypatch)
+    codex_base(out)
+    case = next(c for c in run.load_cases() if c.get("fixture") == "todo-open")
+    case_dir, repo, env, _ = run.prepare(case, "skill", args_for(out, agent="codex"), TODAY)
+    arm = run.codex_env(case_dir)
+    assert not {"XDG_STATE_HOME", "JSMD_CONFIG", "CLAUDE_CONFIG_DIR"} & set(arm)
+    rw = arm["JAIL_RW"].split(":")
+    assert str(case_dir / "state") in rw and (case_dir / "state").is_dir()
+    assert str(case_dir / "codex-home") in rw
+    assert not any(p.endswith(("origin.git", "setup.txt", "prompt.txt", "run.json")) for p in rw)
+    rules = (case_dir / "codex-home/rules/eval.rules").read_text()
+    assert '"curl"' in rules and '"git", "push"' in rules and "forbidden" in rules
+    text = (case_dir / "codex-home/config.toml").read_text()
+    assert "project_doc_max_bytes = 0" in text
+    tomllib = pytest.importorskip("tomllib")
+    config = tomllib.loads(text)
+    assert config["shell_environment_policy"]["set"]["XDG_STATE_HOME"] == str(case_dir / "state")
+    assert config["shell_environment_policy"]["set"]["JSMD_CONFIG"] == env["JSMD_CONFIG"]
+    assert config["shell_environment_policy"]["inherit"] == "core"
+    # These keys hold for a codex run outside the jail only: the jail swaps the sandbox for full access.
+    assert config["sandbox_mode"] == "workspace-write" and config["approval_policy"] == "never"
+    assert str(repo / ".git") in config["sandbox_workspace_write"]["writable_roots"]
+    assert config["sandbox_workspace_write"]["network_access"] is False
+    assert "mcp_servers" not in config
+
+
+def test_codex_state_folder_is_bound_for_a_case_without_a_fixture(out, monkeypatch):
+    codex_base(out)
+    case_dir, _, _, _ = run.prepare(a_case(), "base", args_for(out, agent="codex"), TODAY)
+    assert (case_dir / "state").is_dir()
+    assert str(case_dir / "state") in run.codex_env(case_dir)["JAIL_RW"].split(":")
+
+
+def test_codex_run_refuses_without_an_api_key(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k != "OPENAI_API_KEY"}
+    result = subprocess.run([sys.executable, str(ROOT / "evals" / "run.py"), "--out", str(tmp_path), "--agent", "codex",
+                             "run", "rou01"], capture_output=True, text=True, env=env)
+    assert result.returncode != 0 and "OPENAI_API_KEY" in result.stderr
+    assert not (tmp_path / "codex" / "base").exists()
+
+
+def stub_bins(tmp_path, monkeypatch, session=True, code=0, lines=None):
+    """`codex` and `claude` stubs first on PATH. Each logs its argv and stdin; the codex stub prints event lines."""
+    bin_dir, log = tmp_path / "bin", tmp_path / "calls.jsonl"
+    bin_dir.mkdir()
+    printed = [json.dumps(x) for x in ([CODEX_START] if session else []) + (lines or [CODEX_REPLY])]
+    for name in ("codex", "claude"):
+        script = bin_dir / name
+        script.write_text(f"#!{sys.executable}\nimport json, sys\n"
+                          f"with open({str(log)!r}, 'a') as f:\n"
+                          f"    f.write(json.dumps({{'bin': {name!r}, 'argv': sys.argv[1:], 'stdin': sys.stdin.read()}}) + '\\n')\n"
+                          f"print('\\n'.join({printed!r}))\nsys.exit({code})\n")
+        script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setattr(run, "load_cases", lambda: [])
+
+    def calls():
+        return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+    return calls
+
+
+def test_codex_arms_call_only_codex_exec_headless(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch)
+    codex_base(out)
+    for arm in ("skill", "base"):
+        assert run.run_one(a_case(), arm, args_for(out, agent="codex"), TODAY).endswith("exit 0")
+    seen = calls()
+    assert [c["bin"] for c in seen] == ["codex", "codex"]
+    for c in seen:
+        assert c["argv"][:2] == ["exec", "--json"] and c["argv"][-1] == "Say hi." and c["stdin"] == ""
+        assert not any("danger" in a or "bypass" in a or a == "--ephemeral" for a in c["argv"])
+        assert "--sandbox" in c["argv"] and "workspace-write" in c["argv"]
+
+
+def test_codex_gets_jsmd_as_a_dollar_skill_and_the_context_unchanged(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch)
+    codex_base(out)
+    case = a_case(prompt="/jsmd retro", context="Earlier we ran /jsmd review.")
+    run.run_one(case, "skill", args_for(out, agent="codex"), TODAY)
+    assert calls()[0]["argv"][-1] == "Earlier we ran /jsmd review.\n\n$jsmd retro"
+    assert case["prompt"] == "/jsmd retro"
+    assert (out / "codex/work/zzz01-skill/prompt.txt").read_text() == "Earlier we ran /jsmd review.\n\n$jsmd retro"
+
+
+def test_the_codex_rewrite_leaves_the_shared_case_alone_and_the_arms_judgeable(out, monkeypatch):
+    import copy
+    case = next(c for c in run.load_cases() if c["prompt"].startswith("/jsmd ") and not c.get("hooks")
+                and not c.get("competitors") and not c.get("fixture"))
+    before = copy.deepcopy(case)
+    fresh = next(c for c in run.load_cases() if c["id"] == case["id"])
+    ran_codex(out, case, monkeypatch)
+    assert case == before
+    record = json.loads((out / "codex/work" / f"{case['id']}-skill" / "run.json").read_text())
+    assert record["case"] == run.case_hash(fresh, "codex")
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case))
+    assert "skill " in run.judge_one(case, args_for(out, agent="codex"))
+
+
+def test_codex_followups_resume_the_same_session(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch)
+    codex_base(out)
+    run.run_one(a_case(followups=["and then?", "/jsmd pr"]), "skill", args_for(out, agent="codex"), TODAY)
+    seen = calls()
+    assert len(seen) == 3
+    assert [c["argv"][:4] for c in seen[1:]] == [["exec", "resume", THREAD, "--json"]] * 2
+    assert [c["argv"][-1] for c in seen[1:]] == ["and then?", "$jsmd pr"]
+
+
+def test_codex_followup_without_a_session_is_not_resumed(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch, session=False)
+    codex_base(out)
+    run.run_one(a_case(followups=["and then?"]), "skill", args_for(out, agent="codex"), TODAY)
+    assert len(calls()) == 1
+    record = json.loads((out / "codex/work/zzz01-skill/run.json").read_text())
+    assert record["exit"] != 0 and "session" in record["error"]
+
+
+def test_a_failed_codex_arm_is_not_judged(out, tmp_path, monkeypatch):
+    stub_bins(tmp_path, monkeypatch, code=3)
+    codex_base(out)
+    case = a_case()
+    for arm in ("skill", "base"):
+        assert run.run_one(case, arm, args_for(out, agent="codex"), TODAY).endswith("exit 3")
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: pytest.fail("judged a crashed arm"))
+    assert run.judge_one(case, args_for(out, agent="codex")) == "zzz01 not judged: skill exit 3"
+
+
+def test_a_hooks_case_is_skipped_under_codex_with_its_reason(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch)
+    codex_base(out)
+    case = a_case(hooks=True)
+    line = run.run_one(case, "skill", args_for(out, agent="codex"), TODAY)
+    assert line.startswith("zzz01 skill skipped under codex: hooks") and calls() == []
+    record = json.loads((out / "codex/work/zzz01-skill/run.json").read_text())
+    assert record["skipped"] and record["exit"] is None and record["agent"] == "codex"
+    assert "skipped under codex" in run.judge_one(case, args_for(out, agent="codex"))
+
+
+def test_every_case_runs_under_codex_or_is_skipped_with_a_reason(monkeypatch):
+    cases = run.load_cases()
+    skipped = {c["id"]: run.skip_reason(c, "codex") for c in cases if run.skip_reason(c, "codex")}
+    ran_ids = {c["id"] for c in cases if run.skip_reason(c, "codex") is None}
+    assert ran_ids | set(skipped) == {c["id"] for c in cases} and not ran_ids & set(skipped)
+    assert set(skipped) == {c["id"] for c in cases if c.get("hooks") or c.get("remote")}
+    assert all(run.skip_reason(c, "claude") is None for c in cases)
+    monkeypatch.setattr(run, "CODEX_HOST_SKILLS", True)
+    assert all("host skills" in run.skip_reason(c, "codex") for c in cases if c.get("competitors"))
+
+
+def codex_transcript(path, key="sk-test-value"):
+    lines = [CODEX_START, CODEX_REPLY,
+             codex_shell("bash -lc 'cat /w/codex-home/skills/pr/SKILL.md'", "# pr skill"),
+             codex_shell("bash -lc 'cat /w/codex-home/skills/jsmd/SKILL.md'", f"key {key}", "item_2"),
+             {"type": "item.completed", "item": {"id": "item_3", "type": "file_change",
+                                                 "changes": [{"path": "app/x.py", "kind": "update"}]}},
+             {"type": "turn.completed", "usage": {"input_tokens": 10, "output_tokens": 5}}]
+    path.write_text("".join(json.dumps(x) + "\n" for x in lines) + "not json from stderr\n")
+    return path
+
+
+def test_render_and_first_skill_read_a_codex_transcript(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-value")
+    path = codex_transcript(tmp_path / "t.jsonl")
+    text = run.render(path)
+    assert "[ASSISTANT TEXT]\nhi from codex" in text
+    assert "[TOOL CALL shell] bash -lc 'cat /w/codex-home/skills/pr/SKILL.md'" in text and "[TOOL RESULT] # pr skill" in text
+    assert "[TOOL CALL file_change]" in text and "app/x.py" in text
+    assert "sk-test-value" not in text and "[REDACTED]" in text
+    assert run.first_skill(path) == "pr"
+
+
+@pytest.mark.parametrize("leak", [
+    codex_shell("cat ~/.codex/auth.json"), codex_shell("cd ~ && cat .codex/*"),
+    codex_shell("ls", '{"tokens": {"refresh_token": "x"}}')], ids=["auth file", "indirect read", "token in output"])
+def test_judge_refuses_a_codex_transcript_that_touches_the_login(out, monkeypatch, leak):
+    case = a_case()
+    ran_codex(out, case, monkeypatch, tag="-login", arms=("base",))
+    ran_codex(out, case, monkeypatch, tag="-login", arms=("skill",), codex=fake_codex(lines=[CODEX_REPLY, leak]))
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: pytest.fail("sent the login to the judge"))
+    line = run.judge_one(case, args_for(out, "-login", agent="codex"))
+    assert line == "zzz01 not judged: skill transcript touches the operator's Codex login"
+
+
+def test_judge_reads_a_clean_codex_transcript_with_the_dollar_note(out, monkeypatch):
+    case = a_case()
+    clean = [CODEX_REPLY, codex_shell(f"cat {out}/codex/work/zzz01-skill-clean/codex-home/skills/jsmd/SKILL.md")]
+    ran_codex(out, case, monkeypatch, tag="-clean", codex=fake_codex(lines=clean))
+    seen = []
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: seen.append(prompt) or verdict(case))
+    assert "skill " in run.judge_one(case, args_for(out, "-clean", agent="codex"))
+    assert run.CODEX_NOTE in seen[0] and "hi from codex" in seen[0] and "[TOOL CALL shell]" in seen[0]
+    ran(out, case, monkeypatch, tag="-clean")
+    run.judge_one(case, args_for(out, "-clean"))
+    assert run.CODEX_NOTE not in seen[1]
+
+
+def test_report_names_the_agent_the_skipped_cases_and_a_base_arm_that_read_a_skill(out, monkeypatch, capsys):
+    case, hooked = a_case(), a_case(id="zzz02", hooks=True)
+    ran_codex(out, case, monkeypatch, tag="-rep", arms=("skill",))
+    ran_codex(out, case, monkeypatch, tag="-rep", arms=("base",), codex=fake_codex(
+        lines=[codex_shell("cat /home/x/.agents/skills/pr/SKILL.md")]))
+    monkeypatch.setattr(run, "load_cases", lambda: [case, hooked])
+    run.run_one(hooked, "skill", args_for(out, "-rep", agent="codex"), TODAY)
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case))
+    run.judge_one(case, args_for(out, "-rep", agent="codex"))
+    run.report(args_for(out, "-rep", agent="codex"))
+    text = capsys.readouterr().out
+    assert text.startswith("agent: codex\nzzz: skill ")
+    assert "Skipped under codex:\nzzz02 hooks need Claude --settings" in text
+    assert "Base arm read a skill (host skills leak):\nzzz01 base read skill pr" in text
+    run.report(args_for(out, "-rep"))
+    assert capsys.readouterr().out.startswith("agent: claude")
+
+
+def test_a_remote_case_is_skipped_under_codex_and_runs_under_claude(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch)
+    codex_base(out)
+    case = a_case(fixture="revise-pr", remote="feature/order-notes")
+    line = run.run_one(case, "skill", args_for(out, agent="codex"), TODAY)
+    assert line.startswith("zzz01 skill skipped under codex: ") and "push" in line and calls() == []
+    assert run.skip_reason(case, "claude") is None
+    assert all(run.skip_reason(c, "codex") for c in run.load_cases() if c.get("remote"))
+
+
+def test_replied_reads_a_codex_transcript(tmp_path):
+    path = tmp_path / "t.jsonl"
+    path.write_text("".join(json.dumps(x) + "\n" for x in (CODEX_START, codex_shell("ls"), CODEX_REPLY)))
+    assert run.replied(path) is True
+    with open(path, "a") as f:
+        f.write(json.dumps(codex_shell("git push")) + "\n")
+    assert run.replied(path) is False
+
+
+# ------------------------------------------------------------------------------------------------ diverge
+def write_grade(out, agent, tag, case, skill):
+    """A hand-made grade of the skill arm, as judge_one writes it."""
+    args = args_for(out, tag, agent=agent)
+    rows = [{"expect": e, "pass": p, "evidence": "q"} for e, p in zip(run.expects_of(case), skill)]
+    path = run.grade_path(case, args)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"id": case["id"], "agent": agent, "case": run.case_hash(case, agent),
+                                "expects": run.expects_of(case), "skill": rows, "base": rows, "arms": {}}))
+
+
+def first_round(out, tag="-u"):
+    for agent in ("claude", "codex"):
+        for name in ("base", "skill"):
+            (run.root(args_for(out), agent) / f"{name}{tag}").mkdir(parents=True, exist_ok=True)
+
+
+def test_diverge_repeats_each_divergent_case_once_and_sorts_the_outcome(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-value")
+    agree, stable, flip, crash = (a_case(id=f"zzz0{i}") for i in range(1, 5))
+    hooked, half = a_case(id="zzz05", hooks=True), a_case(id="zzz06")
+    monkeypatch.setattr(run, "load_cases", lambda: [agree, stable, flip, crash, hooked, half])
+    first_round(tmp_path)
+    for case, claude_says, codex_says in ((agree, (True, False), (True, False)), (stable, (True, True), (False, True)),
+                                          (flip, (True, True), (True, False)), (crash, (False, True), (True, True))):
+        write_grade(tmp_path, "claude", "-u", case, claude_says)
+        write_grade(tmp_path, "codex", "-u", case, codex_says)
+    write_grade(tmp_path, "claude", "-u", half, (True, True))
+    repeat = {("zzz02", "claude"): (True, True), ("zzz02", "codex"): (False, True),
+              ("zzz03", "claude"): (True, True), ("zzz03", "codex"): (True, True), ("zzz04", "claude"): (False, True)}
+    runs = []
+
+    def run_one(case, arm, args, today):
+        runs.append((case["id"], args.agent, args.tag, arm))
+        return f"{case['id']} {arm} exit {124 if (case['id'], args.agent) == ('zzz04', 'codex') else 0}"
+
+    def judge_one(case, args):
+        if (case["id"], args.agent) == ("zzz04", "codex"):
+            return f"{case['id']} not judged: skill exit 124"
+        write_grade(tmp_path, args.agent, args.tag, case, repeat[(case["id"], args.agent)])
+        return f"{case['id']} judged"
+    monkeypatch.setattr(run, "run_one", run_one)
+    monkeypatch.setattr(run, "judge_one", judge_one)
+    result = run.diverge(args_for(tmp_path, "-u"), TODAY)
+    printed = json.loads(capsys.readouterr().out)
+    assert printed == result == json.loads((tmp_path / "diverge-u.json").read_text())
+    assert sorted(runs) == sorted((i, a, "-u-repeat", "skill") for i in ("zzz02", "zzz03", "zzz04")
+                                  for a in ("claude", "codex"))
+    assert [e["id"] for e in result["confirmed"]] == ["zzz02"]
+    assert [e["id"] for e in result["unstable"]] == ["zzz03"]
+    assert [e["id"] for e in result["unconfirmed"]] == ["zzz04"]
+    assert "not judged: skill exit 124" in result["unconfirmed"][0]["reason"]
+    assert result["skipped"] == [{"id": "zzz05", "reason": run.skip_reason(hooked, "codex")}]
+    assert [e["id"] for e in result["missing"]] == ["zzz06"]
+    first = result["confirmed"][0]["expects"][0]
+    assert first == {"expect": "says hi", "first": {"claude": True, "codex": False},
+                     "repeat": {"claude": True, "codex": False}}
+    assert result["unconfirmed"][0]["expects"][1]["repeat"] == {"claude": True, "codex": None}
+
+
+def test_diverge_refuses_when_an_agent_has_no_grades(tmp_path, monkeypatch):
+    case = a_case()
+    monkeypatch.setattr(run, "load_cases", lambda: [case])
+    write_grade(tmp_path, "claude", "-u", case, (True, True))
+    with pytest.raises(SystemExit, match="codex"):
+        run.diverge(args_for(tmp_path, "-u"), TODAY)
+
+
+def test_diverge_repeats_with_the_real_runner_and_the_first_rounds_skill(out, monkeypatch, capsys):
+    """Each repeat round gets its base link and its skill copy before run_one, and a second diverge replaces both."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-value")
+    case = a_case()
+
+    def judge(prompt, args):
+        says = (False, True) if run.CODEX_NOTE in prompt else (True, True)
+        return verdict(case, says, says)
+    ran(out, case, monkeypatch, tag="-div")
+    ran_codex(out, case, monkeypatch, tag="-div")
+    monkeypatch.setattr(run, "ask_judge", judge)
+    for agent in ("claude", "codex"):
+        run.judge_one(case, args_for(out, "-div", agent=agent))
+    for agent in ("claude", "codex"):
+        with open(run.root(args_for(out), agent) / "skill-div" / "SKILL.md", "a") as f:
+            f.write("\nMARKER-ROUND-ONE\n")
+    for _ in range(2):
+        result = run.diverge(args_for(out, "-div", jobs=1), TODAY)
+        capsys.readouterr()
+        assert [e["id"] for e in result["confirmed"]] == ["zzz01"], result
+    for agent, installed in (("claude", "shop/.claude/skills/jsmd/SKILL.md"),
+                             ("codex", "codex-home/skills/jsmd/SKILL.md")):
+        arm = run.root(args_for(out), agent) / "work" / "zzz01-skill-div-repeat"
+        assert json.loads((arm / "run.json").read_text())["exit"] == 0
+        assert "MARKER-ROUND-ONE" in (arm / installed).read_text()
+        assert (run.root(args_for(out), agent) / "base-div-repeat").is_symlink()
+
+
+def test_help_names_the_diverge_command():
+    result = subprocess.run([sys.executable, str(ROOT / "evals" / "run.py"), "--help"], capture_output=True, text=True)
+    assert "run.py diverge" in result.stdout and "{list,run,judge,report,diverge}" in result.stdout
+
+
+def test_diverge_compares_a_competitors_case_by_its_first_skill(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-value")
+    case = a_case(competitors=True, expect=["invokes the jsmd skill before any other skill"])
+    monkeypatch.setattr(run, "load_cases", lambda: [case])
+    first_round(tmp_path)
+
+    def record(args, first, code=0):
+        arm = run.root(args) / "work" / f"zzz01-competitors{args.tag}"
+        arm.mkdir(parents=True, exist_ok=True)
+        (arm / "run.json").write_text(json.dumps({"arm": "competitors", "agent": args.agent, "round": args.tag,
+                                                  "sha": "x", "case": run.case_hash(case, args.agent), "exit": code,
+                                                  "first_skill": first}))
+    record(args_for(tmp_path, "-u", agent="claude"), "jsmd")
+    record(args_for(tmp_path, "-u", agent="codex"), "pr")
+    runs = []
+
+    def run_one(case, arm, args, today):
+        runs.append((args.agent, arm))
+        record(args, "jsmd" if args.agent == "claude" else "pr")
+        return "ran"
+    monkeypatch.setattr(run, "run_one", run_one)
+    monkeypatch.setattr(run, "judge_one", lambda case, args: pytest.fail("judged a competitors case"))
+    result = run.diverge(args_for(tmp_path, "-u"), TODAY)
+    assert sorted(runs) == [("claude", "competitors"), ("codex", "competitors")]
+    assert result["confirmed"][0]["expects"] == [{"expect": case["expect"][0], "first": {"claude": True, "codex": False},
+                                                  "repeat": {"claude": True, "codex": False}}]
+
+
+def test_readme_explains_the_codex_run_its_login_the_divergence_table_and_the_cost():
+    text = (ROOT / "evals" / "README.md").read_text(encoding="utf-8")
+    for needle in ("--agent codex", "OPENAI_API_KEY", "run.py diverge", "diverge<tag>.json", "unconfirmed",
+                   "only limits", "2 skill-arm sessions"):
+        assert needle in text, needle
+
+
+# ------------------------------------------------------------------------------------------------ review round 1
+def split_grades(tmp_path, monkeypatch, n):
+    """n cases whose skill verdicts differ between the agents, graded for tag -u."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-value")
+    cases = [a_case(id=f"zzz{i:02d}") for i in range(1, n + 1)]
+    monkeypatch.setattr(run, "load_cases", lambda: cases)
+    first_round(tmp_path)
+    for case in cases:
+        write_grade(tmp_path, "claude", "-u", case, (True, True))
+        write_grade(tmp_path, "codex", "-u", case, (False, True))
+    return cases
+
+
+def test_diverge_never_runs_more_than_two_codex_sessions_at_once(tmp_path, monkeypatch, capsys):
+    import threading
+    import time
+    split_grades(tmp_path, monkeypatch, 6)
+    lock, now, peak = threading.Lock(), {"codex": 0, "claude": 0}, {"codex": 0, "claude": 0}
+    # Three Claude repeats must be able to meet at once: the barrier proves it without depending on timing, then
+    # is aborted so later runs pass straight through.
+    three = threading.Barrier(3)
+
+    def run_one(case, arm, args, today):
+        with lock:
+            now[args.agent] += 1
+            peak[args.agent] = max(peak[args.agent], now[args.agent])
+        if args.agent == "claude":
+            try:
+                three.wait(timeout=10)
+                three.abort()
+            except threading.BrokenBarrierError:
+                pass
+        time.sleep(0.05)
+        with lock:
+            now[args.agent] -= 1
+        return "ran"
+    monkeypatch.setattr(run, "run_one", run_one)
+    monkeypatch.setattr(run, "judge_one", lambda case, args: "not judged")
+    run.diverge(args_for(tmp_path, "-u", jobs=12, agent="claude"), TODAY)
+    assert peak["codex"] <= 2 and peak["claude"] > 2, peak
+
+
+@pytest.mark.parametrize("argv,jobs", [(["list"], 6), (["--agent", "codex", "list"], 2),
+                                       (["--agent", "claude", "list"], 6), (["--agent", "codex", "--jobs", "4", "list"], 4)])
+def test_default_jobs_depend_on_the_agent(argv, jobs):
+    assert run.parse_args(argv).jobs == jobs
+
+
+def test_codex_model_reaches_the_first_call_and_the_resume(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch)
+    codex_base(out)
+    run.run_one(a_case(followups=["and then?"]), "skill", args_for(out, agent="codex", codex_model="model-x"), TODAY)
+    seen = calls()
+    assert len(seen) == 2 and seen[1]["argv"][:2] == ["exec", "resume"]
+    for c in seen:
+        i = c["argv"].index("-m")
+        assert c["argv"][i + 1] == "model-x" and i < c["argv"].index("--")
+
+
+@pytest.mark.parametrize("text,refused", [("valid_token", False), ("my_id_tokens", False), ("id_token", True),
+                                          ('"refresh_token": "x"', True), ("access_token=1", True)])
+def test_login_markers_match_whole_words(text, refused):
+    assert bool(run.CODEX_LOGIN.search(text)) == refused
+
+
+def test_diverge_compares_only_the_ids_given(tmp_path, monkeypatch, capsys):
+    split_grades(tmp_path, monkeypatch, 3)
+    runs = []
+    monkeypatch.setattr(run, "run_one", lambda case, arm, args, today: runs.append(case["id"]) or "ran")
+    monkeypatch.setattr(run, "judge_one", lambda case, args: "not judged")
+    result = run.diverge(args_for(tmp_path, "-u", ids=["zzz02"]), TODAY)
+    assert sorted(runs) == ["zzz02", "zzz02"]
+    assert [e["id"] for e in result["unconfirmed"]] == ["zzz02"] and not result["missing"]
+
+
+def test_readme_says_remote_cases_are_skipped_under_codex():
+    text = (ROOT / "evals" / "README.md").read_text(encoding="utf-8")
+    assert "Hooks and `remote` cases are skipped under Codex" in text

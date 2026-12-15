@@ -17,6 +17,53 @@ By hand:
 4. Keep the transcripts. A change to the skill is good when it turns a baseline fail into a pass without
    breaking another case.
 
+### Under Codex
+
+`run.py --agent codex run [IDS]`, then `run.py --agent codex judge [IDS]` and `run.py --agent codex report`, run
+the same cases through `codex exec`, headless. Its files go under `<out>/codex`, so a Claude run and a Codex run
+with the same `--out` and `--tag` sit side by side, and each `run.json` names its agent.
+
+- `codex` must be on PATH. If it is the jail, `--out` must sit outside your home (the default, under `$TMPDIR`,
+  does).
+- A Codex arm logs in only with `OPENAI_API_KEY` from your environment; no login file is ever copied into it, and
+  `run` refuses without the key. That bills the API, not a ChatGPT plan.
+- Each arm gets a fresh `CODEX_HOME` with a config, `rules/eval.rules` (no `gh`, `curl`, `wget`, `ssh`,
+  `git push`) and, in the skill arm, the skill; the base arm has no skill. The config's sandbox and network keys
+  hold only for a `codex` outside the jail: the jail swaps the sandbox for full access, so under it the only limits
+  are `eval.rules` and the jail's mounts. The config also turns off the repo's `AGENTS.md`, as the Claude arms
+  skip project instructions.
+- The jail binds your own `~/.codex` into every arm. `judge` refuses any transcript that names a `.codex` path,
+  `auth.json` or a login token, so none of it reaches the judge.
+- `/jsmd` prompts are sent as `$jsmd`, and the judge is told the two mean the same. The judge stays Claude.
+  `--codex-model` picks the model (default: `codex exec`'s own, reasoning effort medium), and `--jobs` defaults
+  to 2.
+- Hooks and `remote` cases are skipped under Codex, with the reason in `run` and `report`: a Codex arm cannot
+  push to its origin. A competitors case passes when the first `SKILL.md` a shell call reads is jsmd's.
+- `report` prints `agent: <name>` before the totals. Under Codex, "Base arm read a skill (host skills leak)" lists
+  base arms that read a skill anyway, for example one the jail mounts from `~/.agents/skills`: their verdicts do
+  not measure a run without the skill.
+- Not yet confirmed by a real run: the event names read from `codex exec --json`, whether Codex finds skills in
+  `CODEX_HOME/skills`, and whether `eval.rules` stops `curl` and `git push` under the jail. Until then, treat a
+  Codex run as a smoke test.
+
+### Where the agents diverge
+
+After both agents ran and were judged with the same `--tag`, `run.py diverge [IDS]` compares the skill arm's
+verdict on each expectation, for the cases named (default: all). Each case where they differ is run and judged
+once more, in both agents, from the first round's skill copy. It prints one JSON object and writes it to
+`<out>/diverge<tag>.json`:
+
+- `confirmed`: differs again on the repeat; `unstable`: agrees on the repeat; `unconfirmed`: a repeat crashed,
+  timed out or was not judged, with the `reason`. Each entry gives, per expectation, the `first` and `repeat`
+  verdicts of both agents.
+- `skipped`: cases one agent does not run, with the reason; `missing`: cases without a current grade from both.
+
+It refuses when an agent has no grades for the tag, and never runs more than 2 Codex sessions at once.
+
+Cost: one Claude run is about 240 sessions plus 120 judge calls (`run.py --help`). A Codex run is about as many
+sessions and judge calls, less the 8 hooks cases and the `remote` one. `diverge` adds 2 skill-arm sessions and 2
+judge calls per divergent case.
+
 ## Files
 
 - `routing.jsonl`: should this prompt start a mode, which one, or only suggest one? A `setup` field, when present,
