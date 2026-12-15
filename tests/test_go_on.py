@@ -2748,11 +2748,12 @@ def test_the_ticket_template_is_read_by_the_plan(go_on_mod):
 
 def test_a_ticket_plans_the_same_with_or_without_touches(go, tmp_path):
     shapes = {}
-    for name, touches in (("bare", {}), ("touches", {"01": ["[MODIFY] 01: x", "[NEW] 02"], "02": ["[DELETE] 01"]})):
+    with_touches = {"01": ["[MODIFY] 01: x", "[NEW] 02"], "02": ["[DELETE] 01"], "03": ["[MODIFY] 02: shared"]}
+    for name, touches in (("bare", {}), ("touches", with_touches)):
         folder = tmp_path / name
         write_ticket(folder, "01-a.md", "01", "a", check="true", touches=touches.get("01", ()))
         write_ticket(folder, "02-b.md", "02", "b", check="true", blockers=["01"], touches=touches.get("02", ()))
-        write_ticket(folder, "03-c.md", "03", "c", touches=["[MODIFY] 02: shared"])
+        write_ticket(folder, "03-c.md", "03", "c", touches=touches.get("03", ()))
         out = go("plan", "--tickets", folder)[1]
         shapes[name] = {key: out.get(key) for key in ("items", "unresolved_blockers", "missing_check")}
     assert shapes["bare"] == shapes["touches"]
