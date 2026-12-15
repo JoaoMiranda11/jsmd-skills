@@ -99,13 +99,14 @@ def modified(path: Path) -> float:
 
 def cites(text: str, path: str) -> bool:
     """Whether the scope names this very path: not one that only starts with it (`…/ABC-12-plan-v2` does not cite
-    `…/ABC-12-plan`) or ends with it. A file under a cited folder cites the folder. Inside backticks the whole span
-    is the path, so `` `…/ABC-12.md backup` `` does not cite `…/ABC-12.md`; a `:line` after it still does."""
+    `…/ABC-12-plan`) or ends with it. Only a folder's own path cites it, with or without a trailing separator: a
+    file inside it (`…/ABC-12-plan/a.md`) does not. Inside backticks the whole span is the path, so
+    `` `…/ABC-12.md backup` `` does not cite `…/ABC-12.md`; a `:line` after it still does."""
     for span in re.findall(r"`([^`\n]+)`", text):
-        if re.fullmatch(re.escape(path) + r"(?:[/\\].*|:\d[\d-]*)?", span.strip()):
+        if re.fullmatch(re.escape(path) + r"(?:[/\\]|:\d[\d-]*)?", span.strip()):
             return True
     outside = re.sub(r"`[^`\n]+`", " ", text)
-    return bool(re.search(r"(?<![\w/\\.~-])" + re.escape(path) + r"(?![\w-]|\.\w)", outside))
+    return bool(re.search(r"(?<![\w/\\.~-])" + re.escape(path) + r"(?![\w-]|\.\w|[/\\]\.*[\w~-])", outside))
 
 
 def older(patterns: list[str], item: str, scope: Path | None) -> list[dict]:

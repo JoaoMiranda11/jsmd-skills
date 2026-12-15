@@ -105,6 +105,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `{worktree}` slug, so an item id holding `/` or `#` no longer makes a nested or broken path.
 - `comms` names the fields its scripts print: it asks for a circle when the `circle` field of `comms.py circle` is
   null, and reviews a sampled message when the `review` field of `comms.py sample` is true.
+- `taskdocs` mod: a scope that cites only a file inside an older folder no longer settles the folder; `where`
+  lists the folder as `new` until the scope cites the folder's own path, and `start` says to cite it that way.
 
 ## 0.10.0 (2026-12-15)
 

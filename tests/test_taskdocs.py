@@ -193,6 +193,41 @@ def test_each_older_note_is_read_until_the_scope_cites_it_and_again_when_it_chan
     assert states() == ["in scope", "in scope"], "the scope written again is newer"
 
 
+def test_a_file_inside_an_older_folder_does_not_settle_the_folder(tmp_path):
+    folder = tmp_path / "notes" / "ABC-12-plan"
+    folder.mkdir(parents=True)
+    (folder / "a.md").write_text("x", encoding="utf-8")
+    run = older_run(tmp_path, [str(tmp_path / "notes" / "{id}-*")])
+    scope = Path(json.loads(run("init", "ABC-12", "--title", "One").stdout)["files"]["scope.md"])
+    for cited in (f"`{folder}/a.md:1`", f"| plan | {folder}/a.md:1 |"):
+        scope.write_text(cited, encoding="utf-8")
+        for path in (folder, folder / "a.md"):
+            os.utime(path, (time.time() - 60,) * 2)
+        os.utime(scope, (time.time() + 60,) * 2)
+        assert json.loads(run("where", "ABC-12").stdout)["older"] == [{"path": str(folder), "state": "new"}], cited
+
+
+def test_a_folder_cited_with_tilde_settles_it(tmp_path):
+    folder = tmp_path / "notes" / "ABC-12-plan"
+    folder.mkdir(parents=True)
+    (folder / "a.md").write_text("x", encoding="utf-8")
+    settings = tmp_path / "config.json"
+    settings.write_text(json.dumps({"version": 1, "mods": {"taskdocs": {"settings": {
+        "dir": str(tmp_path / "docs"), "older": ["~/notes/{id}-*"]}}}}), encoding="utf-8")
+
+    def run(*args):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, encoding="utf-8",
+                              env={**os.environ, "JSMD_CONFIG": str(settings), "HOME": str(tmp_path)}, timeout=10)
+    scope = Path(json.loads(run("init", "ABC-12", "--title", "One").stdout)["files"]["scope.md"])
+    scope.write_text("| plan | ~/notes/ABC-12-plan |", encoding="utf-8")
+    for path in (folder, folder / "a.md"):
+        os.utime(path, (time.time() - 60,) * 2)
+    os.utime(scope, (time.time() + 60,) * 2)
+    assert json.loads(run("where", "ABC-12").stdout)["older"] == [{"path": str(folder), "state": "in scope"}]
+    os.utime(folder / "a.md", (time.time() + 120,) * 2)
+    assert json.loads(run("where", "ABC-12").stdout)["older"] == [{"path": str(folder), "state": "changed"}]
+
+
 def test_a_citation_of_a_longer_or_nested_path_does_not_settle_a_note(tmp_path):
     notes = tmp_path / "notes"
     for name in ("ABC-12-plan", "ABC-12-plan-v2"):
@@ -208,7 +243,7 @@ def test_a_citation_of_a_longer_or_nested_path_does_not_settle_a_note(tmp_path):
         found = json.loads(run("where", "ABC-12").stdout)["older"]
         return [Path(note["path"]).name for note in found if note["state"] == "in scope"]
 
-    assert settled(f"| hold | {notes}/ABC-12-plan-v2/a.md:3 |") == ["ABC-12-plan-v2"]
+    assert settled(f"| hold | {notes}/ABC-12-plan-v2/a.md:3 |") == [], "a file inside does not cite the folder"
     assert settled(f"see `{notes}/abc-12.md.bak`") == ["abc-12.md.bak"]
     assert settled(f"copy at /backup{notes}/abc-12.md") == []
     assert settled(f"read `{notes}/abc-12.md`, ({notes}/abc-12.txt) and {notes}/ABC-12-plan.") == [
@@ -287,7 +322,15 @@ def test_a_cited_path_inside_backticks_is_the_whole_span():
     assert not taskdocs.cites("Source: `/notes/ABC-1.md backup`", "/notes/ABC-1.md")
     assert taskdocs.cites("Source: `/notes/ABC-1.md`", "/notes/ABC-1.md")
     assert taskdocs.cites("Source: `/notes/ABC-1.md:12-20`", "/notes/ABC-1.md")
-    assert taskdocs.cites("Source: `/notes/ABC-1/plan.md`", "/notes/ABC-1")
+    assert not taskdocs.cites("Source: `/notes/ABC-1/plan.md`", "/notes/ABC-1")
+    assert taskdocs.cites("Source: `/notes/ABC-1`", "/notes/ABC-1")
+    assert taskdocs.cites("Source: `/notes/ABC-1/`", "/notes/ABC-1")
+    assert taskdocs.cites("see /notes/ABC-1 and", "/notes/ABC-1")
+    assert taskdocs.cites("see /notes/ABC-1/ and", "/notes/ABC-1")
+    assert taskdocs.cites("see /notes/ABC-1/.", "/notes/ABC-1")
+    assert taskdocs.cites("| plan | /notes/ABC-1/|", "/notes/ABC-1")
+    assert not taskdocs.cites("see /notes/ABC-1/plan.md and", "/notes/ABC-1")
+    assert not taskdocs.cites("see /notes/ABC-1/.hidden", "/notes/ABC-1")
     assert taskdocs.cites("Source: /notes/ABC-1.md, read", "/notes/ABC-1.md")
 
 
