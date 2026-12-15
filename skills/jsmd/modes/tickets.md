@@ -12,11 +12,16 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
    - An empty answer means a horizontal slice.
    - Reslice into vertical slices.
 4. Draft numbered tickets using templates/ticket.md.
+   - Fill `## Touches`: one `[NEW|MODIFY|DELETE] <path>: <reason>` line per file, a symbol id only when the path is
+     ambiguous or shared. A replaced template without the field follows the router's rule for replaced templates.
 5. Write acceptance criteria as reproducible observations:
    - Starting state, actor, action, visible result.
    - Include an invalid input or boundary when it changes the verdict.
+   - Name the observation or result that decides each criterion.
 6. Verify each criterion against the current base commit:
-   - Each criterion must fail there.
+   - Each criterion must fail there for the reason it states: the missing behaviour, or a symbol this ticket
+     creates. An unrelated import error, a missing fixture, or a broken setup is not red: propose a setup ticket
+     first or name the blocker; edit nothing before approval.
    - If it already passes, remove or replace it.
    - Fill `Check:` with one shell command in the form of the `check` rule in `modes/go-on.md` `start` step 2.
 7. Add blocking edges:
@@ -24,7 +29,9 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
    - When merging is not enough, write what must be live: `<NN> deployed to <environment>, checked by <command>`.
      A resource an earlier deploy phase applies that needs one a later phase creates stalls the deploy: ship the
      later one first, as its own ticket and blocker.
-   - Add an edge when two tickets touch the same shared file, such as a registry, catalogue, migration numbering, or generated code, even without a logical dependency.
+   - Add an edge when two tickets touch the same shared file, such as a registry, catalogue, migration numbering, or
+     generated code, even without a logical dependency. Find it as the intersection of the two tickets' `Touches`
+     paths; for a ticket without `Touches`, say so and take its files from its text.
 8. Order the list:
    - Pre-factoring first.
    - Wide refactors as expand, migrate in batches, contract.

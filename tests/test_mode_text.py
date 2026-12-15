@@ -314,3 +314,24 @@ def test_spec_gives_every_relevant_edge_a_destination():
     assert "Give every relevant edge you found a destination" in step7
     assert "a recorded decision, an Open questions line, or an Out of scope line" in step7
     assert "never drop one silently" in step7
+
+
+def test_tickets_fill_touches_and_find_shared_files_by_its_intersection():
+    tickets = raw("modes/tickets.md")
+    step4 = text_of(tickets, "4. Draft numbered tickets", "5. Write acceptance criteria")
+    assert "Fill `## Touches`" in step4 and "a symbol id only when the path is ambiguous or shared" in step4
+    assert "the router's rule for replaced templates" in step4
+    step7 = text_of(tickets, "7. Add blocking edges", "8. Order the list")
+    assert "Use `Blocked by` lists for tickets that must merge first." in step7
+    assert "the intersection of the two tickets' `Touches` paths" in step7
+    assert "without `Touches`, say so and take its files from its text" in step7
+
+
+def test_tickets_criteria_name_what_decides_them_and_fail_for_their_reason():
+    tickets = raw("modes/tickets.md")
+    step5 = text_of(tickets, "5. Write acceptance criteria", "6. Verify each criterion")
+    assert "Name the observation or result that decides each criterion." in step5
+    step6 = text_of(tickets, "6. Verify each criterion", "7. Add blocking edges")
+    assert "Each criterion must fail there for the reason it states" in step6
+    assert "a symbol this ticket creates" in step6 and "a missing fixture, or a broken setup is not red" in step6
+    assert "propose a setup ticket first or name the blocker; edit nothing before approval" in step6
