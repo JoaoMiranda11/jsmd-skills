@@ -93,10 +93,12 @@ shape, then `row add` it.
 ## end
 
 1. Ask each open session for a final report, and wait for the reports (a bare idle notice: see Report shape).
-2. Run `modes/routine.md` `end` for the day being closed, with `lead.py --day <date> day` as each session's evidence.
-3. Per session, propose: close it (`lead.close`; evidence linked), keep it, or close it after it writes a `handoff`
+2. Per session, propose: close it (`lead.close`; evidence linked), keep it, or close it after it writes a `handoff`
    to `lead/handoffs/<id>.md` (name the path). For each closed session whose branch is pushed, offer to remove its
-   worktree (`git worktree remove <path>`). Act on the user's choices, then delete the check-in.
+   worktree (`git worktree remove <path>`). Act on the user's choices.
+3. Run `modes/routine.md` `end` for the day being closed, with `lead.py --day <date> day` as each session's evidence;
+   its day file gets one `Sessions:` line per session: `<name> · closed | kept | handoff: <path>`.
+4. Delete the check-in.
 
 ## Stop when
 

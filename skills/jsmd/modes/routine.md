@@ -86,7 +86,8 @@ means it; its day file is `days/<date>.md`.
 4. List tracker fixes the user should make (the tracker rule). Apply none.
 5. Update `todo.md`: carry-over into Now or Next. For anything now waiting or blocked, run the `todo` verb.
 6. Write the end section, headed `## End` as in `templates/day.md`, into the day file (created with its `# <date>`
-   heading if missing): the clock, done with minutes, carry-over, blockers, and tomorrow's first action in one line.
+   heading if missing): the clock, done with minutes, carry-over, blockers, and tomorrow's first action in one line,
+   and, when `lead end` runs it, one `Sessions:` line per session.
    When a `weeks/` file covers <date>, add the day's line to its Progress; on the week's last working day, add a
    one-line summary.
 7. Offer a standup text (`standup` below).

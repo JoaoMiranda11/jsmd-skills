@@ -123,3 +123,13 @@ def test_routine_start_shows_blocking_actions_apart_from_now():
     assert "Blocking section" in step3 and "outside `todo.py limits` and outside Now" in step3
     assert "never write them to the day file" in step3 and "`unavailable: <reason>`, never as empty" in step3
     assert "Blocking" not in raw("templates/day.md")
+
+
+def test_lead_end_settles_sessions_before_routine_end_records_them():
+    lead = text("modes/lead.md")
+    end = lead[lead.index("## end"):lead.index("## Stop when")]
+    assert end.index("`lead.close`") < end.index("`modes/routine.md` `end`") < end.index("Delete the check-in")
+    assert "one `Sessions:` line per session" in end
+    assert re.search(r"^Sessions: ", raw("templates/day.md"), re.MULTILINE)
+    routine_end = text("modes/routine.md").split("## end")[1]
+    assert "when `lead end` runs it, one `Sessions:` line per session" in routine_end

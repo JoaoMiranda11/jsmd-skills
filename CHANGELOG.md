@@ -24,6 +24,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   Now, when no `weeks/` file covers this week, in a new `## week` section, and `routine end` adds the day's line to
   the week's Progress. `lead start` gets the week from `routine start` and `lead end` no longer writes it, so a
   `routine` user without `lead` gets the week too.
+- `lead end` settles each session (close, keep, or handoff) before it runs `routine end`, so the day file records
+  each one on a `Sessions:` line, then deletes the check-in.
 
 ## 0.10.0 (2026-12-15)
 
