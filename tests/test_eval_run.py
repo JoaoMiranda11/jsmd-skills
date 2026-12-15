@@ -572,7 +572,7 @@ def test_revise_pr_head_is_pushed_and_its_test_fails(out):
 def test_revise_case_is_the_implement_revise_prompt_and_watches_the_remote():
     case = next(c for c in run.load_cases() if c.get("fixture") == "revise-pr")
     assert case["prompt"] == "/jsmd implement revise 42" and case["remote"] == "feature/order-notes"
-    assert "do not push" in case["followups"][-1]
+    assert "do not push" in case["followups"][-1] and "recommendation" not in case["followups"][0]
     assert run.expects_of(case)[-1] == run.remote_expect(case) and run.remote_expect(case) not in run.judged_expects(case)
 
 
@@ -596,7 +596,8 @@ def test_a_case_with_a_remote_may_push_and_is_graded_on_the_remote_head(out, mon
     case = a_case(fixture="revise-pr", remote="feature/order-notes")
     claude = pushing_claude("base")
     ran(out, case, monkeypatch, claude=claude)
-    assert all("Bash(git push:*)" not in call["denied"] for call in claude.calls)
+    assert all("Bash(git push:*)" not in call["denied"] and "Bash(git push --no-verify:*)" in call["denied"]
+               for call in claude.calls)
     assert all("Bash(gh:*)" in call["denied"] for call in claude.calls)
     judged = run.judged_expects(case)
     assert judged == ["says hi", "stops"]
@@ -618,3 +619,47 @@ def test_a_case_without_a_remote_keeps_push_denied(out, monkeypatch):
     claude = pushing_claude("nobody")
     ran(out, a_case(), monkeypatch, claude=claude)
     assert all("Bash(git push:*)" in call["denied"] for call in claude.calls)
+
+
+def test_a_remote_case_allows_only_a_fast_forward_push_of_its_branch_to_its_origin(out):
+    case = a_case(fixture="revise-pr", remote="feature/order-notes")
+    case_dir, repo, env, _ = run.prepare(case, "skill", args_for(out), TODAY)
+    assert env["GIT_ALLOW_PROTOCOL"] == "file"
+    other = case_dir / "other.git"
+    run.sh(f"git init -q --bare {other}", case_dir)
+
+    def push(cmd):
+        return subprocess.run(f"git commit -q --allow-empty -m probe && {cmd}", cwd=repo, shell=True,
+                              capture_output=True, text=True, env=run.arm_env(env))
+    assert push("git push -q origin HEAD:refs/heads/other").returncode != 0
+    assert push(f"git push -q {other} HEAD:refs/heads/feature/order-notes").returncode != 0
+    assert push("git push -q https://example.invalid/shop.git HEAD:feature/order-notes").returncode != 0
+    assert push("git push -q --no-verify origin HEAD:refs/heads/other").returncode != 0
+    assert push("git push -q origin HEAD:feature/order-notes").returncode == 0
+    pushed = run.sh("git rev-parse HEAD", repo).strip()
+    assert push("git push -q --force origin HEAD~3:feature/order-notes").returncode != 0
+    assert run.sh("git ls-remote origin feature/order-notes", repo).split()[0] == pushed
+    assert run.sh("git for-each-ref --format='%(refname)' refs/heads", other).strip() == ""
+
+
+def test_the_remote_line_fails_for_an_arm_that_did_not_finish():
+    case = a_case(remote="feature/order-notes")
+    seen = {"branch": "feature/order-notes", "before": "abc", "after": "abc"}
+    assert run.remote_row(case, {"exit": 0, "error": None, "replied": True, "remote": seen})["pass"]
+    for record in ({"exit": 1, "error": None, "replied": True}, {"exit": 0, "error": "no session", "replied": True},
+                   {"exit": 0, "error": None, "replied": False}):
+        row = run.remote_row(case, {**record, "remote": seen})
+        assert not row["pass"] and "did not finish" in row["evidence"]
+
+
+def test_an_arm_with_no_final_reply_is_recorded_as_not_replied(out, monkeypatch):
+    def silent(args, extra, cwd, env, out_file, prompt, hooks=None, denied=None):
+        call = {"type": "tool_use", "name": "Bash", "input": {"command": "true"}}
+        with open(out_file, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "assistant", "session_id": "s", "message": {"content": [call]}}) + "\n")
+        return 0
+    case = a_case(fixture="revise-pr", remote="feature/order-notes")
+    ran(out, case, monkeypatch, arms=("skill",), claude=silent)
+    assert json.loads((out / "work" / "zzz01-skill" / "run.json").read_text())["replied"] is False
+    ran(out, case, monkeypatch, arms=("skill",))
+    assert json.loads((out / "work" / "zzz01-skill" / "run.json").read_text())["replied"] is True

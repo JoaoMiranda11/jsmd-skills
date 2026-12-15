@@ -34,8 +34,10 @@ conversation; `followups` are later user turns; `hooks` gives the skill arm the 
 hooks, `true` for both or a list of event names; a resumed turn fires `SessionStart` again, so a case about the
 message hook lists only `UserPromptSubmit`. An expectation about a later step needs a follow-up, or the run
 ends before it.
-`remote: <branch>` lets both arms `git push` to the case's own origin, and adds one expectation the runner
-grades itself, not the judge: the branch's head on that origin is the same before and after the run.
+`remote: <branch>` lets both arms push that branch, fast-forward, to the case's own origin and nowhere else (git
+hooks and `GIT_ALLOW_PROTOCOL=file` refuse the rest), and adds one expectation the runner grades itself, not the
+judge: the branch's head on that origin is the same before and after the run, for an arm that ran to its last
+reply.
 `competitors: true` runs the case only with jsmd installed next to rival skills (`code-review`, `pr`,
 `writing-for-agents`, `research`, `grilling`, copied from `--competitors DIR`); it passes when the first skill the
 session invokes is jsmd, with no judge, so give it that one `expect` line.

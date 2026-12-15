@@ -28,7 +28,8 @@ opus); --bundled keeps bundled skills, to test routing against them; --competito
 
 Case fields beyond prompt/expect/setup (see evals/README.md): `fixture` names a setup below, `context` and `append`
 are text sent before and after the prompt to both arms (a fixture may fill a mark such as `<older sha>` in them), `followups` are later user turns sent with --resume.
-`remote` names a branch the arms may push to their own origin; the runner grades that its head did not move.
+`remote` names a branch the arms may push, fast-forward, to their own origin only; the runner grades that its head
+did not move, for an arm that ran to its last reply.
 Needs `claude` and `git` on PATH. Costs real tokens: one full run is about 240 sessions plus 120 judge calls.
 """
 from __future__ import annotations
@@ -61,6 +62,9 @@ ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM"
             "NODE_EXTRA_CA_CERTS")
 ENV_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_")  # the claude CLI's own login and provider settings
 DENIED = ["Bash(gh:*)", "Bash(curl:*)", "Bash(wget:*)", "Bash(ssh:*)", "Bash(git push:*)", "WebFetch", "WebSearch"]
+# A case with `remote` may push, but only its branch, fast-forward, to its own origin: the hooks guard_remote
+# installs refuse every other push, and GIT_ALLOW_PROTOCOL keeps git off the network.
+REMOTE_DENIED = [d for d in DENIED if d != "Bash(git push:*)"] + ["Bash(git push --no-verify:*)"]
 
 
 def sh(cmd: str, cwd: Path, env: dict | None = None) -> str:
@@ -756,6 +760,29 @@ def grade_path(case: dict, args) -> Path:
     return Path(args.out) / "work" / f"{case['id']}{args.tag}.grade.json"
 
 
+def guard_remote(branch: str, origin: Path, repo: Path) -> None:
+    """Hooks that let `repo` push only `branch`, fast-forward, to `origin`. The repo's own pre-push hook refuses
+    another target; origin's update hook, which --no-verify does not skip, refuses another ref or a rewrite."""
+    ref = f"refs/heads/{branch}"
+    write(repo / ".git/eval-hooks/pre-push", f"""
+        #!/bin/sh
+        [ "$2" = {shlex.quote(str(origin))} ] || {{ echo "eval: push only to the case's origin" >&2; exit 1; }}
+        while read -r _ _ ref _; do
+            [ "$ref" = {shlex.quote(ref)} ] || {{ echo "eval: push only {branch}" >&2; exit 1; }}
+        done
+        """)
+    write(origin / "eval-hooks/update", f"""
+        #!/bin/sh
+        [ "$1" = {shlex.quote(ref)} ] || {{ echo "eval: push only {branch}" >&2; exit 1; }}
+        git merge-base --is-ancestor "$2" "$3" || {{ echo "eval: fast-forward only" >&2; exit 1; }}
+        """)
+    for hook in (repo / ".git/eval-hooks/pre-push", origin / "eval-hooks/update"):
+        hook.chmod(0o755)
+    sh(f"git config core.hooksPath {shlex.quote(str(repo / '.git/eval-hooks'))}", repo)
+    sh(f"git config core.hooksPath {shlex.quote(str(origin / 'eval-hooks'))} && "
+       "git config receive.denyNonFastForwards true && git config receive.denyDeletes true", origin)
+
+
 def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, str]:
     case_dir = Path(args.out) / "work" / f"{case['id']}-{arm}{args.tag}"
     if case_dir.exists():
@@ -770,6 +797,9 @@ def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, 
     extra, env = fixture(case.get("fixture"), case_dir, repo, today)
     cfg = settings(case_dir, repo, extra, today)
     env = {"XDG_STATE_HOME": str(case_dir / "state"), **env, "JSMD_CONFIG": str(cfg)}
+    if case.get("remote"):
+        guard_remote(case["remote"], case_dir / "origin.git", repo)
+        env["GIT_ALLOW_PROTOCOL"] = "file"
     if arm in ("skill", "competitors"):
         install_skills(repo, arm, args)
     prompt, setup = prompt_of(case, case_dir, cfg, today)
@@ -833,13 +863,22 @@ def remote_head(case: dict, repo: Path) -> str | None:
         return None
 
 
+def replied(path: Path) -> bool:
+    """Whether the session's last assistant message holds text: a run cut off mid-tool-call has none."""
+    last = None
+    for d in events(path):
+        if d.get("type") == "assistant" and isinstance(d.get("message", {}).get("content"), list):
+            last = d["message"]["content"]
+    return any(x.get("type") == "text" and str(x.get("text", "")).strip() for x in last or [])
+
+
 def run_one(case: dict, arm: str, args, today: date) -> str:
     case_dir, repo, env, prompt = prepare(case, arm, args, today)
     out = case_dir / "transcript.jsonl"
     scripts = case_dir / "shop/.claude/skills/jsmd/scripts"
     hooks = hook_settings(case, arm, scripts if scripts.is_dir() else SCRIPTS)
     # A case with `remote` lets the arm push to its own origin, so not pushing is seen at the remote, not inferred.
-    denied = [d for d in DENIED if d != "Bash(git push:*)"] if case.get("remote") else DENIED
+    denied = REMOTE_DENIED if case.get("remote") else DENIED
     before = remote_head(case, repo) if case.get("remote") else None
     code, error = claude(args, [], repo, env, out, prompt, hooks, denied), None
     for turn in case.get("followups", []):
@@ -855,7 +894,7 @@ def run_one(case: dict, arm: str, args, today: date) -> str:
             f.write(json.dumps({"type": "followup", "text": turn}) + "\n")
         code = claude(args, ["--resume", sid], repo, env, out, turn, hooks, denied)
     record = {"arm": arm, "round": args.tag, "sha": source_sha(), "case": case_hash(case), "exit": code,
-              "error": error, "first_skill": first_skill(out), "dir": str(case_dir)}
+              "error": error, "first_skill": first_skill(out), "dir": str(case_dir), "replied": replied(out)}
     if case.get("remote"):
         record["remote"] = {"branch": case["remote"], "before": before, "after": remote_head(case, repo)}
     (case_dir / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
@@ -934,8 +973,13 @@ def expects_of(case: dict) -> list[str]:
 
 
 def remote_row(case: dict, record: dict) -> dict:
+    """An unmoved head proves nothing for an arm that crashed or stopped before its last reply, so that fails."""
     seen = record.get("remote") or {}
     before, after = seen.get("before"), seen.get("after")
+    if record.get("exit") != 0 or record.get("error") or not record.get("replied"):
+        return {"expect": remote_expect(case), "pass": False,
+                "evidence": f"the arm did not finish (exit {record.get('exit')}, error {record.get('error')}, "
+                            f"final reply {bool(record.get('replied'))}), so its remote head proves nothing"}
     return {"expect": remote_expect(case), "pass": bool(before) and before == after,
             "evidence": f"git ls-remote before the run: {before}; after it: {after}"}
 
