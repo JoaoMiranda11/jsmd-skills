@@ -27,6 +27,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `lead end` settles each session (close, keep, or handoff) before it runs `routine end`, so the day file records
   each one on a `Sessions:` line, then deletes the check-in.
 
+### Fixed
+
+- `lead` names briefs and handoffs `lead/briefs/<worktree>.md` and `lead/handoffs/<worktree>.md`, with the session's
+  `{worktree}` slug, so an item id holding `/` or `#` no longer makes a nested or broken path.
+
 ## 0.10.0 (2026-12-15)
 
 Profiles for the `roles` mod, and two new verbs of `orchestrate`. `orchestrate config` asks a fixed list of

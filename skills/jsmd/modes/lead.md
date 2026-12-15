@@ -8,8 +8,9 @@ between the user and the sessions, keeping only each task's state. Run as
 1. Read `scripts/config.py get lead` and `get routine`. Without `routine`, build it as `modes/routine.md` Setup
    says. Missing `lead` keys take the defaults below and in `templates/lead.md`.
 2. State lives in the routine directory, never in a repo: `lead/YYYY-MM-DD.md` (the ledger, `templates/lead.md`),
-   `lead/briefs/<id>.md`, and `lead/handoffs/<id>.md`. Ledger rows and decisions change only through
-   `scripts/lead.py` (`--help`), never by hand; Asks for the user is a hand edit.
+   `lead/briefs/<worktree>.md`, and `lead/handoffs/<worktree>.md`, where `<worktree>` is the session's `{worktree}`
+   value ("Filling a command" in `templates/lead.md`): one file right under the folder. Ledger rows and decisions
+   change only through `scripts/lead.py` (`--help`), never by hand; Asks for the user is a hand edit.
 3. Session commands (`lead.open`, `lead.send`, `lead.reply`, `lead.status`, `lead.close`), their fields and
    defaults: read "Session commands" in `templates/lead.md` before running the first one.
 4. Filling a command's fields: follow "Filling a command" in `templates/lead.md`.
@@ -35,7 +36,7 @@ between the user and the sessions, keeping only each task's state. Run as
    - `agent` (runs until done or blocked) or `you` (opened for the user to work in).
 4. Show the day plan, the proposed drops, and a table with one row per session (name, directory, model · effort,
    `agent` or `you`) in one message. Wait for the user to confirm or edit. One confirmation covers every row.
-5. Write each brief to `lead/briefs/<id>.md`, as pointers, never pasted context:
+5. Write each brief to `lead/briefs/<worktree>.md`, as pointers, never pasted context:
    - Goal with the ticket link; spec, files, and decisions by path or URL; done when.
    - Boundaries: no tracker, chat, or mail writes; questions, blockers, and an `agent`'s confirmations go to the lead.
    - The branch from step 3, if any: rename the worktree's branch to it before the first commit.
@@ -94,7 +95,7 @@ shape, then `row add` it.
 
 1. Ask each open session for a final report, and wait for the reports (a bare idle notice: see Report shape).
 2. Per session, propose: close it (`lead.close`; evidence linked), keep it, or close it after it writes a `handoff`
-   to `lead/handoffs/<id>.md` (name the path). For each closed session whose branch is pushed, offer to remove its
+   to `lead/handoffs/<worktree>.md` (name the path). For each closed session whose branch is pushed, offer to remove its
    worktree (`git worktree remove <path>`). Act on the user's choices.
 3. Run `modes/routine.md` `end` for the day being closed, with `lead.py --day <date> day` as each session's evidence;
    its day file gets one `Sessions:` line per session: `<name> · closed | kept | handoff: <path>`.

@@ -133,3 +133,10 @@ def test_lead_end_settles_sessions_before_routine_end_records_them():
     assert re.search(r"^Sessions: ", raw("templates/day.md"), re.MULTILINE)
     routine_end = text("modes/routine.md").split("## end")[1]
     assert "when `lead end` runs it, one `Sessions:` line per session" in routine_end
+
+
+def test_lead_briefs_and_handoffs_take_the_worktree_slug():
+    lead = text("modes/lead.md")
+    assert "briefs/<id>" not in lead and "handoffs/<id>" not in lead
+    assert lead.count("<worktree>.md") >= 3
+    assert "`<worktree>` is the session's `{worktree}` value" in lead
