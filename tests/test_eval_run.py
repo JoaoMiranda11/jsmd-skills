@@ -1152,11 +1152,20 @@ def test_diverge_never_runs_more_than_two_codex_sessions_at_once(tmp_path, monke
     import time
     split_grades(tmp_path, monkeypatch, 6)
     lock, now, peak = threading.Lock(), {"codex": 0, "claude": 0}, {"codex": 0, "claude": 0}
+    # Three Claude repeats must be able to meet at once: the barrier proves it without depending on timing, then
+    # is aborted so later runs pass straight through.
+    three = threading.Barrier(3)
 
     def run_one(case, arm, args, today):
         with lock:
             now[args.agent] += 1
             peak[args.agent] = max(peak[args.agent], now[args.agent])
+        if args.agent == "claude":
+            try:
+                three.wait(timeout=10)
+                three.abort()
+            except threading.BrokenBarrierError:
+                pass
         time.sleep(0.05)
         with lock:
             now[args.agent] -= 1
