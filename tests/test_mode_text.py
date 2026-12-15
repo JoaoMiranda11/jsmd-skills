@@ -507,3 +507,14 @@ def test_implement_revise_sends_a_red_verification_back_to_fix():
     verify = " ".join(body.split("## Verify")[1].split("## Drafts")[0].split())
     assert "back to § Fix for that item" in verify
     assert "reported as not fixed, with its output" in verify
+
+
+def test_orchestrate_delivery_lives_in_the_roles_template():
+    orchestrate = text("mods/roles/modes/orchestrate.md")
+    assert "4. At the gate after `ship`, follow `templates/delivery.md` (this mod's folder)." in orchestrate
+    assert "stages/delivery.json" not in orchestrate
+    delivery = text("mods/roles/templates/delivery.md")
+    for line in ("saved to `stages/delivery.json` and never done twice",
+                 "`push`, once the repository's own test command passes on the branch's tip",
+                 "The merge, a production deploy, and the acceptance stay the user's"):
+        assert line in delivery
