@@ -60,6 +60,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `config.py set` and `unset` of a key under `mods` or `extensions` refuse a result `check` would refuse, an
+  unknown mod or an extension that cannot be loaded, and write nothing.
+- An extension whose `modes.md` or `rules.md` is not UTF-8 is skipped alone: `config.py modes` names the file in a
+  `jsmd extension skipped:` line and keeps the other extensions and the conduct settings, and `check` reports it.
+- A settings file whose `metrics.id_pattern` is not a valid regex is now refused by `config.py check` and `set`,
+  naming the key, so `metrics.py` stops with `refused:` instead of a traceback. Such a file worked before, outside
+  `metrics.py`; fix the pattern.
+- A `reply.language`, commit language, or audience language tag may now hold one-letter subtags, as in
+  `de-DE-u-co-phonebk`.
 - `watch.py` floors a watch's start to the minute, so a round recorded at the time `next` printed fills that round
   instead of counting as an early re-read.
 - `quiet_run.py` keeps a TAP `not ok` line, and prints raw output when a command fails with no line it recognises

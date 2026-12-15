@@ -471,3 +471,12 @@ def test_a_link_to_a_moved_transcript_and_a_line_that_is_not_an_object_are_skipp
     out = team("item", "t-5")
     assert out["tokens"]["output"] == 900 and agents_of(out)["b1"]["role"] == "other"
     assert "gone" not in agents_of(out)
+
+
+def test_an_invalid_id_pattern_is_refused_not_a_traceback(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"version": 1, "metrics": {"id_pattern": "["}}),
+                                          encoding="utf-8")
+    (tmp_path / "projects").mkdir()
+    result = run_raw(tmp_path, "day", DAY)
+    assert result.returncode == 1 and result.stderr.startswith("refused:")
+    assert "Traceback" not in result.stderr

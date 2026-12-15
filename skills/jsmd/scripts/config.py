@@ -75,7 +75,7 @@ REPLACEABLE = ("spec.md", "ticket.md", "adr.md", "handoff.md", "pr.md", "guide.m
 SUPPORTED = {
     "$schema", "$id", "$defs", "$ref", "title", "description", "type", "properties", "required",
     "additionalProperties", "propertyNames", "items", "minItems", "enum", "const", "pattern", "minLength",
-    "allOf", "if", "then", "minimum",
+    "allOf", "if", "then", "minimum", "format",
 }
 SCHEMA_URL = ("https://raw.githubusercontent.com/JoaoMiranda11/jsmd-skills/main/skills/jsmd/"
               "config.schema.json")
@@ -132,6 +132,19 @@ def pattern_matches(pattern: str, value: str) -> bool:
     return not any(char in LINE_BREAKS for char in value) and bool(re.search(pattern, value))
 
 
+def format_errors(value, name: str, at: str) -> list[str]:
+    """The one format known is `regex`: a string Python's re compiles. Any other format is refused, not ignored."""
+    if name != "regex":
+        return [f"{at}: unsupported format {name}"]
+    if not isinstance(value, str):
+        return []
+    try:
+        re.compile(value)
+    except re.error as error:
+        return [f"{at}: not a valid regex ({error})"]
+    return []
+
+
 def validate(value, schema: dict, root: dict, where: str = "") -> list[str]:
     """Return error lines for the subset of JSON Schema 2020-12 listed in SUPPORTED."""
     if "$ref" in schema:
@@ -156,6 +169,8 @@ def validate(value, schema: dict, root: dict, where: str = "") -> list[str]:
             errors.append(f"{at}: must not be empty")
         if "pattern" in schema and not pattern_matches(schema["pattern"], value):
             errors.append(f"{at}: does not match {schema['pattern']}")
+    if "format" in schema:
+        errors += format_errors(value, schema["format"], at)
     if isinstance(value, list) and len(value) < schema.get("minItems", 0):
         errors.append(f"{at}: must not be empty")
     if isinstance(value, list) and "items" in schema:
@@ -265,6 +280,12 @@ def mod_entries(data: dict, every: bool = False) -> tuple[list[dict], list[str]]
     return entries, errors
 
 
+def mod_problems(data: dict) -> list[str]:
+    """What `check` refuses beyond the schema: an unknown mod, or a mod or extension that cannot be loaded."""
+    mods, errors = mod_entries(data, every=True)
+    return errors + load_extensions(mods + data.get("extensions", []))[1]
+
+
 def session_mod_rules(data: dict, cwd: Path) -> list[str]:
     """The rules.md of each SESSION_MODS mod that is on, active in cwd, and whose test holds."""
     lines = []
@@ -310,7 +331,26 @@ def read_overrides(root: Path) -> tuple[dict, list[str]]:
     return found, errors
 
 
+class Unreadable(Exception):
+    """A file of an extension that cannot be read as UTF-8 text."""
+
+
+def read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise Unreadable(f"{path}: cannot be read as UTF-8 ({error})") from None
+
+
 def read_extension(entry: dict) -> tuple[dict | None, list[str]]:
+    """read_extension_files, with a file that cannot be read as UTF-8 reported as that extension's error."""
+    try:
+        return read_extension_files(entry)
+    except Unreadable as error:
+        return None, [str(error)]
+
+
+def read_extension_files(entry: dict) -> tuple[dict | None, list[str]]:
     """Return the extension's dir, routing rows, rules text, and template overrides, or the errors that make it
     unusable. modes.md is optional for a folder that only adds rules or overrides."""
     root = Path(entry["dir"]).expanduser()
@@ -325,10 +365,10 @@ def read_extension(entry: dict) -> tuple[dict | None, list[str]]:
                                    f"overrides/)"]
         if (root / "modes").is_dir() and any((root / "modes").glob("*.md")):
             errors.append(f"{table}: missing routing table for the files in {root / 'modes'}")
-        text = rules.read_text(encoding="utf-8").strip() if rules.is_file() else ""
+        text = read_text(rules).strip() if rules.is_file() else ""
         return (None, errors) if errors else ({"dir": root, "rows": [], "rules": text, "overrides": overrides}, [])
     rows = []
-    parsed = table_rows(table.read_text(encoding="utf-8"))
+    parsed = table_rows(read_text(table))
     if not parsed:
         errors.append(f"{table}: no rows in a | Mode | Use when | Not when | table")
     for cells in parsed:
@@ -347,7 +387,7 @@ def read_extension(entry: dict) -> tuple[dict | None, list[str]]:
     for path in sorted((root / "modes").glob("*.md")):
         if path.stem not in listed:
             errors.append(f"{path}: not listed in {table}")
-    text = rules.read_text(encoding="utf-8").strip() if rules.is_file() else ""
+    text = read_text(rules).strip() if rules.is_file() else ""
     return (None, errors) if errors else ({"dir": root, "rows": rows, "rules": text, "overrides": overrides}, [])
 
 
@@ -488,10 +528,10 @@ def command_modes(path: Path, cwd: Path) -> int:
             print(f"jsmd settings at {path} are invalid, so no mod, extension, or conduct setting was loaded. "
                   f"Run: python3 {Path(__file__)} check")
             return 0
-        mods, mod_problems = mod_entries(data or {})
+        mods, mod_errors = mod_entries(data or {})
         entries = [e for e in mods + (data or {}).get("extensions", []) if is_active(e, cwd)]
         loaded, problems = load_extensions(entries)
-        problems = mod_problems + problems
+        problems = mod_errors + problems
         for problem in problems:
             print(f"jsmd extension skipped: {problem}")
         parts = [modes_text(loaded, cwd)] if loaded else []
@@ -652,6 +692,8 @@ def write_locked(path: Path, key: str, raw: str | None) -> int:
             return 1
         del parent[last]
     errors = problems(data)
+    if not errors and key.split(".")[0] in ("mods", "extensions"):
+        errors = mod_problems(data)
     if errors:
         print("\n".join(errors), file=sys.stderr)
         print(f"Nothing written to {path}.", file=sys.stderr)
@@ -1014,8 +1056,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(errors), file=sys.stderr)
         return 1
     if args.command == "check":
-        mods, problems = mod_entries(data, every=True)
-        problems += load_extensions(mods + data.get("extensions", []))[1]
+        problems = mod_problems(data)
         if problems:
             print("\n".join(problems), file=sys.stderr)
             return 1

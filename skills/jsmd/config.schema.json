@@ -25,7 +25,7 @@
         "language": {
           "description": "Language for replies, as a BCP 47 tag such as pt-BR or en.",
           "type": "string",
-          "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+          "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$"
         },
         "notes": {
           "description": "Extra rules on how to talk to the user, one short imperative line each.",
@@ -212,7 +212,7 @@
       "additionalProperties": false,
       "properties": {
         "idle_minutes": {"description": "A gap longer than this between messages is idle. Default 10.", "type": "integer"},
-        "id_pattern": {"description": "Regex for item ids in branches and first messages, case-insensitive. Default [A-Z][A-Z0-9]*-\\d+, which also matches local ids such as L-007.", "type": "string", "minLength": 1},
+        "id_pattern": {"description": "Regex for item ids in branches and first messages, case-insensitive. Default [A-Z][A-Z0-9]*-\\d+, which also matches local ids such as L-007.", "type": "string", "minLength": 1, "format": "regex"},
         "projects": {
           "description": "Path prefixes a session's cwd must start with to count. Absent: every project.",
           "type": "array",
@@ -703,7 +703,7 @@
         "language": {
           "description": "Language of commit messages, as a BCP 47 tag. Absent: the language of the repo's recent commits.",
           "type": "string",
-          "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+          "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$"
         }
       }
     },
@@ -747,7 +747,7 @@
           "description": "Built-in audience to start from: product, dev, qa, client, or lead.",
           "enum": ["product", "dev", "qa", "client", "lead"]
         },
-        "language": {"type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"},
+        "language": {"type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$"},
         "channel": {
           "description": "Where messages to this audience go, which sets length and format.",
           "enum": ["chat", "email", "ticket", "pr", "doc"]
