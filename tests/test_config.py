@@ -1108,6 +1108,21 @@ def test_unset_removes_a_broken_extension(run_script, tmp_path):
     assert "extensions" not in json.loads(path.read_text(encoding="utf-8"))
 
 
+def test_an_entry_already_broken_blocks_neither_its_unset_nor_another_mods_edit(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "mods": {"ghost": {}}, "extensions": [{"dir": str(tmp_path / "missing")}]})
+    assert run_script("config.py", "--file", path, "set", "mods.taskdocs", "{}").returncode == 0
+    assert run_script("config.py", "--file", path, "unset", "mods.ghost").returncode == 0
+    assert run_script("config.py", "--file", path, "unset", "extensions").returncode == 0
+    assert json.loads(path.read_text(encoding="utf-8")) == {"version": 1, "mods": {"taskdocs": {}}}
+
+
+def test_an_edit_that_breaks_a_second_entry_is_refused_beside_one_already_broken(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(tmp_path / "missing")}]})
+    result = run_script("config.py", "--file", path, "set", "mods.nosuch", "{}")
+    assert result.returncode == 1 and "mods/nosuch: no such mod" in result.stderr
+    assert "extension directory not found" not in result.stderr
+
+
 def test_a_write_outside_mods_and_extensions_ignores_a_broken_extension(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(tmp_path / "missing")}]})
     assert run_script("config.py", "--file", path, "set", "git.base", '"main"').returncode == 0

@@ -671,6 +671,8 @@ def write_locked(path: Path, key: str, raw: str | None) -> int:
         print("The file is already invalid; fix it before changing it.", file=sys.stderr)
         return 1
     data = data if data is not None else {"$schema": SCHEMA_URL, "version": 1}
+    touches_mods = key.split(".")[0] in ("mods", "extensions")
+    broken_before = set(mod_problems(data)) if touches_mods else set()
     if raw is not None:
         try:
             value = parse_json(raw)
@@ -692,8 +694,9 @@ def write_locked(path: Path, key: str, raw: str | None) -> int:
             return 1
         del parent[last]
     errors = problems(data)
-    if not errors and key.split(".")[0] in ("mods", "extensions"):
-        errors = mod_problems(data)
+    if not errors and touches_mods:
+        # Only what this edit breaks: an entry already broken must not block its own unset or another edit.
+        errors = [error for error in mod_problems(data) if error not in broken_before]
     if errors:
         print("\n".join(errors), file=sys.stderr)
         print(f"Nothing written to {path}.", file=sys.stderr)
