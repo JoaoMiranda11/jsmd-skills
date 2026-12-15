@@ -170,3 +170,11 @@ def test_a_round_at_the_printed_minute_fills_that_round(watch, tmp_path):
     assert code == 0 and out["next"] == "2026-11-30T10:15-03:00"
     watch("round", "checkout-v2", "--value", "errors=0.1", at="2026-11-30T10:15:00-03:00")
     assert watch("next", "checkout-v2", at="2026-11-30T10:15:10-03:00")[1]["next"] == "2026-11-30T11:00-03:00"
+
+
+def test_a_plan_written_before_the_floor_with_seconds_is_floored_when_read(watch, tmp_path):
+    folder = tmp_path / "watch" / "checkout-v2"
+    folder.mkdir(parents=True)
+    (folder / "plan.json").write_text(json.dumps({**PLAN, "started": "2026-11-30T10:00:30-03:00"}), encoding="utf-8")
+    assert watch("round", "checkout-v2", "--value", "errors=0.1", at="2026-11-30T10:15:00-03:00")[0] == 0
+    assert watch("next", "checkout-v2", at="2026-11-30T10:15:10-03:00")[1]["next"] == "2026-11-30T11:00-03:00"
