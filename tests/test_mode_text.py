@@ -363,7 +363,8 @@ def test_implement_compares_its_work_with_touches_before_review():
     assert "(a `D` with a `??` of the same file is a move)" in step7 and "add -A -N" not in step7
     assert "step 6's `<base-sha>`, else `git merge-base HEAD <base>`" in step7
     assert "one line per file touched but not listed and per file listed but not touched" in step7
-    assert "never wait on it" in step7 and "With no `Touches` or no ticket, skip it and say so." in step7
+    assert "never waiting on it" in step7 and "With no `Touches` or no ticket, skip it and say so." in " ".join(step7.split())
+    assert "besides the line per unrelated finding (shared rule 11)" in " ".join(step7.split())
     graph = text_of(implement, "8. For `implement graph`", "9. Write the commit")
     assert graph.index("compare as in step 7 the integration branch") < graph.index("Review once, at the end")
     assert "Do not review mid-run" in graph
