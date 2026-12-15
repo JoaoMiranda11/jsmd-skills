@@ -47,20 +47,10 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
      never the plan role's reply or `stages/notes.md`. On a `fail`, write the flaws to `stages/<n>-findings.md`; with
      `sent_back` 0 in `next`'s answer, `done ... --fail` sends the plan back once, that file in the plan role's
      `request_source`; otherwise `done` without `--fail`, and the gate shows the flaws left.
-   - `build`: one worktree and branch for the item, kept across rounds. With `git` set (`config.py git --cwd
-     <repo>`), the branch and its base are the ones `config.py branch --cwd <repo> --type <type> --id <item>
-     --title <title>` prints; else `team/<item>` from the default branch's tip. Make it with `git worktree add`.
-     Before the role starts, write `stages/build.json` (`repo`, `worktree`, `branch`, `base`); after its
-     reply add `sha`, the branch's tip. `workdir` is the worktree; `diff` is `<base>..<sha>`. A text-only item
-     whose diff changes a file that is not `.md` or `.rst`: `roles.py relevel <item> --code` before `review`.
+   - `build`: follow `templates/build.md` (this mod's folder).
    - Then `roles.py done <item> <stage> --n <n>`, with `--note` in one line. A refusal that says another session
      recorded it: run `next` again.
-   - `review`: add `--fail` when any role's `verdict` is `fail`, after writing what failed (`findings`,
-     `criteria_failed`) to `stages/<n>-findings.md`, each line starting with its role; the next `build` gets that
-     file in `request_source`. With `panel: true`, a fresh subagent, described `panel: <item>`, also runs
-     `templates/review-panel.md` (the skill's folder) on the same range; save its report to
-     `stages/<n>-review-panel.md`; a `critical` or `high` finding it keeps fails the stage and joins the findings
-     file under `panel`, and a question it leaves is the user's (step 4).
+   - `review`: follow `templates/review-round.md` (this mod's folder).
    - `watch` is recorded `done` only once its colour is settled. `green`: record it. `yellow`: tell the user and
      ask whether to watch again (start the role again; its new reply replaces the saved one) or go on (record
      it). `red`: tell the user at once and wait, with nothing recorded: what to do about a release is theirs,
