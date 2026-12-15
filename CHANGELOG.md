@@ -60,6 +60,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ### Fixed
 
+- `todo review` flags Later items untouched for 30 days from `todo.py later`, which counts calendar days since
+  each item's last event, instead of guessing; items with no event are listed as `no date`. `todo add` runs the
+  new `todo.py add <id>`, so events.jsonl gains the `add` kind: an older `todo.py` refuses a file holding one.
 - `todo add` takes a local id from a `next id:` marker on the first line of `todo.md` and raises it in the same
   write, so an id closed with `done` is never given again; a board without the marker gets one, one past the
   highest id in `todo.md` and the day files.

@@ -1104,3 +1104,43 @@ def test_edits_keep_the_next_id_marker_above_the_sections(todo):
     assert text.startswith(marker) and text.count("next id:") == 1
     assert section_ids(todo, "Now") == ["ABC-1", "L-001", "L-003"]
     assert section_ids(todo, "Next") == []
+
+
+LATER_BOARD = """# todo
+
+## Now
+## Next
+## Waiting
+## Later
+- L-001 · name: old idea · from: personal
+- L-002 · name: new idea · from: personal
+- L-003 · name: idea from before the add event · from: personal
+"""
+
+
+def test_later_flags_an_item_untouched_for_30_days(todo):
+    write_board(todo, LATER_BOARD)
+    assert todo("add", "L-001", at="2026-10-30T09:00:00")[0] == 0
+    assert todo("add", "L-002", at="2026-11-29T09:00:00")[0] == 0
+    code, out, _ = todo("later", at="2026-11-30T10:00:00")
+    assert code == 0
+    assert out == [
+        {"item": "L-001", "last_event": "2026-10-30T09:00:00-03:00", "days": 31, "stale": True},
+        {"item": "L-002", "last_event": "2026-11-29T09:00:00-03:00", "days": 1, "stale": False},
+        {"item": "L-003", "last_event": None, "why": "no date"},
+    ]
+    assert [row["stale"] for row in todo("later", "--days", "40", at="2026-11-30T10:00:00")[1][:2]] == [False, False]
+
+
+def test_an_item_with_only_an_add_event_is_still_unrecorded(todo):
+    code, out, _ = todo("add", "L-009", at="2026-11-30T09:00:00")
+    assert code == 0 and out == [{"item": "L-009", "state": "idle", "recorded": False, "note": "add recorded"}]
+    assert todo("status", "L-009")[1] == [{"item": "L-009", "state": "idle", "recorded": False}]
+    assert todo("status")[1] == []
+
+
+def test_a_later_event_resets_the_age(todo):
+    write_board(todo, LATER_BOARD)
+    todo("add", "L-001", at="2026-10-20T09:00:00")
+    todo("block", "L-001", "--note", "needs a decision", at="2026-11-29T09:00:00")
+    assert todo("later", at="2026-11-30T10:00:00")[1][0]["stale"] is False

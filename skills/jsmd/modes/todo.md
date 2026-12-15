@@ -69,7 +69,8 @@ So does a `wait` on the same person or a `block` for the same reason, keeping si
    the marker in the same write. No marker: write it above `## Now` as one past the highest id with
    `routine.todo.local_prefix` (default `L`) in `todo.md` and the day files' `## Done`. Then ask for the name,
    `next`, and, in one line, the optional fields.
-5. Run `todo.py limits`. When anything is over, ask which item moves out. Move nothing yourself.
+5. Once the line is written, run `todo.py add <id>`: it dates the item for `review`.
+6. Run `todo.py limits`. When anything is over, ask which item moves out. Move nothing yourself.
 
 ## review
 
@@ -77,7 +78,8 @@ So does a `wait` on the same person or a `block` for the same reason, keeping si
 2. For each waiting item whose `propose` is not `none`, offer that step:
    - `nudge` and `nudge-again`: a short message for the person it waits on, through `comms`.
    - `escalate`: ask the user who to escalate to.
-3. Flag Later items untouched for 30 days (drop?) and items whose `from` is `to-confirm` (ask the user).
+3. Run `todo.py later`. Flag each `stale` row (drop?), list the `no date` rows as such, and flag items whose
+   `from` is `to-confirm` (ask the user).
 4. Change nothing without the user's yes.
 
 ## Stop when
