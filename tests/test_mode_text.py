@@ -160,3 +160,16 @@ def test_implement_accepts_a_ticket_or_plan_file_and_waits_once():
 
 def text_of(body, start, end):
     return " ".join(body[body.index(start):body.index(end)].split())
+
+
+def test_implement_graph_names_and_creates_the_integration_branch_first():
+    implement = raw("modes/implement.md")
+    graph = text_of(implement, "8. For `implement graph`", "9. Write the commit")
+    assert graph.index("--title \"<graph> integration\"") < graph.index("Run one worker per frontier ticket")
+    assert "`config.py branch --name implement/<graph>/run`" in graph
+    assert "git worktree add -b <name> <worktree> <base-sha>" in graph and "`git branch <name> <base-sha>`" in graph
+    assert "Claim each ticket as in step 7 before its worker starts." in graph
+    assert "`worktree: null`" in graph and "never start a worker without a path" in graph
+    assert "Each worker merges the integration branch tip before reporting so the merge fast-forwards." in graph
+    assert "`git rev-parse <integration>` must equal the tip you recorded, else stop and ask" in graph
+    assert "on the integration branch named above" in graph

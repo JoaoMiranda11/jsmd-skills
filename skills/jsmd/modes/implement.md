@@ -73,14 +73,23 @@ Run `review` alone, with no second agent and no install: the run's own check and
      edge says so. Run the edge's check; one you cannot run keeps the ticket out of the frontier.
    - Classify each frontier ticket (step 1). Ask once for the whole frontier, one line per ticket with its class
      and the recommended model and effort (step 2). Start each worker with the answer when the harness allows it.
+   - Before the first worker, name the integration branch with `scripts/config.py branch --type <the tickets' type>
+     --title "<graph> integration"`, `<graph>` being the spec folder's name. When it exits 1 or prints
+     `branch: null`, name it `implement/<graph>/run` and run `config.py branch --name implement/<graph>/run` for its
+     worktree path. When that exits 1 too, or prints `base: null`, take the base as `templates/default-branch.md`
+     § Default branch resolves it. Record the base sha, create the branch (`git worktree add -b <name> <worktree>
+     <base-sha>` when `worktree` is a path, else `git branch <name> <base-sha>`), and record its tip.
    - Run one worker per frontier ticket in its own git worktree, at the path `config.py branch` prints.
      Claim each ticket as in step 7 before its worker starts.
-     When it prints `worktree_use: never`, ask before creating any worktree, or run the tickets one at a time.
+     When it prints `worktree: null`, or there are no `git` settings, say the path of each worker's worktree and
+     wait, or run the tickets one at a time; never start a worker without a path.
    - Pass pointers to the worker: spec path, ticket path, notes. Do not paste summaries.
    - Each worker merges the integration branch tip before reporting so the merge fast-forwards.
+     Merge their results into it one at a time; before each merge, `git rev-parse <integration>` must equal the tip
+     you recorded, else stop and ask; record the new tip.
    - Recompute the frontier after each merge and each deploy an edge waits on.
-   - Review once, at the end, on the integration branch, at the highest class among the tickets. Do not review
-     mid-run; it flags unbuilt tickets as failures and loops.
+   - Review once, at the end, on the integration branch named above, at the highest class among the tickets. Do
+     not review mid-run; it flags unbuilt tickets as failures and loops.
 9. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
    Without it, use a conventional summary.
    - Add decision trailers when useful: `Constraint:`, `Rejected:`, `Not-tested:`.
