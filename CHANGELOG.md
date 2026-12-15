@@ -38,6 +38,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `go-on` worker.
 - `investigate` proposes a mitigation that needs no deploy right after writing the symptom, before collecting ids
   and hunting the cause, when users are affected.
+- `review` asks a failure scenario only of a defect, and only from level 3; at levels 1 and 2 a defect carries its
+  line and what goes wrong. A Standards or Spec finding is kept at any level with the rule or criterion it breaks,
+  in the report, in security-review, and in the panel's briefs.
 ### Fixed
 
 - `lead` names briefs and handoffs `lead/briefs/<worktree>.md` and `lead/handoffs/<worktree>.md`, with the session's

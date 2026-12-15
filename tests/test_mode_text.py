@@ -188,3 +188,23 @@ def test_investigate_proposes_a_mitigation_before_the_hunt():
     assert body.index("2. If users are affected, propose a mitigation that needs no deploy") < body.index("List hypotheses")
     numbers = [int(n) for n in re.findall(r"^(\d+)\. ", body.split("## Steps")[1].split("## Stop when")[0], re.MULTILINE)]
     assert numbers == list(range(1, len(numbers) + 1))
+
+
+def test_review_asks_a_scenario_only_of_defects_from_level_3():
+    review = text("modes/review.md")
+    assert "Keep a candidate only if" not in review
+    step5 = review[review.index("5. From level 3"):review.index("6. Run security-review")]
+    assert "keep a defect only with its failure scenario" in step5 and "At levels 1 and 2" in step5
+    assert "A Standards or Spec finding is kept at any level with the rule or criterion it breaks" in step5
+    assert "scenario (level 3+ defect), what goes wrong (level 1-2 defect), or the rule or criterion broken" in review
+    assert "with what `## 2` step 5 asks for its kind" in review
+    assert "every finding has a location and what `## 2` step 5 asks for its kind" in review
+    assert "and a scenario." not in review
+    levels = raw("templates/review-levels.md")
+    assert "Read at the pinned sha with callers" not in levels
+    assert "| 3 Standard | Read callers and tests; boundary questions; a failure scenario per defect |" in levels
+    panel = text("templates/review-panel.md")
+    assert "Without one, drop it" not in panel
+    assert "A Standards or Spec finding needs the rule or criterion it breaks. Without either, drop it." in panel
+    assert "<state or input → action → wrong result; or the rule or criterion broken>" in panel
+    assert "<file:line> · <claim> · <scenario, or rule broken>" in panel
