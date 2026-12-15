@@ -38,10 +38,10 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
 1. Resolve the audience: a built-in name, a name under `audiences`, or else ask in one line, listing the names.
 2. Resolve the place: the channel, thread, or recipients, as the sending tool names them.
    - Read the place in full before writing: the whole thread, or the channel's topic and recent messages.
-   - Run `comms.py circle <place>`. On `null`, ask the user for the circle, listing the four with no pick of your
-     own: a channel's name does not show who reads it. After the answer, offer the rule for `comms.places`; on the
-     user's yes, add it to `config.py get comms.places`, write the list with `config.py set comms.places '<json>'`,
-     then run `config.py check`.
+   - Run `comms.py circle <place>`. When its `circle` field is null, ask the user for the circle, listing the four
+     with no pick of your own: a channel's name does not show who reads it. After the answer, offer the rule for
+     `comms.places`; on the user's yes, add it to `config.py get comms.places`, write the list with
+     `config.py set comms.places '<json>'`, then run `config.py check`.
 3. Fill the card. Every fact keeps its source and that source's circle; turn each unsourced number, date, owner,
    commitment, cause, or "does not exist" claim into a question for the user. Stop at a missing place or goal.
 4. Run `comms.py check --dest <place> --fact <circle>` (one `--fact` per fact). A fact in `too_closed` leaves
@@ -55,7 +55,7 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
 7. Check the draft yourself: every number, date, name, and id is on the card; every owner and commitment has a
    source (shared rule 10); for an `external` place, nothing internal reaches the text.
 8. Independent review. It is required when the place is `external`, the card has a commitment, or Released is
-   not empty; otherwise run `comms.py sample` and review only on `true`.
+   not empty; otherwise run `comms.py sample` and review only when its `review` field is true.
    - Start a subagent with the brief from `templates/card.md`. Its reply must be the JSON there (shared rule 12).
    - On `blocked`, fix the draft once and review again. Blocked twice: show it marked blocked, with the notes,
      and ask the user to approve, edit, or refuse. Never send it on a conduct rule.

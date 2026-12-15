@@ -268,3 +268,10 @@ def test_kept_lines_of_the_cut_modes_stay():
     assert "Report the exit code the wrapper returns" in text("modes/quiet.md")
     assert "Do not answer a question the user did not ask." in text("modes/explain.md")
     assert "## Pitfalls" not in raw("modes/quiet.md")
+
+
+def test_comms_names_the_fields_the_scripts_print():
+    comms = text("modes/comms.md")
+    assert "On `null`" not in comms and "only on `true`" not in comms
+    assert "Run `comms.py circle <place>`. When its `circle` field is null" in comms
+    assert "run `comms.py sample` and review only when its `review` field is true" in comms

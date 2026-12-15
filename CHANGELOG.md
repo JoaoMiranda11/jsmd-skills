@@ -51,6 +51,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 - `lead` names briefs and handoffs `lead/briefs/<worktree>.md` and `lead/handoffs/<worktree>.md`, with the session's
   `{worktree}` slug, so an item id holding `/` or `#` no longer makes a nested or broken path.
+- `comms` names the fields its scripts print: it asks for a circle when the `circle` field of `comms.py circle` is
+  null, and reviews a sampled message when the `review` field of `comms.py sample` is true.
 
 ## 0.10.0 (2026-12-15)
 
