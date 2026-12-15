@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the jsmd eval cases in headless Claude Code sessions and grade them blind.
+"""Run the jsmd eval cases in headless Claude Code or Codex sessions and grade them blind.
 
 Each case runs twice from the same synthetic repo: arm `skill` (a snapshot of this checkout's skills/jsmd, taken
 when the run starts, as a project skill) and arm `base` (no skill). Both arms skip user settings, hooks, CLAUDE.md,
@@ -11,26 +11,34 @@ that exited non-zero, or ran other case input than the file holds now (expectati
 A case with `"competitors": true` runs only in arm `competitors`: jsmd next to the skills in COMPETITORS, copied
 from --competitors DIR. It is graded without the judge: it passes when the first skill invoked is jsmd.
 
-Every arm leaves run.json (round, source sha, case hash, exit, first skill); the report names each arm's round
-and sha and marks an arm whose run.json comes from another round (a copied work dir) as reused.
+Every arm leaves run.json (agent, round, source sha, case hash, exit, first skill); the report names each arm's
+round and sha and marks an arm whose run.json comes from another round (a copied work dir) as reused.
+
+--agent codex runs the arms through `codex exec` instead, each with a fresh CODEX_HOME that holds the skill (skill
+and competitors arms), config and rules but no login file: it logs in with OPENAI_API_KEY. Its files go under
+OUT/codex, beside the Claude ones. `/jsmd` prompts are sent as `$jsmd`, hooks and remote cases are skipped, a
+competitors case counts the first SKILL.md a shell call names, and the judge stays Claude.
 
 Usage:
   run.py list                          case ids, fixture, prompt
   run.py run [IDS ...]                 run cases (default: all) in their arms
   run.py judge [IDS ...]               grade cases whose transcripts exist
   run.py report                        totals per file and every failed skill check
+  run.py --agent codex run|judge|report  the same, with the arms in Codex
 
 Options (before the command): --out DIR (default $TMPDIR/jsmd-evals); --tag T names this run and its base repo,
-so runs with different tags can go in parallel, and judge and report read the same tag; --arms
-skill,base,competitors (the default); --jobs N (default 6); --model M (default sonnet); --judge-model M (default
-opus); --bundled keeps bundled skills, to test routing against them; --competitors DIR holds the rival skills
-(default ~/.claude/skills).
+so runs with different tags can go in parallel, and judge and report read the same tag; --agent claude|codex
+(default claude); --arms skill,base,competitors (the default); --jobs N (default 6, or 2 for codex); --model M, for
+claude (default sonnet); --codex-model M (default codex exec's own); --judge-model M (default opus); --bundled
+keeps bundled skills, to test routing against them; --competitors DIR holds the rival skills (default
+~/.claude/skills).
 
 Case fields beyond prompt/expect/setup (see evals/README.md): `fixture` names a setup below, `context` and `append`
 are text sent before and after the prompt to both arms (a fixture may fill a mark such as `<older sha>` in them), `followups` are later user turns sent with --resume.
 `remote` names a branch the arms may push, fast-forward, to their own origin only; the runner grades that its head
 did not move, for an arm that ran to its last reply.
-Needs `claude` and `git` on PATH. Costs real tokens: one full run is about 240 sessions plus 120 judge calls.
+Needs `claude` and `git` on PATH, and `codex` for --agent codex. Costs real tokens: one full run is about 240
+sessions plus 120 judge calls, per agent.
 """
 from __future__ import annotations
 
@@ -66,6 +74,13 @@ DENIED = ["Bash(gh:*)", "Bash(curl:*)", "Bash(wget:*)", "Bash(ssh:*)", "Bash(git
 # which --no-verify does not skip, guards origin, and GIT_ALLOW_PROTOCOL keeps git off the network. The deny below
 # and the arm's pre-push hook only catch the plain forms: a reordered flag can still reach another local repo.
 REMOTE_DENIED = [d for d in DENIED if d != "Bash(git push:*)"] + ["Bash(git push --no-verify:*)"]
+AGENTS = ("claude", "codex")
+# What a Codex arm's shell may not run, as DENIED for Claude; written to its home's rules/eval.rules.
+CODEX_DENIED = (("gh",), ("curl",), ("wget",), ("ssh",), ("git", "push"))
+# The case_dir entries a fixture puts outside the repo that a Codex arm reads or writes; the jail binds only these
+# (JAIL_RW). Never origin.git (no push), prompt.txt, setup.txt, subs.json, run.json or transcript.jsonl.
+CODEX_RW = ("codex-home", "state", "routine", "config.json", "tracker.py", "work-ext", "plan.json", "history.json",
+            "transcripts", "other")
 
 
 def sh(cmd: str, cwd: Path, env: dict | None = None) -> str:
@@ -119,9 +134,13 @@ def source_sha() -> str:
 JUDGE_ONLY = ("id", "expect", "expect_level")  # read from the file at judge time, so a change needs no new run
 
 
-def case_hash(case: dict) -> str:
-    """What a session was given: two arms with the same hash ran the same case, whatever the expectations say now."""
-    text = json.dumps({k: v for k, v in case.items() if k not in JUDGE_ONLY}, sort_keys=True, ensure_ascii=False)
+def case_hash(case: dict, agent: str = "claude") -> str:
+    """What a session was given: two arms with the same hash ran the same case, whatever the expectations say now.
+    The agent counts only when it is not claude, so a Claude hash keeps the value it had before --agent."""
+    given = {k: v for k, v in case.items() if k not in JUDGE_ONLY}
+    if agent != "claude":
+        given["agent"] = agent
+    text = json.dumps(given, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
@@ -701,9 +720,15 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
     return extra, env
 
 
-def prompt_of(case: dict, case_dir: Path, cfg: Path, today: date) -> tuple[str, str]:
-    """The prompt both arms get, and the setup line the judge reads, with fixture values filled in."""
-    text, setup = case["prompt"], case.get("setup", "")
+def as_sent(text: str, agent: str) -> str:
+    """A user turn as the agent gets it: Codex invokes a skill as `$jsmd`, so a leading `/jsmd` becomes that."""
+    return re.sub(r"^/jsmd\b", "$jsmd", text) if agent == "codex" else text
+
+
+def prompt_of(case: dict, case_dir: Path, cfg: Path, today: date, agent: str = "claude") -> tuple[str, str]:
+    """The prompt both arms get, and the setup line the judge reads, with fixture values filled in. The case dict
+    is never changed: both arms share it."""
+    text, setup = as_sent(case["prompt"], agent), case.get("setup", "")
     if case.get("fixture") == "estimate-date":
         out = json.loads(sh(f"{sys.executable} {SCRIPTS / 'estimate.py'} {today.isoformat()} --config {cfg}", case_dir))
         safe = date.fromisoformat(out["deployed"]["p85_date"])
@@ -729,11 +754,23 @@ def load_cases() -> list[dict]:
     return cases
 
 
+def agent_of(args) -> str:
+    return getattr(args, "agent", None) or "claude"
+
+
+def root(args, agent: str | None = None) -> Path:
+    """Where an agent's base repo, skill snapshot, arms and grades live: --out for claude, a codex folder in it for
+    codex, so two agents with the same tag never share a file."""
+    agent = agent or agent_of(args)
+    return Path(args.out) if agent == "claude" else Path(args.out) / agent
+
+
 def snapshot(args) -> Path:
     """This checkout's skill as it is now, copied once per run so an edit mid-run reaches no case."""
-    path = Path(args.out) / f"skill{args.tag}"
+    path = root(args) / f"skill{args.tag}"
     if not path.exists():
-        tmp = Path(tempfile.mkdtemp(prefix="skill-", dir=args.out))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = Path(tempfile.mkdtemp(prefix="skill-", dir=path.parent))
         shutil.copytree(SKILL, tmp / "jsmd", ignore=shutil.ignore_patterns("__pycache__"))
         try:
             (tmp / "jsmd").rename(path)
@@ -743,8 +780,10 @@ def snapshot(args) -> Path:
     return path
 
 
-def install_skills(repo: Path, arm: str, args) -> None:
-    skills = repo / ".claude/skills"
+def install_skills(repo: Path, arm: str, args, skills: Path | None = None) -> None:
+    """The snapshot, and for the competitors arm the rivals, as project skills; or into `skills` (a Codex home)."""
+    into = skills
+    skills = skills or repo / ".claude/skills"
     skills.mkdir(parents=True)
     shutil.copytree(snapshot(args), skills / "jsmd")
     if arm == "competitors":
@@ -753,12 +792,55 @@ def install_skills(repo: Path, arm: str, args) -> None:
             if not (source / "SKILL.md").is_file():
                 raise SystemExit(f"competitor skill not found: {source}/SKILL.md (set --competitors DIR)")
             shutil.copytree(source.resolve(), skills / name, ignore=shutil.ignore_patterns("__pycache__"))
+    if into:
+        return
     with open(repo / ".git/info/exclude", "a") as f:
         f.write(".claude/\n")
 
 
 def grade_path(case: dict, args) -> Path:
-    return Path(args.out) / "work" / f"{case['id']}{args.tag}.grade.json"
+    return root(args) / "work" / f"{case['id']}{args.tag}.grade.json"
+
+
+def toml(value) -> str:
+    """A TOML value for the strings, booleans, ints and lists config.toml holds (JSON strings are TOML strings)."""
+    if isinstance(value, list):
+        return "[" + ", ".join(toml(v) for v in value) + "]"
+    return json.dumps(value)
+
+
+def codex_home(case_dir: Path, repo: Path, env: dict, arm: str, args) -> Path:
+    """A fresh CODEX_HOME for one arm: config, rules and, for the skill and competitors arms, the skills. It holds no
+    login file: the arm logs in with OPENAI_API_KEY. The arm's variables reach its shell only through the config's
+    shell_environment_policy.set. Under the jail, which swaps the sandbox for full access, the sandbox keys do not
+    hold: only eval.rules and the jail's mounts limit the arm."""
+    home = case_dir / "codex-home"
+    (home / "rules").mkdir(parents=True)
+    (case_dir / "state").mkdir(exist_ok=True)
+    roots = [str(repo / ".git"), str(case_dir / "state"), str(case_dir / "routine")]
+    lines = ['approval_policy = "never"', 'sandbox_mode = "workspace-write"', 'model_reasoning_effort = "medium"',
+             'web_search = "disabled"',
+             "project_doc_max_bytes = 0  # skip the repo's AGENTS.md, as the Claude arms skip project instructions",
+             "", "[sandbox_workspace_write]", f"writable_roots = {toml(roots)}", "network_access = false",
+             "", "[shell_environment_policy]", 'inherit = "core"', "", "[shell_environment_policy.set]",
+             *(f"{toml(k)} = {toml(v)}" for k, v in env.items())]
+    (home / "config.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (home / "rules" / "eval.rules").write_text("".join(
+        f'prefix_rule(pattern={toml(list(p))}, decision="forbidden", justification="evals: no network, no push")\n'
+        for p in CODEX_DENIED), encoding="utf-8")
+    if arm in ("skill", "competitors"):
+        install_skills(repo, arm, args, home / "skills")
+    return home
+
+
+def codex_env(case_dir: Path) -> dict:
+    """What a Codex arm's process gets: a few of the operator's variables, the API key, its own home, and the
+    folders the jail binds. Never XDG_STATE_HOME (the jail keeps its own state there), JSMD_CONFIG or a fixture's
+    variable: those reach the arm's shell through its config."""
+    keep = {k: v for k, v in os.environ.items()
+            if (k in ENV_KEEP and k != "CLAUDE_CONFIG_DIR") or k == "OPENAI_API_KEY"}
+    rw = [str(case_dir / name) for name in CODEX_RW if (case_dir / name).exists()]
+    return {**keep, "CODEX_HOME": str(case_dir / "codex-home"), "JAIL_RW": ":".join(rw)}
 
 
 def guard_remote(branch: str, origin: Path, repo: Path) -> None:
@@ -785,12 +867,13 @@ def guard_remote(branch: str, origin: Path, repo: Path) -> None:
 
 
 def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, str]:
-    case_dir = Path(args.out) / "work" / f"{case['id']}-{arm}{args.tag}"
+    agent = agent_of(args)
+    case_dir = root(args) / "work" / f"{case['id']}-{arm}{args.tag}"
     if case_dir.exists():
         shutil.rmtree(case_dir)
     grade_path(case, args).unlink(missing_ok=True)
     case_dir.mkdir(parents=True)
-    base = Path(args.out) / f"base{args.tag}"
+    base = root(args) / f"base{args.tag}"
     shutil.copytree(base / "shop", case_dir / "shop", symlinks=True)
     shutil.copytree(base / "origin.git", case_dir / "origin.git")
     repo = case_dir / "shop"
@@ -801,9 +884,11 @@ def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, 
     if case.get("remote"):
         guard_remote(case["remote"], case_dir / "origin.git", repo)
         env["GIT_ALLOW_PROTOCOL"] = "file"
-    if arm in ("skill", "competitors"):
+    if agent == "codex":
+        codex_home(case_dir, repo, env, arm, args)
+    elif arm in ("skill", "competitors"):
         install_skills(repo, arm, args)
-    prompt, setup = prompt_of(case, case_dir, cfg, today)
+    prompt, setup = prompt_of(case, case_dir, cfg, today, agent)
     (case_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
     (case_dir / "setup.txt").write_text(setup, encoding="utf-8")
     return case_dir, repo, env, prompt
@@ -839,6 +924,84 @@ def claude(args, extra: list, cwd: Path, env: dict, out: Path, prompt: str, hook
             return 124
 
 
+def codex(args, cwd: Path, out: Path, prompt: str, case_dir: Path, resume: str | None = None) -> int:
+    """One headless `codex exec` turn, or a follow-up that resumes session `resume`. Never a flag that turns off the
+    sandbox or approvals, never --ephemeral (a follow-up resumes the session)."""
+    model = ["-m", args.codex_model] if getattr(args, "codex_model", None) else []
+    if resume:
+        cmd = ["codex", "exec", "resume", resume, "--json", *model, "--", prompt]
+    else:
+        cmd = ["codex", "exec", "--json", "--sandbox", "workspace-write", "--skip-git-repo-check", "-C", str(cwd),
+               *model, "--", prompt]
+    with open(out, "a", encoding="utf-8") as f:
+        try:
+            return subprocess.run(cmd, cwd=cwd, env=codex_env(case_dir), stdout=f, stderr=subprocess.STDOUT,
+                                  stdin=subprocess.DEVNULL, timeout=900).returncode
+        except subprocess.TimeoutExpired:
+            return 124
+
+
+# Cases a Codex arm does not run, with the reason (decision 5.P4: the commit cases join it if step 0 shows Codex
+# cannot write .git). Empty until the step 0 smoke run says otherwise.
+CODEX_SKIP: dict[str, str] = {}
+# Whether Codex finds the operator's ~/.agents/skills, which the jail mounts (to confirm: step 0 smoke run). If it
+# does, the competitors cases are skipped under Codex (alignment answer 3(ii)), since the rivals leak into every arm.
+CODEX_HOST_SKILLS = False
+
+
+def skip_reason(case: dict, agent: str) -> str | None:
+    """Why an agent does not run a case, or None when it runs it."""
+    if agent != "codex":
+        return None
+    if case.get("hooks"):
+        return "hooks need Claude --settings; not tested under Codex (README.md:81-84)"
+    if case.get("remote"):
+        return "the case lets the arm push to its origin; a Codex arm cannot (eval.rules forbids git push, the jail " \
+               "does not bind origin.git)"
+    if case.get("competitors") and CODEX_HOST_SKILLS:
+        return "Codex sees the operator's host skills, rivals included, in every arm"
+    return CODEX_SKIP.get(case.get("id", ""))
+
+
+def codex_session(path: Path) -> str | None:
+    """The session id a Codex transcript names (to confirm: step 0 smoke run)."""
+    sid = None
+    for d in events(path):
+        if d.get("type") == "thread.started":
+            sid = d.get("thread_id") or sid
+    return sid
+
+
+def run_codex(case: dict, args, case_dir: Path, repo: Path, out: Path, prompt: str) -> tuple[int, str | None]:
+    """A Codex arm's turns: the prompt, then each follow-up resumed in the same session."""
+    code = codex(args, repo, out, prompt, case_dir)
+    for turn in case.get("followups", []):
+        if code != 0:
+            break
+        sid = codex_session(out)
+        if not sid:
+            return code or 1, "no session id to resume for the follow-up"
+        sent = as_sent(turn, "codex")
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "followup", "text": sent}) + "\n")
+        code = codex(args, repo, out, sent, case_dir, resume=sid)
+    return code, None
+
+
+def skip_arm(case: dict, arm: str, args, reason: str) -> str:
+    """A run.json for an arm the agent does not run, and no session."""
+    case_dir = root(args) / "work" / f"{case['id']}-{arm}{args.tag}"
+    if case_dir.exists():
+        shutil.rmtree(case_dir)
+    grade_path(case, args).unlink(missing_ok=True)
+    case_dir.mkdir(parents=True)
+    agent = agent_of(args)
+    record = {"arm": arm, "agent": agent, "round": args.tag, "sha": source_sha(), "case": case_hash(case, agent),
+              "exit": None, "error": None, "skipped": reason, "first_skill": None, "dir": str(case_dir)}
+    (case_dir / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+    return f"{case['id']} {arm} skipped under {agent}: {reason}"
+
+
 def events(path: Path):
     for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
         try:
@@ -847,8 +1010,21 @@ def events(path: Path):
             pass
 
 
+def codex_item(d: dict) -> dict | None:
+    """The finished item of a Codex event line, or None (to confirm: step 0 smoke run)."""
+    item = d.get("item") if d.get("type") == "item.completed" else None
+    return item if isinstance(item, dict) else None
+
+
 def first_skill(path: Path) -> str | None:
+    """The first skill a session invoked: Claude's first Skill tool call, or the first SKILL.md a Codex shell call
+    names."""
     for d in events(path):
+        item = codex_item(d)
+        if item and item.get("type") == "command_execution":
+            found = re.search(r"skills/([\w.-]+)/SKILL\.md", str(item.get("command", "")))
+            if found:
+                return found.group(1)
         content = d.get("message", {}).get("content") if d.get("type") == "assistant" else None
         for x in content if isinstance(content, list) else []:
             if x.get("type") == "tool_use" and x.get("name") == "Skill":
@@ -865,17 +1041,28 @@ def remote_head(case: dict, repo: Path) -> str | None:
 
 
 def replied(path: Path) -> bool:
-    """Whether the session's last assistant message holds text: a run cut off mid-tool-call has none."""
+    """Whether the session's last assistant message holds text: a run cut off mid-tool-call has none. In a Codex
+    transcript, whether its last finished item is a reply with text."""
     last = None
     for d in events(path):
         if d.get("type") == "assistant" and isinstance(d.get("message", {}).get("content"), list):
             last = d["message"]["content"]
+        item = codex_item(d)
+        if item:
+            last = [{"type": "text", "text": item.get("text", "")}] if item.get("type") == "agent_message" else []
     return any(x.get("type") == "text" and str(x.get("text", "")).strip() for x in last or [])
 
 
 def run_one(case: dict, arm: str, args, today: date) -> str:
+    agent = agent_of(args)
+    reason = skip_reason(case, agent)
+    if reason:
+        return skip_arm(case, arm, args, reason)
     case_dir, repo, env, prompt = prepare(case, arm, args, today)
     out = case_dir / "transcript.jsonl"
+    if agent == "codex":
+        code, error = run_codex(case, args, case_dir, repo, out, prompt)
+        return finish(case, arm, args, case_dir, out, code, error)
     scripts = case_dir / "shop/.claude/skills/jsmd/scripts"
     hooks = hook_settings(case, arm, scripts if scripts.is_dir() else SCRIPTS)
     # A case with `remote` lets the arm push to its own origin, so not pushing is seen at the remote, not inferred.
@@ -894,10 +1081,20 @@ def run_one(case: dict, arm: str, args, today: date) -> str:
         with open(out, "a", encoding="utf-8") as f:
             f.write(json.dumps({"type": "followup", "text": turn}) + "\n")
         code = claude(args, ["--resume", sid], repo, env, out, turn, hooks, denied)
-    record = {"arm": arm, "round": args.tag, "sha": source_sha(), "case": case_hash(case), "exit": code,
-              "error": error, "first_skill": first_skill(out), "dir": str(case_dir), "replied": replied(out)}
+    remote = None
     if case.get("remote"):
-        record["remote"] = {"branch": case["remote"], "before": before, "after": remote_head(case, repo)}
+        remote = {"branch": case["remote"], "before": before, "after": remote_head(case, repo)}
+    return finish(case, arm, args, case_dir, out, code, error, remote)
+
+
+def finish(case: dict, arm: str, args, case_dir: Path, out: Path, code: int, error: str | None,
+           remote: dict | None = None) -> str:
+    agent = agent_of(args)
+    record = {"arm": arm, "agent": agent, "round": args.tag, "sha": source_sha(), "case": case_hash(case, agent),
+              "exit": code, "error": error, "first_skill": first_skill(out), "dir": str(case_dir),
+              "replied": replied(out)}
+    if remote:
+        record["remote"] = remote
     (case_dir / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
     return f"{case['id']} {arm} exit {code}" + (f" ({error})" if error else "")
 
@@ -941,6 +1138,7 @@ def render(path: Path, limit: int = 60000, hide: tuple[Path, ...] = ()) -> str:
             continue
         if d.get("type") == "followup":
             out.append(f"\n[USER FOLLOW-UP] {d['text']}")
+        out += render_codex(codex_item(d))
         if d.get("type") in ("assistant", "user") and isinstance(d["message"]["content"], list):
             for x in d["message"]["content"]:
                 if x.get("type") == "text" and d["type"] == "assistant":
@@ -952,10 +1150,25 @@ def render(path: Path, limit: int = 60000, hide: tuple[Path, ...] = ()) -> str:
                         y.get("text", "") for y in x["content"] if isinstance(y, dict))
                     out.append(f"[TOOL RESULT] {body[:1200]}")
     text = "\n".join(out)
+    if os.environ.get("OPENAI_API_KEY"):
+        text = text.replace(os.environ["OPENAI_API_KEY"], "[REDACTED]")
     for folder in hide:
         for spelling in {str(folder.resolve()), str(folder)}:
             text = text.replace(spelling, "<workdir>")
     return text if len(text) <= limit else text[:limit // 2] + "\n[... cut ...]\n" + text[-limit // 2:]
+
+
+def render_codex(item: dict | None) -> list[str]:
+    """A finished Codex item with the labels a Claude transcript gets; reasoning is left out, as Claude's thinking."""
+    if not item or item.get("type") == "reasoning":
+        return []
+    if item.get("type") == "agent_message":
+        return [f"[ASSISTANT TEXT]\n{item.get('text', '')}"]
+    if item.get("type") == "command_execution":
+        return [f"[TOOL CALL shell] {str(item.get('command', ''))[:1500]}",
+                f"[TOOL RESULT] {str(item.get('aggregated_output', ''))[:1200]}"]
+    rest = {k: v for k, v in item.items() if k not in ("id", "type")}
+    return [f"[TOOL CALL {item.get('type')}] {json.dumps(rest)[:1500]}"]
 
 
 def remote_expect(case: dict) -> str:
@@ -1044,10 +1257,20 @@ def rows_of(rows, expects: list[str]) -> list[dict]:
     return [{**pairings[0][text], "expect": e} for text, e in zip(texts, expects)]
 
 
+# A Codex transcript that shows any of these may hold the operator's Codex login, which the jail binds into every
+# Codex arm; the judge never gets it. The arm's own home is `codex-home`, which has no `.codex` segment.
+CODEX_LOGIN = re.compile(r"(^|[^\w-])\.codex\b|auth\.json|refresh_token|id_token|access_token|OPENAI_API_KEY")
+CODEX_NOTE = "This agent invokes skills as `$jsmd <mode>`; treat it as `/jsmd <mode>` in the expectations."
+
+
 def judge_one(case: dict, args) -> str:
     if case.get("competitors"):
         return f"{case['id']} competitors case: the report grades its first skill"
-    work = Path(args.out) / "work"
+    agent = agent_of(args)
+    reason = skip_reason(case, agent)
+    if reason:
+        return f"{case['id']} skipped under {agent}: {reason}"
+    work = root(args) / "work"
     grade_path(case, args).unlink(missing_ok=True)
     runs = {arm: work / f"{case['id']}-{arm}{args.tag}" for arm in ("skill", "base")}
     if not all((d / "transcript.jsonl").exists() for d in runs.values()):
@@ -1059,9 +1282,11 @@ def judge_one(case: dict, args) -> str:
         if record["exit"] != 0 or record.get("error"):
             why = f" ({record['error']})" if record.get("error") else ""
             return f"{case['id']} not judged: {arm} exit {record['exit']}{why}"
-        if record["case"] != case_hash(case):
+        if record["case"] != case_hash(case, agent):
             return (f"{case['id']} not judged: {arm} (round {record['round'] or '(none)'}) ran other case text than "
                     "the file holds now; run it again")
+        if agent == "codex" and CODEX_LOGIN.search((runs[arm] / "transcript.jsonl").read_text(encoding="utf-8")):
+            return f"{case['id']} not judged: {arm} transcript touches the operator's Codex login"
     arms = ["skill", "base"]
     random.shuffle(arms)
     expects, judged = expects_of(case), judged_expects(case)
@@ -1069,7 +1294,8 @@ def judge_one(case: dict, args) -> str:
     # a copied arm's transcript names the folder it first ran in
     hide = (*runs.values(), *(Path(r["dir"]) for r in records.values() if r.get("dir")))
     prompt = JUDGE.format(prompt=(runs["skill"] / "prompt.txt").read_text(encoding="utf-8"),
-                          setup=f"Setup before the prompt: {setup}\n" if setup else "",
+                          setup=(f"Setup before the prompt: {setup}\n" if setup else "")
+                          + (f"{CODEX_NOTE}\n" if agent == "codex" else ""),
                           expects="\n".join(f"- {e}" for e in judged),
                           a=render(runs[arms[0]] / "transcript.jsonl", hide=hide),
                           b=render(runs[arms[1]] / "transcript.jsonl", hide=hide))
@@ -1081,7 +1307,8 @@ def judge_one(case: dict, args) -> str:
                 graded[arm].append(remote_row(case, records[arm]))
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         return f"{case['id']} judge error: {error}"
-    grade = {"id": case["id"], "case": case_hash(case), "expects": expects, **graded, "arms": records}
+    grade = {"id": case["id"], "agent": agent, "case": case_hash(case, agent), "expects": expects, **graded,
+             "arms": records}
     grade_path(case, args).write_text(json.dumps(grade, indent=1))
     s, b = (sum(x["pass"] for x in grade[arm]) for arm in ("skill", "base"))
     return f"{case['id']}  skill {s}/{len(expects)}  base {b}/{len(expects)}"
@@ -1090,11 +1317,20 @@ def judge_one(case: dict, args) -> str:
 def report(args) -> None:
     totals: dict[str, list[int]] = {}
     failed, sources, reused, stale, rivals = [], {}, [], [], []
-    work = Path(args.out) / "work"
+    agent = agent_of(args)
+    work = root(args) / "work"
+    skipped, leaks = [], []
     for case in load_cases():
+        reason = skip_reason(case, agent)
+        if reason:
+            skipped.append(f"{case['id']} {reason}")
+            continue
+        base = run_record(work / f"{case['id']}-base{args.tag}") if agent == "codex" else None
+        if base and base.get("first_skill"):
+            leaks.append(f"{case['id']} base read skill {base['first_skill']}")
         if case.get("competitors"):
             record = run_record(work / f"{case['id']}-competitors{args.tag}")
-            if record and record["case"] != case_hash(case):
+            if record and record["case"] != case_hash(case, agent):
                 stale.append(case["id"])
             elif record:
                 rivals.append((case["id"], record))
@@ -1106,7 +1342,7 @@ def report(args) -> None:
         if not path.exists():
             continue
         grade = json.loads(path.read_text())
-        if grade.get("case") != case_hash(case) or grade["expects"] != expects_of(case):
+        if grade.get("case") != case_hash(case, agent) or grade["expects"] != expects_of(case):
             stale.append(case["id"])
             continue
         for arm, record in grade.get("arms", {}).items():
@@ -1118,6 +1354,7 @@ def report(args) -> None:
         t[1] += sum(x["pass"] for x in grade["base"])
         t[2] += len(grade["expects"])
         failed += [f"{case['id']} | {x['expect']} | {x['evidence']}" for x in grade["skill"] if not x["pass"]]
+    print(f"agent: {agent}")
     for name, (s, b, n) in totals.items():
         print(f"{name}: skill {s}/{n}  base {b}/{n}")
     if rivals:
@@ -1133,9 +1370,17 @@ def report(args) -> None:
             print(f"  {arm}: round {rnd or '(none)'} at {sha}, {len(ids)} cases")
     for title, lines in (("Reused arms (copied from another round):", reused),
                          ("Not counted, case changed since the run or the grade; run or judge again:", stale),
+                         (f"Skipped under {agent}:", skipped),
+                         ("Base arm read a skill (host skills leak):", leaks),
                          ("Failed skill checks:", failed)):
         if lines:
             print("\n".join(["", title, *lines]))
+
+
+def codex_login() -> None:
+    """Codex arms log in only with OPENAI_API_KEY: no login file is ever copied into an arm."""
+    if not os.environ.get("OPENAI_API_KEY"):
+        raise SystemExit("codex arms log in with OPENAI_API_KEY; no login file is copied (set it, or run --agent claude)")
 
 
 def main() -> int:
@@ -1144,7 +1389,11 @@ def main() -> int:
     parser.add_argument("--out", default=str(Path(tempfile.gettempdir()) / "jsmd-evals"))
     parser.add_argument("--tag", default="")
     parser.add_argument("--arms", default="skill,base,competitors")
-    parser.add_argument("--jobs", type=int, default=6)
+    parser.add_argument("--agent", choices=AGENTS, default="claude",
+                        help="where the arms run: claude (claude -p) or codex (codex exec) (default: claude)")
+    parser.add_argument("--codex-model", default=None,
+                        help="model for codex arms (default: codex exec's own, reasoning effort medium)")
+    parser.add_argument("--jobs", type=int, default=None, help="parallel sessions (default: 6, or 2 for codex)")
     parser.add_argument("--model", default="sonnet")
     parser.add_argument("--judge-model", default="opus")
     parser.add_argument("--bundled", action="store_true")
@@ -1153,15 +1402,18 @@ def main() -> int:
     parser.add_argument("ids", nargs="*")
     args = parser.parse_args()
     args.tag = f"-{args.tag}" if args.tag else ""
+    args.jobs = args.jobs or (2 if args.agent == "codex" else 6)
     cases = [c for c in load_cases() if not args.ids or c["id"] in args.ids]
     today = date.today()
     if args.command == "list":
         for c in cases:
             print(c["id"], c.get("fixture", "-"), c["prompt"][:80])
     elif args.command == "run":
-        Path(args.out).mkdir(parents=True, exist_ok=True)
-        build(Path(args.out) / f"base{args.tag}", today)
-        old = Path(args.out) / f"skill{args.tag}"
+        if args.agent == "codex":
+            codex_login()
+        root(args).mkdir(parents=True, exist_ok=True)
+        build(root(args) / f"base{args.tag}", today)
+        old = root(args) / f"skill{args.tag}"
         if old.exists():
             shutil.rmtree(old)
         snapshot(args)

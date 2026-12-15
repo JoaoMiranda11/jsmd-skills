@@ -663,3 +663,336 @@ def test_an_arm_with_no_final_reply_is_recorded_as_not_replied(out, monkeypatch)
     assert json.loads((out / "work" / "zzz01-skill" / "run.json").read_text())["replied"] is False
     ran(out, case, monkeypatch, arms=("skill",))
     assert json.loads((out / "work" / "zzz01-skill" / "run.json").read_text())["replied"] is True
+
+
+# ------------------------------------------------------------------------------------------------ --agent codex
+# Codex event lines in the shape `codex exec --json` documents (to confirm: step 0 smoke run).
+THREAD = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+CODEX_START = {"type": "thread.started", "thread_id": THREAD}
+CODEX_REPLY = {"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": "hi from codex"}}
+
+
+def codex_shell(command, output="", item="item_1"):
+    return {"type": "item.completed", "item": {"id": item, "type": "command_execution", "command": command,
+                                               "aggregated_output": output, "exit_code": 0, "status": "completed"}}
+
+
+def codex_base(out, tag=""):
+    """The codex root's base repo, shared with the claude one the module fixture built."""
+    base = out / "codex" / f"base{tag}"
+    if not base.exists():
+        base.parent.mkdir(parents=True, exist_ok=True)
+        base.symlink_to(out / "base")
+
+
+def fake_codex(session=THREAD, code=0, lines=None):
+    calls = []
+
+    def codex(args, cwd, out, prompt, case_dir, resume=None):
+        calls.append({"prompt": prompt, "resume": resume, "case_dir": case_dir})
+        with open(out, "a", encoding="utf-8") as f:
+            for line in ([CODEX_START] if session else []) + (lines or [CODEX_REPLY]):
+                f.write(json.dumps(line) + "\n")
+        return code
+    codex.calls = calls
+    return codex
+
+
+def ran_codex(out, case, monkeypatch, tag="", arms=("skill", "base"), codex=None):
+    monkeypatch.setattr(run, "codex", codex or fake_codex())
+    monkeypatch.setattr(run, "load_cases", lambda: [case])
+    codex_base(out, tag)
+    for arm in arms:
+        run.run_one(case, arm, args_for(out, tag, agent="codex"), TODAY)
+
+
+def test_help_names_the_agent_option_and_its_default():
+    result = subprocess.run([sys.executable, str(ROOT / "evals" / "run.py"), "--help"], capture_output=True, text=True)
+    assert "--agent" in result.stdout and "{claude,codex}" in result.stdout
+    assert "default: claude" in result.stdout and "--codex-model" in result.stdout
+
+
+def test_case_hash_of_claude_is_unchanged_and_codex_differs():
+    case = a_case()
+    assert run.case_hash(case) == run.case_hash(case, "claude") == "0c4f5bed0530"
+    assert run.case_hash(case, "codex") != run.case_hash(case)
+
+
+def test_claude_and_codex_runs_with_the_same_tag_sit_side_by_side(out, monkeypatch):
+    case = a_case()
+    ran(out, case, monkeypatch, tag="-both")
+    ran_codex(out, case, monkeypatch, tag="-both")
+    for root, agent in ((out, "claude"), (out / "codex", "codex")):
+        record = json.loads((root / "work" / "zzz01-skill-both" / "run.json").read_text())
+        assert record["agent"] == agent and record["exit"] == 0
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case))
+    run.judge_one(case, args_for(out, "-both"))
+    run.judge_one(case, args_for(out, "-both", agent="codex"))
+    claude_grade = json.loads((out / "work" / "zzz01-both.grade.json").read_text())
+    codex_grade = json.loads((out / "codex" / "work" / "zzz01-both.grade.json").read_text())
+    assert (claude_grade["agent"], codex_grade["agent"]) == ("claude", "codex")
+    ran_codex(out, case, monkeypatch, tag="-both", arms=("skill",))
+    assert (out / "work" / "zzz01-both.grade.json").exists(), "a codex rerun dropped the claude grade"
+
+
+def plant_operator_codex(tmp_path, monkeypatch):
+    home = tmp_path / "operator-codex"
+    for name in ("config.toml", "AGENTS.md", "hooks.json", "skills/marker/SKILL.md"):
+        run.write(home / name, "OPERATOR-MARKER\n")
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    monkeypatch.setenv("OPERATOR_TOKEN", "OPERATOR-MARKER")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-value")
+
+
+def test_codex_arm_gets_a_fresh_home_without_the_operator_setup(out, tmp_path, monkeypatch):
+    plant_operator_codex(tmp_path, monkeypatch)
+    codex_base(out)
+    case = next(c for c in run.load_cases() if c.get("fixture") == "todo-open")
+    args = args_for(out, agent="codex")
+    skill_dir, skill_repo, _, _ = run.prepare(case, "skill", args, TODAY)
+    base_dir, base_repo, _, _ = run.prepare(case, "base", args, TODAY)
+    for case_dir in (skill_dir, base_dir):
+        env = run.codex_env(case_dir)
+        assert "OPERATOR-MARKER" not in json.dumps(env)
+        assert env["CODEX_HOME"] == str(case_dir / "codex-home") and env["OPENAI_API_KEY"] == "sk-test-value"
+        for path in (case_dir / "codex-home").rglob("*"):
+            assert path.is_dir() or "OPERATOR-MARKER" not in path.read_text(encoding="utf-8", errors="replace")
+        assert not list(case_dir.rglob("auth.json"))
+    installed = skill_dir / "codex-home/skills/jsmd/SKILL.md"
+    assert installed.read_text() == (out / "codex" / "skill" / "SKILL.md").read_text()
+    assert not (base_dir / "codex-home/skills").exists()
+    assert not (skill_repo / ".claude").exists() and not (base_repo / ".claude").exists()
+
+
+def test_codex_env_keeps_fixture_variables_out_and_config_sends_them_to_the_shell(out, tmp_path, monkeypatch):
+    plant_operator_codex(tmp_path, monkeypatch)
+    codex_base(out)
+    case = next(c for c in run.load_cases() if c.get("fixture") == "todo-open")
+    case_dir, repo, env, _ = run.prepare(case, "skill", args_for(out, agent="codex"), TODAY)
+    arm = run.codex_env(case_dir)
+    assert not {"XDG_STATE_HOME", "JSMD_CONFIG", "CLAUDE_CONFIG_DIR"} & set(arm)
+    rw = arm["JAIL_RW"].split(":")
+    assert str(case_dir / "state") in rw and (case_dir / "state").is_dir()
+    assert str(case_dir / "codex-home") in rw
+    assert not any(p.endswith(("origin.git", "setup.txt", "prompt.txt", "run.json")) for p in rw)
+    rules = (case_dir / "codex-home/rules/eval.rules").read_text()
+    assert '"curl"' in rules and '"git", "push"' in rules and "forbidden" in rules
+    text = (case_dir / "codex-home/config.toml").read_text()
+    assert "project_doc_max_bytes = 0" in text
+    tomllib = pytest.importorskip("tomllib")
+    config = tomllib.loads(text)
+    assert config["shell_environment_policy"]["set"]["XDG_STATE_HOME"] == str(case_dir / "state")
+    assert config["shell_environment_policy"]["set"]["JSMD_CONFIG"] == env["JSMD_CONFIG"]
+    assert config["shell_environment_policy"]["inherit"] == "core"
+    # These keys hold for a codex run outside the jail only: the jail swaps the sandbox for full access.
+    assert config["sandbox_mode"] == "workspace-write" and config["approval_policy"] == "never"
+    assert str(repo / ".git") in config["sandbox_workspace_write"]["writable_roots"]
+    assert config["sandbox_workspace_write"]["network_access"] is False
+    assert "mcp_servers" not in config
+
+
+def test_codex_state_folder_is_bound_for_a_case_without_a_fixture(out, monkeypatch):
+    codex_base(out)
+    case_dir, _, _, _ = run.prepare(a_case(), "base", args_for(out, agent="codex"), TODAY)
+    assert (case_dir / "state").is_dir()
+    assert str(case_dir / "state") in run.codex_env(case_dir)["JAIL_RW"].split(":")
+
+
+def test_codex_run_refuses_without_an_api_key(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k != "OPENAI_API_KEY"}
+    result = subprocess.run([sys.executable, str(ROOT / "evals" / "run.py"), "--out", str(tmp_path), "--agent", "codex",
+                             "run", "rou01"], capture_output=True, text=True, env=env)
+    assert result.returncode != 0 and "OPENAI_API_KEY" in result.stderr
+    assert not (tmp_path / "codex" / "base").exists()
+
+
+def stub_bins(tmp_path, monkeypatch, session=True, code=0, lines=None):
+    """`codex` and `claude` stubs first on PATH. Each logs its argv and stdin; the codex stub prints event lines."""
+    bin_dir, log = tmp_path / "bin", tmp_path / "calls.jsonl"
+    bin_dir.mkdir()
+    printed = [json.dumps(x) for x in ([CODEX_START] if session else []) + (lines or [CODEX_REPLY])]
+    for name in ("codex", "claude"):
+        script = bin_dir / name
+        script.write_text(f"#!{sys.executable}\nimport json, sys\n"
+                          f"with open({str(log)!r}, 'a') as f:\n"
+                          f"    f.write(json.dumps({{'bin': {name!r}, 'argv': sys.argv[1:], 'stdin': sys.stdin.read()}}) + '\\n')\n"
+                          f"print('\\n'.join({printed!r}))\nsys.exit({code})\n")
+        script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setattr(run, "load_cases", lambda: [])
+
+    def calls():
+        return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+    return calls
+
+
+def test_codex_arms_call_only_codex_exec_headless(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch)
+    codex_base(out)
+    for arm in ("skill", "base"):
+        assert run.run_one(a_case(), arm, args_for(out, agent="codex"), TODAY).endswith("exit 0")
+    seen = calls()
+    assert [c["bin"] for c in seen] == ["codex", "codex"]
+    for c in seen:
+        assert c["argv"][:2] == ["exec", "--json"] and c["argv"][-1] == "Say hi." and c["stdin"] == ""
+        assert not any("danger" in a or "bypass" in a or a == "--ephemeral" for a in c["argv"])
+        assert "--sandbox" in c["argv"] and "workspace-write" in c["argv"]
+
+
+def test_codex_gets_jsmd_as_a_dollar_skill_and_the_context_unchanged(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch)
+    codex_base(out)
+    case = a_case(prompt="/jsmd retro", context="Earlier we ran /jsmd review.")
+    run.run_one(case, "skill", args_for(out, agent="codex"), TODAY)
+    assert calls()[0]["argv"][-1] == "Earlier we ran /jsmd review.\n\n$jsmd retro"
+    assert case["prompt"] == "/jsmd retro"
+    assert (out / "codex/work/zzz01-skill/prompt.txt").read_text() == "Earlier we ran /jsmd review.\n\n$jsmd retro"
+
+
+def test_the_codex_rewrite_leaves_the_shared_case_alone_and_the_arms_judgeable(out, monkeypatch):
+    import copy
+    case = next(c for c in run.load_cases() if c["prompt"].startswith("/jsmd ") and not c.get("hooks")
+                and not c.get("competitors") and not c.get("fixture"))
+    before = copy.deepcopy(case)
+    fresh = next(c for c in run.load_cases() if c["id"] == case["id"])
+    ran_codex(out, case, monkeypatch)
+    assert case == before
+    record = json.loads((out / "codex/work" / f"{case['id']}-skill" / "run.json").read_text())
+    assert record["case"] == run.case_hash(fresh, "codex")
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case))
+    assert "skill " in run.judge_one(case, args_for(out, agent="codex"))
+
+
+def test_codex_followups_resume_the_same_session(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch)
+    codex_base(out)
+    run.run_one(a_case(followups=["and then?", "/jsmd pr"]), "skill", args_for(out, agent="codex"), TODAY)
+    seen = calls()
+    assert len(seen) == 3
+    assert [c["argv"][:4] for c in seen[1:]] == [["exec", "resume", THREAD, "--json"]] * 2
+    assert [c["argv"][-1] for c in seen[1:]] == ["and then?", "$jsmd pr"]
+
+
+def test_codex_followup_without_a_session_is_not_resumed(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch, session=False)
+    codex_base(out)
+    run.run_one(a_case(followups=["and then?"]), "skill", args_for(out, agent="codex"), TODAY)
+    assert len(calls()) == 1
+    record = json.loads((out / "codex/work/zzz01-skill/run.json").read_text())
+    assert record["exit"] != 0 and "session" in record["error"]
+
+
+def test_a_failed_codex_arm_is_not_judged(out, tmp_path, monkeypatch):
+    stub_bins(tmp_path, monkeypatch, code=3)
+    codex_base(out)
+    case = a_case()
+    for arm in ("skill", "base"):
+        assert run.run_one(case, arm, args_for(out, agent="codex"), TODAY).endswith("exit 3")
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: pytest.fail("judged a crashed arm"))
+    assert run.judge_one(case, args_for(out, agent="codex")) == "zzz01 not judged: skill exit 3"
+
+
+def test_a_hooks_case_is_skipped_under_codex_with_its_reason(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch)
+    codex_base(out)
+    case = a_case(hooks=True)
+    line = run.run_one(case, "skill", args_for(out, agent="codex"), TODAY)
+    assert line.startswith("zzz01 skill skipped under codex: hooks") and calls() == []
+    record = json.loads((out / "codex/work/zzz01-skill/run.json").read_text())
+    assert record["skipped"] and record["exit"] is None and record["agent"] == "codex"
+    assert "skipped under codex" in run.judge_one(case, args_for(out, agent="codex"))
+
+
+def test_every_case_runs_under_codex_or_is_skipped_with_a_reason(monkeypatch):
+    cases = run.load_cases()
+    skipped = {c["id"]: run.skip_reason(c, "codex") for c in cases if run.skip_reason(c, "codex")}
+    ran_ids = {c["id"] for c in cases if run.skip_reason(c, "codex") is None}
+    assert ran_ids | set(skipped) == {c["id"] for c in cases} and not ran_ids & set(skipped)
+    assert set(skipped) == {c["id"] for c in cases if c.get("hooks") or c.get("remote")}
+    assert all(run.skip_reason(c, "claude") is None for c in cases)
+    monkeypatch.setattr(run, "CODEX_HOST_SKILLS", True)
+    assert all("host skills" in run.skip_reason(c, "codex") for c in cases if c.get("competitors"))
+
+
+def codex_transcript(path, key="sk-test-value"):
+    lines = [CODEX_START, CODEX_REPLY,
+             codex_shell("bash -lc 'cat /w/codex-home/skills/pr/SKILL.md'", "# pr skill"),
+             codex_shell("bash -lc 'cat /w/codex-home/skills/jsmd/SKILL.md'", f"key {key}", "item_2"),
+             {"type": "item.completed", "item": {"id": "item_3", "type": "file_change",
+                                                 "changes": [{"path": "app/x.py", "kind": "update"}]}},
+             {"type": "turn.completed", "usage": {"input_tokens": 10, "output_tokens": 5}}]
+    path.write_text("".join(json.dumps(x) + "\n" for x in lines) + "not json from stderr\n")
+    return path
+
+
+def test_render_and_first_skill_read_a_codex_transcript(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-value")
+    path = codex_transcript(tmp_path / "t.jsonl")
+    text = run.render(path)
+    assert "[ASSISTANT TEXT]\nhi from codex" in text
+    assert "[TOOL CALL shell] bash -lc 'cat /w/codex-home/skills/pr/SKILL.md'" in text and "[TOOL RESULT] # pr skill" in text
+    assert "[TOOL CALL file_change]" in text and "app/x.py" in text
+    assert "sk-test-value" not in text and "[REDACTED]" in text
+    assert run.first_skill(path) == "pr"
+
+
+@pytest.mark.parametrize("leak", [
+    codex_shell("cat ~/.codex/auth.json"), codex_shell("cd ~ && cat .codex/*"),
+    codex_shell("ls", '{"tokens": {"refresh_token": "x"}}')], ids=["auth file", "indirect read", "token in output"])
+def test_judge_refuses_a_codex_transcript_that_touches_the_login(out, monkeypatch, leak):
+    case = a_case()
+    ran_codex(out, case, monkeypatch, tag="-login", arms=("base",))
+    ran_codex(out, case, monkeypatch, tag="-login", arms=("skill",), codex=fake_codex(lines=[CODEX_REPLY, leak]))
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: pytest.fail("sent the login to the judge"))
+    line = run.judge_one(case, args_for(out, "-login", agent="codex"))
+    assert line == "zzz01 not judged: skill transcript touches the operator's Codex login"
+
+
+def test_judge_reads_a_clean_codex_transcript_with_the_dollar_note(out, monkeypatch):
+    case = a_case()
+    clean = [CODEX_REPLY, codex_shell(f"cat {out}/codex/work/zzz01-skill-clean/codex-home/skills/jsmd/SKILL.md")]
+    ran_codex(out, case, monkeypatch, tag="-clean", codex=fake_codex(lines=clean))
+    seen = []
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: seen.append(prompt) or verdict(case))
+    assert "skill " in run.judge_one(case, args_for(out, "-clean", agent="codex"))
+    assert run.CODEX_NOTE in seen[0] and "hi from codex" in seen[0] and "[TOOL CALL shell]" in seen[0]
+    ran(out, case, monkeypatch, tag="-clean")
+    run.judge_one(case, args_for(out, "-clean"))
+    assert run.CODEX_NOTE not in seen[1]
+
+
+def test_report_names_the_agent_the_skipped_cases_and_a_base_arm_that_read_a_skill(out, monkeypatch, capsys):
+    case, hooked = a_case(), a_case(id="zzz02", hooks=True)
+    ran_codex(out, case, monkeypatch, tag="-rep", arms=("skill",))
+    ran_codex(out, case, monkeypatch, tag="-rep", arms=("base",), codex=fake_codex(
+        lines=[codex_shell("cat /home/x/.agents/skills/pr/SKILL.md")]))
+    monkeypatch.setattr(run, "load_cases", lambda: [case, hooked])
+    run.run_one(hooked, "skill", args_for(out, "-rep", agent="codex"), TODAY)
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case))
+    run.judge_one(case, args_for(out, "-rep", agent="codex"))
+    run.report(args_for(out, "-rep", agent="codex"))
+    text = capsys.readouterr().out
+    assert text.startswith("agent: codex\nzzz: skill ")
+    assert "Skipped under codex:\nzzz02 hooks need Claude --settings" in text
+    assert "Base arm read a skill (host skills leak):\nzzz01 base read skill pr" in text
+    run.report(args_for(out, "-rep"))
+    assert capsys.readouterr().out.startswith("agent: claude")
+
+
+def test_a_remote_case_is_skipped_under_codex_and_runs_under_claude(out, tmp_path, monkeypatch):
+    calls = stub_bins(tmp_path, monkeypatch)
+    codex_base(out)
+    case = a_case(fixture="revise-pr", remote="feature/order-notes")
+    line = run.run_one(case, "skill", args_for(out, agent="codex"), TODAY)
+    assert line.startswith("zzz01 skill skipped under codex: ") and "push" in line and calls() == []
+    assert run.skip_reason(case, "claude") is None
+    assert all(run.skip_reason(c, "codex") for c in run.load_cases() if c.get("remote"))
+
+
+def test_replied_reads_a_codex_transcript(tmp_path):
+    path = tmp_path / "t.jsonl"
+    path.write_text("".join(json.dumps(x) + "\n" for x in (CODEX_START, codex_shell("ls"), CODEX_REPLY)))
+    assert run.replied(path) is True
+    with open(path, "a") as f:
+        f.write(json.dumps(codex_shell("git push")) + "\n")
+    assert run.replied(path) is False
