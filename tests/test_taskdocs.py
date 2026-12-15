@@ -467,6 +467,10 @@ def test_a_cited_path_inside_backticks_is_the_whole_span():
     assert taskdocs.cites("| plan | /notes/ABC-1/|", "/notes/ABC-1")
     assert not taskdocs.cites("see /notes/ABC-1/plan.md and", "/notes/ABC-1")
     assert not taskdocs.cites("see /notes/ABC-1/.hidden", "/notes/ABC-1")
+    assert not taskdocs.cites("see /notes/ABC-1/../x/a.md", "/notes/ABC-1")
+    assert not taskdocs.cites("see /notes/ABC-1/[d].md", "/notes/ABC-1")
+    assert not taskdocs.cites("see /notes/ABC-1/(a).md", "/notes/ABC-1")
+    assert taskdocs.cites("(see /notes/ABC-1/)", "/notes/ABC-1")
     assert taskdocs.cites("Source: /notes/ABC-1.md, read", "/notes/ABC-1.md")
 
 

@@ -117,7 +117,7 @@ def cites(text: str, path: str) -> bool:
         if re.fullmatch(re.escape(path) + r"(?:[/\\]|:\d[\d-]*)?", span.strip()):
             return True
     outside = re.sub(r"`[^`\n]+`", " ", text)
-    return bool(re.search(r"(?<![\w/\\.~-])" + re.escape(path) + r"(?![\w-]|\.\w|[/\\]\.*[\w~-])", outside))
+    return bool(re.search(r"(?<![\w/\\.~-])" + re.escape(path) + r"(?![\w-]|\.\w|[/\\](?![.,;:)\]|]*(?:\s|$)))", outside))
 
 
 def older(patterns: list[str], item: str, scope: Path | None) -> list[dict]:
