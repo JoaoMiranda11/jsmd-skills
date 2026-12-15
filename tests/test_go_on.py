@@ -2525,12 +2525,15 @@ def test_an_old_plan_without_worktree_setup_still_dispatches(go, tmp_path):
 TEMPLATE = Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "templates" / "ticket.md"
 
 
-def write_ticket(folder, name, number, title, status="todo", check=None, blockers=()):
+def write_ticket(folder, name, number, title, status="todo", check=None, blockers=(), touches=()):
     """A ticket file in the shape of templates/ticket.md."""
     folder.mkdir(exist_ok=True)
     text = f"# Ticket {number}: {title}\n\nStatus: {status}\nSpec: docs/spec.md\n\n## Goal\nA visible result.\n\n"
     text += "## Blocked by\n" + "".join(f"- {blocker}\n" for blocker in blockers) + "\n"
-    text += "## Starting state\nA clean checkout.\n\n## Acceptance criteria\n- [ ] Given a, when b, then c.\n"
+    text += "## Starting state\nA clean checkout.\n\n"
+    if touches:
+        text += "## Touches\n" + "".join(f"- {line}\n" for line in touches) + "\n"
+    text += "## Acceptance criteria\n- [ ] Given a, when b, then c.\n"
     if check is not None:
         text += f"\nCheck: {check}\n"
     (folder / name).write_text(text, encoding="utf-8")
@@ -2736,6 +2739,25 @@ def test_the_ticket_template_is_read_by_the_plan(go_on_mod):
     assert found["check"] == ["<a shell command that fails until this ticket is done>"]
     assert go_on_mod.ticket_command(found["check"]) is None
     assert len(found["blockers"]) == 2 and found["blockers"][1].startswith("<ticket number> deployed to")
+    template = TEMPLATE.read_text(encoding="utf-8")
+    touches = template.split("## Touches\n")[1].split("\n## ")[0]
+    assert "- [NEW|MODIFY|DELETE] <path>: <short reason" in touches and "only when the path is ambiguous or shared" in touches
+    criteria = " ".join(template.split("## Acceptance criteria\n")[1].split())
+    assert "the observation or result that decides it" in criteria and "for the reason it states" in criteria
+
+
+def test_a_ticket_plans_the_same_with_or_without_touches(go, tmp_path):
+    shapes = {}
+    with_touches = {"01": ["[MODIFY] 01: x", "[NEW] 02"], "02": ["[DELETE] 01"], "03": ["[MODIFY] 02: shared"]}
+    for name, touches in (("bare", {}), ("touches", with_touches)):
+        folder = tmp_path / name
+        write_ticket(folder, "01-a.md", "01", "a", check="true", touches=touches.get("01", ()))
+        write_ticket(folder, "02-b.md", "02", "b", check="true", blockers=["01"], touches=touches.get("02", ()))
+        write_ticket(folder, "03-c.md", "03", "c", touches=touches.get("03", ()))
+        out = go("plan", "--tickets", folder)[1]
+        shapes[name] = {key: out.get(key) for key in ("items", "unresolved_blockers", "missing_check")}
+    assert shapes["bare"] == shapes["touches"]
+    assert {row["id"]: row["after"] for row in shapes["touches"]["items"]}["03-c"] == []
 
 
 # Findings of the v0.6.0 review

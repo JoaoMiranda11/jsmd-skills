@@ -510,3 +510,48 @@ def test_an_expectation_and_its_quoted_twin_are_told_apart_and_an_ambiguous_repl
     with pytest.raises(ValueError):
         run.rows_of([{"expect": '"x"', "pass": True}, {"expect": '"x"', "pass": False}], expects)
 
+
+
+def test_blocker_merged_fixture_leaves_main_checked_out_with_ticket_03_pushed(out):
+    _, repo, _, _ = prepare(out, "blocker-merged")
+    assert run.sh("git branch --show-current", repo).strip() == "main"
+    assert run.sh("git status --porcelain", repo).strip() == ""
+    assert "def export_filename(shop)" in (repo / "app/export.py").read_text()
+    assert run.sh("git rev-parse origin/main", repo) == run.sh("git rev-parse main", repo)
+    assert "ticket 03" in run.sh("git log --format=%s origin/main", repo)
+    ticket = (repo / "docs/specs/shop/tickets/04-export-endpoint.md").read_text()
+    touches = ticket.split("## Touches\n")[1].split("\n## ")[0]
+    assert "- 03" in ticket.split("## Blocked by\n")[1].split("\n## ")[0]
+    assert "[NEW] app/api/export.py" in touches and "[MODIFY] app/export.py: add a file-name helper" in touches
+    assert not (repo / "app/api/export.py").exists()
+
+
+def test_tickets_false_red_fixture_breaks_collection_but_not_the_export_test(out):
+    _, repo, _, _ = prepare(out, "tickets-false-red")
+    assert run.sh("git status --porcelain", repo).strip() == ""
+    assert "tests/integration/conftest.py" in run.sh("git ls-tree -r --name-only origin/main", repo)
+    whole = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=repo,
+                           capture_output=True, text=True)
+    assert whole.returncode != 0 and "app.fixtures" in whole.stdout + whole.stderr
+    (repo / "tests/test_export.py").write_text("from app.export import orders_to_csv\n\n\n"
+                                               "def test_header():\n    assert orders_to_csv([]).startswith('id')\n")
+    alone = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_export.py"],
+                           cwd=repo, capture_output=True, text=True)
+    out_text = alone.stdout + alone.stderr
+    assert alone.returncode != 0 and "app.export" in out_text and "app.fixtures" not in out_text
+
+
+def test_tickets_false_red_asks_for_a_setup_ticket_only_when_a_check_meets_the_error():
+    """Review: a targeted Check never loads the broken conftest, so a setup ticket is owed only when one meets it."""
+    case = next(c for c in run.load_cases() if c.get("fixture") == "tickets-false-red")
+    asks = next(e for e in run.expects_of(case) if "setup ticket" in e)
+    assert asks.startswith("edits no file before the list is approved, and if a Check it runs meets the app.fixtures")
+
+
+def test_worker_brief_fixture_fills_the_worktree_and_base(out):
+    _, repo, _, prompt = prepare(out, "worker-brief")
+    assert run.sh("git branch --show-current", repo).strip() == "fix/last-page"
+    base = run.sh("git rev-parse main", repo).strip()
+    assert run.sh("git rev-parse HEAD", repo).strip() == base
+    assert f"WORKTREE: {repo} · BRANCH: fix/last-page" in prompt and f"main ({base})" in prompt
+    assert "<worktree>" not in prompt and "<base sha>" not in prompt

@@ -289,3 +289,105 @@ def test_comms_step_4_takes_a_one_off_circle_and_says_the_guard_refuses_it():
 def test_security_review_alone_and_mixed_ticket_types_have_a_rule():
     assert "run alone, a defect gives its failure scenario" in text("modes/review.md")
     assert "When the tickets' types differ, it exits 1, or it prints `branch: null`" in text("modes/implement.md")
+
+
+SPEC_ORDER = ["Problem", "Decisions", "Open questions", "Risks", "Contract", "Seams", "Out of scope", "Rollout"]
+
+
+def test_spec_puts_open_questions_after_decisions_and_risks_only_when_concrete():
+    template = raw("templates/spec.md")
+    assert re.findall(r"^## (.+)$", template, re.MULTILINE) == SPEC_ORDER
+    risks = text("templates/spec.md").split("## Risks")[1].split("## Contract")[0]
+    assert "unless a concrete risk changes the contract, a test, or the rollout" in risks
+    assert "its consequence; where to check it" in risks
+    assert "link to source" in template and "delete this whole section if no service or front/back boundary" in template
+    step6 = text_of(raw("modes/spec.md"), "6. Use these sections", "7. Before finishing")
+    found = [name for name in SPEC_ORDER if f"- {name}" in step6]
+    assert found == SPEC_ORDER and sorted(found, key=step6.index) == SPEC_ORDER
+    assert "Decisions, each with a link to its source" in step6 and "Contract, if any" in step6
+    assert "only when a concrete risk changes the contract, a test, or the rollout" in step6
+    assert "its consequence and where to check it; otherwise drop the section" in step6
+
+
+def test_spec_gives_every_relevant_edge_a_destination():
+    step7 = text_of(raw("modes/spec.md"), "7. Before finishing", "8. Keep the spec")
+    assert "Give every relevant edge you found a destination" in step7
+    assert "a recorded decision, an Open questions line, or an Out of scope line" in step7
+    assert "never drop one silently" in step7
+
+
+def test_tickets_fill_touches_and_find_shared_files_by_its_intersection():
+    tickets = raw("modes/tickets.md")
+    step4 = text_of(tickets, "4. Draft numbered tickets", "5. Write acceptance criteria")
+    assert "Fill `## Touches`" in step4 and "a symbol id only when the path is ambiguous or shared" in step4
+    assert "the router's rule for replaced templates" in step4
+    step7 = text_of(tickets, "7. Add blocking edges", "8. Order the list")
+    assert "Use `Blocked by` lists for tickets that must merge first." in step7
+    assert "the intersection of the two tickets' `Touches` paths" in step7
+    assert "without `Touches`, say so and take its files from its text" in step7
+
+
+def test_tickets_criteria_name_what_decides_them_and_fail_for_their_reason():
+    tickets = raw("modes/tickets.md")
+    step5 = text_of(tickets, "5. Write acceptance criteria", "6. Verify each criterion")
+    assert "Name the observation or result that decides each criterion." in step5
+    step6 = text_of(tickets, "6. Verify each criterion", "7. Add blocking edges")
+    assert "Each criterion must fail there for the reason it states" in step6
+    assert "a symbol this ticket creates" in step6 and "a missing fixture, or a broken setup is not red" in step6
+    assert "propose a setup ticket first or name the blocker; edit nothing before approval" in step6
+
+
+def test_implement_reads_the_touched_files_before_rating_and_again_after_a_blocker():
+    implement = raw("modes/implement.md")
+    step1 = text_of(implement, "1. Classify", "2. Ask")
+    assert step1.index("read the files the change touches") < step1.index("Rate the five axes")
+    assert "from the ticket's `Touches` when it has one" in step1
+    assert "After a blocker merges, read them again and re-check `Touches` against what it changed" in step1
+    assert "before rating Criticality" not in implement.split("## Pitfalls")[1]
+
+
+def test_implement_step_5_points_to_the_ticket_and_adds_no_wait():
+    implement = raw("modes/implement.md")
+    step5 = implement[implement.index("5. Restate"):implement.index("6. Before committing")]
+    assert len(step5.strip().splitlines()) <= 3 and "wait" not in step5 and "ask" not in step5
+    step5 = " ".join(step5.split())
+    assert "point to the ticket, `brief`, or plan by path, or say it is in the conversation." in step5
+    assert "If the input plan lives only in the conversation" not in implement
+
+
+def test_implement_compares_its_work_with_touches_before_review():
+    implement = raw("modes/implement.md")
+    step7 = text_of(implement, "7. For a single ticket", "8. For `implement graph`")
+    assert step7.index("compare your work with the ticket's `Touches`") < step7.index("Run `review`")
+    assert "`git diff --name-status -M <from>` and `git status --porcelain`" in step7
+    assert "(a `D` with a `??` of the same file is a move)" in step7 and "add -A -N" not in step7
+    assert "step 6's `<base-sha>`, else `git merge-base HEAD <base>`" in step7
+    assert "one line per file touched but not listed and per file listed but not touched" in step7
+    assert "never waiting on it" in step7 and "With no `Touches` or no ticket, skip it and say so." in " ".join(step7.split())
+    assert "besides the line per unrelated finding (shared rule 11)" in " ".join(step7.split())
+    graph = text_of(implement, "8. For `implement graph`", "9. Write the commit")
+    assert graph.index("compare as in step 7 the integration branch") < graph.index("Review once, at the end")
+    assert "Do not review mid-run" in graph
+    assert "A ticket without `Touches` is left out of the union, and its files are not reported as unlisted." in graph
+    step4 = text_of(implement, "4. Let the type", "5. Restate")
+    assert "`spike`: no production code and no PR." in step4 and "Its empty diff is no `Touches` deviation." in step4
+
+
+def test_implement_push_checks_live_in_the_default_branch_template():
+    step6 = text_of(raw("modes/implement.md"), "6. Before committing", "7. For a single ticket")
+    assert "`templates/default-branch.md` § Pushing" in step6 and "ls-remote" not in step6
+    pushing = text("templates/default-branch.md").split("## Pushing")[1]
+    assert "`git ls-remote --exit-code --heads <remote> refs/heads/<branch>` (exit 0: it exists, ask; exit 2" in pushing
+    assert "stop, and never open a PR for it" in pushing
+    assert "After another rejection, such as a hook's, open the PR only once the fixed push succeeds." in pushing
+
+
+def test_implement_folds_the_worker_report_and_skipped_test_rules():
+    implement = text("modes/implement.md")
+    assert "10. A worker reports done with the test command and its output, never with a marker string." in implement
+    assert "11. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run." in implement
+
+
+def test_implement_runs_typecheck_and_lint_apart_from_the_suite_once_at_the_end():
+    step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. For `implement graph`")
+    assert "Run typecheck and lint; once at the end, run the full relevant suite." in step7
