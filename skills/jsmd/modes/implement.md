@@ -108,4 +108,4 @@ Run `review` alone, with no second agent and no install: the run's own check and
   `scripts/quiet_run.py` as `quiet` does.
 - Env vars that make a test hit a real external service: override or disconnect them.
 
-Next: `pr`; for `critical`, `watch` once the change is deployed.
+Next: `pr`, except for a `spike`, which has none; for `critical`, `watch` once the change is deployed.

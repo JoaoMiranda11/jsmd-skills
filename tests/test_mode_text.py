@@ -166,7 +166,8 @@ def test_implement_accepts_a_ticket_or_plan_file_and_waits_once():
     assert "for a ticket file, a plan file next to it" in step3
     assert "`<ticket-stem>.plan.md` in the ticket's folder" in step3
     assert "level 4 or 5" not in step3 and "level 4, or 5 with two or more high axes (`modes/review.md` `## 1` step 3)" in step3
-    assert implement.rstrip().splitlines()[-1] == "Next: `pr`; for `critical`, `watch` once the change is deployed."
+    assert implement.rstrip().splitlines()[-1] == (
+        "Next: `pr`, except for a `spike`, which has none; for `critical`, `watch` once the change is deployed.")
     rules = (REPO / "evals" / "rules.jsonl").read_text(encoding="utf-8")
     assert "names brief and grill as missing" not in rules and "accepts the ticket 07 file in place of a brief" in rules
 
@@ -871,3 +872,8 @@ def test_review_step_9_names_the_step_that_covers_each_adds_cell():
                  "re-review after the fixes is `## Re-review`"):
         assert part in step9, part
     assert "Every check of the chosen level is done" in review and len(raw("modes/review.md").splitlines()) <= 120
+
+
+def test_grill_challenge_ends_with_next_none():
+    last = raw("modes/grill.md").rstrip().splitlines()[-1]
+    assert last == "Next: `spec` in the same conversation, or `implement` if the plan fits one session; in `grill challenge`, none."

@@ -24,6 +24,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `review` `## 2` step 9 names the step that covers each check a level adds (run twice, out of order and
   concurrently, the rollback step, full suite and benchmarks, re-review) and the tests of the diff itself, yours or
   someone else's.
+- `grill challenge` ends with `Next: none` and `implement` no longer sends a spike to `pr`, so neither names a mode
+  it excludes.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.
