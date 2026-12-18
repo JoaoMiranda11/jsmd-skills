@@ -144,7 +144,7 @@ before `pr`'s merge and `watch`.
    One that names a write to a tracker covers showing the plan and waiting: do that write under the conditions
    it states, without asking, and say after that you did. It never covers a push, a merge, a delete, or a publish.
    One that names a message to send replaces only step 9's ask in `comms`: the text still goes through steps 3 to
-   8 and the send guard, and the rule never covers a message for an external place. A mode's prohibition, confirmation, or worker boundary still
+   8 and the send guard, and the rule never covers a message for an external place or a verdict with notes. A mode's prohibition, confirmation, or worker boundary still
    wins over either standing yes, for a tracker write and for a message: `todo` never changes a tracker, `go-on`
    and `lead` still confirm tracker, chat, and mail, and a worker's boundary still holds. A mode that cites rule 7 for its tracker write follows it, so the standing yes applies there.
 8. **No secrets or real personal data in any artifact or reply.** Use env var names, never values. Use synthetic

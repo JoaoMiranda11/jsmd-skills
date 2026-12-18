@@ -19,6 +19,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   runs `review`.
 - `watch` ends with two next modes, `validate` and `retro`, so the router's table decides; the closing message
   is no longer named there.
+- Shared rule 7 names the verdict with notes next to the external place as a message a conduct rule never
+  covers, as `comms` and `config` already do.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.
