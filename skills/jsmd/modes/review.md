@@ -1,11 +1,11 @@
 # review
 
-Produces findings on a diff, ranked by severity, at a rigor level from 1 (minimal) to 5 (maximum) the user picks.
+Produces findings on a diff, ranked by severity, at a rigor level (1 minimal to 5 maximum) the user or caller picks.
 
 ## 1. Pick the level
 
-If the user already gave one (`/jsmd review 4`), use it, and still rate Criticality from the changed file list
-(step 2), for the security-review rule. Otherwise:
+A level the user gave (`/jsmd review 4`) or the calling step names (`implement` step 7) is the pick: go on to `## 2`
+in this reply, still rating Criticality from the changed file list (step 2), for the security-review rule. Otherwise:
 
 1. Read only the changed file list (for uncommitted work, `## 2` step 1's), the diff size, and the ticket or spec.
    - For a whole repository, take that diff size as `## 2` step 1 says.

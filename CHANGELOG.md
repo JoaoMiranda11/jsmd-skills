@@ -6,6 +6,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
+  worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
+  level table.
+- `roles` mod: before a push at the gate after `ship`, `team` and the push an alignment page covers
+  (`alignment_covers_pr`) check that the item's worktree is on the recorded branch and commit, then have a
+  read-only subagent run `pr` step 1 against the page's base, or `pr`'s own when the page covers only the push.
+  A conflict, a sequence-number clash, a diverged remote branch, a merged PR that already does the item, or an
+  open question pushes nothing until the user's word. `pr`'s later steps stay out.
+
 ## 0.12.0 (2026-12-18)
 
 The `roles` pipeline checks itself between stages. Every role's reply is checked and saved by `roles.py reply`,

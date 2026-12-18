@@ -37,6 +37,15 @@ def test_review_level_table_lives_in_its_template():
     assert "The security-review step runs at levels 4 and 5" in review
 
 
+def test_review_takes_a_level_its_calling_step_names_and_goes_on_to_the_commit():
+    one = text("modes/review.md").split("## 1. Pick the level")[1].split("1. Read only")[0]
+    assert ("A level the user gave (`/jsmd review 4`) or the calling step names (`implement` step 7) is the pick: "
+            "go on to `## 2` in this reply") in one
+    assert "still rating Criticality from the changed file list (step 2), for the security-review rule." in one
+    assert "- Run `review` at the class's level on the diff, then commit." in text("modes/implement.md")
+    assert "Run `review` at the class's level on the fix diff, then commit" in text("templates/implement-revise.md")
+
+
 def test_comms_heredoc_format_lives_in_the_card_and_the_guard_rules_stay():
     card = raw("templates/card.md")
     assert "## Noting an approved call" in card and card.count("JSMD_APPROVED_ARGS") == 2
@@ -520,6 +529,31 @@ def test_orchestrate_delivery_lives_in_the_roles_template():
         assert line in delivery
 
 
+def test_a_push_at_the_gate_after_ship_runs_the_pr_pre_flight_first():
+    pointer = "follow `templates/push-preflight.md` (this mod's folder)."
+    gate = text("mods/roles/modes/team.md").split("- The gate after `ship` is the delivery")[1].split("4. ")[0]
+    assert "Before each push of yours, " + pointer in gate
+    push = text("mods/roles/templates/delivery.md").split("- `push`,")[1].split("- `pr`,")[0]
+    assert "and then `templates/push-preflight.md` (this mod's folder) lets it go;" in push
+    assert "do in this order the ones `covers` lists, and no other, each by a subagent" in text(
+        "mods/roles/templates/delivery.md")
+    pre = text("mods/roles/templates/push-preflight.md")
+    for part in ("Read `stages/build.json`. In its `worktree`, check that the branch checked out is its `branch` and "
+                 "that `HEAD` is its `sha`. Either differs: push nothing",
+                 "The base is `covers.pr.base` when the alignment page names one, else the one `modes/pr.md` step 1 "
+                 "(the skill's folder) picks. A page that covers only the push still covers only the push.",
+                 "Start one read-only subagent in that worktree. It runs `modes/pr.md` step 1 against that base, with "
+                 "that `HEAD`, and none of its later steps", "returns `{blockers, reported, questions}`",
+                 "a conflict, a sequence-number clash, a diverged remote branch, or a merged PR that already does the "
+                 "item", "You never run or judge the check yourself (`team.md` setup step 4).",
+                 "With no `blockers` and no `questions`, the push may go. Otherwise push nothing and take both to the "
+                 "user", "the push goes on only on their word",
+                 "and wait; on their word, start again from this step.",
+                 "Say `reported` in the push's report, one line per check.",
+                 "The pull request's body lists, above its sections, the blockers the user let through."):
+        assert part in pre, part
+
+
 def test_team_build_and_review_live_in_the_roles_templates():
     team = text("mods/roles/modes/team.md")
     assert "- `build`: follow `templates/build.md` (this mod's folder)." in team
@@ -628,9 +662,9 @@ def test_orchestrate_puts_its_handling_of_a_stopped_item_in_the_differences_tabl
 
 
 def test_orchestrate_phase_one_holds_an_auth_or_limit_item_only_once_done_recorded_it():
-    orchestrate = " ".join(raw("mods/roles/modes/orchestrate.md").split())
-    two = orchestrate.split("## go <item> ...")[1].split("2. ")[1].split("3. ")[0]
-    assert ("an `auth` pause or a `limit` stop, once `done ... --fail --kind` recorded it as `team.md` says, holds "
+    go = " ".join(raw("mods/roles/templates/orchestrate-go.md").split())
+    two = go.split("## Steps")[1].split("2. ")[1].split("3. ")[0]
+    assert ("an `auth` pause or a `limit` stop, once `done ... --fail --kind` recorded it as `modes/team.md` says, holds "
             "only its item") in two
 
 
@@ -642,15 +676,15 @@ def test_changelog_says_a_waiting_limit_is_a_run_with_wait_until():
 
 
 def test_orchestrate_routes_each_failure_class_by_its_table():
-    orchestrate = raw("mods/roles/modes/orchestrate.md")
-    rows = {kind: next(line for line in orchestrate.splitlines() if line.strip().startswith(f"| `{kind}` |"))
+    go = raw("mods/roles/templates/orchestrate-go.md")
+    rows = {kind: next(line for line in go.splitlines() if line.strip().startswith(f"| `{kind}` |"))
             for kind in ("schema", "limit", "auth", "base-moved")}
     assert "`go result <item> failed`" in rows["schema"] and "never" not in rows["schema"]
     for kind in ("limit", "auth", "base-moved"):
         assert "never `go result <item> failed`" in rows[kind], kind
     for kind in ("limit", "auth"):
         assert "`roles.py resume <item>` and `go resume`" in rows[kind], kind
-    steps = " ".join(orchestrate.split("## go <item> ...")[1].split("## config")[0].split())
+    steps = " ".join(go.split("## Steps")[1].split())
     two, three, five = (steps.split(f"{n}. ")[1].split(f"{n + 1}. ")[0] for n in (2, 3, 5))
     for step in (two, three):
         assert "an `auth` pause or a `limit` stop" in step, step
@@ -659,13 +693,36 @@ def test_orchestrate_routes_each_failure_class_by_its_table():
     assert "`go result <item> failed`; one that reaches the delivery, `go result <item> ok`" in five
 
 
-def test_orchestrate_prose_lines_fit_in_120_columns():
-    lines = raw("mods/roles/modes/orchestrate.md").splitlines()
+@pytest.mark.parametrize("rel", ["mods/roles/modes/orchestrate.md", "mods/roles/templates/orchestrate-go.md",
+                                 "mods/roles/templates/orchestrate-config.md"])
+def test_orchestrate_prose_lines_fit_in_120_columns(rel):
+    lines = raw(rel).splitlines()
     assert [n for n, line in enumerate(lines, 1) if len(line) > 120 and not line.lstrip().startswith("|")] == []
 
 
+def test_orchestrate_go_and_config_live_in_the_roles_templates_and_leave_15_lines_free():
+    orchestrate = raw("mods/roles/modes/orchestrate.md")
+    assert len(orchestrate.splitlines()) <= 105
+    flat = " ".join(orchestrate.split())
+    assert "## go <item> ... Follow `templates/orchestrate-go.md` (this mod's folder)." in flat
+    assert "## config Follow `templates/orchestrate-config.md` (this mod's folder)." in flat
+    assert "(`templates/orchestrate-go.md` step 5's table)" in flat
+    assert "go overlap" not in orchestrate and "profile try" not in orchestrate
+    go = text("mods/roles/templates/orchestrate-go.md")
+    for line in ("run it as `modes/orchestrate.md` step 2 does", "write its page (`modes/orchestrate.md` step 3)",
+                 "a change is handled as `modes/orchestrate.md` step 3 says",
+                 "or `modes/orchestrate.md` step 4's delivery"):
+        assert line in go, line
+    config = text("mods/roles/templates/orchestrate-config.md")
+    for line in ("Ask `templates/profile-questions.md` (this mod's folder) in its order",
+                 "start from `roles.py profile show <name>`", "`roles.py profile try <name>` with the profile on stdin",
+                 "`scripts/config.py set mods.roles.settings.profiles.<name> '<json>'`"):
+        assert line in config, line
+    assert "Used by `templates/orchestrate-config.md`." in text("mods/roles/templates/profile-questions.md")
+
+
 def test_orchestrate_go_asks_roles_py_before_each_build_whether_it_overlaps():
-    steps = " ".join(raw("mods/roles/modes/orchestrate.md").split("## go <item> ...")[1].split("## config")[0].split())
+    steps = " ".join(raw("mods/roles/templates/orchestrate-go.md").split("## Steps")[1].split())
     four = steps.split("4. ")[1].split("5. ")[0]
     for part in ("`max_parallel` items at once when `parallel` is true and `git.worktree.use` is not `never`",
                  "each in its own worktree", "else one by one", "Before each `build`,",

@@ -1,6 +1,6 @@
 # Profile questions
 
-Used by `modes/orchestrate.md` `config`. Ask them in this order. Each has its options, the first one recommended
+Used by `templates/orchestrate-config.md`. Ask them in this order. Each has its options, the first one recommended
 unless the user's answers so far point to another, and a free answer: "other: say it". Leave a key out of the
 profile when the answer keeps what the map does.
 
