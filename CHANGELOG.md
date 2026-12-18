@@ -6,6 +6,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+## 0.12.0 (2026-12-18)
+
+The `roles` pipeline checks itself between stages. Every role's reply is checked and saved by `roles.py reply`,
+with a `scope_check` that stops the stage on a blocking finding; `situate` labels each answer, and
+`roles.py confidence` holds the gate while an unknown is open; a failed stage names its class, so a bad reply, a
+rate limit, a login, or a moved base each get their own handling; and `orchestrate go` never builds two items that
+touch the same file at once. Lessons from pstack sharpen `review`, `investigate`, `retro`, and the `roles` reviewers:
+findings are proven by rerunning a command, and levels 4 and 5 name the fact the change is safe because of.
+
 - Lessons from pstack:
   - `review panel`: each defect carries its proof (`run` with a command, or `trace`), and a refuter reruns the
     command before the finding holds.
