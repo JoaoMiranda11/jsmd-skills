@@ -824,3 +824,8 @@ def test_router_chain_sentence_follows_implement_next():
     assert "tickets → implement → pr → watch" in router
     assert "`implement` runs `review` in its step 7" in router
     assert re.search(r"^Next: `pr`", raw("modes/implement.md"), re.MULTILINE)
+
+
+def test_watch_next_offers_at_most_two_modes():
+    last = raw("modes/watch.md").rstrip().splitlines()[-1]
+    assert last == "Next: `validate` when the item has a requester; `retro` if the rollout went badly."

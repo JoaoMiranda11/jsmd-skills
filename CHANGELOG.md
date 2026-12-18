@@ -17,6 +17,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - The router's chain sentence reads `implement → pr`, matching `implement`'s `Next:`, since its step 7 already runs `review`.
 - The router's chain sentence reads `implement → pr`, matching `implement`'s `Next:`, since its step 7 already
   runs `review`.
+- `watch` ends with two next modes, `validate` and `retro`, so the router's table decides; the closing message
+  is no longer named there.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.
