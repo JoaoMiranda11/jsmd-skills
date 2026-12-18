@@ -21,6 +21,21 @@ were off.
   lines, then the `prompt` of `roles.py brief <role> --level <n> --item <item id> --stage review [--text-only]
   --var diff=<base>..<sha> --var ...`, and start it with that call's `description`, `model`, and `effort`.
   - It replies in the role's JSON only. Its `verdict` is `pass` or `fail`; `--sha` is the `<sha>` you gave in `diff`.
+  - Pipe each reply to `roles.py reply <item id> review <role> --check --level <n> [--text-only]`. A reply it
+    refuses does not count toward the verdict: start that reviewer again once. On a second refusal, `ask --item
+    <id>`, naming the role and the refusal and asking whether to dispatch the item again or skip it, and start no
+    reviewer for that attempt while the ask is open, after a resume included. Once answered, `release <run>
+    <attempt> --reason <the refusal>`, which spends no review round, and that attempt is not reviewed again; unless
+    the answer is to dispatch again, `skip <run> <item> --reason <the refusal>` in that same turn, before Loop
+    step 5.
+  - A `blocking` finding in a reply's `scope_check` is asked with `ask --item <id>` while the attempt is still
+    `judging`, naming each finding's `what` and `where` and asking whether to widen the scope; the verdict waits,
+    and no reviewer starts for that attempt meanwhile, after a resume included. Record the answer with `answer`,
+    then `note --item <id> --text <their words>`. On a yes, record no verdict from those replies: start the
+    attempt's reviewers again, with the note in what they get; a reply from a reviewer started before the yes is
+    not recorded. On a no, the verdict follows the bullets below as if nothing had been asked: an open panel
+    question still waits, and the gate after `review` still holds a pass. `related` and `unrelated` findings get
+    one line each in the run's report.
   - Write to the one findings file every entry of the fields that say what failed (`findings` and
     `criteria_failed` in the shipped map), each line starting with its role.
   - Record one verdict, and only once every reviewer of the attempt has replied (start a lost one again): `--fail`

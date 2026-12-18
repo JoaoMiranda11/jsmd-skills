@@ -6,6 +6,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- `roles` mod: every role's brief asks for `scope_check`: `in_scope`, and what the role met outside the item, each
+  finding classed `blocking`, `related`, or `unrelated`. The new `roles.py reply` checks a role's reply and saves
+  it under `stages/`, refusing one without a well-formed `scope_check` (`--check` only checks, for `go-on`
+  reviewers). A blocking finding stops the stage until you say whether to widen the scope.
+
 ## 0.11.0 (2026-12-15)
 
 Seams between the modes, and planning that works the same whatever model runs it. A spec puts its open questions
