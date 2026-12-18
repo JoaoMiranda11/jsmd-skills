@@ -677,3 +677,49 @@ def test_orchestrate_go_asks_roles_py_before_each_build_whether_it_overlaps():
                  "ask again once a build is done or an item ends"):
         assert part in four, part
     assert "one after the other when their plans name the same files" not in steps
+
+
+# Lessons from pstack (refs/notes/pstack.md)
+
+def test_review_panel_findings_carry_a_proof_the_refuter_reruns():
+    panel = text("templates/review-panel.md")
+    assert '"proof": "run: <command> | trace | none (a Standards or Spec finding)"' in panel
+    assert "For a `run` claim, rerun its command first: `holds` needs that output" in panel
+    assert "A `trace` claim `holds` only when you showed it happening yourself." in panel
+    assert "each finding tagged with its roles and each defect with its proof" in panel
+
+
+def test_reviews_at_levels_4_and_5_name_what_safety_rests_on():
+    assert "at levels 4 and 5 the `Safety rests on` line" in text("modes/review.md")
+    report = text("templates/review-report.md")
+    assert "`Safety rests on: <fact> · <rung> · <proof>`" in report
+    for rung in ("`asserted`", "`cited`", "`traced`", "`ran`", "`reproduced`"):
+        assert rung in report, rung
+    assert "below `ran`, keep it and add `unproven`" in report
+    assert "An `unproven` fact in a change rated high on any axis is also a finding of severity `high`." in report
+
+
+def test_investigate_attacks_the_premise_and_proves_the_fix():
+    steps = text("modes/investigate.md")
+    for part in ("write down how a correct and a broken run each end, then reproduce twice from a clean start",
+                 "Before adding a guard, retry, or catch where the symptom shows, find what wrote the bad value",
+                 "When two fixes have failed, list what both took for granted and test that first",
+                 "If three fixes have already failed, say so and question the design",
+                 "on the base commit, where it must fail, and on the fix, where it must pass"):
+        assert part in steps, part
+    assert "list what the failed attempts took for granted and test that before changing code" in text(
+        "templates/go-on-brief.md")
+
+
+def test_retro_checks_bite_and_unenforced_rules_get_a_check():
+    retro = text("modes/retro.md")
+    assert "run it on the moment it came from (that commit, input, or command); drop it if it passes there" in retro
+    assert "The repo stays untouched until the user picks." in retro
+    assert "with nothing enforcing it gets a check, not new wording, and ranks first" in retro
+
+
+def test_roles_plan_reviewer_probes_and_reviewer_flags_tests_tied_to_internals():
+    plan = text("mods/roles/prompts/plan_reviewer.md")
+    assert "Start the evidence with `ran:`" in plan and "a flaw you can only argue goes in `not_checked`" in plan
+    assert "runs in your own `mktemp -d` folder" in plan
+    assert "a refactor keeping the behaviour would leave each new test green" in text("mods/roles/prompts/reviewer.md")

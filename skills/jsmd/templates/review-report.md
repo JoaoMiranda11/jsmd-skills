@@ -1,7 +1,7 @@
 # Review report
 
-What `review` adds to its report: the severity scale for every review, and for a pull request the earlier threads,
-the verdict, and how to post the review.
+What `review` adds to its report: the severity scale for every review, the safety line at levels 4 and 5, and for a
+pull request the earlier threads, the verdict, and how to post the review.
 
 ## Severity
 
@@ -14,6 +14,16 @@ the verdict, and how to post the review.
 
 When no finding is `critical`, say so in one line above the list. This scale rates findings; it is not the risk
 class `implement` gives a ticket.
+
+## Safety
+
+At levels 4 and 5, one line above the findings: `Safety rests on: <fact> · <rung> · <proof>`. The fact is the single
+claim the change needs to be safe (a caller never passes null, no other reader parses this column). The rung says
+how you know it: `asserted` (stated, not checked), `cited` (a `path:line`), `traced` (every step read), `ran` (a
+script you ran against the real code), or `reproduced` (seen in the running system). The proof is that citation,
+script, or output; below `ran`, keep it and add `unproven`. Follow the data out of the code as well: serialized
+payloads, database fields, config flags, readers in other languages. An `unproven` fact in a change rated high on
+any axis is also a finding of severity `high`.
 
 ## Threads
 

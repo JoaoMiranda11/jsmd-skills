@@ -22,9 +22,15 @@ Produce the cause of a failure with evidence, a mitigation, and a fix plan.
    - Record the result for each.
 8. Reproduce in the cheapest place that shows the bug.
    - Order: unit test, local, staging.
+   - Outside a test, write down how a correct and a broken run each end, then reproduce twice from a clean start.
    - Never use real payments or real personal data in production.
 9. Determine root cause from the recorded evidence.
-   - If three fixes have already failed, say so and question the design before proposing a fourth.
+   - Before adding a guard, retry, or catch where the symptom shows, find what wrote the bad value. Valid input:
+     fix the code that broke on it. Invalid: fix what wrote it, and every other writer with the same fault.
+   - When two fixes have failed, list what both took for granted and test that first, with a check that comes out
+     differently if it is wrong. If three fixes have already failed, say so and question the design before
+     proposing a fourth.
+   - Rerun the reproduction on the base commit, where it must fail, and on the fix, where it must pass.
 10. Plan prevention: test, check, alert.
 11. Prepare the output:
     - Timeline.

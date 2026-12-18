@@ -32,6 +32,9 @@ Boundaries:
 - Make your own temporary folder with `mktemp -d` and use only it; never write to or delete one you did not make.
 - Leave nothing running when you report: no server, background job, or monitor.
 - For each step, a test that fails without it: prove it by removing the step in a copy and running the test.
+- When your notes say an earlier attempt failed this check, or this attempt keeps an earlier one's work, list what
+  the failed attempts took for granted and test that before changing code; report it in `done=` (a session worker
+  sends `state=working` first).
 
 Report on every blocker, question, and finish, to <reply>, as one line:
 STATUS <attempt> state=<working|blocked|needs-user|done|failed> done=<what> blocker=<what|none> next=<milestone>

@@ -6,6 +6,18 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- Lessons from pstack:
+  - `review panel`: each defect carries its proof (`run` with a command, or `trace`), and a refuter reruns the
+    command before the finding holds.
+  - `review` at levels 4 and 5 adds a `Safety rests on` line above the findings: the fact the change needs, how far
+    it was proven, and data followed past the code; an `unproven` fact in a change rated high is a `high` finding.
+  - `investigate` names how a correct and a broken run end and reproduces twice; looks for what wrote a bad value
+    before guarding against it; after two failed fixes tests what both took for granted (so does a `go-on` worker on
+    a retry); and counts a fix only when the repro fails on the base and passes on the fix.
+  - `retro` runs a proposed check on the moment it came from in a scratch copy and drops it if it passes there; a
+    rule broken before with nothing enforcing it gets a check and ranks first.
+  - `roles`: the plan reviewer may probe code in its own scratch folder and backs each flaw with `ran:` or
+    `cited:` evidence; the reviewer blocks on new tests tied to internals.
 - `roles` mod: every role's brief asks for `scope_check`: `in_scope`, and what the role met outside the item, each
   finding classed `blocking`, `related`, or `unrelated`. The new `roles.py reply` checks a role's reply and saves
   it under `stages/`, refusing one without a well-formed `scope_check` (`--check` only checks, for `go-on`
