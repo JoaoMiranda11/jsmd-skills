@@ -21,6 +21,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   level has none). None spends a review round; `next` reports an item stopped by `schema`, `auth`, or a third
   `limit` as `stopped`, and one waiting on a `limit` as `run` with `wait_until`. `orchestrate go` calls you only
   for an `auth` pause or an exhausted `limit`.
+- `roles` mod: `orchestrate go` no longer builds two items at once when their plans or `## Touches` name the same
+  file, or a folder holding it: the second waits, and one line names both items and the files. The new
+  `roles.py go overlap` decides at each build start, and the plan role now returns `files` as a list of paths,
+  which `roles.py reply` checks.
 
 ## 0.11.0 (2026-12-15)
 

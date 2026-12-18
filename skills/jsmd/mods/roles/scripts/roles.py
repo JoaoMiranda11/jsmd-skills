@@ -201,8 +201,8 @@ that still waits or was passed after the page was written: covers never outlive 
 
 Go runs: what /jsmd orchestrate go runs, several open at once (one per chat), each kept in
 <state_dir>/go/<id>.json, written as pipeline.json is; a go.json left there by an older version is one of them.
-An item is in at most one open run. Every verb but open and show takes --run ID, the id open printed, and prints
-what go show --run prints:
+An item is in at most one open run. Every verb but open and show takes --run ID, the id open printed; every verb
+but open, show and overlap prints what go show --run prints:
   go open ITEM... [--profile NAME]
                        start a run of these items with this profile (default when left out); its id is opened_at
                        with the colons left out, and -2, -3... when taken; refused when an item is in an open run
@@ -210,9 +210,24 @@ what go show --run prints:
   go resume --run ID   the wait on the user ends now
   go result ITEM ok|failed --run ID
                        how an item of the run ended: failed adds one to failures_in_row, ok sets it to 0
+  go overlap ITEM --run ID [--dir PATH] [--request PATH] [--cwd DIR] [--map PATH]
+                       asked at each build start, ITEM's next being run build: may ITEM build beside the run's other
+                       builds. Prints {item, build, parallel, waits_on: [{item, files, reason}], line}. parallel is
+                       false, build true, and nothing recorded, when the run's profile has parallel false or
+                       max_parallel 1, or git.worktree.use (config.py git --cwd DIR, default .) is never or unset.
+                       Else ITEM's own claim goes, and it waits on each item of builds with no result whose next is
+                       still run build and that touches a path ITEM touches (the same path, or a folder and a path
+                       in it): the files of the latest stages/<n>-plan-<role>.json (highest n, every plan role
+                       saved at it) and the bullets under ## Touches in --request (default stages/request.md),
+                       read at this call ("- " bullets only). An item with no path, a latest plan reply that is not
+                       one JSON object, a plan files that is not a list of strings, a request it cannot read, or an
+                       entry naming the whole repository waits on every such item. line is "<ITEM> waits for <Y>:
+                       <reason>" for the first one, else null; with none, builds[ITEM] records {dir, request, at}.
+                       How many build at once (max_parallel) is left to the caller
   go show [--run ID]   with no --run, {"runs": [...]}: every open run, oldest first, each as --run prints it;
                        with --run, {"id", "run": {items, profile, opened_at, waits: [{start, end (null while
-                       open)}], failures_in_row, results: {item: ok|failed}}, "minutes_worked" (whole minutes from
+                       open)}], failures_in_row, results: {item: ok|failed}, builds (only once overlap
+                       recorded one): {item: {dir, request, at}}}, "minutes_worked" (whole minutes from
                        opened_at to now, less every wait, an open one counted to now), "waiting" (a wait is open),
                        "stop": "minutes" past go_on.limits.max_minutes of the settings (240 when unset), "breaker"
                        once failures_in_row reaches go_on.limits.breaker (3 when unset), else null}
@@ -266,6 +281,7 @@ import html
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import stat
 import subprocess
@@ -1557,14 +1573,19 @@ def command_start(args) -> dict:
     return next_step(data, raw, path.parent, state, folder, profile)
 
 
-def command_next(args) -> dict:
-    raw, path, profiles = read_map(args.map)
+def item_next(args, raw: dict, path: Path, profiles: dict) -> dict:
+    """What next prints for args.item (with its --dir and --profile), from the map read once by the caller."""
     folder = item_folder(args.item, args.dir, create=False)
     state = read_state(folder, args.item)
     if state is None:
         raise no_pipeline(args.item)
     data, profile, state = reading(args, raw, path, profiles, folder, state)
     return next_step(data, raw, path.parent, state, folder, profile)
+
+
+def command_next(args) -> dict:
+    raw, path, profiles = read_map(args.map)
+    return item_next(args, raw, path, profiles)
 
 
 def command_status(args) -> dict:
@@ -2203,13 +2224,16 @@ def situate_problems(reply: dict) -> list[str]:
 
 
 def plan_problems(reply: dict) -> list[str]:
-    """What is wrong with a plan reply's rests_on, when it has one: a list, maybe empty, of objects of exactly step
-    (an integer of 1 or more) and ids (a non-empty list of answer ids). A reply without it is not refused."""
-    if "rests_on" not in reply:
-        return []
-    if not isinstance(reply["rests_on"], list):
-        return ["rests_on must be a list"]
+    """What is wrong with a plan reply's files and rests_on, when it has them: files a list of non-blank strings
+    (the paths go overlap compares); rests_on a list, maybe empty, of objects of exactly step (an integer of 1 or
+    more) and ids (a non-empty list of answer ids). A reply without either is not refused for it."""
     errors = []
+    if "files" in reply and not (isinstance(reply["files"], list) and all(is_text(f) for f in reply["files"])):
+        errors.append("files is not a list of repository paths")
+    if "rests_on" not in reply:
+        return errors
+    if not isinstance(reply["rests_on"], list):
+        return errors + ["rests_on must be a list"]
     for index, entry in enumerate(reply["rests_on"]):
         at = f"rests_on.{index}"
         if not isinstance(entry, dict) or set(entry) != {"step", "ids"}:
@@ -2517,6 +2541,110 @@ RUN_ID = re.compile(r"\d{4}-\d{2}-\d{2}T\d{6}Z(-[1-9][0-9]*)?")
 GO_KEYS = {"items", "profile", "opened_at", "waits", "failures_in_row", "results"}
 GO_LIMITS = {"max_minutes": 240, "breaker": 3}  # go_on.limits in the settings, and their defaults
 RESULTS = ("ok", "failed")
+BUILD_KEYS = {"dir", "request", "at"}  # a claim in builds: the item's --dir, its --request, and when it was granted
+TAG = re.compile(r"\[(NEW|MODIFY|DELETE)\]")  # the tag a ticket's ## Touches puts before a path
+TOUCHES = "## Touches"
+
+
+def touched(entry: str) -> str | None:
+    """A path named in a plan's files or a ## Touches line, in the one form go overlap compares: no bullet, tag,
+    backticks, reason, or :line, / as the separator, normalised, no trailing /. '' for the repository root; None
+    for an entry that names nothing."""
+    text = re.sub(r"^-(\s+|$)", "", entry.strip()).strip()
+    if match := TAG.match(text):
+        text = text[match.end():].strip()
+    if text.startswith("`"):
+        text = text[1:].split("`", 1)[0]
+    else:
+        text = re.split(r": |\s", text, maxsplit=1)[0]
+    text = re.sub(r"(:[0-9]+(-[0-9]+)?)?:?$", "", text.strip("`").replace("\\", "/"))
+    if not text.strip():
+        return None
+    text = posixpath.normpath(text)
+    return "" if text == "." else text.removeprefix("./")
+
+
+def overlaps(one: str, other: str) -> bool:
+    """Whether two touched paths name a file in common: the same path, or a folder and a path inside it. The
+    repository root ('') holds every path."""
+    one, other = one.rstrip("/"), other.rstrip("/")
+    return one == other or not one or not other or other.startswith(one + "/") or one.startswith(other + "/")
+
+
+def shared(ones: list[str], others: list[str]) -> list[str]:
+    """The paths both lists touch, sorted: of each overlapping pair, the deeper one."""
+    found = {max(one.rstrip("/"), other.rstrip("/"), key=len) for one in ones for other in others
+             if overlaps(one, other)}
+    return sorted(found)
+
+
+def plan_roles(raw: dict) -> list[str]:
+    """Every role some level of the map (without a profile) runs at a stage named plan."""
+    return sorted({role for entry in raw["levels"].values() for stage in entry["stages"] if stage["stage"] == "plan"
+                   for role in stage["roles"]})
+
+
+def touches_of(request: Path) -> list[str]:
+    """The lines of the request's ## Touches section that are "- " bullets (a --- rule is not); none when the file
+    is missing."""
+    try:
+        lines = request.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+    if TOUCHES not in [line.strip() for line in lines]:
+        return []
+    start = [line.strip() for line in lines].index(TOUCHES) + 1
+    found = []
+    for line in lines[start:]:
+        if line.startswith("#"):
+            break
+        if line.strip().startswith("- "):
+            found.append(line)
+    return found
+
+
+def item_files(folder: Path, raw: dict, request: Path | None) -> tuple[list[str] | None, str | None]:
+    """The paths the item touches, read now: the union of the files of its latest plan reply (highest n, every plan
+    role saved at it) and the ## Touches of its request (default <folder>/stages/request.md). None, with why, when
+    it must wait for every other build: a latest plan reply that is not one JSON object, a plan's files that are
+    not a list of paths, a request that cannot be read, an entry that names the whole repository, or no path at
+    all."""
+    found = []
+    for role in plan_roles(raw):
+        try:
+            latest = latest_reply(folder, "plan", role)
+        except Refused:
+            shape = re.compile(rf"([0-9]+)-plan-{re.escape(role)}\.json")
+            name = max((int(match.group(1)), path.name) for path in (folder / "stages").glob("*.json")
+                       if (match := shape.fullmatch(path.name)))[1]
+            return None, f"its plan reply {name} is not one JSON object"
+        if latest is not None:
+            found.append(latest)
+    paths = set()
+    top = max((n for n, _ in found), default=None)
+    for n, reply in found:
+        if n != top or "files" not in reply:
+            continue
+        files = reply["files"]
+        if not (isinstance(files, list) and all(isinstance(entry, str) for entry in files)):
+            return None, "its plan's files are not a list of paths"
+        for entry in files:
+            path = touched(entry)
+            if path == "":
+                return None, "its plan names the whole repository"
+            if path is not None:
+                paths.add(path)
+    try:
+        lines = touches_of(request or folder / "stages" / "request.md")
+    except (OSError, UnicodeDecodeError):
+        return None, "its request cannot be read"
+    for entry in lines:
+        path = touched(entry)
+        if path == "":
+            return None, "its Touches names the whole repository"
+        if path is not None:
+            paths.add(path)
+    return (sorted(paths), None) if paths else (None, "names no files")
 
 
 def is_time(value) -> bool:
@@ -2529,8 +2657,8 @@ def is_time(value) -> bool:
 
 def go_problems(record) -> list[str]:
     """What is wrong with a parsed run file; empty when it can be used."""
-    if not isinstance(record, dict) or set(record) != GO_KEYS:
-        return [f"not an object with exactly {', '.join(sorted(GO_KEYS))}"]
+    if not isinstance(record, dict) or set(record) - {"builds"} != GO_KEYS:
+        return [f"not an object with exactly {', '.join(sorted(GO_KEYS))}, and optionally builds"]
     errors = []
     items = record["items"]
     if not isinstance(items, list) or not items or not all(isinstance(i, str) and ITEM_ID.fullmatch(i) for i in items):
@@ -2557,6 +2685,12 @@ def go_problems(record) -> list[str]:
     results = record["results"]
     if not isinstance(results, dict) or not all(item in items and value in RESULTS for item, value in results.items()):
         errors.append("results is not an object from the run's items to ok or failed")
+    builds = record.get("builds", {})
+    if not isinstance(builds, dict) or not all(
+            item in items and isinstance(claim, dict) and set(claim) == BUILD_KEYS and is_time(claim["at"])
+            and all(claim[key] is None or (is_text(claim[key]) and Path(claim[key]).is_absolute())
+                    for key in ("dir", "request")) for item, claim in builds.items()):
+        errors.append("builds is not an object from the run's items to {dir, request, at}")
     return errors
 
 
@@ -2639,6 +2773,82 @@ def named_run(runs: dict, rid: str | None) -> str:
     return rid
 
 
+def worktrees_used(cwd: str) -> bool:
+    """Whether git.worktree.use, as config.py git prints it for cwd, is not never; no git section, no worktree, or
+    no use in it, and no settings file, all mean never. Any other failure stops, as config_get does."""
+    result = subprocess.run([sys.executable, str(CONFIG), "git", "--cwd", cwd], capture_output=True,
+                            encoding="utf-8", timeout=10)
+    if result.returncode != 0:
+        if "not set" in result.stderr or "no settings file" in result.stderr:
+            return False
+        sys.exit(f"roles: the settings could not be read (git):\n{result.stderr.strip()}")
+    habits = json.loads(result.stdout)
+    worktree = habits.get("worktree") if isinstance(habits, dict) else None
+    return isinstance(worktree, dict) and worktree.get("use", "never") != "never"
+
+
+def on_build(step: dict) -> bool:
+    return step["action"] == "run" and step["stage"] == "build"
+
+
+def who_why(item: str, reason: str) -> str:
+    """item_files' reason said of the item: "<item>'s plan ..." for one that starts with its, else "<item> ..."."""
+    return f"{item}'s {reason.removeprefix('its ')}" if reason.startswith("its ") else f"{item} {reason}"
+
+
+def go_overlap(args, record: dict) -> tuple[dict, bool]:
+    """Whether args.item may start its build beside the run's other builds, and whether the record changed. Serial
+    (the run's profile has parallel false or max_parallel 1, or worktrees are not used): yes, and nothing is
+    recorded. Else the item's own claim goes first; it waits on each other item that holds a claim, has no
+    result, is still at build, and touches a path it touches (or either side names no path it can compare); with
+    none, it claims its build in builds."""
+    if args.item not in record["items"]:
+        raise Refused(f"roles: {args.item} is not an item of the run; its items: {', '.join(record['items'])}")
+    raw, path, profiles = read_map(args.map)
+    step = item_next(argparse.Namespace(item=args.item, dir=args.dir, profile=None), raw, path, profiles)
+    if not on_build(step):
+        raise Refused(f"roles: {expected(step)}, not go overlap")
+    _, profile = use_profile(raw, profiles, record["profile"], path.parent)
+    settings = {**PARALLEL, **{key: profile[key] for key in PARALLEL if key in profile}}
+    answer = {"item": args.item, "build": True, "parallel": True, "waits_on": [], "line": None}
+    if not settings["parallel"] or settings["max_parallel"] == 1 or not worktrees_used(args.cwd):
+        return {**answer, "parallel": False}, False
+    builds = record.get("builds", {})
+    changed = builds.pop(args.item, None) is not None
+    request = Path(args.request).expanduser() if args.request else None
+    mine, my_reason = item_files(item_folder(args.item, args.dir, create=False), raw, request)
+    for other, claim in builds.items():
+        if other in record["results"]:
+            continue
+        if not on_build(item_next(argparse.Namespace(item=other, dir=claim["dir"], profile=None), raw, path,
+                                  profiles)):
+            continue
+        theirs, their_reason = item_files(item_folder(other, claim["dir"], create=False), raw,
+                                          Path(claim["request"]) if claim["request"] else None)
+        both = shared(mine, theirs) if mine is not None and theirs is not None else []
+        if mine is None:
+            reason = who_why(args.item, my_reason)
+        elif theirs is None:
+            reason = who_why(other, their_reason)
+        elif both:
+            reason = f"both touch {', '.join(both)}"
+        else:
+            continue
+        answer["waits_on"].append({"item": other, "files": both, "reason": reason})
+    if answer["waits_on"]:
+        first = answer["waits_on"][0]
+        answer.update(build=False, line=f"{args.item} waits for {first['item']}: {first['reason']}")
+    else:
+        builds[args.item] = {"dir": str(Path(args.dir).expanduser().resolve()) if args.dir else None,
+                             "request": str(request.resolve()) if request else None, "at": now()}
+        changed = True
+    if builds:
+        record["builds"] = builds
+    else:
+        record.pop("builds", None)
+    return answer, changed
+
+
 def command_go(args) -> dict:
     folder = state_dir()
     if args.verb == "show":
@@ -2673,6 +2883,11 @@ def command_go(args) -> dict:
         else:
             rid = named_run(runs, args.run)
             path, record = runs[rid]
+        if args.verb == "overlap":
+            answer, changed = go_overlap(args, record)
+            if changed:
+                write_state(path.parent, record, path.name)
+            return answer
         if args.verb == "close":
             target = folder / f"go-{rid}.json"
             if target.exists():
@@ -2783,7 +2998,7 @@ def main(argv: list[str] | None = None) -> int:
         "--cwd", default=".", metavar="DIR", help="the folder to match (default: the current one)")
     verbs.add_parser("try", parents=[shared], help="check a candidate profile read on stdin, saving nothing"
                      ).add_argument("name", metavar="NAME")
-    go = commands.add_parser("go", help="open, wait, resume, result, show, or close: the record of a go run")
+    go = commands.add_parser("go", help="open, wait, resume, result, overlap, show, or close: the record of a go run")
     runs = go.add_subparsers(dest="verb", required=True)
     which = argparse.ArgumentParser(add_help=False)
     which.add_argument("--run", metavar="ID", help="the run's id, as go open printed it")
@@ -2794,6 +3009,14 @@ def main(argv: list[str] | None = None) -> int:
     ending = runs.add_parser("result", parents=[which], help="record how an item of the run ended")
     ending.add_argument("item", metavar="ITEM")
     ending.add_argument("result", choices=RESULTS)
+    asking = runs.add_parser("overlap", parents=[which, shared], help="at build start: may ITEM build beside the "
+                             "run's other builds; records the build when it may")
+    asking.add_argument("item", metavar="ITEM")
+    asking.add_argument("--dir", help="the item's folder, instead of one under state_dir")
+    asking.add_argument("--request", metavar="PATH", help="the file whose ## Touches the item has, when it is not "
+                        "stages/request.md in the item's folder")
+    asking.add_argument("--cwd", default=".", metavar="DIR", help="the checkout whose git.worktree.use counts "
+                        "(default: the current folder)")
     runs.add_parser("show", parents=[which], help="print every open run, or with --run that one: the minutes "
                     "worked and whether it must stop")
     runs.add_parser("close", parents=[which], help="end the run, keeping its record as go-<id>.json")

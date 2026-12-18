@@ -3070,8 +3070,13 @@ def test_help_names_go_profile_try_brief_dir_and_the_stale_page():
     text = run("--help").stdout
     parts = ("  profile try NAME", "  go open ITEM...", "  go wait --run ID", "  go resume --run ID",
              "  go result ITEM ok|failed --run ID", "  go show [--run ID]", "  go close --run ID", "[--dir PATH]", "JSMD_ROLES_NOW", "minutes_worked", "profile_hash",
-             "alignment page forgotten: the profile changed", "deepest", "linked git worktree")
+             "alignment page forgotten: the profile changed", "deepest", "linked git worktree",
+             "  go overlap ITEM --run ID", "{item, build, parallel, waits_on")
     assert [part for part in parts if part not in text] == []
+    flat = " ".join(text.split())
+    assert "every verb but open, show and overlap prints what go show --run prints" in flat
+    assert "the id open printed, and prints what go show --run prints" not in flat
+    assert flat.count("prints what go show --run prints") == 1
 
 
 def test_profile_pick_leaves_out_a_broken_profile_even_when_its_only_in_matches(settings, team, folders):
@@ -3100,7 +3105,7 @@ def test_list_show_and_try_mark_only_the_alignment_gate(settings, team):
 def test_help_of_profile_and_go_names_every_verb():
     profile = run("profile", "--help").stdout + run("--help").stdout
     assert "list, show, pick, or try the profiles" in profile
-    assert "open, wait, resume, result, show, or close" in profile
+    assert "open, wait, resume, result, overlap, show, or close" in profile
 
 
 # confidence: situate labels each answer, roles.py checks each quote, and the build waits on what is still open
@@ -3878,3 +3883,282 @@ def test_a_stopped_item_is_reported_before_a_due_confidence_check(team, repo):
     refused(confidence(team, "ABC-12", repo), "ABC-12 is stopped on stage plan-review (class auth)")
     out(team("resume", "ABC-12"))
     assert out(team("next", "ABC-12"))["action"] == "confidence"
+
+
+# go overlap: two items whose plans or ## Touches name the same file never build at once
+
+def test_touched_paths_compare_in_one_normal_form():
+    module = load_roles_module()
+    for entry in ("./a/x.py", "a/x.py", "- [MODIFY] a/x.py: add a helper", "`a/x.py`", "a/x.py:12", "a/x.py:12-30",
+                  "a\\x.py", "[NEW] `a/x.py`: z", "- a/x.py"):
+        assert module.touched(entry) == "a/x.py", entry
+    assert module.touched("a/") == "a"
+    assert module.touched(".") == "" and module.touched("./") == "" and module.touched("- [DELETE] ./: all") == ""
+    for blank in ("-   ", "", "  ", "- [NEW] ", "``"):
+        assert module.touched(blank) is None, blank
+    assert module.overlaps("a", "a/x.py") and module.overlaps("a/", "a/x.py") and module.overlaps("a/x.py", "a/x.py")
+    assert not module.overlaps("a/x", "a/x.py") and not module.overlaps("b", "a/x.py")
+    assert module.shared(["a/"], ["a/x.py", "b"]) == ["a/x.py"]
+    assert module.shared(["a/x.py", "c"], ["b", "c/d/e.py", "a"]) == ["a/x.py", "c/d/e.py"]
+
+
+def stage_file(folder, name, data):
+    (folder / "stages").mkdir(parents=True, exist_ok=True)
+    path = folder / "stages" / name
+    path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+    return path
+
+
+def touches(*lines, before="# Ask\n\nDo it.\n\n", after="\n## Other\n\n- [MODIFY] z/z.py: not a touch\n"):
+    return before + "## Touches\n\n" + "".join(f"{line}\n" for line in lines) + after
+
+
+def test_item_files_union_the_latest_plan_and_touches(tmp_path):
+    module = load_roles_module()
+    raw = json.loads((MOD / "roles.json").read_text(encoding="utf-8"))
+    folder = tmp_path / "item"
+    folder.mkdir()
+    assert module.item_files(folder, raw, None) == (None, "names no files")
+    stage_file(folder, "1-plan-plan.json", {"files": ["a/x.py"]})
+    stage_file(folder, "request.md", touches("- [NEW] b/y.py: z"))
+    assert module.item_files(folder, raw, None) == (["a/x.py", "b/y.py"], None)
+    stage_file(folder, "9-plan-plan.json", {"files": ["c/z.py"]})
+    stage_file(folder, "10-plan-plan.json", {"files": ["d/w.py"]})
+    assert module.item_files(folder, raw, None) == (["b/y.py", "d/w.py"], None)
+    stage_file(folder, "11-plan-review-plan_reviewer.json", {"files": ["e/v.py"]})
+    assert module.item_files(folder, raw, None) == (["b/y.py", "d/w.py"], None)
+    elsewhere = tmp_path / "ticket.md"
+    elsewhere.write_text(touches("- f/u.py"), encoding="utf-8")
+    assert module.item_files(folder, raw, elsewhere) == (["d/w.py", "f/u.py"], None)
+    stage_file(folder, "12-plan-plan.json", {"steps": []})
+    assert module.item_files(folder, raw, None) == (["b/y.py"], None)
+    stage_file(folder, "13-plan-plan.json", {"files": {"a": 1}})
+    assert module.item_files(folder, raw, None) == (None, "its plan's files are not a list of paths")
+    stage_file(folder, "14-plan-plan.json", "not json")
+    assert module.item_files(folder, raw, None) == (None, "its plan reply 14-plan-plan.json is not one JSON object")
+    stage_file(folder, "15-plan-plan.json", {"files": ["."]})
+    assert module.item_files(folder, raw, None) == (None, "its plan names the whole repository")
+    stage_file(folder, "16-plan-plan.json", {"files": ["g/t.py"]})
+    stage_file(folder, "request.md", touches("- [MODIFY] ./: everything"))
+    assert module.item_files(folder, raw, None) == (None, "its Touches names the whole repository")
+
+
+def test_the_plan_prompt_asks_for_files_as_paths(roles):
+    brief = out(roles("brief", "plan", "--level", 3, "--item", "X", *VARS))
+    assert "one per entry, relative to the root, a folder with a trailing `/`" in " ".join(brief["prompt"].split())
+
+
+def test_reply_refuses_plan_files_that_are_not_paths(team):
+    step = walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"))
+    for files in ({"a": 1}, ["a/x.py", 3], ["  "], "a/x.py"):
+        reply_refused(reply(team, "ABC-12", "plan", "plan", {**planned([]), "files": files}, "--n", step["n"]),
+                      "roles: plan: files is not a list of repository paths; nothing was saved")
+        assert not (item_dir(team, "ABC-12") / "stages").exists()
+    no_files = {key: value for key, value in planned([]).items() if key != "files"}
+    saved(reply(team, "ABC-12", "plan", "plan", no_files, "--n", step["n"]))
+    found = saved(reply(team, "ABC-12", "plan", "plan", {**planned([]), "files": ["a/x.py"]}, "--n", step["n"]))
+    assert Path(found["file"]).name == f"{step['n']}-plan-plan.json"
+
+
+def go_record(**more):
+    return {"items": ["ABC-1"], "profile": None, "opened_at": minute(0), "waits": [], "failures_in_row": 0,
+            "results": {}, **more}
+
+
+def test_a_run_record_takes_an_optional_builds(team):
+    (team.state / "go").mkdir(parents=True)
+    claim = {"dir": None, "request": None, "at": minute(0)}
+    run_file(team).write_text(json.dumps(go_record(builds={"ABC-1": claim})), encoding="utf-8")
+    assert out(go(team, "show", "--run", RUN))["run"]["builds"] == {"ABC-1": claim}
+    for builds in ({"ZZZ-9": claim}, {"ABC-1": {**claim, "at": 5}}, {"ABC-1": {**claim, "dir": "rel/dir"}},
+                   {"ABC-1": {"dir": None, "at": minute(0)}}, ["ABC-1"]):
+        text = json.dumps(go_record(builds=builds))
+        run_file(team).write_text(text, encoding="utf-8")
+        refused(go(team, "show"), "builds is not an object from the run's items to {dir, request, at}")
+        assert run_file(team).read_text(encoding="utf-8") == text
+
+
+def with_git(settings, team, git, profiles=None):
+    """The team fixture's settings with this git section (a worktree.use string, or the whole object)."""
+    roles_settings = {"state_dir": str(team.state), **({"profiles": profiles} if profiles else {})}
+    section = {"worktree": {"use": git}} if isinstance(git, str) else git
+    return settings({"mods": {"roles": {"settings": roles_settings}}, "git": section})
+
+
+def overlap(team, item, *args, at=0):
+    return out(go(team, "overlap", item, "--run", RUN, *args, at=at))
+
+
+def build_items(team, *items, profile=None, plans=None):
+    """Start each item at level 1 (next: run build), give it a plan reply naming these files, and open one run."""
+    for item in items:
+        out(team("start", item, "--level", 1, *(["--profile", profile] if profile else [])))
+        if plans and item in plans:
+            stage_file(item_dir(team, item), "1-plan-plan.json", {"files": plans[item]})
+    out(go(team, "open", *items, *(["--profile", profile] if profile else [])))
+
+
+def go_builds(team):
+    return json.loads(run_file(team).read_text(encoding="utf-8")).get("builds")
+
+
+def granted(found, parallel=True):
+    assert found["build"] is True and found["parallel"] is parallel, found
+    assert found["waits_on"] == [] and found["line"] is None, found
+
+
+def held(found, line):
+    assert found["build"] is False and found["parallel"] is True, found
+    assert found["line"] == line, found
+
+
+def test_go_overlap_holds_the_second_item_on_the_same_file_until_the_first_build_is_done(settings, team):
+    with_git(settings, team, "parallel")
+    build_items(team, "A-1", "B-1", plans={"A-1": ["a/x.py", "c.py"], "B-1": ["a/x.py"]})
+    found = overlap(team, "A-1")
+    assert found == {"item": "A-1", "build": True, "parallel": True, "waits_on": [], "line": None}
+    assert list(go_builds(team)) == ["A-1"]
+    found = overlap(team, "B-1")
+    held(found, "B-1 waits for A-1: both touch a/x.py")
+    assert found["waits_on"] == [{"item": "A-1", "files": ["a/x.py"], "reason": "both touch a/x.py"}]
+    assert list(go_builds(team)) == ["A-1"]
+    out(team("done", "A-1", "build"))
+    granted(overlap(team, "B-1"))
+    assert list(go_builds(team)) == ["A-1", "B-1"]
+
+
+def test_go_overlap_items_back_on_build_never_hold_each_other_forever(settings, team):
+    with_git(settings, team, "always")
+    build_items(team, "A-1", "B-1", plans={"A-1": ["a/x.py"], "B-1": ["a/x.py"]})
+    granted(overlap(team, "A-1"))
+    walk(team, "A-1", ("done", "build"))
+    granted(overlap(team, "B-1"))
+    walk(team, "B-1", ("done", "build"))
+    walk(team, "A-1", ("done", "review", "--fail"))
+    walk(team, "B-1", ("done", "review", "--fail"))
+    held(overlap(team, "A-1"), "A-1 waits for B-1: both touch a/x.py")
+    granted(overlap(team, "B-1"))
+    held(overlap(team, "A-1"), "A-1 waits for B-1: both touch a/x.py")
+    out(team("done", "B-1", "build"))
+    granted(overlap(team, "A-1"))
+
+
+def test_go_overlap_an_item_with_a_result_holds_nothing(settings, team):
+    with_git(settings, team, "parallel")
+    build_items(team, "A-1", "B-1", plans={"A-1": ["a/x.py"], "B-1": ["a/"]})
+    granted(overlap(team, "B-1"))
+    held(overlap(team, "A-1"), "A-1 waits for B-1: both touch a/x.py")
+    out(go(team, "result", "B-1", "failed", "--run", RUN))
+    granted(overlap(team, "A-1"))
+
+
+def test_go_overlap_reads_touches_and_compares_the_normal_form(settings, team):
+    with_git(settings, team, "parallel")
+    build_items(team, "A-1", "B-1", "C-1", plans={"A-1": ["./a/x.py"]})
+    stage_file(item_dir(team, "B-1"), "request.md", touches("- [MODIFY] a/x.py: r"))
+    ticket = team.state.parent / "C-1.md"
+    ticket.write_text(touches("- `a\\x.py`: r"), encoding="utf-8")
+    granted(overlap(team, "A-1"))
+    held(overlap(team, "B-1"), "B-1 waits for A-1: both touch a/x.py")
+    held(overlap(team, "C-1", "--request", ticket), "C-1 waits for A-1: both touch a/x.py")
+
+
+def test_go_overlap_lets_items_with_no_file_in_common_build_together(settings, team):
+    with_git(settings, team, "parallel")
+    build_items(team, "A-1", "B-1", "C-1", plans={"A-1": ["a/x.py"], "B-1": ["b/y.py"]})
+    no_files = {key: value for key, value in planned([]).items() if key != "files"}
+    stage_file(item_dir(team, "C-1"), "1-plan-plan.json", no_files)
+    stage_file(item_dir(team, "C-1"), "request.md", touches("- [NEW] c/z.py: new"))
+    for item in ("A-1", "B-1", "C-1"):
+        granted(overlap(team, item))
+    assert list(go_builds(team)) == ["A-1", "B-1", "C-1"]
+    assert all(claim["dir"] is None and claim["request"] is None and claim["at"] == minute(0)
+               for claim in go_builds(team).values())
+
+
+def test_go_overlap_reads_the_latest_plan_at_every_call(settings, team):
+    with_git(settings, team, "parallel")
+    build_items(team, "A-1", "B-1", "C-1", plans={"A-1": ["a/x.py"], "B-1": ["a/x.py"], "C-1": ["c/z.py"]})
+    granted(overlap(team, "A-1"))
+    held(overlap(team, "B-1"), "B-1 waits for A-1: both touch a/x.py")
+    stage_file(item_dir(team, "B-1"), "2-plan-plan.json", {"files": ["b/y.py"]})
+    granted(overlap(team, "B-1"))
+    stage_file(item_dir(team, "C-1"), "2-plan-plan.json", {"files": ["b/"]})
+    found = overlap(team, "C-1")
+    held(found, "C-1 waits for B-1: both touch b/y.py")
+
+
+def test_go_overlap_holds_an_item_with_no_files_or_the_whole_repository_against_every_build(settings, team):
+    with_git(settings, team, "parallel")
+    build_items(team, "A-1", "B-1", "X-1", "R-1", "C-1",
+                plans={"A-1": ["a/x.py"], "B-1": ["b/y.py"], "R-1": ["."], "C-1": ["c/z.py"]})
+    granted(overlap(team, "A-1"))
+    granted(overlap(team, "B-1"))
+    found = overlap(team, "X-1")
+    held(found, "X-1 waits for A-1: X-1 names no files")
+    assert [entry["item"] for entry in found["waits_on"]] == ["A-1", "B-1"]
+    assert found["waits_on"][1] == {"item": "B-1", "files": [], "reason": "X-1 names no files"}
+    held(overlap(team, "R-1"), "R-1 waits for A-1: R-1's plan names the whole repository")
+    stage_file(item_dir(team, "A-1"), "2-plan-plan.json", {"files": {"a": 1}})
+    found = overlap(team, "C-1")
+    held(found, "C-1 waits for A-1: A-1's plan's files are not a list of paths")
+    assert [entry["item"] for entry in found["waits_on"]] == ["A-1"]
+
+
+@pytest.mark.parametrize("case", ["parallel-false", "max-parallel-1", "never", "no-worktree", "empty-worktree",
+                                  "no-git", "no-settings"])
+def test_go_overlap_in_serial_mode_lets_each_build_and_records_nothing(settings, team, tmp_path, case):
+    profiles = {"one": {"parallel": False}, "single": {"max_parallel": 1}}
+    profile = {"parallel-false": "one", "max-parallel-1": "single"}.get(case)
+    git = {"never": "never", "no-worktree": {"base": "main"}, "empty-worktree": {"worktree": {}}}.get(case, "always")
+    with_git(settings, team, git, profiles)
+    if case == "no-git":
+        with_profiles(settings, team, profiles)
+    env = {}
+    if case == "no-settings":
+        env = {"JSMD_CONFIG": str(tmp_path / "missing.json"), "XDG_STATE_HOME": str(team.state.parent / "xdg")}
+        team.state = team.state.parent / "xdg" / "jsmd" / "roles"
+        team.env = {**team.env, **env}
+    build_items(team, "A-1", "B-1", profile=profile, plans={"A-1": ["a/x.py"], "B-1": ["a/x.py"]})
+    for item in ("A-1", "B-1"):
+        found = overlap(team, item)
+        assert found == {"item": item, "build": True, "parallel": False, "waits_on": [], "line": None}
+    assert go_builds(team) is None
+
+
+def test_go_overlap_refuses_an_item_not_on_build_or_not_in_the_run(settings, team):
+    with_git(settings, team, "parallel")
+    build_items(team, "A-1", plans={"A-1": ["a/x.py"]})
+    refused(go(team, "overlap", "Z-9", "--run", RUN), "roles: Z-9 is not an item of the run; its items: A-1")
+    out(team("done", "A-1", "build"))
+    refused(go(team, "overlap", "A-1", "--run", RUN), "roles: next for A-1 is to run stage review, not go overlap")
+    refused(go(team, "overlap", "A-1"), "roles: --run ID names the run")
+
+
+def test_go_overlap_records_the_dir_and_request_its_blockers_read(settings, team, tmp_path):
+    with_git(settings, team, "parallel")
+    folder = tmp_path / "a-folder"
+    folder.mkdir()
+    out(team("start", "A-1", "--level", 1, "--dir", folder))
+    out(team("start", "B-1", "--level", 1))
+    stage_file(item_dir(team, "B-1"), "1-plan-plan.json", {"files": ["a/x.py"]})
+    ticket = tmp_path / "A-1.md"
+    ticket.write_text(touches("- [MODIFY] a/x.py: r"), encoding="utf-8")
+    out(go(team, "open", "A-1", "B-1"))
+    granted(overlap(team, "A-1", "--dir", folder, "--request", ticket))
+    assert go_builds(team)["A-1"] == {"dir": str(folder.resolve()), "request": str(ticket.resolve()),
+                                      "at": minute(0)}
+    held(overlap(team, "B-1"), "B-1 waits for A-1: both touch a/x.py")
+
+
+def test_item_files_takes_only_dash_bullets_from_touches_and_names_an_unreadable_request(tmp_path):
+    module = load_roles_module()
+    raw = json.loads((MOD / "roles.json").read_text(encoding="utf-8"))
+    folder = tmp_path / "item"
+    stage_file(folder, "request.md", touches("---", "- a/x.py", "-b/y.py", "--- c", "* d.py"))
+    assert module.item_files(folder, raw, None) == (["a/x.py"], None)
+    (folder / "stages" / "request.md").write_bytes(b"## Touches\n\n- a/\xff.py\n")
+    assert module.item_files(folder, raw, None) == (None, "its request cannot be read")
+    (folder / "stages" / "request.md").unlink()
+    (folder / "stages" / "request.md").mkdir()
+    assert module.item_files(folder, raw, None) == (None, "its request cannot be read")
