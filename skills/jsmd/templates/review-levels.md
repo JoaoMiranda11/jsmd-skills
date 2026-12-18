@@ -2,6 +2,8 @@
 
 The levels `review` offers in `## 1` step 4.
 
+## Levels
+
 | Level | Adds |
 |---|---|
 | 1 Minimal | Read the diff once: obvious bugs, every criterion covered |

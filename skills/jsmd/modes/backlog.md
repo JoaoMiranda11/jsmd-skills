@@ -46,9 +46,8 @@ The verbs, and what each does, are in the table of `templates/backlog.md` § Ver
 
 ## need
 
-1. Every id in `for` must exist in TODO or SUPPORT. For one that does not, ask in one line whether to `add` it
-   first, before writing anything. An item that lands in IDEAS cannot be blocked: write the action under Other
-   and name the idea in `why`.
+1. Every id in `for` must exist in TODO or SUPPORT. For one that does not, ask in one line whether to `add` it first, before
+   writing anything. An item that lands in IDEAS cannot be blocked: write the action under Other and name the idea in `why`.
 2. Fill `how` with what the user needs to act without asking back. Look in the repo first: deploy config, CI,
    README. When it is not there, ask in one line before writing.
 3. Write the block under Blocking when `for` names items, else under Other.

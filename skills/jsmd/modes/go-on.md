@@ -77,7 +77,6 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
 6. Fill the brief's `fill` slots, open the worker on it, `attach <run> <attempt> --worker <name> --worktree <path>`.
 
 ## What reaches the user
-## What reaches the user
 
 Read `templates/go-on-terms.md` § What reaches the user before any message to the user.
 
