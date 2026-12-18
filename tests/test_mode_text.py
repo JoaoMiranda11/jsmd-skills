@@ -808,3 +808,9 @@ def test_triage_writes_out_of_scope_and_tracker_state_only_after_the_yes():
     assert "posted as a comment" in " ".join(numbered.values())
     assert "for `wontfix` its reason, as a comment" in after
     assert "the confirmed items are applied" in text("modes/triage.md").split("## Stop when", 1)[1]
+
+
+def test_remote_mod_puts_the_routers_question_on_the_pending_line():
+    rules = text("mods/remote/rules.md")
+    assert ("When the router would ask a question as the reply's last line, put it on the `Pending` line "
+            "instead: the block stays last") in rules
