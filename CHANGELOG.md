@@ -21,6 +21,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   covers, as `comms` and `config` already do.
 - `/jsmd routine todo ...` is no longer an alias in `routine` and `todo`; the router still runs `todo` for it and
   says in one line that the name is `/jsmd todo`.
+- `review` `## 2` step 9 names the step that covers each check a level adds (run twice, out of order and
+  concurrently, the rollback step, full suite and benchmarks, re-review) and the tests of the diff itself, yours or
+  someone else's.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.

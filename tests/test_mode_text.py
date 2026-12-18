@@ -860,3 +860,14 @@ def test_the_routine_todo_alias_is_gone_and_the_router_says_the_new_name():
     assert "routine todo" not in raw("modes/todo.md")
     sentence = next(s for s in re.split(r"(?<=\.) ", text("SKILL.md")) if "/jsmd routine todo" in s)
     assert "`todo`" in sentence and "`/jsmd todo`" in sentence and "line" in sentence
+
+
+def test_review_step_9_names_the_step_that_covers_each_adds_cell():
+    review = text("modes/review.md")
+    step9 = review[review.index("9. Run what the level adds"):review.index("## security-review")]
+    for part in ("the tests the diff adds or changes, whoever wrote it, from level 2",
+                 "run the changed path twice, out of order, and concurrently, and carry out the rollback step",
+                 "the full suite and the benchmarks",
+                 "re-review after the fixes is `## Re-review`"):
+        assert part in step9, part
+    assert "Every check of the chosen level is done" in review and len(raw("modes/review.md").splitlines()) <= 120

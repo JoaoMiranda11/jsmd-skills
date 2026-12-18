@@ -70,6 +70,10 @@ Each level includes everything above it. The security-review step runs at levels
 8. Before reporting a check of the level as skipped, try another way to run it: another runtime version through a
    version manager, a container, a smaller target; ask first when the way downloads or installs anything. Report
    it as skipped only with what you tried and the error each attempt gave.
+9. Run what the level adds: the tests the diff adds or changes, whoever wrote it, from level 2 (yours, in the
+   working tree or the pinned checkout); at level 4, run the changed path twice, out of order, and concurrently, and
+   carry out the rollback step, as part of step 4; at level 5, the full suite and the benchmarks, beside `## panel`
+   in step 5; re-review after the fixes is `## Re-review`.
 
 ## security-review
 
