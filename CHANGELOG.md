@@ -9,6 +9,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.
+- `roles` mod: before a push at the gate after `ship`, `team` and the push an alignment page covers
+  (`alignment_covers_pr`) run `pr` step 1 and push nothing on a conflict, a sequence-number clash, a diverged
+  remote branch, or a merged PR that already does the item; the push goes on only on the user's word. `pr`'s
+  later steps stay out.
 
 ## 0.12.0 (2026-12-18)
 

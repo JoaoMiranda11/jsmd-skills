@@ -529,6 +529,20 @@ def test_orchestrate_delivery_lives_in_the_roles_template():
         assert line in delivery
 
 
+def test_a_push_at_the_gate_after_ship_runs_the_pr_pre_flight_first():
+    blockers = ("a conflict, a sequence-number clash, a diverged remote branch, or a merged PR that already does the "
+                "item; its other checks are only reported")
+    push = text("mods/roles/templates/delivery.md").split("- `push`,")[1].split("- `pr`,")[0]
+    for part in ("and then `modes/pr.md` step 1 (the skill's folder), and not its steps 2 and 3, finds no blocker "
+                 "against the base the page names: " + blockers,
+                 "On a blocker, push nothing and take it to the user; the push goes on only on their word",
+                 "the `pr` body lists above it the blockers they let through"):
+        assert part in push, part
+    gate = text("mods/roles/modes/team.md").split("- The gate after `ship` is the delivery")[1].split("4. ")[0]
+    assert ("Before each push of yours, run `modes/pr.md` step 1 alone, never its steps 2 and 3; a blocker ("
+            + blockers + ") stops the push and goes to the user.") in gate
+
+
 def test_team_build_and_review_live_in_the_roles_templates():
     team = text("mods/roles/modes/team.md")
     assert "- `build`: follow `templates/build.md` (this mod's folder)." in team

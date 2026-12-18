@@ -73,10 +73,12 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
      a no, write their reason whole to `stages/decisions.md`, then `roles.py reopen <item> <stage> --note <it in one
      line>` for the stage they want done again. A gate whose `who` is a role passes with `--by <role>` when that
      role's last reply has `verdict: pass`; otherwise ask the user.
-   - The gate after `ship` is the delivery: the `ship` role only plans. Each push, pull request, merge, and
-     deploy is the user's to do, or yours on their yes to that exact change, made by a subagent that makes only
-     that change and returns `{done, receipt}`. Pass that gate once the user says the change is out, or says to go
-     on without releasing it.
+   - The gate after `ship` is the delivery: the `ship` role only plans. Each push, pull request, merge, and deploy is
+     the user's to do, or yours on their yes to that exact change, made by a subagent that makes only that change and
+     returns `{done, receipt}`. Before each push of yours, run `modes/pr.md` step 1 alone, never its steps 2 and 3; a
+     blocker (a conflict, a sequence-number clash, a diverged remote branch, or a merged PR that already does the item;
+     its other checks are only reported) stops the push and goes to the user. Pass that gate once the user says the
+     change is out, or says to go on without releasing it.
 4. What a role leaves open (`questions`, `unknown`, `not_checked`, `not_verified`, `deviations`, `blocked_by`):
    - A product, scope, or priority decision, a production risk, or a cost beyond what was agreed goes to the user
      at once, numbered, each with your recommendation, before `done` for that stage; append each answer, in their
