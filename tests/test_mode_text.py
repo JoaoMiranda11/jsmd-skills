@@ -530,17 +530,28 @@ def test_orchestrate_delivery_lives_in_the_roles_template():
 
 
 def test_a_push_at_the_gate_after_ship_runs_the_pr_pre_flight_first():
-    blockers = ("a conflict, a sequence-number clash, a diverged remote branch, or a merged PR that already does the "
-                "item; its other checks are only reported")
-    push = text("mods/roles/templates/delivery.md").split("- `push`,")[1].split("- `pr`,")[0]
-    for part in ("and then `modes/pr.md` step 1 (the skill's folder), and not its steps 2 and 3, finds no blocker "
-                 "against the base the page names: " + blockers,
-                 "On a blocker, push nothing and take it to the user; the push goes on only on their word",
-                 "the `pr` body lists above it the blockers they let through"):
-        assert part in push, part
+    pointer = "follow `templates/push-preflight.md` (this mod's folder)."
     gate = text("mods/roles/modes/team.md").split("- The gate after `ship` is the delivery")[1].split("4. ")[0]
-    assert ("Before each push of yours, run `modes/pr.md` step 1 alone, never its steps 2 and 3; a blocker ("
-            + blockers + ") stops the push and goes to the user.") in gate
+    assert "Before each push of yours, " + pointer in gate
+    push = text("mods/roles/templates/delivery.md").split("- `push`,")[1].split("- `pr`,")[0]
+    assert "and then `templates/push-preflight.md` (this mod's folder) lets it go;" in push
+    assert "do in this order the ones `covers` lists, and no other, each by a subagent" in text(
+        "mods/roles/templates/delivery.md")
+    pre = text("mods/roles/templates/push-preflight.md")
+    for part in ("Read `stages/build.json`. In its `worktree`, check that the branch checked out is its `branch` and "
+                 "that `HEAD` is its `sha`. Either differs: push nothing",
+                 "The base is `covers.pr.base` when the alignment page names one, else the one `modes/pr.md` step 1 "
+                 "(the skill's folder) picks. A page that covers only the push still covers only the push.",
+                 "Start one read-only subagent in that worktree. It runs `modes/pr.md` step 1 against that base, with "
+                 "that `HEAD`, and none of its later steps", "returns `{blockers, reported, questions}`",
+                 "a conflict, a sequence-number clash, a diverged remote branch, or a merged PR that already does the "
+                 "item", "You never run or judge the check yourself (`team.md` setup step 4).",
+                 "With no `blockers` and no `questions`, the push may go. Otherwise push nothing and take both to the "
+                 "user", "the push goes on only on their word",
+                 "and wait; on their word, start again from this step.",
+                 "Say `reported` in the push's report, one line per check.",
+                 "The pull request's body lists, above its sections, the blockers the user let through."):
+        assert part in pre, part
 
 
 def test_team_build_and_review_live_in_the_roles_templates():
