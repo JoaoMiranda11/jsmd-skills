@@ -6,6 +6,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
+  worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
+  level table.
+
 ## 0.12.0 (2026-12-18)
 
 The `roles` pipeline checks itself between stages. Every role's reply is checked and saved by `roles.py reply`,

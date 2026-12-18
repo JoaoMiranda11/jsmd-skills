@@ -37,6 +37,15 @@ def test_review_level_table_lives_in_its_template():
     assert "The security-review step runs at levels 4 and 5" in review
 
 
+def test_review_takes_a_level_its_calling_step_names_and_goes_on_to_the_commit():
+    one = text("modes/review.md").split("## 1. Pick the level")[1].split("1. Read only")[0]
+    assert ("A level the user gave (`/jsmd review 4`) or the calling step names (`implement` step 7) is the pick: "
+            "go on to `## 2` in this reply") in one
+    assert "still rating Criticality from the changed file list (step 2), for the security-review rule." in one
+    assert "- Run `review` at the class's level on the diff, then commit." in text("modes/implement.md")
+    assert "Run `review` at the class's level on the fix diff, then commit" in text("templates/implement-revise.md")
+
+
 def test_comms_heredoc_format_lives_in_the_card_and_the_guard_rules_stay():
     card = raw("templates/card.md")
     assert "## Noting an approved call" in card and card.count("JSMD_APPROVED_ARGS") == 2
