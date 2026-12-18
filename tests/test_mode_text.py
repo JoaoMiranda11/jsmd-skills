@@ -816,3 +816,11 @@ def test_remote_mod_puts_the_routers_question_on_the_pending_line():
     for case in ("question", "suggested mode", "`conduct.offer: suggest`", "never-unasked"):
         assert case in ending
     assert "`Pending` line" in ending and "the block stays last" in ending
+
+
+def test_router_chain_sentence_follows_implement_next():
+    router = text("SKILL.md")
+    assert "implement → review → pr" not in router
+    assert "`implement` → `pr`" not in router and "tickets → implement → pr → watch" in router
+    assert "`implement` runs `review` in its step 7" in router
+    assert re.search(r"^Next: `pr`", raw("modes/implement.md"), re.MULTILINE)

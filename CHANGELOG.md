@@ -14,6 +14,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   goes on the `Pending` line, so the State/Done/Pending/Where block stays the last thing in the reply.
 - `remote` mod: when the router would end the reply on a question or a suggested mode, that line goes on the
   `Pending` line, so the State/Done/Pending/Where block stays the last thing in the reply.
+- The router's chain sentence reads `implement → pr`, matching `implement`'s `Next:`, since its step 7 already runs `review`.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.

@@ -109,7 +109,7 @@ remote's default branch, so a repo that branches from `develop` is not reviewed 
 
 ## Delivery ends with the requester
 
-The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`. Merging and
+The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`. Merging and
 deploying do not finish an item: `watch` checks the rollout against thresholds agreed before it, and `validate`
 asks the requester to accept or reject each criterion, through `comms`, with the wait kept by `todo.py`. Silence
 never counts as acceptance. When a ticket names an environment for acceptance, such as staging, `validate` runs

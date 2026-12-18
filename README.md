@@ -157,7 +157,7 @@ Name a mode, or describe the task and let the agent pick one:
 | Set up | `config` |
 | Evidence | `cite`, `investigate`, `quiet`, `brief`, `watch` |
 
-The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`: an item closes
+The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`: an item closes
 when its requester accepts it, not when it merges. A mode ends on its result and stops; it names the next mode only
 when you ask what comes next, the goal needs it, or your next message asks to build what it decided, and you
 start it.
