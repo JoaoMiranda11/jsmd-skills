@@ -636,10 +636,9 @@ def test_orchestrate_phase_one_holds_an_auth_or_limit_item_only_once_done_record
 
 def test_changelog_says_a_waiting_limit_is_a_run_with_wait_until():
     changelog = " ".join((SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split())
-    unreleased = changelog.split("## Unreleased")[1].split("## 0.")[0]
-    assert "`next` reports a held item as `stopped`" not in unreleased
+    assert "`next` reports a held item as `stopped`" not in changelog
     assert ("`next` reports an item stopped by `schema`, `auth`, or a third `limit` as `stopped`, and one waiting "
-            "on a `limit` as `run` with `wait_until`") in unreleased
+            "on a `limit` as `run` with `wait_until`") in changelog
 
 
 def test_orchestrate_routes_each_failure_class_by_its_table():
