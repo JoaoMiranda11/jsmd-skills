@@ -58,6 +58,7 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | adhd (UditAkhourii) | MIT | brainstorm (all ideas before any judgement; a radical option drops a premise) | [survey](research/brainstorm-skills.md) |
 | Claude-Code-Workflow | MIT | brainstorm (a second pass on one axis) | [survey](research/brainstorm-skills.md) |
 | General Morphological Analysis (Ritchey) | paper; licence not read (idea only) | brainstorm (bundles of compatible values across independent axes) | [survey](research/brainstorm-skills.md) |
+| pstack | MIT | review (proof by rerun in the panel; the safety line at levels 4–5), investigate (premise check, repeatable repro, legitimate state), retro (a check seen failing; rule enforcers), roles prompts plan_reviewer and reviewer, go-on brief | [note](notes/pstack.md) |
 | OWASP API Security Top 10 (2023), PCI DSS v4.0 | standards, cited by id only | review (tags in the security-review checklist) | none |
 
 The `guide`, `investigate` and `review` modes also draw on two long onboarding guides for production systems

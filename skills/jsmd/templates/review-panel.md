@@ -34,8 +34,8 @@ Security stays in `security-review`; no role repeats it.
 6. Keep `holds` and `unsure` candidates, `unsure` marked as such, and rate each on the severity scale in
    `templates/review-report.md`. Drop `refuted` ones from the list, but print one line for each under the findings:
    the claim and the refuter's evidence (`path:line`), so the user can overrule it.
-7. Report in the shape `review` uses, each finding tagged with its roles, then the questions from step 4, then
-   the refuted lines, then the roles skipped or failed.
+7. Report in the shape `review` uses, each finding tagged with its roles and each defect with its proof, then
+   the questions from step 4, then the refuted lines, then the roles skipped or failed.
 
 ## Role brief
 
@@ -51,11 +51,13 @@ Read at the target, never at another checkout. Run any read-only command; change
 own folder with `mktemp -d`, never write to or delete one you did not make, and remove yours before you reply.
 Run nothing in the background, not even a monitor: background work holds your reply until it ends.
 A defect needs a failure scenario: starting state or input → action → wrong result. A Standards or Spec finding
-needs the rule or criterion it breaks. Without either, drop it.
+needs the rule or criterion it breaks. Without either, drop it. Give each defect a proof: `run` with the command
+whose output shows it, from your own folder; `trace` only when no command can show it, with the lines walked.
 
 Reply with this JSON and nothing else:
 {"role": "<role>", "findings": [{"file": "<path>", "line": <n>, "claim": "<the defect in one sentence>",
   "scenario": "<state or input → action → wrong result; or the rule or criterion broken>",
+  "proof": "run: <command> | trace | none (a Standards or Spec finding)",
   "evidence": "<path:line or command and its output>"}],
  "not_checked": ["<what you could not check and why>"]}
 ```
@@ -70,11 +72,14 @@ a trace through the code with line numbers.
 
 TARGET: <repo path> at <sha>, base <base sha>.
 CLAIMS:
-1. <file:line> · <claim> · <scenario, or rule broken>
+1. <file:line> · <claim> · <scenario, or rule broken> · proof: <run: command | trace | none>
 
 Read at the target. Run any read-only command and any test; change nothing outside your own `mktemp -d` folder.
 Never write to or delete a temporary folder you did not make, and remove yours before you reply.
 Run nothing in the background, not even a monitor: background work holds your reply until it ends.
+For a `run` claim, rerun its command first: `holds` needs that output, and a rerun that does not show the defect is
+never `holds`. A `trace` claim `holds` only when you showed it happening yourself. A `none` claim is judged on the
+rule or criterion it cites.
 
 Reply with this JSON and nothing else, one entry per claim, in order:
 {"verdicts": [{"claim": <n>, "verdict": "holds" | "refuted" | "unsure",

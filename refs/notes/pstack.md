@@ -1,0 +1,35 @@
+# pstack
+https://github.com/backnotprop/pstack @ 1f97edc · Licence: MIT.
+About sixty skills and principle files for agent-assisted engineering, with a guide on planning, verifying, and
+unattended runs. Most of its practices were already in jsmd; eight were taken, as ideas written from scratch.
+
+## Taken
+- A reviewer's defect is kept only when a command shows it, and the checker reruns that command before accepting
+  it. `skills/interrogate/SKILL.md:23` → `templates/review-panel.md` (proof `run` or `trace`, the refuter's
+  rerun)
+- Name the one fact the change is safe because of, how far it was proven, and look where a symbol search stops.
+  `skills/blast-radius/SKILL.md:35,43` → `templates/review-report.md` § Safety, levels 4 and 5
+- After failed fixes that share an assumption, state it and test it before another fix.
+  `skills/principle-attack-the-premise/SKILL.md:3` → `investigate` step 9, `templates/go-on-brief.md`
+- A new check must be seen failing on the real mistake it came from; an unenforced rule broken again gets a check.
+  `skills/correct/SKILL.md:3,30` → `retro` steps 4 and 6
+- A plan is tested by probing code, not by argument. `docs/guide/04-design.md:5,67` → `mods/roles/prompts/plan_reviewer.md`
+  (`ran:` or `cited:` evidence, probes in its own folder)
+- A test must keep passing when only internals change. `skills/principle-test-behavior-not-implementation/SKILL.md:3`
+  → `mods/roles/prompts/reviewer.md` step 2
+- Name the right and wrong end states, reproduce twice with a reset, and show the symptom on the base and not on
+  the fix. `automations/benny/skills/reproduce-and-fix-issues/SKILL.md:177-182,222` → `investigate` steps 8 and 9
+- A guard at the symptom is a fix only when the state it handles should exist.
+  `skills/principle-fix-root-causes/SKILL.md:12` → `investigate` step 9
+
+## Avoided
+- Never blocking on the human: shared rule 7 keeps the user's decisions. `skills/principle-never-block-on-the-human/`
+- Widening a task in passing (`skills/sharpen/`): shared rule 11 routes findings outside the task.
+- Prose-style, code-comment, language-specific, UI, video, and persona skills: no change to what a mode does.
+- Harness setup and overnight-run guides tied to one editor or cloud product: `go-on` keeps its own contract.
+
+## For later
+Board items: competing plans scored by a rubric fixed before fan-out (`skills/arena/`), an outside audit of an
+unattended run's decision trail (`skills/show-me-your-work/`), and a checklist for performance numbers
+(`skills/benchmark-checklist/`). Comments on SKILLS-12, 13, and 16 carry the riskiest-first order, the rule for
+moving to a costlier model, and a closed status set for summaries.

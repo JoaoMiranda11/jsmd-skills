@@ -69,11 +69,11 @@ Each level includes everything above it. The security-review step runs at levels
    level with the rule or criterion it breaks cited. A failing check is not a finding: report the defect it
    revealed, at its line. At level 5, run `## panel` now.
 6. Run security-review when the rule under `## 1` step 4 calls for it.
-7. Report: the level and the axis ratings, the pinned sha, then findings by severity (the scale in
-   `templates/review-report.md`), security-review ones included, numbered from 1, as `file:line` · severity ·
-   defect in one sentence · scenario (level 3+ defect), what goes wrong (level 1-2 defect), or the rule or
-   criterion broken. If you wrote the diff, say so. Then the security-review result; for a PR, the verdict the
-   template describes.
+7. Report: the level and the axis ratings, the pinned sha, at levels 4 and 5 the `Safety rests on` line, then
+   findings by severity (both in `templates/review-report.md`), security-review ones included, numbered from 1,
+   as `file:line` · severity · defect in one sentence · scenario (level 3+ defect), what goes wrong (level 1-2
+   defect), or the rule or criterion broken. If you wrote the diff, say so. Then the security-review result; for a
+   PR, the verdict the template describes.
 8. Before reporting a check of the level as skipped, try another way to run it: another runtime version through a
    version manager, a container, a smaller target; ask first when the way downloads or installs anything. Report
    it as skipped only with what you tried and the error each attempt gave.
