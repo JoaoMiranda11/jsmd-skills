@@ -2164,6 +2164,20 @@ MORE_STATES = {
     "alignment_bad_covers": ({"alignment": {"at": "t", "covers": {"pr": {"base": "main"}}}},
                              "alignment.covers: pr needs push"),
     "alignment_missing": (None, "alignment is missing"),
+    "hold_a_list": ({"hold": []}, "hold is neither null nor an object with stage, class and at"),
+    "hold_class_base_moved": ({"hold": {"stage": "build", "class": "base-moved", "at": "2026-01-31T09:00:00Z"}},
+                              "hold.class base-moved is not one of schema, limit, auth"),
+    "hold_schema_without_role": ({"hold": {"stage": "build", "class": "schema", "at": "2026-01-31T09:00:00Z"}},
+                                 "hold.role is needed with class schema, and only with it"),
+    "hold_until_on_auth": ({"hold": {"stage": "build", "class": "auth", "at": "2026-01-31T09:00:00Z",
+                                     "until": "2026-01-31T09:01:00Z"}}, "hold.until is only for class limit"),
+    "hold_at_not_a_time": ({"hold": {"stage": "build", "class": "auth", "at": "soon"}},
+                           "hold.at soon is not a time as 2026-01-31T09:00:00Z"),
+    "strikes_zero": ({"strikes": {"schema:build:dev": 0}},
+                     "strikes.schema:build:dev: 0 is not an integer of 1 or more"),
+    "strikes_a_list": ({"strikes": []}, "strikes is not an object of failure counts"),
+    "strikes_bad_key": ({"strikes": {"auth:build": 1}},
+                        "strikes.auth:build is neither schema:<stage>:<role> nor limit:<stage>"),
 }
 
 
@@ -3571,3 +3585,296 @@ def test_quote_result_is_unknown_when_find_quote_times_out_cannot_run_or_exits_o
         return effect
     monkeypatch.setattr(module.subprocess, "run", fake)
     assert module.quote_result(repo, "src/cache.py", QUOTE) == ("unknown", why)
+
+
+# failure kinds: done --fail --kind, the stopped action, and resume
+
+def kind_fail(team, item, stage, kind, *args, env=None):
+    return team("done", item, stage, "--fail", "--kind", kind, *args, env=env)
+
+
+def to_review(team, item="ABC-12"):
+    """Walk level 3 to its review stage, the one with two roles."""
+    step = walk(team, item, ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("done", "plan-review"),
+                ("gate", "plan-review", "--by", "user"), ("done", "build"))
+    assert (step["stage"], [r["role"] for r in step["roles"]]) == ("review", ["reviewer", "qa"])
+    return step
+
+
+def test_start_writes_no_hold_and_no_strikes(team):
+    out(team("start", "ABC-12", "--level", 1))
+    state = state_of(team)
+    assert state["hold"] is None and state["strikes"] == {}
+
+
+def test_a_state_written_before_failure_classes_reads_them_empty(team, tmp_path):
+    (tmp_path / "pipeline.json").write_text(json.dumps(VALID), encoding="utf-8")
+    found = out(team("status", "ABC-12", "--dir", tmp_path))
+    assert found["hold"] is None and found["strikes"] == {}
+
+
+def test_two_older_states_never_share_one_strikes_object(tmp_path):
+    module = load_roles_module()
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "pipeline.json").write_text(json.dumps(VALID), encoding="utf-8")
+    one, two = (module.read_state(tmp_path / name, "ABC-12") for name in ("one", "two"))
+    one["strikes"]["limit:build"] = 1
+    assert two["strikes"] == {} and module.LATER_KEYS["strikes"] == {}
+
+
+def test_schema_first_failure_repeats_and_the_second_stops(team):
+    out(team("start", "ABC-12", "--level", 1))
+    found = out(kind_fail(team, "ABC-12", "build", "schema", "--n", 1, "--role", "dev", "--note", "bad json"))
+    assert (found["action"], found["stage"], found["n"], found["round"]) == ("run", "build", 1, 1)
+    state = state_of(team)
+    assert (state["rounds"], state["seq"], state["strikes"]) == (0, 0, {"schema:build:dev": 1})
+    assert state["log"][-1]["what"] == "build failed (class schema, role dev, strike 1): bad json"
+    found = out(kind_fail(team, "ABC-12", "build", "schema", "--n", 1, "--role", "dev", "--note", "bad json again"))
+    assert {k: found[k] for k in ("action", "class", "stage", "role")} == {
+        "action": "stopped", "class": "schema", "stage": "build", "role": "dev"}
+    assert {"item", "level", "at", "ignored", "file"} <= set(found)
+    state = state_of(team)
+    assert state["hold"]["class"] == "schema" and state["rounds"] == 0
+    assert state["log"][-1]["what"] == "build stopped (class schema, role dev, strike 2): bad json again"
+    assert out(team("next", "ABC-12")) == found
+
+
+def test_schema_counts_per_role_on_a_panel(team):
+    to_review(team)
+    for role in ("reviewer", "qa"):
+        found = out(kind_fail(team, "ABC-12", "review", "schema", "--role", role))
+        assert (found["action"], found["stage"]) == ("run", "review")
+    found = out(kind_fail(team, "ABC-12", "review", "schema", "--role", "qa"))
+    assert (found["action"], found["role"]) == ("stopped", "qa")
+    state = state_of(team)
+    assert state["rounds"] == 0 and "build" in [d["stage"] for d in state["done"]]
+    assert state["strikes"] == {"schema:review:reviewer": 1, "schema:review:qa": 2}
+
+
+def test_plan_review_fail_with_a_class_sends_nothing_back(team):
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"))
+    found = out(kind_fail(team, "ABC-12", "plan-review", "schema", "--role", "plan_reviewer"))
+    assert (found["action"], found["stage"], found["sent_back"]) == ("run", "plan-review", 0)
+    state = state_of(team)
+    assert state["sent_back"] == {} and "plan" in [d["stage"] for d in state["done"]]
+
+
+def test_a_success_resets_the_schema_strike(team):
+    out(team("start", "ABC-12", "--level", 1))
+    out(kind_fail(team, "ABC-12", "build", "schema", "--role", "dev"))
+    out(team("done", "ABC-12", "build"))
+    assert state_of(team)["strikes"] == {}
+    out(kind_fail(team, "ABC-12", "review", "schema", "--role", "reviewer"))
+    found = out(kind_fail(team, "ABC-12", "review", "schema", "--role", "reviewer"))
+    assert found["action"] == "stopped"
+    walk(team, "ABC-12", ("resume",))
+    out(kind_fail(team, "ABC-12", "review", "schema", "--role", "reviewer"))
+    assert out(team("done", "ABC-12", "review"))["action"] == "finished"
+    assert state_of(team)["strikes"] == {}
+
+
+def test_a_stopped_item_refuses_done_gate_and_reply(team):
+    out(team("start", "ABC-12", "--level", 1))
+    for _ in range(2):
+        kind_fail(team, "ABC-12", "build", "schema", "--role", "dev")
+    refused(team("done", "ABC-12", "build"), "ABC-12 is stopped on stage build (class schema); resume ABC-12 "
+                                             "clears it, not done build")
+    refused(team("gate", "ABC-12", "build", "--by", "user"), "is stopped on stage build (class schema)")
+    reply_refused(reply(team, "ABC-12", "build", "dev", {"scope_check": {"in_scope": True, "findings": []}},
+                        "--n", 1), "is stopped on stage build (class schema)")
+
+
+@pytest.mark.parametrize("args, error", [
+    (("--fail", "--kind", "nope"), "--kind must be one of schema, limit, auth, base-moved"),
+    (("--kind", "schema", "--role", "dev"), "--kind needs --fail"),
+    (("--fail", "--kind", "schema"), "--kind schema needs --role"),
+    (("--fail", "--kind", "auth", "--role", "dev"), "--role is only for --kind schema"),
+    (("--fail", "--role", "dev"), "--role is only for --kind schema"),
+    (("--fail", "--kind", "schema", "--role", "qa"), "stage build of ABC-12 does not run qa; it runs: dev"),
+    (("--fail", "--kind", "schema", "--role", "dev", "--wait", 30), "--wait is only for --kind limit"),
+    (("--fail", "--kind", "limit", "--wait", 0), "--wait must be from 1 to 3600 seconds"),
+    (("--fail", "--kind", "limit", "--wait", 3601), "--wait must be from 1 to 3600 seconds"),
+])
+def test_a_bad_failure_class_is_refused_and_writes_nothing(team, args, error):
+    path = Path(out(team("start", "ABC-12", "--level", 1))["file"])
+    before = path.read_bytes()
+    refused(team("done", "ABC-12", "build", *args), error)
+    assert path.read_bytes() == before
+
+
+def test_fail_without_a_class_keeps_its_old_rules(team):
+    out(team("start", "ABC-12", "--level", 1))
+    refused(team("done", "ABC-12", "build", "--fail"),
+            "--fail is only for the stage named review or a stage named <stage>-review, not build")
+
+
+def test_auth_pauses_until_resume_with_the_same_round(team):
+    walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"), ("done", "review", "--fail"))
+    before = out(team("next", "ABC-12"))
+    assert (before["stage"], before["round"]) == ("build", 2)
+    found = out(kind_fail(team, "ABC-12", "build", "auth", "--note", "token expired"))
+    assert {k: found[k] for k in ("action", "class", "stage")} == {"action": "stopped", "class": "auth",
+                                                                   "stage": "build"}
+    assert "role" not in found
+    state = state_of(team)
+    assert (state["rounds"], state["log"][-1]["what"]) == (1, "build paused (class auth): token expired")
+    assert out(team("resume", "ABC-12", "--note", "logged in again")) == before
+    assert state_of(team)["log"][-1]["what"] == "resumed build (class auth): logged in again"
+    assert state_of(team)["hold"] is None
+
+
+def test_resume_needs_a_stop(team):
+    path = Path(out(team("start", "ABC-12", "--level", 1))["file"])
+    before = path.read_bytes()
+    refused(team("resume", "ABC-12"), "roles: ABC-12 is not stopped")
+    assert path.read_bytes() == before
+    refused(team("resume", "ABC-13"), "ABC-13 has no pipeline; run start first")
+
+
+def test_resume_after_a_schema_stop_starts_the_count_again(team):
+    out(team("start", "ABC-12", "--level", 1))
+    for _ in range(2):
+        kind_fail(team, "ABC-12", "build", "schema", "--role", "dev")
+    out(team("resume", "ABC-12"))
+    found = out(kind_fail(team, "ABC-12", "build", "schema", "--role", "dev"))
+    assert (found["action"], found["stage"]) == ("run", "build")
+    assert state_of(team)["strikes"] == {"schema:build:dev": 1}
+    assert out(kind_fail(team, "ABC-12", "build", "schema", "--role", "dev"))["action"] == "stopped"
+
+
+def test_reopen_clears_strikes_but_not_a_stop(team):
+    walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"))
+    out(kind_fail(team, "ABC-12", "plan-review", "schema", "--role", "plan_reviewer"))
+    out(team("reopen", "ABC-12", "plan"))
+    assert state_of(team)["strikes"] == {}
+    walk(team, "ABC-12", ("done", "plan"))
+    assert out(kind_fail(team, "ABC-12", "plan-review", "schema", "--role", "plan_reviewer"))["action"] == "run"
+    out(kind_fail(team, "ABC-12", "plan-review", "auth"))
+    out(team("reopen", "ABC-12", "scope"))
+    assert out(team("next", "ABC-12"))["action"] == "stopped"
+
+
+def test_a_failed_review_clears_the_strikes_of_the_stages_it_sends_back(team):
+    walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"))
+    out(kind_fail(team, "ABC-12", "review", "schema", "--role", "reviewer"))
+    out(team("done", "ABC-12", "review", "--fail"))
+    assert state_of(team)["strikes"] == {}
+
+
+def now_at(seconds):
+    return {"JSMD_ROLES_NOW": (START + datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+def test_limit_waits_then_retries_and_stops_on_the_third(team):
+    out(team("start", "ABC-12", "--level", 1))
+    out(go(team, "open", "ABC-12"))
+    found = out(kind_fail(team, "ABC-12", "build", "limit", "--wait", 30, "--note", "429", env=now_at(0)))
+    assert (found["action"], found["stage"], found["wait_until"]) == ("run", "build", "2026-01-31T09:00:30Z")
+    assert out(team("next", "ABC-12")) == found
+    assert state_of(team)["log"][-1]["what"] == "build failed (class limit, try 1 of 3, wait until " \
+                                                "2026-01-31T09:00:30Z): 429"
+    found = out(kind_fail(team, "ABC-12", "build", "limit", "--note", "429 again", env=now_at(0)))
+    assert found["wait_until"] == "2026-01-31T09:01:00Z"
+    found = out(kind_fail(team, "ABC-12", "build", "limit", "--note", "429 a third time", env=now_at(0)))
+    assert {k: found[k] for k in ("action", "class", "stage")} == {"action": "stopped", "class": "limit",
+                                                                   "stage": "build"}
+    state = state_of(team)
+    assert state["log"][-1]["what"] == "build stopped (class limit, try 3 of 3): 429 a third time"
+    assert (state["rounds"], state["strikes"], "until" in state["hold"]) == (0, {"limit:build": 3}, False)
+    assert out(go(team, "show", "--run", RUN))["run"]["failures_in_row"] == 0
+    out(team("resume", "ABC-12"))
+    assert state_of(team)["strikes"] == {} and out(team("next", "ABC-12"))["action"] == "run"
+
+
+def test_a_limit_wait_is_not_resumed_and_a_success_clears_it(team):
+    out(team("start", "ABC-12", "--level", 1))
+    kind_fail(team, "ABC-12", "build", "limit")
+    kind_fail(team, "ABC-12", "build", "limit")
+    refused(team("resume", "ABC-12"), "a limit wait ends at ")
+    found = out(team("done", "ABC-12", "build"))
+    assert found["stage"] == "review" and "wait_until" not in found
+    state = state_of(team)
+    assert state["strikes"] == {} and state["hold"] is None
+
+
+def test_reopen_drops_a_limit_wait_on_a_stage_it_takes_back(team):
+    walk(team, "ABC-12", ("start", "--level", 2), ("done", "scope"))
+    kind_fail(team, "ABC-12", "build", "limit")
+    found = out(team("reopen", "ABC-12", "scope"))
+    assert found["stage"] == "scope" and "wait_until" not in found
+    state = state_of(team)
+    assert state["hold"] is None and state["strikes"] == {}
+
+
+def test_relevel_drops_a_limit_wait_on_a_stage_the_new_level_has_not(team):
+    out(team("start", "ABC-12", "--level", 4))
+    kind_fail(team, "ABC-12", "situate", "limit")
+    found = out(team("relevel", "ABC-12", "--level", 1))
+    assert (found["action"], found["stage"]) == ("run", "build") and "wait_until" not in found
+    state = state_of(team)
+    assert state["hold"] is None and state["strikes"] == {}
+    assert "limit wait on situate dropped: level 1, with the item's profile, does not run situate" in [
+        entry["what"] for entry in state["log"]]
+
+
+def test_relevel_keeps_a_stop(team):
+    out(team("start", "ABC-12", "--level", 4))
+    kind_fail(team, "ABC-12", "situate", "auth")
+    assert out(team("relevel", "ABC-12", "--level", 1))["action"] == "stopped"
+
+
+def test_base_moved_goes_back_to_plan_and_drops_the_page(team):
+    at_alignment_gate(team)
+    aligned(team, "ABC-12", PAGE)
+    out(team("gate", "ABC-12", "plan-review", "--by", "user"))
+    found = out(kind_fail(team, "ABC-12", "build", "base-moved", "--note", "main moved"))
+    assert (found["action"], found["stage"]) == ("run", "plan")
+    state = state_of(team)
+    assert [d["stage"] for d in state["done"]] == ["scope"] and state["gates"] == []
+    assert state["alignment"] is None and (state["rounds"], state["sent_back"]) == (0, {})
+    assert state["log"][-1]["what"] == "build failed (class base-moved), back to plan: main moved"
+
+
+@pytest.mark.parametrize("level, steps", [(1, []), (2, ["scope"])])
+def test_base_moved_goes_back_to_build_where_the_level_has_no_plan(team, level, steps):
+    walk(team, "ABC-12", ("start", "--level", level), *[("done", stage) for stage in steps], ("done", "build"))
+    found = out(kind_fail(team, "ABC-12", "review", "base-moved"))
+    assert (found["action"], found["stage"], found["round"]) == ("run", "build", 1)
+    assert [d["stage"] for d in state_of(team)["done"]] == steps
+
+
+def test_base_moved_before_the_plan_is_refused(team):
+    path = Path(out(team("start", "ABC-12", "--level", 3))["file"])
+    before = path.read_bytes()
+    refused(kind_fail(team, "ABC-12", "scope", "base-moved"),
+            "--kind base-moved goes back to plan, and scope comes before it; run scope again")
+    assert path.read_bytes() == before
+
+
+def test_help_names_the_failure_classes():
+    text = " ".join(run("--help").stdout.split())
+    for part in ("done ITEM STAGE [--n N] [--fail [--kind K [--role R] [--wait S]]] [--note TEXT]",
+                 "resume ITEM [--note TEXT]", '{"action": "stopped", class, stage, role, at}', "wait_until",
+                 "hold (null, or", "strikes ({", "seq (one more at every done but a --fail with --kind)"):
+        assert part in text, part
+    assert "  resume ITEM [--note TEXT]" in run("--help").stdout
+    done = " ".join(run("done", "--help").stdout.split())
+    for part in ("schema: run the role again, the second strike stops", "limit: wait, then run again; the third "
+                 "stops", "auth: pause until resume", "base-moved: back to plan, or build", "--role", "--wait",
+                 "failure class"):
+        assert part in done, part
+
+
+def test_a_stopped_item_is_reported_before_a_due_confidence_check(team, repo):
+    step = to_check(team, situated(), planned([]))
+    assert step["action"] == "confidence"
+    path = Path(step["file"])
+    state = json.loads(path.read_text(encoding="utf-8"))
+    state["hold"] = {"stage": "plan-review", "class": "auth", "at": "2026-01-31T09:00:00Z"}
+    path.write_text(json.dumps(state), encoding="utf-8")
+    found = out(team("next", "ABC-12"))
+    assert (found["action"], found["class"], found["stage"]) == ("stopped", "auth", "plan-review")
+    refused(confidence(team, "ABC-12", repo), "ABC-12 is stopped on stage plan-review (class auth)")
+    out(team("resume", "ABC-12"))
+    assert out(team("next", "ABC-12"))["action"] == "confidence"

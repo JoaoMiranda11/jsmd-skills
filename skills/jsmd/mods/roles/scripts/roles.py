@@ -108,16 +108,29 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        build, while confidence is due: situate is done, its latest reply is labelled, and no pass
                        is recorded for these situate and plan n (plan_n null when no plan reply is saved; both,
                        situate_n null when the latest situate reply cannot be read, which the check then names)
+                       {"action": "stopped", class, stage, role, at}: a failure class holds the item (role only for
+                       schema) until resume; it comes before every other action
                        {"action": "finished"}
+                       A run also has wait_until, a time, while a limit failure of that stage waits.
                        Each also has item, level, ignored (done stages the level no longer has), and file. The
                        first stage not done runs, after any gate waiting behind a stage before it; once rounds
                        is past review_rounds + extra_rounds, with review not done, the rounds are exhausted
-  done ITEM STAGE [--n N] [--fail] [--note TEXT]
+  done ITEM STAGE [--n N] [--fail [--kind K [--role R] [--wait S]]] [--note TEXT]
                        record that STAGE, the one next says to run, has run. --n: the n of that next; refused
                        when another session recorded something since. --fail, only for review: one more failed
                        round, and everything from build on goes back, as reopen build does. --fail on a stage
                        named <x>-review: <x> and everything after it go back, as reopen <x> does, sent_back.<x>
-                       grows by one, and rounds stay as they are. Logged either way
+                       grows by one, and rounds stay as they are. Logged either way. A plain done clears the
+                       stage's strikes and any hold on it.
+                       --fail --kind K, on any stage: the stage failed for a failure class, not a verdict; it
+                       spends no review round, sends no stage back, and leaves seq (next keeps the same n):
+                         schema      the reply of --role R (a role the stage runs) was not the JSON asked for:
+                                     the stage runs again; the second strike of that role stops the item
+                         limit       a rate limit: wait --wait S seconds (1 to 3600; 60 when left out), then
+                                     run the stage again (next gives wait_until); the third try stops the item
+                         auth        a login or credential refusal: the item pauses until resume
+                         base-moved  the base moved under the plan: back to plan, or to build where the level
+                                     has no plan, as reopen does; refused on a stage before that one
   reply ITEM STAGE ROLE --n N < reply.json
                        check a role's reply, one JSON object on stdin, and save it as it came to
                        stages/<N>-<STAGE>-<ROLE>.json in the item's folder, replacing one saved for that N; the
@@ -138,11 +151,15 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        passes any gate (the entry then keeps the gate's who as by and adds passed_by: user)
   reopen ITEM STAGE [--note TEXT]
                        take a done STAGE of the level, every stage after it, and the gates after them out of
-                       done, to run again; not a failed review round. Logged
+                       done, to run again; not a failed review round. Logged. The strikes of those stages, and a
+                       limit wait on one of them, go; a stop stays until resume
+  resume ITEM [--note TEXT]
+                       clear the hold next reports as stopped, and the strikes of its stage; the stage runs again
+                       with the same n and round. Refused when nothing is stopped and during a limit wait. Logged
   relevel ITEM [--level N] [--text-only | --code] [--more-rounds N] [--profile NAME]
                        change the level, the kind of item, or the profile (done stages and gates are kept by
                        name), or give N (1 to 5) more review rounds, at most 20 in all; at least one of them.
-                       Each change is logged
+                       Each change is logged. A limit wait on a stage the new level has not goes, with its strikes
   status ITEM          {"item", "started": false, "file"} when the item has no pipeline (nothing is made);
                        else the state as stored, plus "started": true, "file", and "next"
   align ITEM < page.json
@@ -204,13 +221,15 @@ A run file that is not a run's record is refused and left as it is. The clock is
 2026-01-31T09:00:00Z), which only tests set.
 
 The state is <folder>/pipeline.json and holds only what happened: version 1, item, level, text_only, rounds (failed
-reviews, never lowered), extra_rounds, seq (one more at every done), done ({stage, at, note?}), gates ({after, by,
-at, passed_by?}), log ({at, what}), sent_back ({stage: times sent back by its <stage>-review}), alignment (null,
+reviews, never lowered), extra_rounds, seq (one more at every done but a --fail with --kind), done ({stage, at,
+note?}), gates ({after, by, at, passed_by?}), log ({at, what}), sent_back ({stage: times sent back by its <stage>-review}), alignment (null,
 or {at, covers, level, profile_hash} once align wrote the page; a page recorded before level and profile_hash
 existed reads as approved at the item's level with the default profile), profile (null for default, or a
 profile's name; a state written before profiles, without the key, reads as null), confidence (null, or {at,
 situate_n, plan_n, inferred} once confidence passed), and cleared ({id, situate_n, by, at, note?} for each
-answer the user cleared); a state written before these two reads them as null and []. <folder> is --dir (an existing
+answer the user cleared), hold (null, or {stage, class: schema|limit|auth, at, role (schema only), until (limit
+only, while it waits)}), and strikes ({"schema:<stage>:<role>" or "limit:<stage>": failures in a row}); a state
+written before these reads them as null, [], null and {}. <folder> is --dir (an existing
 folder, its mode left alone), else
 <state_dir>/items/<id>-<8 hex of its sha256>, made 0700, with every character of the id outside [A-Za-z0-9._-]
 written as -. state_dir is mods.roles.settings.state_dir, else $XDG_STATE_HOME/jsmd/roles when that is absolute,
@@ -998,13 +1017,18 @@ def command_brief(args) -> dict:
 STATE_FILE = "pipeline.json"
 LOCK_FILE = ".pipeline.lock"
 STATE_KEYS = {"version", "item", "level", "text_only", "rounds", "extra_rounds", "seq", "done", "gates", "log",
-              "sent_back", "alignment", "profile", "confidence", "cleared"}
+              "sent_back", "alignment", "profile", "confidence", "cleared", "hold", "strikes"}
 # keys a state written before them lacks, and what that state reads as (a copy of it: no two states share a list)
-LATER_KEYS = {"profile": None, "confidence": None, "cleared": []}
+LATER_KEYS = {"profile": None, "confidence": None, "cleared": [], "hold": None, "strikes": {}}
 ENTRY_KEYS = {"done": ({"stage", "at"}, {"note"}), "gates": ({"after", "by", "at"}, {"passed_by"}),
               "log": ({"at", "what"}, set())}
 NOTE_MAX = 300
 MAX_EXTRA_ROUNDS = 20  # the most review rounds relevel --more-rounds may add, in all
+KINDS = ("schema", "limit", "auth", "base-moved")  # the failure classes done --fail --kind takes
+HOLDS = ("schema", "limit", "auth")  # the classes that can hold an item
+LIMIT_WAIT = 60  # seconds a limit failure waits when --wait is left out
+LIMIT_TRIES = 3  # the limit failure that stops the item
+WAIT_MAX = 3600  # the longest --wait: past an hour, the item waits on the user instead
 
 
 TIME = "%Y-%m-%dT%H:%M:%SZ"
@@ -1138,7 +1162,52 @@ def state_problems(state, item: str) -> list[str]:
     if named is not None and not (isinstance(named, str) and PROFILE_NAME.fullmatch(named) and named != DEFAULT):
         errors.append(f"profile {shown(named)} is neither null nor a profile name")
     return (errors + sent_back_problems(state["sent_back"]) + alignment_problems(state["alignment"])
-            + confidence_problems(state.get("confidence")) + cleared_problems(state.get("cleared", [])))
+            + confidence_problems(state.get("confidence")) + cleared_problems(state.get("cleared", []))
+            + hold_problems(state.get("hold")) + strikes_problems(state.get("strikes", {})))
+
+
+def is_moment(value) -> bool:
+    try:
+        moment(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def hold_problems(value) -> list[str]:
+    """What is wrong with a hold: null, or {stage, class, at, role (schema only), until (limit only)}."""
+    if value is None:
+        return []
+    if not isinstance(value, dict) or not {"stage", "class", "at"} <= set(value) <= {
+            "stage", "class", "at", "role", "until"}:
+        return ["hold is neither null nor an object with stage, class and at, and optionally role or until"]
+    if value["class"] not in HOLDS:
+        return [f"hold.class {shown(value['class'])} is not one of {', '.join(HOLDS)}"]
+    errors = [] if is_text(value["stage"]) else ["hold.stage must be a non-empty string"]
+    errors += [f"hold.{key} {shown(value[key])} is not a time as 2026-01-31T09:00:00Z" for key in ("at", "until")
+               if key in value and not is_moment(value[key])]
+    if ("role" in value) != (value["class"] == "schema") or ("role" in value and not is_text(value["role"])):
+        errors.append("hold.role is needed with class schema, and only with it")
+    if "until" in value and value["class"] != "limit":
+        errors.append("hold.until is only for class limit")
+    return errors
+
+
+def strike_stage(key: str) -> str | None:
+    """The stage a strikes key counts for: schema:<stage>:<role> or limit:<stage>; None for any other key."""
+    if key.startswith("limit:") and key != "limit:":
+        return key.removeprefix("limit:")
+    stage, _, role = key.removeprefix("schema:").rpartition(":")
+    return stage if key.startswith("schema:") and stage and ROLE_ID.fullmatch(role) else None
+
+
+def strikes_problems(value) -> list[str]:
+    if not isinstance(value, dict):
+        return ["strikes is not an object of failure counts"]
+    errors = [f"strikes.{key} is neither schema:<stage>:<role> nor limit:<stage>" for key in value
+              if strike_stage(key) is None]
+    return errors + [f"strikes.{key}: {shown(count)} is not an integer of 1 or more" for key, count in value.items()
+                     if not (is_int(count) and count >= 1)]
 
 
 def sent_back_problems(value) -> list[str]:
@@ -1283,6 +1352,10 @@ def next_step(data: dict, raw: dict, base: Path, state: dict, folder: Path, prof
                if gate["after"] == name and (gate["after"], gate["who"]) not in passed]
     aligning = alignment_gate(entry)
     chosen = stage_models(entry, profile)
+    hold = state["hold"]  # a stop comes before every other action, the confidence check included
+    if hold is not None and "until" not in hold:
+        return {"action": "stopped", **head, "class": hold["class"], "stage": hold["stage"],
+                **({"role": hold["role"]} if "role" in hold else {}), "at": hold["at"], **tail}
 
     def gate(found: dict) -> dict:
         return {"action": "gate", **head, "after": found["after"], "who": found["who"],
@@ -1315,6 +1388,8 @@ def next_step(data: dict, raw: dict, base: Path, state: dict, folder: Path, prof
                          "vars": needs_from_var(data, base, rid)})
         reviewed = reviewed_stage(stage["stage"])
         extra = {"sent_back": state["sent_back"].get(reviewed, 0)} if reviewed is not None else {}
+        if hold is not None and hold["stage"] == stage["stage"]:
+            extra["wait_until"] = hold["until"]
         return {"action": "run", **head, "text_only": state["text_only"], "stage": stage["stage"], "roles": rows,
                 "panel": stage.get("panel", False), "n": state["seq"] + 1,
                 "round": state["rounds"] + 1 if stage["stage"] in ("build", "review") else 1, **rounds, **extra,
@@ -1332,6 +1407,9 @@ def expected(step: dict) -> str:
         return f"next for {step['item']} is the gate after {step['after']}, passed by {step['who']}"
     if step["action"] == "confidence":
         return f"next for {step['item']} is the confidence check: roles.py confidence {step['item']} --repo <repo>"
+    if step["action"] == "stopped":
+        return (f"{step['item']} is stopped on stage {step['stage']} (class {step['class']}); resume {step['item']} "
+                f"clears it")
     if step["action"] == "rounds-exhausted":
         return (f"{step['item']} is past its last review round ({step['rounds']} failed, review_rounds "
                 f"{step['review_rounds']}, extra_rounds {step['extra_rounds']}); relevel --more-rounds gives more")
@@ -1433,10 +1511,27 @@ def drop_stale_alignment(data: dict, raw: dict, state: dict) -> None:
 
 def reopen_from(state: dict, full: list[str], stage: str) -> None:
     """Take out of done the stage and every stage after it in the level's order as the map has it (full: stages a
-    profile drops included), and the gates passed after them."""
+    profile drops included), and the gates passed after them. Their strikes, and a limit wait on one of them, go;
+    a stop stays until resume."""
     dropped = set(full[full.index(stage):])
     state["done"] = [entry for entry in state["done"] if entry["stage"] not in dropped]
     state["gates"] = [entry for entry in state["gates"] if entry["after"] not in dropped]
+    forget_holds(state, dropped)
+
+
+def forget_holds(state: dict, stages: set[str]) -> None:
+    """Delete the strikes of these stages, and a limit wait (a hold with until) on one of them."""
+    state["strikes"] = {key: count for key, count in state["strikes"].items() if strike_stage(key) not in stages}
+    hold = state["hold"]
+    if hold is not None and "until" in hold and hold["stage"] in stages:
+        state["hold"] = None
+
+
+def clear_stage(state: dict, stage: str) -> None:
+    """A stage that ran: its strikes go, and any hold on it."""
+    forget_holds(state, {stage})
+    if state["hold"] is not None and state["hold"]["stage"] == stage:
+        state["hold"] = None
 
 
 def log(state: dict, what: str, note: str | None = None) -> None:
@@ -1454,7 +1549,8 @@ def command_start(args) -> dict:
                           f"relevel to change its level")
         state = {"version": 1, "item": args.item, "level": args.level, "text_only": args.text_only, "rounds": 0,
                  "extra_rounds": 0, "seq": 0, "done": [], "gates": [], "log": [], "sent_back": {}, "alignment": None,
-                 "profile": profile_name(args.profile), "confidence": None, "cleared": []}
+                 "profile": profile_name(args.profile), "confidence": None, "cleared": [], "hold": None,
+                 "strikes": {}}
         log(state, f"started at level {args.level}" + (", text-only" if args.text_only else "")
             + (f", profile {state['profile']}" if state["profile"] else ""))
         write_state(folder, state)
@@ -1488,8 +1584,69 @@ def one_line(note: str | None) -> str | None:
     return note
 
 
+def kind_args(args) -> None:
+    """Refuse a --kind, --role, or --wait that does not fit, before anything is read or written."""
+    if args.kind is not None and args.kind not in KINDS:
+        raise Refused(f"roles: --kind must be one of {', '.join(KINDS)}")
+    if args.kind is not None and not args.fail:
+        raise Refused("roles: --kind needs --fail")
+    if args.role is not None and args.kind != "schema":
+        raise Refused("roles: --role is only for --kind schema")
+    if args.kind == "schema" and args.role is None:
+        raise Refused("roles: --kind schema needs --role, the role whose reply failed")
+    if args.wait is not None and args.kind != "limit":
+        raise Refused("roles: --wait is only for --kind limit")
+    if args.wait is not None and not 1 <= args.wait <= WAIT_MAX:
+        raise Refused(f"roles: --wait must be from 1 to {WAIT_MAX} seconds")
+
+
+def plan_target(data: dict, state: dict) -> str:
+    """Where base-moved goes back to: plan, or build where the level (with the profile applied) has no plan."""
+    return "plan" if "plan" in stage_names(data["levels"][str(state["level"])]) else "build"
+
+
+def failed_for(args, data: dict, raw: dict, state: dict, step: dict, note: str | None) -> None:
+    """Record a --fail --kind failure: no review round, no stage sent back, seq as it is."""
+    stage = args.stage
+    if args.kind == "schema":
+        running = [row["role"] for row in step["roles"]]
+        if args.role not in running:
+            raise Refused(f"roles: stage {stage} of {args.item} does not run {args.role}; it runs: "
+                          f"{', '.join(running)}")
+        key = f"schema:{stage}:{args.role}"
+        strike = state["strikes"][key] = state["strikes"].get(key, 0) + 1
+        if strike >= 2:
+            state["hold"] = {"stage": stage, "class": "schema", "role": args.role, "at": now()}
+        log(state, f"{stage} {'stopped' if strike >= 2 else 'failed'} (class schema, role {args.role}, strike "
+                   f"{strike})", note)
+    elif args.kind == "limit":
+        key = f"limit:{stage}"
+        tries = state["strikes"][key] = state["strikes"].get(key, 0) + 1
+        state["hold"] = {"stage": stage, "class": "limit", "at": now()}
+        if tries >= LIMIT_TRIES:
+            log(state, f"{stage} stopped (class limit, try {tries} of {LIMIT_TRIES})", note)
+        else:
+            until = moment(state["hold"]["at"]) + datetime.timedelta(seconds=args.wait or LIMIT_WAIT)
+            state["hold"]["until"] = until.strftime(TIME)
+            log(state, f"{stage} failed (class limit, try {tries} of {LIMIT_TRIES}, wait until "
+                       f"{state['hold']['until']})", note)
+    elif args.kind == "auth":
+        state["hold"] = {"stage": stage, "class": "auth", "at": now()}
+        log(state, f"{stage} paused (class auth)", note)
+    else:
+        target = plan_target(data, state)
+        names = stage_names(data["levels"][str(state["level"])])
+        if names.index(stage) < names.index(target):
+            raise Refused(f"roles: --kind base-moved goes back to {target}, and {stage} comes before it; run "
+                          f"{stage} again")
+        reopen_from(state, full_names(raw, state["level"]), target)
+        drop_stale_alignment(data, raw, state)
+        log(state, f"{stage} failed (class base-moved), back to {target}", note)
+
+
 def command_done(args) -> dict:
     note = one_line(args.note)
+    kind_args(args)
     with changing(args) as (data, raw, base, folder, state, profile):
         if args.n is not None and args.n != state["seq"] + 1:
             raise Refused(f"roles: --n {args.n} is not {state['seq'] + 1}: another session already recorded "
@@ -1497,6 +1654,10 @@ def command_done(args) -> dict:
         step = next_step(data, raw, base, state, folder, profile)
         if step["action"] != "run" or step["stage"] != args.stage:
             raise Refused(f"roles: {expected(step)}, not done {args.stage}")
+        if args.kind is not None:
+            failed_for(args, data, raw, state, step, note)
+            write_state(folder, state)
+            return next_step(data, raw, base, state, folder, profile)
         reviewed = reviewed_stage(args.stage)
         if args.fail and args.stage != "review" and reviewed is None:
             raise Refused(f"roles: --fail is only for the stage named review or a stage named <stage>-review, not "
@@ -1513,6 +1674,7 @@ def command_done(args) -> dict:
             reopen_from(state, full, "build")
             log(state, f"review failed, round {state['rounds']}", note)
         else:
+            clear_stage(state, args.stage)
             state["done"].append({"stage": args.stage, "at": now(), **({"note": note} if note else {})})
             log(state, f"done {args.stage}", note)
         write_state(folder, state)
@@ -1549,6 +1711,21 @@ def command_reopen(args) -> dict:
     return next_step(data, raw, base, state, folder, profile)
 
 
+def command_resume(args) -> dict:
+    note = one_line(args.note)
+    with changing(args) as (data, raw, base, folder, state, profile):
+        hold = state["hold"]
+        if hold is None:
+            raise Refused(f"roles: {args.item} is not stopped")
+        if "until" in hold:
+            raise Refused(f"roles: a limit wait ends at {hold['until']}; run the stage then")
+        state["hold"] = None
+        forget_holds(state, {hold["stage"]})
+        log(state, f"resumed {hold['stage']} (class {hold['class']})", note)
+        write_state(folder, state)
+    return next_step(data, raw, base, state, folder, profile)
+
+
 def command_relevel(args) -> dict:
     if args.level is None and args.kind is None and args.more_rounds is None and args.profile is None:
         raise Refused("roles: relevel needs --level, --text-only or --code, or --more-rounds (or --profile, to "
@@ -1576,6 +1753,13 @@ def command_relevel(args) -> dict:
             state["alignment"] = None  # the page was approved for another level or profile
             log(state, "alignment page forgotten: the level or the profile changed")
         forget_stale_alignment(data, raw, state, profile)
+        names = set(stage_names(data["levels"][str(state["level"])]))
+        gone = {strike_stage(key) for key in state["strikes"]} - names
+        if state["hold"] is not None and "until" in state["hold"] and state["hold"]["stage"] not in names:
+            log(state, f"limit wait on {state['hold']['stage']} dropped: level {state['level']}, with the item's "
+                       f"profile, does not run {state['hold']['stage']}")
+            gone.add(state["hold"]["stage"])
+        forget_holds(state, gone)
         if args.more_rounds is not None:
             # N rounds past where the item stands: a level lowered after failed rounds may sit far past its limit
             limit = data["levels"][str(state["level"])]["review_rounds"]
@@ -2514,7 +2698,8 @@ def command_go(args) -> dict:
 
 STATE_COMMANDS = {"start": command_start, "next": command_next, "done": command_done, "gate": command_gate,
                   "reopen": command_reopen, "relevel": command_relevel, "status": command_status,
-                  "align": command_align, "reply": command_reply, "confidence": command_confidence}
+                  "align": command_align, "reply": command_reply, "confidence": command_confidence,
+                  "resume": command_resume}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2549,7 +2734,14 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("next", parents=[item], help="print what the item does now")
     done = commands.add_parser("done", parents=[item], help="record that the stage next named has run")
     done.add_argument("stage", metavar="STAGE")
-    done.add_argument("--fail", action="store_true", help="the review stage failed: build runs again")
+    done.add_argument("--fail", action="store_true", help="the stage failed: on review build runs again, on "
+                      "<x>-review <x> does; with --kind, any stage, as the failure class says")
+    done.add_argument("--kind", metavar="K", help="the failure class, with --fail; none spends a round: schema: "
+                      "run the role again, the second strike stops; limit: wait, then run again; the third stops; "
+                      "auth: pause until resume; base-moved: back to plan, or build")
+    done.add_argument("--role", metavar="R", help="with --kind schema: the role whose reply was not the JSON asked for")
+    done.add_argument("--wait", type=int, metavar="S", help=f"with --kind limit: seconds to wait, 1 to {WAIT_MAX} "
+                      f"(the retry-after; {LIMIT_WAIT} when left out)")
     done.add_argument("--note", help=f"one line of at most {NOTE_MAX} characters")
     done.add_argument("--n", type=int, metavar="N", help="the n next gave; refused when the item moved on since")
     gate = commands.add_parser("gate", parents=[item], help="record that the gate next named was passed")
@@ -2559,6 +2751,8 @@ def main(argv: list[str] | None = None) -> int:
                                                                "out of done")
     reopen.add_argument("stage", metavar="STAGE")
     reopen.add_argument("--note", help=f"one line of at most {NOTE_MAX} characters")
+    resume = commands.add_parser("resume", parents=[item], help="clear the stop next reports, to run its stage again")
+    resume.add_argument("--note", help=f"one line of at most {NOTE_MAX} characters")
     relevel = commands.add_parser("relevel", parents=[item], help="change the level, the kind, or the rounds left")
     relevel.add_argument("--level", type=int)
     kind = relevel.add_mutually_exclusive_group()

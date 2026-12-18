@@ -17,6 +17,7 @@ theirs is restated or changed here.
 | `team` | At a gate, what the stages since the last gate produced is shown by path, in six lines | At the gate `next` marks `alignment: true`, an alignment page is written first (step 3) |
 | `team` | Each push and pull request waits for its own yes | With `alignment_covers_pr` on as `roles.py list` shows it, the yes to the page covers the ones it lists (step 4) |
 | `team` | A request about the day or the queue gets one line pointing to `lead` | It is answered here, from `todo.md` and each item's `status` |
+| `team` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on their word | Under `go`, a `schema` stop is `go result <item> failed` at once, with no wait and no resume; only a `limit` stop or an `auth` pause waits for the user (step 5's table) |
 
 ## Profile
 
@@ -62,22 +63,30 @@ which every other command, `brief` included, reads by itself. `parallel` and `ma
 2. Phase one, up to the alignment: `roles.py start` each item and run it as step 2 does, until `next` reports the
    gate marked `alignment: true`; write its page (step 3). An item with no such gate goes straight to phase two. A
    question `team.md` step 4 sends at once, or a gate the profile keeps before the alignment, holds only its item,
-   before `done` for that stage. When every item has its page or holds, send one message: each page's path, its two
-   sentences and its `covers`, then the held questions and gates, numbered per item. An item goes on as soon as it
-   has its own answer; a change is handled as step 3 says, and that page waits again alone.
+   before `done` for that stage; an `auth` pause or a `limit` stop, once `done ... --fail --kind` recorded it as
+   `team.md` says, holds only its item too. When every item has its page or holds, send one message: each page's
+   path, its two sentences and its `covers`, then the held questions, gates, and stops, numbered per item. An item
+   goes on as soon as it has its own answer; a change is handled as step 3 says, and that page waits again alone.
 3. Phase two, to the delivery: run each item with its yes, or with no alignment gate, through every stage, passing a
    gate the profile's `stops` leave to the user only on their word, and its `watch` and `close` once the user passes
    the gate after `ship`. Call the user, with every item waiting at that moment in one message, only for a gate the
    profile keeps, a question `team.md` step 4 sends, exhausted rounds, a watch `team.md` takes to the user, a
-   failing test or check, or step 4's delivery. Everything else goes on.
+   failing test or check, an `auth` pause or a `limit` stop, or step 4's delivery. Everything else goes on.
 4. Run `max_parallel` items at once when `parallel` is true and `git.worktree.use` is not `never`, each in its own
    worktree, but one after the other when their plans name the same files; else one by one.
-5. An item that stops on a failure (rounds exhausted, a stage failed twice, a failing test or check) gets
-   `go result <item> failed`; one that reaches the delivery, `go result <item> ok`. Read `go show` after each: a
-   `stop` ends the run, saying why. When `stop` is set or no item can go on without the user, send the report:
-   per item, where its change is (branch, pull request, or none), what it waits on, and the stages run. A run
-   whose items are all finished or failed ends with `go close`; after a `stop`, ask whether to close it, and
-   `go close` on the user's word.
+5. A stage failed with `--kind`, and an item `next` reports `stopped`, go by the table below; one that stops on
+   another failure (rounds exhausted, a failing test or check) gets `go result <item> failed`; one that reaches the
+   delivery, `go result <item> ok`. Read `go show` after each: a `stop` ends the run, saying why. When `stop` is
+   set or no item can go on without the user, send the report: per item, where its change is (branch, pull
+   request, or none), what it waits on, and the stages run. A run whose items are all finished or failed ends with
+   `go close`; after a `stop`, ask whether to close it, and `go close` on the user's word.
+
+   | Class | Here | The user |
+   |---|---|---|
+   | `schema` | The role runs again; at `stopped` (its second strike), `go result <item> failed`, not resumed | Told in the report |
+   | `limit` | The stage runs again once `wait_until` is past; at `stopped` (the third), `go wait`, never `go result <item> failed` | Called at `stopped`; on their word `roles.py resume <item>` and `go resume` |
+   | `auth` | `go wait`, never `go result <item> failed` | Called as steps 2 and 3 say; on their word `roles.py resume <item>` and `go resume` |
+   | `base-moved` | Goes on unasked from the stage `next` names (`plan`, or `build`), never `go result <item> failed` | Asked again at the alignment gate, when the level has one |
 
 ## config
 
