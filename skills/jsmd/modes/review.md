@@ -9,16 +9,8 @@ in this reply, still rating Criticality from the changed file list (step 2), for
 
 1. Read only the changed file list (for uncommitted work, `## 2` step 1's), the diff size, and the ticket or spec.
    - For a whole repository, take that diff size as `## 2` step 1 says.
-2. Rate each axis low, medium, or high risk, with one line of evidence:
-
-   | Axis | Question | High risk looks like |
-   |---|---|---|
-   | Impact | Who is affected by this change? | All users, paying customers, other teams or jobs that read the data, external partners |
-   | Reversibility | If it breaks, can we undo it fast without lasting damage? | Data migration, messages or payments sent, public contract changed |
-   | Criticality | Is the changed code sensitive? | Auth, payments, personal data, security, concurrency core, infra |
-   | Relevance | Does the change make sense and add value? | Unclear purpose, duplicates something, nobody asked for it |
-   | Cost | Does it add running cost or slow anything down? | Hot path, new paid calls, N+1 queries, larger payloads |
-
+2. Rate each axis (Impact, Reversibility, Criticality, Relevance, Cost) low, medium, or high risk, with one
+   line of evidence, as `templates/review-levels.md` § Axes lays them out.
 3. Recommend exactly the level this rule gives: all low → 1; any medium → 3; any high → 4; two or more high → 5.
    Never adjust the recommendation yourself: a reason to go higher or lower is a separate line under the table, for
    the user to weigh. Doubtful relevance also goes at the top of the report as a question: should this ship at all?

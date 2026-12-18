@@ -157,7 +157,8 @@ def test_implement_accepts_a_ticket_or_plan_file_and_waits_once():
     implement = raw("modes/implement.md")
     step1 = text_of(implement, "1. Classify", "2. Ask")
     step2 = text_of(implement, "2. Ask", "3. Check")
-    step3 = text_of(implement, "3. Check", "4. Let the type")
+    step3 = (text_of(implement, "3. Check", "4. Let the type") + " "
+             + text("templates/implement-reference.md").split("## Touches comparison")[0])
     assert "and wait" not in step1 and "Show them with step 2's recommendation." in step1
     assert "in one message, and wait once" in step2 and "never lower it below what a high axis requires" in step2
     assert "a ticket file in the repo as `tickets` writes it, or a plan file" in step3
@@ -366,7 +367,8 @@ def test_implement_step_5_points_to_the_ticket_and_adds_no_wait():
 
 def test_implement_compares_its_work_with_touches_before_review():
     implement = raw("modes/implement.md")
-    step7 = text_of(implement, "7. For a single ticket", "8. For `implement graph`")
+    step7 = (text_of(implement, "7. For a single ticket", "8. For `implement graph`") + " "
+             + text("templates/implement-reference.md").split("## Touches comparison")[1])
     assert step7.index("compare your work with the ticket's `Touches`") < step7.index("Run `review`")
     assert "`git diff --name-status -M <from>` and `git status --porcelain`" in step7
     assert "(a `D` with a `??` of the same file is a move)" in step7 and "add -A -N" not in step7
