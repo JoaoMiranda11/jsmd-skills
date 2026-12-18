@@ -64,11 +64,12 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
         [--map PATH]   print the role's brief: role, display, level, stage, model, effort, source,
                        description ("<role>: <item>"), prompt, returns, writes. The prompt is the role's file
                        with its variables filled, then the profile's tendencies, when it has any, under
-                       "Standing guidance from the user, for every role:", then what the role may write and the
-                       fields of its reply. --stage is needed when the role runs in two stages of the level. The
-                       prompt file is read at every call. When the item has a pipeline (found as the pipeline
-                       commands find it, --dir included), brief uses the profile its state records, and a
-                       --profile that is not that one is refused as next refuses it
+                       "Standing guidance from the user, for every role:", then what the role may write, what
+                       scope_check holds, and the fields of its reply: the map's returns, plus scope_check when
+                       the map leaves it out (returns lists the same). --stage is needed when the role runs in
+                       two stages of the level. The prompt file is read at every call. When the item has a
+                       pipeline (found as the pipeline commands find it, --dir included), brief uses the profile
+                       its state records, and a --profile that is not that one is refused as next refuses it
   profile list         {"profiles": [{name, only_in}], "default": true}, names sorted
   profile show NAME    {name, profile (as stored; {} for default), levels: [each level as list --level N
                        --profile NAME prints it]}; an unknown name is refused, listing the names
@@ -87,8 +88,9 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
                        show prints them, or null when not ok]}; exit 1 when not ok
                        (each profile command also takes --map PATH)
 
-An item's pipeline (each of these takes [--dir PATH] [--map PATH] [--profile NAME]; all but status and align
-print what next prints, and all but start and status refuse an item with no pipeline, saying to run start). The
+An item's pipeline (each of these takes [--dir PATH] [--map PATH] [--profile NAME]; all but status, align, and reply
+print what next prints, and all but start, status, and reply --check refuse an item with no pipeline, saying to run
+start). The
 item runs with the profile its state records, read from the settings at every call: one the settings no longer
 have is refused, and so is a --profile that is not the state's (but on start and relevel):
   start ITEM --level N [--text-only] [--profile NAME]
@@ -113,6 +115,21 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        round, and everything from build on goes back, as reopen build does. --fail on a stage
                        named <x>-review: <x> and everything after it go back, as reopen <x> does, sent_back.<x>
                        grows by one, and rounds stay as they are. Logged either way
+  reply ITEM STAGE ROLE --n N < reply.json
+                       check a role's reply, one JSON object on stdin, and save it as it came to
+                       stages/<N>-<STAGE>-<ROLE>.json in the item's folder, replacing one saved for that N; the
+                       state changes only as every pipeline command but start may forget a stale alignment page
+                       (below), even when the reply is then refused. Refused, under the lock and before stdin is
+                       read as JSON: an N that is not the n of next (another session recorded something), a STAGE
+                       next does not run, a ROLE that run does not list. Then each problem of the reply on its own
+                       line, as "roles: <ROLE>: <problem>; nothing was saved": no scope_check, or one that is not
+                       {"in_scope": true|false, "findings": [{"what", "class": blocking|related|unrelated,
+                       "where"}]}, what and where one non-blank line of at most 400 characters each, in_scope false
+                       exactly when a finding is blocking; then what REPLY_RULES[ROLE] finds. Prints {"file",
+                       "in_scope", "blocking", "related", "unrelated"}, each class a list of {what, where}
+  reply ITEM STAGE ROLE --check --level N [--text-only] < reply.json
+                       the same checks of the reply with no pipeline (a go-on reviewer's): STAGE and ROLE are
+                       checked against level N as brief checks them, nothing is locked or saved, and file is null
   gate ITEM AFTER --by WHO
                        record that the gate next names, after AFTER, was passed. WHO is its who, or user, who
                        passes any gate (the entry then keeps the gate's who as by and adds passed_by: user)
@@ -230,6 +247,19 @@ AFTER_LAST = ("ask-user", "stop")
 MAX_ROUNDS = 5  # the most scripts/go_on.py takes for limits.review_rounds
 ROLE_ID = re.compile(r"[a-z][a-z0-9_-]{0,23}")  # a shape scripts/metrics.py role_of groups by
 FIELD = re.compile(r"[a-z][a-z0-9_]*")
+SCOPE_CHECK = "scope_check"  # the field every brief asks for, whether or not the map's returns lists it
+FINDING_CLASSES = ("blocking", "related", "unrelated")
+SCOPE_TEXT = (
+    "Also say what you met outside what this item asks for, in the field scope_check. Each such thing is a "
+    "finding, of one class: blocking when the item cannot be met without it; related when it touches the item but "
+    "does not block it; unrelated for anything else. Fix none of them and do not stop for them: record each one "
+    "here and still reply with the whole JSON object, because the conductor takes a blocking finding to the user. "
+    "scope_check.findings is not your reply's own findings field, when it has one: a finding outside this item "
+    "written only in that other field never reaches the user. "
+    'The shape: "scope_check": {"in_scope": true|false, "findings": [{"what": "<one line>", "class": '
+    '"blocking|related|unrelated", "where": "<one line>"}]}, what and where at most 400 characters each. where '
+    "is path:line when the finding is about code, else where you saw it. findings is [] when there are none, and "
+    "in_scope is false exactly when a finding is blocking.")
 ITEM_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._#/-]*")
 VARIABLE = re.compile(r"[a-z_]+")
 FILLED = ("item", "level", "stage", "role", "display", "peers")
@@ -862,6 +892,37 @@ def peers_of(data: dict, stage: dict, role: str, text_only: bool) -> str:
     return ", ".join(names) or "none"
 
 
+def stage_of(data: dict, level: int, role: str, name: str | None, text_only: bool) -> dict:
+    """The stage of the level where the role runs: the one named, or the only one naming the role; refused when the
+    level, the stage, or its text-only set does not hold the role."""
+    stages = data["levels"][str(level)]["stages"]
+    named = list(dict.fromkeys(rid for stage in stages for rid in stage["roles"]))
+    if role not in named:
+        raise Refused(f"roles: level {level} has no role {role}; its roles: {', '.join(named)}")
+    if name is not None:
+        found = [stage for stage in stages if stage["stage"] == name]
+        if not found:
+            raise Refused(f"roles: level {level} has no stage {name}; its stages: "
+                          f"{', '.join(stage['stage'] for stage in stages)}")
+        if role not in found[0]["roles"]:
+            raise Refused(f"roles: stage {name} of level {level} does not name {role}")
+        stage = found[0]
+    else:
+        found = [stage for stage in stages if role in stage["roles"]]
+        if len(found) > 1:
+            raise Refused(f"roles: {role} runs in more than one stage of level {level} "
+                          f"({', '.join(stage['stage'] for stage in found)}); pass --stage")
+        stage = found[0]
+    if text_only and role not in stage.get("text_only", stage["roles"]):
+        raise Refused(f"roles: stage {stage['stage']} of level {level} leaves {role} out for text-only items")
+    return stage
+
+
+def returns_of(role: dict) -> list[str]:
+    """The fields of the role's reply: the map's returns, then scope_check when the map leaves it out."""
+    return role["returns"] + ([] if SCOPE_CHECK in role["returns"] else [SCOPE_CHECK])
+
+
 def command_brief(args) -> dict:
     data, path, profiles = read_map(args.map)
     if level_arg(args.level) is None:
@@ -874,27 +935,7 @@ def command_brief(args) -> dict:
     else:
         data, profile = use_profile(data, profiles, args.profile, path.parent)
     given = parse_vars(args.var)
-    stages = data["levels"][str(args.level)]["stages"]
-    named = list(dict.fromkeys(rid for stage in stages for rid in stage["roles"]))
-    if args.role not in named:
-        raise Refused(f"roles: level {args.level} has no role {args.role}; its roles: {', '.join(named)}")
-    if args.stage is not None:
-        found = [stage for stage in stages if stage["stage"] == args.stage]
-        if not found:
-            raise Refused(f"roles: level {args.level} has no stage {args.stage}; its stages: "
-                          f"{', '.join(stage['stage'] for stage in stages)}")
-        if args.role not in found[0]["roles"]:
-            raise Refused(f"roles: stage {args.stage} of level {args.level} does not name {args.role}")
-        stage = found[0]
-    else:
-        found = [stage for stage in stages if args.role in stage["roles"]]
-        if len(found) > 1:
-            raise Refused(f"roles: {args.role} runs in more than one stage of level {args.level} "
-                          f"({', '.join(stage['stage'] for stage in found)}); pass --stage")
-        stage = found[0]
-    if args.text_only and args.role not in stage.get("text_only", stage["roles"]):
-        raise Refused(f"roles: stage {stage['stage']} of level {args.level} leaves {args.role} out for "
-                      f"text-only items")
+    stage = stage_of(data, args.level, args.role, args.stage, args.text_only)
     role = data["roles"][args.role]
     text, problem = read_prompt(path.parent, role["prompt"])
     if problem:
@@ -913,14 +954,16 @@ def command_brief(args) -> dict:
               "display": role["display"], "peers": peers_of(data, stage, args.role, args.text_only)}
     writes = (f"You may write: {', '.join(role['writes'])}. Nothing else." if role["writes"]
               else "Read only: change nothing.")
-    reply = f"Reply with one JSON object with exactly these fields and nothing else: {', '.join(role['returns'])}."
+    returns = returns_of(role)
+    reply = f"Reply with one JSON object with exactly these fields and nothing else: {', '.join(returns)}."
     guidance = "".join(f"\n- {line}" for line in profile.get("tendencies", []))
     guidance = f"Standing guidance from the user, for every role:{guidance}\n\n" if guidance else ""
     chosen = stage_models(data["levels"][str(args.level)], profile)[stage["stage"]]
     picked, source = pick(role, config_get("dispatch") or {}, class_of(data, args.level), chosen)
     return {"role": args.role, "display": role["display"], "level": args.level, "stage": stage["stage"], **picked,
             "source": source, "description": f"{args.role}: {args.item}",
-            "prompt": f"{fill(text, values).rstrip()}\n\n{guidance}{writes}\n\n{reply}\n", "returns": role["returns"],
+            "prompt": f"{fill(text, values).rstrip()}\n\n{guidance}{writes}\n\n{SCOPE_TEXT}\n\n{reply}\n",
+            "returns": returns,
             "writes": role["writes"]}
 
 
@@ -1486,12 +1529,12 @@ NO_COVER = "A yes covers nothing beyond going on."
 SLOT = re.compile(r"\{\{([a-z_]+)\}\}")
 
 
-def read_alignment(raw: bytes) -> dict:
-    """The checked content of the page from the bytes on stdin; anything off is refused, never trimmed."""
+def stdin_object(raw: bytes, verb: str) -> dict:
+    """The one JSON object the bytes on stdin hold, at most STDIN_MAX of them, no key twice; else refused."""
     if len(raw) > STDIN_MAX:
         raise Refused(f"roles: stdin holds more than {STDIN_MAX} bytes")
     if not raw.strip():
-        raise Refused("roles: align reads one JSON object on stdin, and stdin is empty")
+        raise Refused(f"roles: {verb} reads one JSON object on stdin, and stdin is empty")
     try:
         data = json.loads(raw.decode("utf-8"), object_pairs_hook=no_duplicates)
     except RecursionError:
@@ -1502,6 +1545,12 @@ def read_alignment(raw: bytes) -> dict:
         raise Refused(f"roles: stdin is not JSON ({error})")
     if not isinstance(data, dict):
         raise Refused("roles: stdin must be one JSON object")
+    return data
+
+
+def read_alignment(raw: bytes) -> dict:
+    """The checked content of the page from the bytes on stdin; anything off is refused, never trimmed."""
+    data = stdin_object(raw, "align")
     errors = [f"unknown key {key}" for key in sorted(set(data) - set(ALIGN_LISTS) - {"covers"})]
     errors += [f"{key} is missing" for key in ALIGN_LISTS if key not in data]
     for key, (fewest, most) in ALIGN_LISTS.items():
@@ -1696,6 +1745,138 @@ def command_align(args) -> dict:
         write_state(folder, state)
     return {"md": str(folder / "alignment.md"), "html": str(folder / "alignment.html"),
             "covers": covers_lines(page["covers"])}
+
+
+# A role's reply: checked for scope_check, and for any rule REPLY_RULES holds for its role, then saved.
+
+REPLY_RULES: dict = {}  # role id -> a function from the parsed reply to the list of what is wrong with it
+FINDING_KEYS = ("what", "class", "where")
+
+
+def scope_check_problems(value) -> list[str]:
+    """What is wrong with a reply's scope_check: an object of exactly in_scope (true or false) and findings, a list
+    of objects of exactly what and where (one non-blank line each) and class (one of FINDING_CLASSES); in_scope is
+    false exactly when a finding is blocking."""
+    if not isinstance(value, dict):
+        return ["scope_check must be an object"]
+    errors = [f"scope_check: unknown key {key}" for key in sorted(set(value) - {"in_scope", "findings"})]
+    in_scope, findings = value.get("in_scope"), value.get("findings")
+    if "in_scope" not in value:
+        errors.append("scope_check.in_scope is missing")
+    elif not isinstance(in_scope, bool):
+        errors.append("scope_check.in_scope must be true or false")
+    if "findings" not in value:
+        return errors + ["scope_check.findings is missing"]
+    if not isinstance(findings, list):
+        return errors + ["scope_check.findings must be a list"]
+    for index, finding in enumerate(findings):
+        at = f"scope_check.findings.{index}"
+        if not isinstance(finding, dict):
+            errors.append(f"{at} must be an object")
+            continue
+        errors += [f"{at}: unknown key {key}" for key in sorted(set(finding) - set(FINDING_KEYS))]
+        for key in FINDING_KEYS:
+            if key not in finding:
+                errors.append(f"{at}.{key} is missing")
+            elif key == "class":
+                if finding[key] not in FINDING_CLASSES:
+                    errors.append(f"{at}.class must be one of {', '.join(FINDING_CLASSES)}")
+            elif problem := text_problem(finding[key], ENTRY_MAX):
+                errors.append(f"{at}.{key} {problem}")
+    if not errors:
+        blocking = any(finding["class"] == "blocking" for finding in findings)
+        if in_scope and blocking:
+            errors.append("scope_check.in_scope is true, but a finding is blocking")
+        elif not in_scope and not blocking:
+            errors.append("scope_check.in_scope is false, but no finding is blocking")
+    return errors
+
+
+def reply_problems(role: str, reply: dict) -> list[str]:
+    """What keeps the reply from being saved: its scope_check, then the rule REPLY_RULES holds for the role."""
+    errors = ["scope_check is missing"] if SCOPE_CHECK not in reply else scope_check_problems(reply[SCOPE_CHECK])
+    return errors + REPLY_RULES.get(role, lambda _: [])(reply)
+
+
+def reply_file(folder: Path, n: int, stage: str, role: str) -> Path:
+    return folder / "stages" / f"{n}-{stage}-{role}.json"
+
+
+def latest_reply(folder: Path, stage: str, role: str) -> tuple[int, dict] | None:
+    """The saved reply of the role at the stage with the highest n, and that n; None when there is none. One that
+    is not one JSON object is refused, naming the file."""
+    shape = re.compile(rf"([0-9]+)-{re.escape(stage)}-{re.escape(role)}\.json")
+    found = [(int(match.group(1)), path) for path in (folder / "stages").glob("*.json")
+             if (match := shape.fullmatch(path.name))] if (folder / "stages").is_dir() else []
+    if not found:
+        return None
+    n, path = max(found)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=no_duplicates)
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as error:
+        raise Refused(f"roles: {path} is not one JSON object ({error})")
+    if not isinstance(data, dict):
+        raise Refused(f"roles: {path} is not one JSON object")
+    return n, data
+
+
+def checked_reply(raw: bytes, role: str) -> tuple[dict, str]:
+    """The parsed reply and its text, once every rule passes; else each problem on its own line, as refused."""
+    try:
+        data = stdin_object(raw, "reply")
+    except Refused as refusal:
+        raise Refused(f"roles: {role}: {str(refusal).removeprefix('roles: ')}; nothing was saved")
+    errors = reply_problems(role, data)
+    if errors:
+        raise Refused("\n".join(f"roles: {role}: {error}; nothing was saved" for error in errors))
+    return data, raw.decode("utf-8")
+
+
+def reply_summary(path: Path | None, reply: dict) -> dict:
+    scope = reply[SCOPE_CHECK]
+    return {"file": None if path is None else str(path), "in_scope": scope["in_scope"],
+            **{name: [{"what": f["what"], "where": f["where"]} for f in scope["findings"] if f["class"] == name]
+               for name in FINDING_CLASSES}}
+
+
+def command_reply(args) -> dict:
+    if args.check:
+        if args.n is not None:
+            raise Refused("roles: --n is not taken with --check, which saves nothing")
+        if args.level is None:
+            raise Refused("roles: reply --check needs --level")
+    else:
+        for flag, given in (("--level", args.level is not None), ("--text-only", args.text_only)):
+            if given:
+                raise Refused(f"roles: {flag} is only for --check; a pipeline's item has its own")
+        if args.n is None:
+            raise Refused("roles: reply needs --n, or --check")
+    raw = sys.stdin.buffer.read(STDIN_MAX + 1)
+    if args.check:
+        level_arg(args.level)
+        if not ITEM_ID.fullmatch(args.item):
+            raise Refused(f"roles: {args.item!r} is not an item id")
+        data, path, profiles = read_map(args.map)
+        data, _ = use_profile(data, profiles, args.profile, path.parent)
+        stage_of(data, args.level, args.role, args.stage, args.text_only)
+        reply, _ = checked_reply(raw, args.role)
+        return reply_summary(None, reply)
+    with changing(args) as (data, raw_map, base, folder, state, profile):
+        if args.n != state["seq"] + 1:
+            raise Refused(f"roles: --n {args.n} is not {state['seq'] + 1}: another session already recorded "
+                          f"something for {args.item}; run next again")
+        step = next_step(data, raw_map, base, state, folder, profile)
+        if step["action"] != "run" or step["stage"] != args.stage:
+            raise Refused(f"roles: {expected(step)}, not reply {args.stage}")
+        running = [row["role"] for row in step["roles"]]
+        if args.role not in running:
+            raise Refused(f"roles: stage {args.stage} of {args.item} does not run {args.role}; it runs: "
+                          f"{', '.join(running)}")
+        reply, text = checked_reply(raw, args.role)
+        target = reply_file(folder, args.n, args.stage, args.role)
+        make_folder(target.parent, "the item's stages folder")
+        write_pair(target.parent, {target.name: text})
+    return reply_summary(target, reply)
 
 
 def resolved(folder: str) -> Path:
@@ -1982,7 +2163,7 @@ def command_go(args) -> dict:
 
 STATE_COMMANDS = {"start": command_start, "next": command_next, "done": command_done, "gate": command_gate,
                   "reopen": command_reopen, "relevel": command_relevel, "status": command_status,
-                  "align": command_align}
+                  "align": command_align, "reply": command_reply}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2035,6 +2216,14 @@ def main(argv: list[str] | None = None) -> int:
     relevel.add_argument("--more-rounds", type=int, metavar="N", help="give N more review rounds (1 to 5)")
     commands.add_parser("status", parents=[item], help="print the item's state and what it does now")
     commands.add_parser("align", parents=[item], help="write the item's alignment page from JSON on stdin")
+    answer = commands.add_parser("reply", parents=[item], help="check a role's reply on stdin for scope_check and "
+                                                               "save it under stages/")
+    answer.add_argument("stage", metavar="STAGE")
+    answer.add_argument("role", metavar="ROLE")
+    answer.add_argument("--n", type=int, metavar="N", help="the n next gave; refused when the item moved on since")
+    answer.add_argument("--check", action="store_true", help="check only, for an item with no pipeline: save nothing")
+    answer.add_argument("--level", type=int, help="with --check: the level whose stage names the role")
+    answer.add_argument("--text-only", action="store_true", help="with --check: the stage's text-only roles")
     profile = commands.add_parser("profile", help="list, show, pick, or try the profiles in the settings")
     verbs = profile.add_subparsers(dest="verb", required=True)
     verbs.add_parser("list", parents=[shared], help="print every profile's name and only_in")

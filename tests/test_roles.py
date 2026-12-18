@@ -333,7 +333,7 @@ def test_brief_prints_the_documented_fields(roles):
     assert set(found) == {"role", "display", "level", "stage", "model", "effort", "source", "description", "prompt",
                           "returns", "writes"}
     assert (found["role"], found["display"], found["level"], found["stage"]) == ("reviewer", "Tech lead", 3, "review")
-    assert found["returns"] == ["findings", "verdict", "not_checked"] and found["writes"] == []
+    assert found["returns"] == ["findings", "verdict", "not_checked", "scope_check"] and found["writes"] == []
 
 
 def test_brief_description_is_grouped_by_role_in_metrics(roles):
@@ -390,9 +390,56 @@ def test_brief_turns_doubled_braces_into_one(roles, copy):
 
 def test_brief_appends_what_the_role_may_write_and_the_reply_shape(roles):
     dev = out(roles("brief", "dev", "--level", 1, "--item", "ABC-12", *DEV_VARS))["prompt"]
-    assert dev.endswith("\n\nYou may write: code, tests, docs in the repository. Nothing else.\n\nReply with one "
-                        "JSON object with exactly these fields and nothing else: done, commits, checks_run, "
-                        "deviations, not_verified.\n")
+    assert dev.endswith("\n\nYou may write: code, tests, docs in the repository. Nothing else.\n\n"
+                        + load_roles_module().SCOPE_TEXT + "\n\nReply with one JSON object with exactly these "
+                        "fields and nothing else: done, commits, checks_run, deviations, not_verified, scope_check.\n")
+
+
+SCOPE_WORDS = ('"in_scope"', '"findings"', '"blocking|related|unrelated"', "path:line", "[]", "Fix none of them",
+               "still reply with the whole JSON object", "scope_check.findings is not your reply's own findings field",
+               "what and where at most 400 characters each")
+
+
+def shipped_briefs():
+    """Every (level, stage, role, text_only) of the shipped map, text-only roles included."""
+    data = json.loads((MOD / "roles.json").read_text(encoding="utf-8"))
+    found = []
+    for level, entry in data["levels"].items():
+        for stage in entry["stages"]:
+            found += [(int(level), stage["stage"], rid, False) for rid in stage["roles"]]
+            found += [(int(level), stage["stage"], rid, True) for rid in stage.get("text_only", [])]
+    return found
+
+
+@pytest.mark.parametrize("level, stage, role, text_only", shipped_briefs())
+def test_every_shipped_brief_asks_for_scope_check(roles, level, stage, role, text_only):
+    module = load_roles_module()
+    data = json.loads((MOD / "roles.json").read_text(encoding="utf-8"))
+    used, _ = module.placeholders((MOD / data["roles"][role]["prompt"]).read_text(encoding="utf-8"))
+    given = [arg for name in used if name not in module.FILLED for arg in ("--var", f"{name}=x")]
+    found = out(roles("brief", role, "--level", level, "--item", "ABC-12", "--stage", stage, *given,
+                      *(["--text-only"] if text_only else [])))
+    assert found["returns"][-1] == "scope_check"
+    assert "scope_check" in found["prompt"].rstrip("\n").splitlines()[-1]
+    for words in SCOPE_WORDS:
+        assert words in found["prompt"], words
+
+
+def test_scope_check_text_needs_nothing_from_the_prompt_file(roles, copy):
+    path = copy()
+    (copy.folder / "prompts" / "dev.md").write_text("Work on {item}. {request_source} {rules}", encoding="utf-8")
+    found = out(roles("brief", "dev", "--level", 1, "--item", "ABC-12", *VARS, "--map", path))
+    assert "scope_check" not in found["prompt"].split("\n\n")[0]
+    for words in SCOPE_WORDS:
+        assert words in found["prompt"], words
+
+
+def test_a_map_that_lists_scope_check_gets_it_once(roles, copy):
+    path = copy(lambda d: d["roles"]["qa"]["returns"].append("scope_check"))
+    found = out(roles("brief", "qa", "--level", 3, "--item", "ABC-12", *VARS, "--var", "diff=a..b", "--map", path))
+    assert found["returns"] == ["criteria_met", "criteria_failed", "verdict", "not_checked", "scope_check"]
+    assert found["prompt"].rstrip("\n").splitlines()[-1].count("scope_check") == 1
+    assert '"in_scope"' in found["prompt"]
 
 
 def test_brief_marks_a_role_with_no_writes_read_only(roles):
@@ -1625,6 +1672,194 @@ def load_roles_module():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+# reply: a role's reply checked for scope_check and saved under stages/
+
+IN_SCOPE = {"in_scope": True, "findings": []}
+FINDINGS = [{"what": "the parser drops tabs", "class": "blocking", "where": "src/parse.py:12"},
+            {"what": "the docs name an old flag", "class": "related", "where": "README.md:40"},
+            {"what": "a typo in a comment", "class": "unrelated", "where": "src/util.py:3"}]
+
+
+def reply(team, item, stage, role, payload, *args):
+    """roles.py reply with payload on stdin: a dict is sent as JSON, str and bytes as they are."""
+    data = json.dumps(payload) if isinstance(payload, dict) else payload
+    data = data.encode("utf-8") if isinstance(data, str) else data
+    return subprocess.run([sys.executable, str(SCRIPT), "reply", item, stage, role, *map(str, args)], input=data,
+                          capture_output=True, env=team.env, timeout=20)
+
+
+def reply_refused(result, text):
+    assert result.returncode == 1, result.stdout
+    assert text in result.stderr.decode("utf-8"), result.stderr
+    assert result.stdout == b""
+
+
+def item_dir(team, item):
+    return Path(out(team("status", item))["file"]).parent
+
+
+def test_reply_without_scope_check_is_refused_and_nothing_is_saved(team):
+    out(team("start", "ABC-1", "--level", 1))
+    reply_refused(reply(team, "ABC-1", "build", "dev", {}, "--n", 1),
+                  "roles: dev: scope_check is missing; nothing was saved")
+    assert not (item_dir(team, "ABC-1") / "stages").exists()
+
+
+@pytest.mark.parametrize("scope, error", [
+    ([], "scope_check must be an object"),
+    ({"findings": []}, "scope_check.in_scope is missing"),
+    ({"in_scope": "yes", "findings": []}, "scope_check.in_scope must be true or false"),
+    ({"in_scope": True}, "scope_check.findings is missing"),
+    ({"in_scope": True, "findings": {}}, "scope_check.findings must be a list"),
+    ({"in_scope": True, "findings": [], "notes": "x"}, "scope_check: unknown key notes"),
+    ({"in_scope": True, "findings": ["x"]}, "scope_check.findings.0 must be an object"),
+    ({"in_scope": True, "findings": [{"what": "a", "where": "b"}]}, "scope_check.findings.0.class is missing"),
+    ({"in_scope": True, "findings": [{"what": "a", "class": "minor", "where": "b"}]},
+     "scope_check.findings.0.class must be one of blocking, related, unrelated"),
+    ({"in_scope": True, "findings": [{"what": " ", "class": "related", "where": "b"}]},
+     "scope_check.findings.0.what is blank"),
+    ({"in_scope": True, "findings": [{"what": "a\nb", "class": "related", "where": "b"}]},
+     "scope_check.findings.0.what must be one line, with no line break"),
+    ({"in_scope": True, "findings": [{"what": "a" * 401, "class": "related", "where": "b"}]},
+     "scope_check.findings.0.what has 401 characters; at most 400"),
+    ({"in_scope": True, "findings": [{"what": "a", "class": "related", "where": "b" * 401}]},
+     "scope_check.findings.0.where has 401 characters; at most 400"),
+    ({"in_scope": True, "findings": [{"what": "a", "class": "related", "where": "b", "fix": "c"}]},
+     "scope_check.findings.0: unknown key fix"),
+    ({"in_scope": True, "findings": [FINDINGS[0]]},
+     "scope_check.in_scope is true, but a finding is blocking"),
+    ({"in_scope": False, "findings": []}, "scope_check.in_scope is false, but no finding is blocking"),
+    ({"in_scope": False, "findings": FINDINGS[1:]}, "scope_check.in_scope is false, but no finding is blocking"),
+])
+def test_reply_refuses_a_malformed_scope_check(team, scope, error):
+    out(team("start", "ABC-1", "--level", 1))
+    reply_refused(reply(team, "ABC-1", "build", "dev", {"done": True, "scope_check": scope}, "--n", 1),
+                  f"roles: dev: {error}; nothing was saved")
+    assert not (item_dir(team, "ABC-1") / "stages").exists()
+
+
+def test_reply_refuses_stdin_that_is_not_json(team):
+    out(team("start", "ABC-1", "--level", 1))
+    result = reply(team, "ABC-1", "build", "dev", "{not json", "--n", 1)
+    reply_refused(result, "roles: dev: stdin is not JSON")
+    assert result.stderr.decode("utf-8").rstrip().endswith("; nothing was saved")
+
+
+def test_a_valid_reply_is_saved_as_it_came_and_its_findings_split(team):
+    out(team("start", "ABC-1", "--level", 1))
+    text = '{"done": true,  "scope_check": ' + json.dumps({"in_scope": False, "findings": FINDINGS}) + "}\n"
+    found = json.loads(reply(team, "ABC-1", "build", "dev", text, "--n", 1).stdout)
+    saved = item_dir(team, "ABC-1") / "stages" / "1-build-dev.json"
+    assert found["file"] == str(saved) and saved.read_bytes() == text.encode("utf-8")
+    assert found["in_scope"] is False
+    assert found["blocking"] == [{"what": "the parser drops tabs", "where": "src/parse.py:12"}]
+    assert found["related"] == [{"what": "the docs name an old flag", "where": "README.md:40"}]
+    assert found["unrelated"] == [{"what": "a typo in a comment", "where": "src/util.py:3"}]
+    assert state_of(team, "ABC-1")["seq"] == 0
+
+
+def test_a_second_valid_reply_for_the_same_n_replaces_the_first(team):
+    out(team("start", "ABC-1", "--level", 1))
+    first = reply(team, "ABC-1", "build", "dev", {"done": False, "scope_check": IN_SCOPE}, "--n", 1)
+    assert first.returncode == 0, first.stderr
+    second = {"done": True, "scope_check": IN_SCOPE}
+    assert reply(team, "ABC-1", "build", "dev", second, "--n", 1).returncode == 0
+    saved = item_dir(team, "ABC-1") / "stages" / "1-build-dev.json"
+    assert json.loads(saved.read_text(encoding="utf-8")) == second
+
+
+def test_reply_refuses_a_stale_n_a_stage_not_running_and_a_role_the_stage_does_not_run(team):
+    out(team("start", "ABC-1", "--level", 1))
+    good = {"done": True, "scope_check": IN_SCOPE}
+    reply_refused(reply(team, "ABC-1", "build", "dev", good, "--n", 2),
+                  "roles: --n 2 is not 1: another session already recorded something for ABC-1; run next again")
+    out(team("start", "ABC-12", "--level", 3))
+    reply_refused(reply(team, "ABC-12", "build", "dev", {}, "--n", 1),
+                  "roles: next for ABC-12 is to run stage scope, not reply build")
+    reply_refused(reply(team, "ABC-12", "scope", "plan", good, "--n", 1),
+                  "roles: stage scope of ABC-12 does not run plan; it runs: scope")
+    walk(team, "ABC-13", ("start", "--level", 3, "--text-only"), ("done", "scope"), ("done", "plan"),
+         ("done", "plan-review"), ("gate", "plan-review", "--by", "user"), ("done", "build"))
+    reply_refused(reply(team, "ABC-13", "review", "qa", good, "--n", 5),
+                  "roles: stage review of ABC-13 does not run qa; it runs: reviewer")
+    assert not (item_dir(team, "ABC-12") / "stages").exists()
+
+
+def test_reply_needs_a_pipeline_and_its_n(team):
+    good = {"done": True, "scope_check": IN_SCOPE}
+    reply_refused(reply(team, "ABC-1", "build", "dev", good, "--n", 1), "ABC-1 has no pipeline; run start first")
+    reply_refused(reply(team, "ABC-1", "build", "dev", good), "reply needs --n, or --check")
+
+
+def test_reply_check_validates_a_reviewer_reply_with_no_pipeline_and_writes_nothing(team):
+    good = {"findings": [], "verdict": "pass", "not_checked": [], "scope_check": {"in_scope": True,
+                                                                                  "findings": FINDINGS[1:]}}
+    result = reply(team, "GO-1", "review", "reviewer", good, "--check", "--level", 3)
+    assert result.returncode == 0, result.stderr
+    found = json.loads(result.stdout)
+    assert found["file"] is None and found["in_scope"] is True and found["blocking"] == []
+    assert [f["what"] for f in found["related"] + found["unrelated"]] == ["the docs name an old flag",
+                                                                          "a typo in a comment"]
+    assert not team.state.exists()
+    reply_refused(reply(team, "GO-1", "review", "reviewer", {"verdict": "pass"}, "--check", "--level", 3),
+                  "roles: reviewer: scope_check is missing; nothing was saved")
+    reply_refused(reply(team, "GO-1", "review", "qa", good, "--check", "--level", 3, "--text-only"),
+                  "roles: stage review of level 3 leaves qa out for text-only items")
+    reply_refused(reply(team, "GO-1", "review", "dev", good, "--check", "--level", 3),
+                  "roles: stage review of level 3 does not name dev")
+
+
+@pytest.mark.parametrize("args, error", [(("--check", "--level", 3, "--n", 1), "--n is not taken with --check"),
+                                         (("--check",), "reply --check needs --level"),
+                                         (("--n", 1, "--level", 3), "--level is only for --check"),
+                                         (("--n", 1, "--text-only"), "--text-only is only for --check")])
+def test_reply_refuses_options_that_do_not_go_together(team, args, error):
+    reply_refused(reply(team, "GO-1", "review", "reviewer", {"scope_check": IN_SCOPE}, *args), error)
+
+
+def test_a_rule_registered_for_a_role_refuses_its_reply(team, tmp_path, monkeypatch, capsys):
+    folder = tmp_path / "item"
+    folder.mkdir()
+    out(team("start", "ABC-1", "--level", 1, "--dir", folder))
+    module = load_roles_module()
+    monkeypatch.setenv("JSMD_CONFIG", team.env["JSMD_CONFIG"])
+    monkeypatch.setitem(module.REPLY_RULES, "dev", lambda r: ["x is wrong"])
+    data = json.dumps({"done": True, "scope_check": IN_SCOPE}).encode("utf-8")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
+    assert module.main(["reply", "ABC-1", "build", "dev", "--n", "1", "--dir", str(folder)]) == 1
+    assert "roles: dev: x is wrong; nothing was saved" in capsys.readouterr().err
+    assert not (folder / "stages").exists()
+
+
+def test_latest_reply_reads_the_highest_n(tmp_path):
+    module = load_roles_module()
+    assert module.latest_reply(tmp_path, "plan", "plan") is None
+    (tmp_path / "stages").mkdir()
+    (tmp_path / "stages" / "1-plan-plan.json").write_text('{"steps": [1]}', encoding="utf-8")
+    (tmp_path / "stages" / "3-plan-plan.json").write_text('{"steps": [3]}', encoding="utf-8")
+    (tmp_path / "stages" / "4-plan-review-plan_reviewer.json").write_text("{}", encoding="utf-8")
+    assert module.latest_reply(tmp_path, "plan", "plan") == (3, {"steps": [3]})
+    assert module.reply_file(tmp_path, 3, "plan", "plan") == tmp_path / "stages" / "3-plan-plan.json"
+    (tmp_path / "stages" / "5-plan-plan.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(module.Refused, match="5-plan-plan.json is not one JSON object"):
+        module.latest_reply(tmp_path, "plan", "plan")
+
+
+def test_help_names_reply_and_its_check_form():
+    result = run("--help")
+    assert result.returncode == 0
+    assert "  reply ITEM STAGE ROLE" in result.stdout and "--check --level N" in result.stdout
+    flat = " ".join(result.stdout.split())
+    assert "may forget a stale alignment page (below), even when the reply is then refused" in flat
+    assert "one non-blank line of at most 400 characters each" in flat
+
+
+def test_a_400_character_finding_is_accepted(team):
+    out(team("start", "ABC-1", "--level", 1))
+    scope = {"in_scope": True, "findings": [{"what": "a" * 400, "class": "related", "where": "b" * 400}]}
+    assert reply(team, "ABC-1", "build", "dev", {"scope_check": scope}, "--n", 1).returncode == 0
 
 
 SLOT_VALUES = {"item": "ABC-12", "level": "3", "summary": "<p>s</p>", "decisions": "d", "risks": "r", "out": "o",

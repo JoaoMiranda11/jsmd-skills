@@ -535,3 +535,42 @@ def test_team_build_and_review_live_in_the_roles_templates():
                  "the next `build` gets that file in `request_source`",
                  "a question it leaves is the user's (`team` step 4)"):
         assert line in review
+
+
+def test_team_saves_each_reply_through_roles_reply_and_takes_scope_check_findings_to_the_user():
+    team = text("mods/roles/modes/team.md")
+    for line in ("except a refusal from `reply` that is step 3's case",
+                 "(`start`, `next`, `done`, `gate`, `reopen`, `relevel`, `status`, `align`, `reply`)",
+                 "Pipe each reply, as it came, to `roles.py reply <item> <stage> <role> --n <n>`",
+                 "A reply it refuses with `nothing was saved` is a reply that is not the JSON `brief` asked for",
+                 "A refusal saying another session recorded it: run `next` again.",
+                 "a second one stops the item, naming the role, once step 4 asked about any saved `blocking` finding",
+                 "`scope_check` is not anything else",
+                 "asking whether to widen the scope",
+                 "goes to the user once every role of the stage has a saved reply or a second refusal, before `done`",
+                 "On a yes, start that stage's roles again, though their replies are saved: the new ones replace them,",
+                 "a reply from a role started before the yes is not piped",
+                 "On a no, record `done` (with `--fail` when a review verdict is `fail`) and the item goes on inside "
+                 "its scope.",
+                 "Only from the reply that `done` keeps",
+                 "a yes drops those taken from the replaced reply",
+                 "with the reply saved by `reply`"):
+        assert line in team, line
+    assert "Save each reply as it came" not in team
+
+
+def test_go_on_reviewers_check_each_reply_and_take_a_blocking_finding_to_the_user():
+    rules = text("mods/roles/rules.md")
+    for line in ("`roles.py reply <item id> review <role> --check --level <n> [--text-only]`",
+                 "start that reviewer again once",
+                 "start no reviewer for that attempt while the ask is open, after a resume included",
+                 "asking whether to dispatch the item again or skip it",
+                 "unless the answer is to dispatch again, `skip <run> <item> --reason <the refusal>` in that same "
+                 "turn, before Loop step 5",
+                 "no reviewer starts for that attempt meanwhile, after a resume included",
+                 "a reply from a reviewer started before the yes is not recorded",
+                 "`release <run> <attempt> --reason <the refusal>`, which spends no review round",
+                 "`scope_check`", "whether to widen the scope", "`note --item <id> --text <their words>`",
+                 "On a yes, record no verdict from those replies",
+                 "an open panel question still waits, and the gate after `review` still holds a pass"):
+        assert line in rules, line
