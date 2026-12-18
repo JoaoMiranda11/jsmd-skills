@@ -781,3 +781,10 @@ def test_roles_plan_reviewer_probes_and_reviewer_flags_tests_tied_to_internals()
     assert "Start the evidence with `ran:`" in plan and "a flaw you can only argue goes in `not_checked`" in plan
     assert "runs in your own `mktemp -d` folder" in plan
     assert "a refactor keeping the behaviour would leave each new test green" in text("mods/roles/prompts/reviewer.md")
+
+
+def test_validate_before_the_merge_hands_on_to_the_merge_then_watch():
+    body = raw("modes/validate.md")
+    last = body.rstrip().split("\n\n")[-1]
+    assert last.startswith("Next:") and "the merge" in last and "`watch`" in last
+    assert "`retro` if the item was hard; otherwise none" in last
