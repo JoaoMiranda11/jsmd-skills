@@ -73,7 +73,10 @@ which every other command, `brief` included, reads by itself. `parallel` and `ma
    profile keeps, a question `team.md` step 4 sends, exhausted rounds, a watch `team.md` takes to the user, a
    failing test or check, an `auth` pause or a `limit` stop, or step 4's delivery. Everything else goes on.
 4. Run `max_parallel` items at once when `parallel` is true and `git.worktree.use` is not `never`, each in its own
-   worktree, but one after the other when their plans name the same files; else one by one.
+   worktree; else one by one. Before each `build`, while fewer builds run than that cap, run `roles.py go overlap
+   <item> --run <id> --cwd <repo>` (its `--dir`; `--request <path>` if not `stages/request.md`): on `build: true`
+   start it, and on `parallel: false` start no other build until it ends; on `build: false` show its `line` as it is,
+   go on with the other items, and ask again once a build is done or an item ends.
 5. A stage failed with `--kind`, and an item `next` reports `stopped`, go by the table below; one that stops on
    another failure (rounds exhausted, a failing test or check) gets `go result <item> failed`; one that reaches the
    delivery, `go result <item> ok`. Read `go show` after each: a `stop` ends the run, saying why. When `stop` is

@@ -5,7 +5,9 @@ The request and its sources are at: {request_source}; its acceptance criteria ar
 for it. The repository's rules are in: {rules}.
 
 1. Read the criteria, the rules, and the code the change touches. Cite `path:line` for every claim about code.
-2. Write the steps in order. Each step is small enough for one commit and names its files.
+2. Write the steps in order. Each step is small enough for one commit and names its files. In `files`, list every
+   repository path the change touches, one per entry, relative to the root, a folder with a trailing `/`, and no
+   tag or reason.
 3. When a situate reply is among the sources, list in `rests_on` each step that depends on one of its answers: an
    object with `step`, the step's number from 1, and `ids`, the situate answer ids it depends on. With no situate
    reply, `rests_on` is `[]`.

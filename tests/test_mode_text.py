@@ -663,3 +663,17 @@ def test_orchestrate_routes_each_failure_class_by_its_table():
 def test_orchestrate_prose_lines_fit_in_120_columns():
     lines = raw("mods/roles/modes/orchestrate.md").splitlines()
     assert [n for n, line in enumerate(lines, 1) if len(line) > 120 and not line.lstrip().startswith("|")] == []
+
+
+def test_orchestrate_go_asks_roles_py_before_each_build_whether_it_overlaps():
+    steps = " ".join(raw("mods/roles/modes/orchestrate.md").split("## go <item> ...")[1].split("## config")[0].split())
+    four = steps.split("4. ")[1].split("5. ")[0]
+    for part in ("`max_parallel` items at once when `parallel` is true and `git.worktree.use` is not `never`",
+                 "each in its own worktree", "else one by one", "Before each `build`,",
+                 "`roles.py go overlap <item> --run <id> --cwd <repo>`", "`--dir`", "`--request <path>`",
+                 "while fewer builds run than that cap", "on `build: true` start it",
+                 "on `parallel: false` start no other build until it ends",
+                 "on `build: false` show its `line` as it is, go on with the other items,",
+                 "ask again once a build is done or an item ends"):
+        assert part in four, part
+    assert "one after the other when their plans name the same files" not in steps
