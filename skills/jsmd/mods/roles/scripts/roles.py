@@ -88,10 +88,9 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
                        show prints them, or null when not ok]}; exit 1 when not ok
                        (each profile command also takes --map PATH)
 
-An item's pipeline (each of these takes [--dir PATH] [--map PATH] [--profile NAME]; all but status, align, and reply
-print what next prints, and all but start, status, and reply --check refuse an item with no pipeline, saying to run
-start). The
-item runs with the profile its state records, read from the settings at every call: one the settings no longer
+An item's pipeline (each of these takes [--dir PATH] [--map PATH] [--profile NAME]; all but status, align, reply,
+and confidence print what next prints, and all but start, status, and reply --check refuse an item with no
+pipeline, saying to run start). The item runs with the profile its state records, read from the settings at every call: one the settings no longer
 have is refused, and so is a --profile that is not the state's (but on start and relevel):
   start ITEM --level N [--text-only] [--profile NAME]
                        create the item's state, with the profile to run with (default when left out); refused
@@ -105,6 +104,10 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        gate, false for any other; a run of a stage named <x>-review also has sent_back, how many
                        times <x> was sent back by it (0 when never)
                        {"action": "rounds-exhausted", rounds, review_rounds, extra_rounds, after_last_round}
+                       {"action": "confidence", situate_n, plan_n}: in place of the level's alignment gate, or of
+                       build, while confidence is due: situate is done, its latest reply is labelled, and no pass
+                       is recorded for these situate and plan n (plan_n null when no plan reply is saved; both,
+                       situate_n null when the latest situate reply cannot be read, which the check then names)
                        {"action": "finished"}
                        Each also has item, level, ignored (done stages the level no longer has), and file. The
                        first stage not done runs, after any gate waiting behind a stage before it; once rounds
@@ -154,7 +157,24 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        10]}}, each key optional, pr only with push and review only with pr, refused unless the
                        map's alignment_covers_pr is true. Each entry is one non-blank line, with no line break,
                        of at most 400 characters; each name, of at most 200. Anything else is refused and nothing
-                       written; another run while the gate waits replaces both files
+                       written; another run while the gate waits replaces both files. Each inferred line of the
+                       recorded confidence pass is added to risks as "Inferred, not verified: <line>"
+  confidence ITEM --repo PATH [--clear ID ...] [--by user] [--note TEXT]
+                       only while next says confidence: read the latest stages/<n>-situate-<role>.json and
+                       <n>-plan-<role>.json, and run find_quote.py on each verified answer's quote in its path
+                       under --repo (a path outside it, a folder, not found, ambiguous, or too short is unknown;
+                       verified with only a link is inferred). What holds the build: every unknown answer, an id
+                       used twice, an id in rests_on that no answer has, and an inferred answer some rests_on
+                       names (every inferred one when the latest plan reply has no rests_on list, or there is
+                       none). A clear counts only for the situate n it was given at. With nothing held: record
+                       confidence, log "confidence passed", and print {item, passed: true, situate_n, plan_n,
+                       answers: [{id, field, label, result, why}], inferred, next}. Else refused, one line per
+                       answer ("roles: <item>: <id> (<field>) is <result>: <why>"), then the ways out: the user's
+                       answer in stages/decisions.md and --clear <id> --by user --note <it>, or reopen <item>
+                       situate; a refusal without --clear records nothing of the check (a stale alignment page is still
+                       forgotten first, as every pipeline command forgets it). --clear (repeatable, only for ids held
+                       now, else nothing is written) records each clear and logs "cleared <id> by user", then
+                       checks again: what it leaves held is refused, with the clears kept
 --note is one non-blank line of at most 300 characters. reopen, and done --fail, take out of done every stage after
 the one reopened in the level's order as the map has it, stages the profile drops included, with their gates.
 Every pipeline command but start forgets a recorded alignment page (sets it to null, writes the state, and logs
@@ -187,8 +207,10 @@ The state is <folder>/pipeline.json and holds only what happened: version 1, ite
 reviews, never lowered), extra_rounds, seq (one more at every done), done ({stage, at, note?}), gates ({after, by,
 at, passed_by?}), log ({at, what}), sent_back ({stage: times sent back by its <stage>-review}), alignment (null,
 or {at, covers, level, profile_hash} once align wrote the page; a page recorded before level and profile_hash
-existed reads as approved at the item's level with the default profile), and profile (null for default, or a
-profile's name; a state written before profiles, without the key, reads as null). <folder> is --dir (an existing
+existed reads as approved at the item's level with the default profile), profile (null for default, or a
+profile's name; a state written before profiles, without the key, reads as null), confidence (null, or {at,
+situate_n, plan_n, inferred} once confidence passed), and cleared ({id, situate_n, by, at, note?} for each
+answer the user cleared); a state written before these two reads them as null and []. <folder> is --dir (an existing
 folder, its mode left alone), else
 <state_dir>/items/<id>-<8 hex of its sha256>, made 0700, with every character of the id outside [A-Za-z0-9._-]
 written as -. state_dir is mods.roles.settings.state_dir, else $XDG_STATE_HOME/jsmd/roles when that is absolute,
@@ -210,6 +232,10 @@ stays as typed. Write a literal brace as {{ or }}. The shipped prompts take:
   reviewer, qa, ship   {diff}            how to see the change: a commit range, a branch, or a diff file's path
   watch                {signals}         where to look after release: dashboards, log queries, alert names
   plan_reviewer        {plan}            the path of the plan to break, never its author's reasoning
+The situate role answers ask, state, people, and unknown as lists of {id, text, label}, label one of verified,
+inferred, or unknown; a verified answer adds quote and path (relative to the repository), and one backed by a link
+adds link. The plan role's rests_on lists {step, ids}: the situate answer ids each step depends on ([] for none).
+reply refuses a situate or plan reply that breaks these.
 """
 
 import argparse
@@ -972,8 +998,9 @@ def command_brief(args) -> dict:
 STATE_FILE = "pipeline.json"
 LOCK_FILE = ".pipeline.lock"
 STATE_KEYS = {"version", "item", "level", "text_only", "rounds", "extra_rounds", "seq", "done", "gates", "log",
-              "sent_back", "alignment", "profile"}
-LATER_KEYS = {"profile": None}  # keys a state written before them lacks, and what that state reads as
+              "sent_back", "alignment", "profile", "confidence", "cleared"}
+# keys a state written before them lacks, and what that state reads as (a copy of it: no two states share a list)
+LATER_KEYS = {"profile": None, "confidence": None, "cleared": []}
 ENTRY_KEYS = {"done": ({"stage", "at"}, {"note"}), "gates": ({"after", "by", "at"}, {"passed_by"}),
               "log": ({"at", "what"}, set())}
 NOTE_MAX = 300
@@ -1110,7 +1137,8 @@ def state_problems(state, item: str) -> list[str]:
     named = state.get("profile")
     if named is not None and not (isinstance(named, str) and PROFILE_NAME.fullmatch(named) and named != DEFAULT):
         errors.append(f"profile {shown(named)} is neither null nor a profile name")
-    return errors + sent_back_problems(state["sent_back"]) + alignment_problems(state["alignment"])
+    return (errors + sent_back_problems(state["sent_back"]) + alignment_problems(state["alignment"])
+            + confidence_problems(state.get("confidence")) + cleared_problems(state.get("cleared", [])))
 
 
 def sent_back_problems(value) -> list[str]:
@@ -1135,6 +1163,42 @@ def alignment_problems(value) -> list[str]:
     return errors
 
 
+def confidence_problems(value) -> list[str]:
+    """What is wrong with a recorded confidence pass: null, or {at, situate_n, plan_n (null when no plan reply was
+    saved), inferred (one-line texts of at most ENTRY_MAX)}."""
+    if value is None:
+        return []
+    keys = {"at", "situate_n", "plan_n", "inferred"}
+    if not isinstance(value, dict) or set(value) != keys:
+        return ["confidence is neither null nor an object with at, inferred, plan_n and situate_n"]
+    errors = [] if is_text(value["at"]) else ["confidence.at must be a non-empty string"]
+    if not (is_int(value["situate_n"]) and value["situate_n"] >= 1):
+        errors.append(f"confidence.situate_n {shown(value['situate_n'])} is not an integer of 1 or more")
+    if value["plan_n"] is not None and not (is_int(value["plan_n"]) and value["plan_n"] >= 1):
+        errors.append(f"confidence.plan_n {shown(value['plan_n'])} is neither null nor an integer of 1 or more")
+    if not isinstance(value["inferred"], list):
+        return errors + ["confidence.inferred must be a list"]
+    return errors + [f"confidence.inferred.{index} {problem}" for index, line in enumerate(value["inferred"])
+                     if (problem := text_problem(line, ENTRY_MAX))]
+
+
+def cleared_problems(value) -> list[str]:
+    """What is wrong with the answers the user cleared: a list of {id, situate_n, by, at, note?}."""
+    if not isinstance(value, list):
+        return ["cleared is not a list"]
+    errors = []
+    for index, entry in enumerate(value):
+        if not isinstance(entry, dict) or not {"id", "situate_n", "by", "at"} <= set(entry) <= {
+                "id", "situate_n", "by", "at", "note"}:
+            errors.append(f"cleared.{index} must be an object with at, by, id, situate_n and optionally note")
+            continue
+        if not (is_int(entry["situate_n"]) and entry["situate_n"] >= 1):
+            errors.append(f"cleared.{index}.situate_n {shown(entry['situate_n'])} is not an integer of 1 or more")
+        errors += [f"cleared.{index}.{key} must be a non-empty string" for key in ("id", "by", "at", "note")
+                   if key in entry and not is_text(entry[key])]
+    return errors
+
+
 def read_state(folder: Path, item: str) -> dict | None:
     """The item's checked state, or None when it has none. A file that cannot be used stops here, untouched."""
     path = folder / STATE_FILE
@@ -1150,7 +1214,7 @@ def read_state(folder: Path, item: str) -> dict | None:
     if found:
         raise Refused("\n".join(f"roles: {path}: {error}; the file is left as it is" for error in found))
     for key, value in LATER_KEYS.items():
-        data.setdefault(key, value)
+        data.setdefault(key, copy.deepcopy(value))
     return data
 
 
@@ -1223,15 +1287,25 @@ def next_step(data: dict, raw: dict, base: Path, state: dict, folder: Path, prof
     def gate(found: dict) -> dict:
         return {"action": "gate", **head, "after": found["after"], "who": found["who"],
                 "alignment": (found["after"], found["who"]) == aligning, **tail}
+
+    def checking() -> dict | None:
+        """The confidence check, when it is due; asked only at the alignment gate and at build."""
+        due = confidence_due(entry, state, folder)
+        return None if due is None else {"action": "confidence", **head, "situate_n": due[0], "plan_n": due[1],
+                                         **tail}
     for index, stage in enumerate(stages):
         if stage["stage"] in done:
             continue
         before = [gate for gate in waiting if names.index(gate["after"]) < index]
         if before:
+            if (before[0]["after"], before[0]["who"]) == aligning and (check := checking()) is not None:
+                return check
             return gate(before[0])
         if state["rounds"] > entry["review_rounds"] + state["extra_rounds"] and "review" not in done:
             return {"action": "rounds-exhausted", **head, "rounds": state["rounds"], **rounds,
                     "after_last_round": entry["after_last_round"], **tail}
+        if stage["stage"] == "build" and (check := checking()) is not None:
+            return check
         members = stage.get("text_only", stage["roles"]) if state["text_only"] else stage["roles"]
         dispatch = config_get("dispatch") or {}
         rows = []
@@ -1256,6 +1330,8 @@ def expected(step: dict) -> str:
         return f"next for {step['item']} is to run stage {step['stage']}"
     if step["action"] == "gate":
         return f"next for {step['item']} is the gate after {step['after']}, passed by {step['who']}"
+    if step["action"] == "confidence":
+        return f"next for {step['item']} is the confidence check: roles.py confidence {step['item']} --repo <repo>"
     if step["action"] == "rounds-exhausted":
         return (f"{step['item']} is past its last review round ({step['rounds']} failed, review_rounds "
                 f"{step['review_rounds']}, extra_rounds {step['extra_rounds']}); relevel --more-rounds gives more")
@@ -1378,7 +1454,7 @@ def command_start(args) -> dict:
                           f"relevel to change its level")
         state = {"version": 1, "item": args.item, "level": args.level, "text_only": args.text_only, "rounds": 0,
                  "extra_rounds": 0, "seq": 0, "done": [], "gates": [], "log": [], "sent_back": {}, "alignment": None,
-                 "profile": profile_name(args.profile)}
+                 "profile": profile_name(args.profile), "confidence": None, "cleared": []}
         log(state, f"started at level {args.level}" + (", text-only" if args.text_only else "")
             + (f", profile {state['profile']}" if state["profile"] else ""))
         write_state(folder, state)
@@ -1736,6 +1812,9 @@ def command_align(args) -> dict:
         if page["covers"] and not options_of(data)["alignment_covers_pr"]:
             raise Refused("roles: stdin: covers must be empty: the map's alignment_covers_pr is off, so the yes "
                           "covers nothing; nothing was written")
+        if state["confidence"] is not None:
+            page = {**page, "risks": page["risks"] + [f"Inferred, not verified: {line}"
+                                                       for line in state["confidence"]["inferred"]]}
         texts = {"alignment.md": page_markdown(args.item, state["level"], page),
                  "alignment.html": page_html(template, args.item, state["level"], page)}
         write_pair(folder, texts)
@@ -1877,6 +1956,278 @@ def command_reply(args) -> dict:
         make_folder(target.parent, "the item's stages folder")
         write_pair(target.parent, {target.name: text})
     return reply_summary(target, reply)
+
+
+# Confidence: situate labels each answer, the plan says which answers each step rests on, and roles.py checks
+# each quote with find_quote.py before the alignment gate or build.
+
+FIND_QUOTE = MOD_DIR.parents[1] / "scripts" / "find_quote.py"
+ANSWER_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,23}")
+LABELS = ("verified", "inferred", "unknown")
+SITUATE_FIELDS = ("ask", "state", "people", "unknown")
+ANSWER_KEYS = ({"id", "text", "label"}, {"quote", "path", "link"})
+FIND_QUOTE_EXITS = {2: "not found", 3: "ambiguous", 4: "too short", 5: "unreadable"}
+
+
+def relative_path(value) -> bool:
+    return is_text(value) and not Path(value).is_absolute() and not re.match(r"[A-Za-z]:|[\\/~]", value)
+
+
+def situate_problems(reply: dict) -> list[str]:
+    """What is wrong with a situate reply: ask, state, people, and unknown are lists of answers, each an object with
+    id (ANSWER_ID, once across the four lists), text (one line), label (one of LABELS), and optionally quote, path,
+    and link; a verified answer has a non-blank quote and a relative path; every answer in unknown is unknown."""
+    errors, seen = [], []
+    for field in SITUATE_FIELDS:
+        if field not in reply:
+            errors.append(f"{field} is missing")
+            continue
+        if not isinstance(reply[field], list):
+            errors.append(f"{field} must be a list")
+            continue
+        required, optional = ANSWER_KEYS
+        for index, answer in enumerate(reply[field]):
+            at = f"{field}.{index}"
+            if not isinstance(answer, dict) or not required <= set(answer):
+                errors.append(f"{at} must be an object with id, text and label")
+                continue
+            errors += [f"{at}: unknown key {key}" for key in sorted(set(answer) - required - optional)]
+            aid, label = answer["id"], answer["label"]
+            if not (isinstance(aid, str) and ANSWER_ID.fullmatch(aid)):
+                errors.append(f"{at}.id {shown(aid)} must be a letter then letters, digits, - or _")
+            elif aid in seen:
+                errors.append(f"id {aid} is used twice")
+            else:
+                seen.append(aid)
+            if problem := text_problem(answer["text"], ENTRY_MAX):
+                errors.append(f"{at}.text {problem}")
+            if label not in LABELS:
+                errors.append(f"{at}.label must be one of {', '.join(LABELS)}")
+            elif field == "unknown" and label != "unknown":
+                errors.append(f"{at} must be labelled unknown")
+            for key in ("quote", "path", "link"):
+                if key in answer and not is_text(answer[key]):
+                    errors.append(f"{at}.{key} must be a non-blank string")
+            if label == "verified":
+                if not is_text(answer.get("quote")):
+                    errors.append(f"{at} is verified and needs a non-blank quote")
+                if not is_text(answer.get("path")):
+                    errors.append(f"{at} is verified and needs a non-blank path")
+            if is_text(answer.get("path")) and not relative_path(answer["path"]):
+                errors.append(f"{at}.path must be relative to the repository root")
+    return errors
+
+
+def plan_problems(reply: dict) -> list[str]:
+    """What is wrong with a plan reply's rests_on, when it has one: a list, maybe empty, of objects of exactly step
+    (an integer of 1 or more) and ids (a non-empty list of answer ids). A reply without it is not refused."""
+    if "rests_on" not in reply:
+        return []
+    if not isinstance(reply["rests_on"], list):
+        return ["rests_on must be a list"]
+    errors = []
+    for index, entry in enumerate(reply["rests_on"]):
+        at = f"rests_on.{index}"
+        if not isinstance(entry, dict) or set(entry) != {"step", "ids"}:
+            errors.append(f"{at} must be an object with step and ids")
+            continue
+        if not (is_int(entry["step"]) and entry["step"] >= 1):
+            errors.append(f"{at}.step {shown(entry['step'])} is not an integer of 1 or more")
+        ids = entry["ids"]
+        if not (isinstance(ids, list) and ids and all(isinstance(i, str) and ANSWER_ID.fullmatch(i) for i in ids)):
+            errors.append(f"{at}.ids must be a non-empty list of answer ids")
+    return errors
+
+
+REPLY_RULES["situate"] = situate_problems
+REPLY_RULES["plan"] = plan_problems
+
+
+def labelled(reply: dict) -> bool:
+    """Whether a saved situate reply has the shape this check reads: the four fields are lists of objects with id,
+    text, and label. Any other reply was written before it, and holds nothing back."""
+    return all(isinstance(reply.get(field), list) and all(isinstance(answer, dict) and ANSWER_KEYS[0] <= set(answer)
+                                                          for answer in reply[field]) for field in SITUATE_FIELDS)
+
+
+def stage_roles(entry: dict, name: str) -> list[str] | None:
+    """The roles of the level's stage of that name, or None when the level has no such stage."""
+    return next((stage["roles"] for stage in entry["stages"] if stage["stage"] == name), None)
+
+
+def latest_replies(folder: Path, entry: dict, name: str) -> tuple[int, list[dict]] | None:
+    """The highest n at which a role of the stage saved a reply, and the replies saved at that n, role by role in
+    the stage's order; None when there is none."""
+    found = [(role, latest_reply(folder, name, role)) for role in stage_roles(entry, name) or []]
+    found = [(role, pair) for role, pair in found if pair is not None]
+    if not found:
+        return None
+    n = max(pair[0] for _, pair in found)
+    return n, [pair[1] for _, pair in found if pair[0] == n]
+
+
+def situate_replies(folder: Path, entry: dict) -> tuple[int, list[dict]] | None:
+    """The latest situate replies, when every one of them is labelled; one with the shape written before labels
+    holds nothing back. A file that is not one JSON object is refused, naming it (latest_reply)."""
+    found = latest_replies(folder, entry, "situate")
+    return found if found is not None and all(labelled(reply) for reply in found[1]) else None
+
+
+def quote_result(repo: Path, path, quote) -> tuple[str, str]:
+    """verified when find_quote.py finds the quote once in that file of the repository, else unknown, with why."""
+    if not is_text(quote):
+        return "unknown", "no quote"
+    root = repo.resolve()
+    if not relative_path(path) or ".." in Path(path).parts:
+        return "unknown", "not a file inside the repository"
+    try:
+        target = (root / path).resolve()
+        inside = target.is_relative_to(root) and target.is_file()
+    except (OSError, RuntimeError, ValueError):
+        inside = False
+    if not inside:
+        return "unknown", "not a file inside the repository"
+    try:
+        result = subprocess.run([sys.executable, str(FIND_QUOTE), "--json", "--", quote, str(target)],
+                                capture_output=True, encoding="utf-8", timeout=10)
+    except subprocess.TimeoutExpired:
+        return "unknown", "find_quote timed out"
+    except OSError as error:
+        return "unknown", f"find_quote could not run ({error})"
+    if result.returncode == 0:
+        return "verified", "found once"
+    return "unknown", FIND_QUOTE_EXITS.get(result.returncode, f"find_quote exited {result.returncode}")
+
+
+def one_line_text(value, most: int = ENTRY_MAX) -> str:
+    """value as one line of valid Unicode, cut to most characters."""
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    text = "".join(" " if char in LINE_BREAKS else char for char in text)
+    return text.encode("utf-8", "replace").decode("utf-8")[:most]
+
+
+def judge(folder: Path, entry: dict, repo: Path, state: dict) -> dict:
+    """Each answer of the latest situate replies with its result, and what holds the build back: every unknown, an
+    id used twice, and an inferred answer the plan rests on (every inferred one when the latest plan reply has no
+    rests_on list, or there is none). Answers the user cleared for that situate reply hold nothing back. inferred:
+    the lines of the inferred answers left, for the alignment page."""
+    try:
+        found = situate_replies(folder, entry)
+    except Refused as refusal:
+        raise Refused(f"{refusal}; save the situate reply again, or roles.py reopen {state['item']} situate")
+    if found is None:
+        raise Refused("roles: no labelled situate reply is saved under stages/")
+    situate_n, replies = found
+    plans = latest_replies(folder, entry, "plan")
+    plan_n = None if plans is None else plans[0]
+    strict = plans is None or not all(isinstance(reply.get("rests_on"), list) for reply in plans[1])
+    rests = set() if strict else {aid for reply in plans[1] for step in reply["rests_on"]
+                                  if isinstance(step, dict) and isinstance(step.get("ids"), list)
+                                  for aid in step["ids"] if isinstance(aid, str)}
+    cleared = {entry_["id"] for entry_ in state["cleared"] if entry_["situate_n"] == situate_n}
+    ids = [answer["id"] if isinstance(answer["id"], str) else one_line_text(answer["id"], 24)
+           for reply in replies for field in SITUATE_FIELDS for answer in reply[field]]
+    seen, doubled = set(ids), set(twice(ids))
+    answers, blocking, inferred = [], [], []
+    for reply in replies:
+        for field in SITUATE_FIELDS:
+            for answer in reply[field]:
+                aid = answer["id"] if isinstance(answer["id"], str) else one_line_text(answer["id"], 24)
+                label = answer["label"]
+                if label == "verified" and is_text(answer.get("quote")) and is_text(answer.get("path")):
+                    result, why = quote_result(repo, answer["path"], answer["quote"])
+                elif label == "verified" and is_text(answer.get("link")):
+                    result, why = "inferred", "backed only by a link"
+                elif label == "verified":
+                    result, why = "unknown", "verified with no quote and path"
+                elif label == "inferred":
+                    result, why = "inferred", "situate inferred it"
+                elif label == "unknown":
+                    result, why = "unknown", "situate left it open"
+                else:
+                    result, why = "unknown", f"its label is not one of {', '.join(LABELS)}"
+                if aid in doubled:
+                    result, why = "unknown", "id used twice"
+                answers.append({"id": aid, "field": field, "label": label, "result": result, "why": why})
+                holds = result == "unknown" or (result == "inferred" and (strict or aid in rests))
+                if result == "inferred" and holds:
+                    why = "the plan rests on it" if not strict else "the plan does not say what it rests on"
+                if aid in cleared:
+                    continue
+                if holds:
+                    blocking.append({"id": aid, "field": field, "result": result, "why": why})
+                elif result == "inferred":
+                    inferred.append(one_line_text(f"{aid} ({field}): {one_line_text(answer['text'])}"))
+    blocking += [{"id": aid, "field": "rests_on", "result": "unknown",
+                  "why": "the plan rests on it and situate has no such answer"}
+                 for aid in sorted(rests - seen - cleared)]
+    return {"situate_n": situate_n, "plan_n": plan_n, "answers": answers, "blocking": blocking,
+            "inferred": inferred}
+
+
+def confidence_due(entry: dict, state: dict, folder: Path) -> tuple[int | None, int | None] | None:
+    """The latest situate and plan n when the confidence check is due: the level has a stage named situate, it is
+    done, its latest replies are labelled, and no pass was recorded for those two n (null for no plan reply). A
+    situate reply that cannot be read is due as (None, None), which no pass matches."""
+    if stage_roles(entry, "situate") is None or "situate" not in {done["stage"] for done in state["done"]}:
+        return None
+    try:
+        found = situate_replies(folder, entry)
+    except Refused:
+        return None, None  # unreadable: due, and the check names the file
+    if found is None:
+        return None
+    plans = latest_replies(folder, entry, "plan")
+    now_n = (found[0], None if plans is None else plans[0])
+    passed = state["confidence"]
+    return None if passed is not None and (passed["situate_n"], passed["plan_n"]) == now_n else now_n
+
+
+def command_confidence(args) -> dict:
+    note = one_line(args.note)
+    if args.clear and args.by != "user":
+        raise Refused("roles: --clear needs --by user: only the user clears an answer")
+    if not args.clear and (args.by is not None or args.note is not None):
+        raise Refused("roles: --by and --note go with --clear")
+    repo = resolved(args.repo)
+    if not repo.is_dir():
+        raise Refused(f"roles: --repo {args.repo} is not a folder")
+    with changing(args) as (data, raw, base, folder, state, profile):
+        step = next_step(data, raw, base, state, folder, profile)
+        if step["action"] != "confidence":
+            raise Refused(f"roles: {expected(step)}; the confidence check is not due")
+        entry = data["levels"][str(state["level"])]
+        found = judge(folder, entry, repo, state)
+        if args.clear:
+            open_ids = {block["id"] for block in found["blocking"]}
+            stray = [aid for aid in dict.fromkeys(args.clear) if aid not in open_ids]
+            if stray:
+                raise Refused(f"roles: {', '.join(stray)} is not open; open now: "
+                              f"{', '.join(sorted(open_ids)) or 'none'}; nothing was written")
+            for aid in dict.fromkeys(args.clear):
+                state["cleared"].append({"id": aid, "situate_n": found["situate_n"], "by": "user", "at": now(),
+                                         **({"note": note} if note else {})})
+                log(state, f"cleared {aid} by user", note)
+            found = judge(folder, entry, repo, state)
+        if found["blocking"]:
+            if args.clear:
+                write_state(folder, state)
+            lines = [f"roles: {args.item}: {block['id']} ({block['field']}) is {block['result']}: {block['why']}"
+                     for block in found["blocking"]]
+            raise Refused("\n".join(lines + [
+                f"roles: {args.item}: the build waits until each is settled: the user's answer in "
+                f"stages/decisions.md, then roles.py confidence {args.item} --repo <repo> --clear <id> --by user "
+                f"--note <their answer in one line>; or roles.py reopen {args.item} situate"]))
+        record = {"at": now(), "situate_n": found["situate_n"], "plan_n": found["plan_n"],
+                  "inferred": found["inferred"]}
+        if confidence_problems(record):
+            raise Refused(f"roles: {'; '.join(confidence_problems(record))}; nothing was written")
+        state["confidence"] = record
+        log(state, "confidence passed")
+        write_state(folder, state)
+        after = next_step(data, raw, base, state, folder, profile)
+    return {"item": args.item, "passed": True, "situate_n": found["situate_n"], "plan_n": found["plan_n"],
+            "answers": found["answers"], "inferred": found["inferred"], "next": after}
 
 
 def resolved(folder: str) -> Path:
@@ -2163,7 +2514,7 @@ def command_go(args) -> dict:
 
 STATE_COMMANDS = {"start": command_start, "next": command_next, "done": command_done, "gate": command_gate,
                   "reopen": command_reopen, "relevel": command_relevel, "status": command_status,
-                  "align": command_align, "reply": command_reply}
+                  "align": command_align, "reply": command_reply, "confidence": command_confidence}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2224,6 +2575,12 @@ def main(argv: list[str] | None = None) -> int:
     answer.add_argument("--check", action="store_true", help="check only, for an item with no pipeline: save nothing")
     answer.add_argument("--level", type=int, help="with --check: the level whose stage names the role")
     answer.add_argument("--text-only", action="store_true", help="with --check: the stage's text-only roles")
+    check = commands.add_parser("confidence", parents=[item], help="check situate's answers and their quotes before "
+                                                                   "the alignment gate or build")
+    check.add_argument("--repo", required=True, metavar="PATH", help="the checkout situate read")
+    check.add_argument("--clear", action="append", default=[], metavar="ID", help="an open answer the user settled")
+    check.add_argument("--by", choices=["user"], help="who cleared it: only the user")
+    check.add_argument("--note", help=f"one line of at most {NOTE_MAX} characters: the user's answer")
     profile = commands.add_parser("profile", help="list, show, pick, or try the profiles in the settings")
     verbs = profile.add_subparsers(dest="verb", required=True)
     verbs.add_parser("list", parents=[shared], help="print every profile's name and only_in")

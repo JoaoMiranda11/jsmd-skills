@@ -3087,3 +3087,487 @@ def test_help_of_profile_and_go_names_every_verb():
     profile = run("profile", "--help").stdout + run("--help").stdout
     assert "list, show, pick, or try the profiles" in profile
     assert "open, wait, resume, result, show, or close" in profile
+
+
+# confidence: situate labels each answer, roles.py checks each quote, and the build waits on what is still open
+
+QUOTE = "the cache is flushed on every write"
+
+
+def verified(aid, quote=QUOTE, path="src/cache.py"):
+    return {"id": aid, "text": f"the cache flushes on write, {path}:1", "label": "verified", "quote": quote,
+            "path": path}
+
+
+def guessed(aid, text="the old flag is probably unused"):
+    return {"id": aid, "text": text, "label": "inferred"}
+
+
+def unsure(aid, text="who owns the cache is not known"):
+    return {"id": aid, "text": text, "label": "unknown"}
+
+
+def situated(state=(), unknown=(), ask=None):
+    return {"ask": [verified("a1")] if ask is None else ask, "state": list(state), "people": [],
+            "unknown": list(unknown), "scope_check": IN_SCOPE}
+
+
+def planned(rests_on=None):
+    data = {"steps": ["add the flush"], "files": ["src/cache.py"], "risks": [], "checks": ["a test"], "signals": [],
+            "questions": [], "scope_check": IN_SCOPE}
+    return data if rests_on is None else {**data, "rests_on": rests_on}
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """The checkout situate read: src/cache.py holds QUOTE once."""
+    folder = tmp_path / "repo"
+    (folder / "src").mkdir(parents=True)
+    (folder / "src" / "cache.py").write_text(f"# {QUOTE}\ndef flush():\n    pass\n", encoding="utf-8")
+    return folder
+
+
+def saved(result):
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    return json.loads(result.stdout)
+
+
+def to_check(team, situate=None, plan=None, item="ABC-12", level=4, *args):
+    """Walk the item from start up to the confidence check, the alignment gate, or build, saving the situate and
+    plan replies given (dicts) through roles.py reply; a gate that is not the alignment gate is passed by user."""
+    step = out(team("start", item, "--level", level, *args))
+    for _ in range(20):
+        if step["action"] == "gate" and not step["alignment"]:
+            step = out(team("gate", item, step["after"], "--by", "user", *args))
+            continue
+        if step["action"] != "run" or step["stage"] == "build":
+            return step
+        given = {"situate": situate, "plan": plan}.get(step["stage"])
+        if given is not None:
+            saved(reply(team, item, step["stage"], step["stage"], given, "--n", step["n"], *args))
+        step = out(team("done", item, step["stage"], "--n", step["n"], *args))
+    raise AssertionError("the walk did not reach the confidence point")
+
+
+def confidence(team, item, repo, *args):
+    return team("confidence", item, "--repo", repo, *args)
+
+
+def test_start_writes_no_confidence_and_no_clears(team):
+    out(team("start", "ABC-12", "--level", 4))
+    state = state_of(team)
+    assert state["confidence"] is None and state["cleared"] == []
+
+
+def test_a_state_written_before_confidence_reads_as_null_and_no_clears(team, tmp_path):
+    (tmp_path / "pipeline.json").write_text(json.dumps(VALID), encoding="utf-8")
+    found = out(team("status", "ABC-12", "--dir", tmp_path))
+    assert found["confidence"] is None and found["cleared"] == []
+
+
+def test_two_older_states_never_share_one_cleared_list(tmp_path):
+    module = load_roles_module()
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "pipeline.json").write_text(json.dumps(VALID), encoding="utf-8")
+    one, two = module.read_state(tmp_path / "one", "ABC-12"), module.read_state(tmp_path / "two", "ABC-12")
+    one["cleared"].append({"id": "s1"})
+    assert two["cleared"] == [] and module.LATER_KEYS["cleared"] == []
+
+
+@pytest.mark.parametrize("change, error", [
+    ({"confidence": {"at": "t", "situate_n": "1", "plan_n": None, "inferred": []}},
+     "confidence.situate_n 1 is not an integer of 1 or more"),
+    ({"confidence": {"at": "t", "situate_n": 1, "plan_n": 0, "inferred": []}},
+     "confidence.plan_n 0 is neither null nor an integer of 1 or more"),
+    ({"confidence": {"at": "t", "situate_n": 1, "plan_n": None, "inferred": ["a\nb"]}},
+     "confidence.inferred.0 must be one line, with no line break"),
+    ({"confidence": {"at": "t", "situate_n": 1}},
+     "confidence is neither null nor an object with at, inferred, plan_n and situate_n"),
+    ({"cleared": [{"id": "s1"}]}, "cleared.0 must be an object with at, by, id, situate_n and optionally note"),
+    ({"cleared": {}}, "cleared is not a list"),
+    ({"cleared": [{"id": "s1", "situate_n": 0, "by": "user", "at": "t"}]},
+     "cleared.0.situate_n 0 is not an integer of 1 or more"),
+])
+def test_a_bad_confidence_or_cleared_is_refused_and_the_file_left(team, tmp_path, change, error):
+    path = tmp_path / "pipeline.json"
+    path.write_text(json.dumps({**VALID, **change}), encoding="utf-8")
+    before = path.read_bytes()
+    refused(team("status", "ABC-12", "--dir", tmp_path), error)
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("level", [4, 5])
+def test_the_situate_brief_asks_for_a_label_and_a_quote_on_every_answer(roles, level):
+    prompt = out(roles("brief", "situate", "--level", level, "--item", "X", "--stage", "situate", *VARS))["prompt"]
+    flat = " ".join(prompt.split())
+    for part in ("exactly one of `verified`, `inferred` or `unknown`", "carries `quote`",
+                 "`path`, that file relative to the repository root", "`inferred` at most",
+                 "after every run of whitespace is made one space", "Cite `path:line` for every claim about code",
+                 "Say in `unknown` what you did not check"):
+        assert part in flat, part
+
+
+@pytest.mark.parametrize("change, error", [
+    (lambda r: r["state"].append({"id": "s1", "text": "t", "label": "verified", "path": "a.py"}),
+     "state.0 is verified and needs a non-blank quote"),
+    (lambda r: r["state"].append({"id": "s1", "text": "t", "label": "verified", "quote": QUOTE}),
+     "state.0 is verified and needs a non-blank path"),
+    (lambda r: r["state"].append({**verified("s1"), "path": "/etc/passwd"}),
+     "state.0.path must be relative to the repository root"),
+    (lambda r: r["unknown"].append(verified("u1")), "unknown.0 must be labelled unknown"),
+    (lambda r: r["state"].append(guessed("a1")), "id a1 is used twice"),
+    (lambda r: r["state"].append(guessed("1x")), "state.0.id 1x must be a letter then letters, digits, - or _"),
+    (lambda r: r["state"].append({**guessed("s1"), "label": "likely"}),
+     "state.0.label must be one of verified, inferred, unknown"),
+    (lambda r: r["state"].append(guessed("s1", "a\nb")), "state.0.text must be one line, with no line break"),
+    (lambda r: r["state"].append({**guessed("s1"), "source": "x"}), "state.0: unknown key source"),
+    (lambda r: r["state"].append("the cache exists"), "state.0 must be an object with id, text and label"),
+    (lambda r: r.pop("people"), "people is missing"),
+    (lambda r: r.update(people="none"), "people must be a list"),
+])
+def test_reply_refuses_a_malformed_situate_reply_and_saves_nothing(team, change, error):
+    out(team("start", "ABC-12", "--level", 4))
+    data = situated()
+    change(data)
+    reply_refused(reply(team, "ABC-12", "situate", "situate", data, "--n", 1),
+                  f"roles: situate: {error}; nothing was saved")
+    assert not (item_dir(team, "ABC-12") / "stages").exists()
+
+
+def test_reply_saves_a_well_formed_situate_reply_as_it_came(team):
+    out(team("start", "ABC-12", "--level", 4))
+    text = json.dumps(situated([guessed("s2"), {**guessed("s3"), "link": "https://example.com/t/1"}],
+                               [unsure("u1")])) + "\n"
+    found = saved(reply(team, "ABC-12", "situate", "situate", text, "--n", 1))
+    assert Path(found["file"]).read_bytes() == text.encode("utf-8")
+
+
+def test_the_plan_prompt_and_brief_ask_for_rests_on(roles):
+    text = " ".join((MOD / "prompts" / "plan.md").read_text(encoding="utf-8").split())
+    assert "list in `rests_on` each step that depends on one of its answers" in text
+    assert "With no situate reply, `rests_on` is `[]`" in text
+    brief = out(roles("brief", "plan", "--level", 4, "--item", "X", "--stage", "plan", *VARS))
+    assert "rests_on" in brief["returns"] and "rests_on" in brief["prompt"].rstrip().splitlines()[-1]
+
+
+@pytest.mark.parametrize("rests_on, error", [
+    ([{"step": 1}], "rests_on.0 must be an object with step and ids"),
+    ([{"step": 0, "ids": ["s1"]}], "rests_on.0.step 0 is not an integer of 1 or more"),
+    ([{"step": 1, "ids": []}], "rests_on.0.ids must be a non-empty list of answer ids"),
+    ([{"step": 1, "ids": ["s 1"]}], "rests_on.0.ids must be a non-empty list of answer ids"),
+    ({"1": ["s1"]}, "rests_on must be a list"),
+])
+def test_reply_refuses_a_malformed_rests_on(team, rests_on, error):
+    step = walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"))
+    reply_refused(reply(team, "ABC-12", "plan", "plan", planned(rests_on), "--n", step["n"]),
+                  f"roles: plan: {error}; nothing was saved")
+    assert not (item_dir(team, "ABC-12") / "stages").exists()
+
+
+def test_reply_takes_an_empty_rests_on_and_one_that_names_answers(team):
+    step = walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"))
+    saved(reply(team, "ABC-12", "plan", "plan", planned([{"step": 1, "ids": ["s1"]}]), "--n", step["n"]))
+    found = saved(reply(team, "ABC-12", "plan", "plan", planned([]), "--n", step["n"]))
+    assert json.loads(Path(found["file"]).read_text(encoding="utf-8"))["rests_on"] == []
+    step = walk(team, "ABC-12", ("done", "plan"), ("done", "plan-review"))
+    assert (step["action"], step["alignment"]) == ("gate", True)
+
+
+# judge: the pure part, on files written by hand
+
+def judged(tmp_path, repo, situate, plan="none", cleared=(), level="4"):
+    module = load_roles_module()
+    folder = tmp_path / "item"
+    (folder / "stages").mkdir(parents=True, exist_ok=True)
+    (folder / "stages" / "1-situate-situate.json").write_text(json.dumps(situate), encoding="utf-8")
+    if plan != "none":
+        (folder / "stages" / "3-plan-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    else:
+        (folder / "stages" / "3-plan-plan.json").unlink(missing_ok=True)
+    entry = json.loads((MOD / "roles.json").read_text(encoding="utf-8"))["levels"][level]
+    return module.judge(folder, entry, repo, {"cleared": list(cleared)})
+
+
+def results(found):
+    return {answer["id"]: (answer["result"], answer["why"]) for answer in found["answers"]}
+
+
+def test_judge_verifies_a_quote_the_file_holds_once(tmp_path, repo):
+    found = judged(tmp_path, repo, situated(), planned([]))
+    assert results(found)["a1"][0] == "verified" and found["blocking"] == []
+    assert (found["situate_n"], found["plan_n"]) == (1, 3)
+
+
+@pytest.mark.parametrize("answer, why", [
+    (verified("a1", "the cache is never flushed at all"), "not found"),
+    (verified("a1", "too short"), "too short"),
+    (verified("a1", "-x the cache is never flushed"), "not found"),
+    (verified("a1", path="src"), "not a file inside the repository"),
+    (verified("a1", path="../outside.txt"), "not a file inside the repository"),
+    (verified("a1", path="src/../../outside.txt"), "not a file inside the repository"),
+    (verified("a1", path="/abs/cache.py"), "not a file inside the repository"),
+    (verified("a1", path="src/missing.py"), "not a file inside the repository"),
+])
+def test_judge_turns_a_quote_that_does_not_check_into_unknown(tmp_path, repo, answer, why):
+    (tmp_path / "outside.txt").write_text(QUOTE, encoding="utf-8")
+    found = judged(tmp_path, repo, situated(ask=[answer]), planned([]))
+    assert results(found)["a1"] == ("unknown", why)
+    assert [b["id"] for b in found["blocking"]] == ["a1"]
+
+
+def test_judge_finds_a_quote_said_twice_ambiguous(tmp_path, repo):
+    (repo / "src" / "cache.py").write_text(f"{QUOTE}\n{QUOTE}\n", encoding="utf-8")
+    assert results(judged(tmp_path, repo, situated(), planned([])))["a1"] == ("unknown", "ambiguous")
+
+
+def test_judge_folds_whitespace_as_the_situate_prompt_says(tmp_path, repo):
+    (repo / "src" / "cache.py").write_text("x = 1  # flush always\nthe cache is\nflushed now\n"
+                                           "and the cache is flushed now\n", encoding="utf-8")
+    found = judged(tmp_path, repo, situated(ask=[verified("a1", "flush  always"),
+                                                 verified("a2", "the cache is flushed now")]), planned([]))
+    assert results(found)["a1"][0] == "verified"  # 12 characters once whitespace is folded, double space and all
+    assert results(found)["a2"] == ("unknown", "ambiguous")  # its exact text is once, folded it is twice
+
+
+def test_judge_takes_a_verified_answer_with_only_a_link_as_inferred(tmp_path, repo):
+    linked = {"id": "s1", "text": "the ticket says so", "label": "verified", "link": "https://example.com/t/1"}
+    found = judged(tmp_path, repo, situated([linked]), planned([]))
+    assert results(found)["s1"][0] == "inferred" and found["blocking"] == []
+
+
+def test_judge_blocks_an_inferred_answer_only_when_the_plan_rests_on_it(tmp_path, repo):
+    reply_ = situated([guessed("s2")])
+    found = judged(tmp_path, repo, reply_, planned([{"step": 1, "ids": ["s2"]}]))
+    assert [(b["id"], b["result"]) for b in found["blocking"]] == [("s2", "inferred")]
+    found = judged(tmp_path, repo, reply_, planned([]))
+    assert found["blocking"] == [] and found["inferred"] == ["s2 (state): the old flag is probably unused"]
+    for plan in (planned(), "none"):  # the strict rule: no rests_on, or no plan reply at all
+        found = judged(tmp_path, repo, reply_, plan)
+        assert [b["id"] for b in found["blocking"]] == ["s2"] and found["plan_n"] == (3 if plan != "none" else None)
+    found = judged(tmp_path, repo, reply_, planned([{"step": 2, "ids": ["s9"]}]))
+    assert [(b["id"], b["why"]) for b in found["blocking"]] == [
+        ("s9", "the plan rests on it and situate has no such answer")]
+
+
+def test_judge_blocks_every_unknown_and_an_id_used_twice(tmp_path, repo):
+    found = judged(tmp_path, repo, situated([guessed("s2")], [unsure("u1"), unsure("s2")]), planned([]))
+    assert [(b["id"], b["field"]) for b in found["blocking"]] == [("s2", "state"), ("u1", "unknown"),
+                                                                  ("s2", "unknown")]
+    assert any(b["why"] == "id used twice" for b in found["blocking"])
+
+
+def test_judge_drops_a_clear_of_this_situate_reply_and_ignores_one_of_an_older_reply(tmp_path, repo):
+    reply_ = situated(unknown=[unsure("u1")])
+    clear = {"id": "u1", "situate_n": 1, "by": "user", "at": "2026-01-02T03:04:05Z"}
+    assert judged(tmp_path, repo, reply_, planned([]), [clear])["blocking"] == []
+    older = [{**clear, "situate_n": 0}]
+    assert [b["id"] for b in judged(tmp_path, repo, reply_, planned([]), older)["blocking"]] == ["u1"]
+
+
+def test_judge_makes_one_line_of_an_inferred_text_with_line_breaks(tmp_path, repo):
+    found = judged(tmp_path, repo, situated([guessed("s2", "first\nsecond third " + "x" * 500)]), planned([]))
+    line = found["inferred"][0]
+    assert line.startswith("s2 (state): first second third") and len(line) <= 400
+    assert load_roles_module().text_problem(line, 400) is None
+
+
+# the confidence verb and next
+
+def test_next_asks_for_the_confidence_check_after_plan_review_and_a_pass_reaches_the_gate(team, repo):
+    step = to_check(team, situated([guessed("s2")]), planned([]))
+    assert {k: step[k] for k in ("action", "situate_n", "plan_n")} == {"action": "confidence", "situate_n": 1,
+                                                                       "plan_n": 3}
+    assert out(team("next", "ABC-12")) == step
+    found = out(confidence(team, "ABC-12", repo))
+    assert (found["passed"], found["situate_n"], found["plan_n"]) == (True, 1, 3)
+    assert found["inferred"] == ["s2 (state): the old flag is probably unused"]
+    assert (found["next"]["action"], found["next"]["after"], found["next"]["alignment"]) == ("gate", "plan-review",
+                                                                                            True)
+    state = state_of(team)
+    assert state["confidence"]["inferred"] == found["inferred"] and "confidence passed" in state["log"][-1]["what"]
+    after = out(team("gate", "ABC-12", "plan-review", "--by", "user"))
+    to_check(team, item="ABC-13")
+    plain = out(team("gate", "ABC-13", "plan-review", "--by", "user"))
+    assert {**after, "item": "ABC-13", "file": plain["file"]} == plain
+
+
+def test_a_refused_check_writes_nothing_and_holds_the_gate_build_and_align(team, repo):
+    to_check(team, situated(unknown=[unsure("s3")]), planned([]))
+    path = Path(out(team("status", "ABC-12"))["file"])
+    before = path.read_bytes()
+    result = confidence(team, "ABC-12", repo)
+    refused(result, "roles: ABC-12: s3 (unknown) is unknown: situate left it open")
+    assert "--clear" in result.stderr and "reopen ABC-12 situate" in result.stderr
+    assert path.read_bytes() == before
+    assert out(team("next", "ABC-12"))["action"] == "confidence"
+    for result in (team("done", "ABC-12", "build"), team("gate", "ABC-12", "plan-review", "--by", "user"),
+                   align(team, "ABC-12", PAGE)):
+        err = result.stderr if isinstance(result.stderr, str) else result.stderr.decode("utf-8")
+        assert result.returncode == 1 and "the confidence check" in err and "is finished" not in err, err
+    assert path.read_bytes() == before
+
+
+def test_the_user_clears_an_open_answer_and_the_check_passes(team, repo):
+    to_check(team, situated(unknown=[unsure("s3")]), planned([]))
+    path = Path(out(team("status", "ABC-12"))["file"])
+    before = path.read_bytes()
+    assert confidence(team, "ABC-12", repo, "--clear", "s3").returncode != 0
+    refused(confidence(team, "ABC-12", repo, "--clear", "s9", "--by", "user"), "s9 is not open")
+    assert path.read_bytes() == before
+    found = out(confidence(team, "ABC-12", repo, "--clear", "s3", "--by", "user", "--note", "answered in decisions.md"))
+    assert found["passed"] is True
+    state = state_of(team)
+    whats = [line["what"] for line in state["log"]]
+    assert "cleared s3 by user: answered in decisions.md" in whats and whats[-1] == "confidence passed"
+    assert {k: state["cleared"][0][k] for k in ("id", "situate_n", "by", "note")} == {
+        "id": "s3", "situate_n": 1, "by": "user", "note": "answered in decisions.md"}
+
+
+def test_a_clear_that_leaves_another_blocker_is_kept_and_names_the_rest(team, repo):
+    to_check(team, situated(unknown=[unsure("s3"), unsure("s4")]), planned([]))
+    refused(confidence(team, "ABC-12", repo, "--clear", "s3", "--by", "user"), "s4 (unknown) is unknown")
+    state = state_of(team)
+    assert [c["id"] for c in state["cleared"]] == ["s3"] and state["confidence"] is None
+    assert out(team("next", "ABC-12"))["action"] == "confidence"
+
+
+def test_reopen_situate_brings_the_check_back_and_an_old_clear_stops_counting(team, repo):
+    to_check(team, situated(unknown=[unsure("s3")]), planned([]))
+    out(confidence(team, "ABC-12", repo, "--clear", "s3", "--by", "user"))
+    step = out(team("reopen", "ABC-12", "situate"))
+    while step["action"] == "run":
+        if step["stage"] in ("situate", "plan"):
+            data = situated(unknown=[unsure("s3")]) if step["stage"] == "situate" else planned([])
+            saved(reply(team, "ABC-12", step["stage"], step["stage"], data, "--n", step["n"]))
+        step = out(team("done", "ABC-12", step["stage"], "--n", step["n"]))
+    assert (step["action"], step["situate_n"]) == ("confidence", 5)
+    refused(confidence(team, "ABC-12", repo), "s3 (unknown) is unknown")
+
+
+def test_a_plan_sent_back_after_a_pass_brings_the_check_back(team, repo):
+    to_check(team, situated(), planned([]))
+    out(confidence(team, "ABC-12", repo))
+    step = out(team("reopen", "ABC-12", "plan"))
+    saved(reply(team, "ABC-12", "plan", "plan", planned([]), "--n", step["n"]))
+    step = walk(team, "ABC-12", ("done", "plan"), ("done", "plan-review"))
+    assert (step["action"], step["plan_n"]) == ("confidence", 5)
+
+
+def test_a_pass_with_no_plan_reply_does_not_come_back(team, repo):
+    to_check(team, situated())
+    found = out(confidence(team, "ABC-12", repo))
+    assert found["plan_n"] is None and found["next"]["action"] == "gate"
+    assert out(team("next", "ABC-12"))["action"] == "gate"
+    assert out(team("next", "ABC-12"))["action"] == "gate"
+
+
+def test_the_check_comes_before_build_when_a_profile_drops_the_alignment_gate(team, settings, repo):
+    with_profiles(settings, team, {"fast": {"stops": "delivery"}})
+    step = to_check(team, situated(unknown=[unsure("s3")]), planned([]), "ABC-12", 4, "--profile", "fast")
+    assert step["action"] == "confidence"
+    out(confidence(team, "ABC-12", repo, "--clear", "s3", "--by", "user"))
+    assert out(team("next", "ABC-12"))["stage"] == "build"
+
+
+def test_the_check_refuses_when_it_is_not_due_and_a_repo_that_is_not_a_folder(team, repo):
+    out(team("start", "ABC-12", "--level", 4))
+    refused(confidence(team, "ABC-12", repo), "roles: next for ABC-12 is to run stage situate; the confidence "
+                                              "check is not due")
+    refused(confidence(team, "ABC-12", repo / "src" / "cache.py"), "is not a folder")
+
+
+@pytest.mark.parametrize("case", ["level_3", "relevel_3", "no_situate_stage", "no_reply", "strings", "a_string",
+                                  "a_field_missing"])
+def test_no_confidence_step_where_situate_did_not_run_or_its_reply_is_old(team, copy, case):
+    old = {"strings": {"ask": ["x"], "state": ["y"], "people": [], "unknown": ["z"]},
+           "a_string": {"ask": "x", "state": [], "people": [], "unknown": []},
+           "a_field_missing": {"ask": [unsure("u1")], "state": [], "people": []}}
+    args = []
+    if case == "no_situate_stage":
+        args = ["--map", copy(lambda d: d["levels"]["4"]["stages"].pop(0))]
+    level = 3 if case == "level_3" else 4
+    if case == "relevel_3":
+        out(team("start", "ABC-12", "--level", 4))
+        saved(reply(team, "ABC-12", "situate", "situate", situated(unknown=[unsure("u1")]), "--n", 1))
+        out(team("done", "ABC-12", "situate"))
+        out(team("relevel", "ABC-12", "--level", 3))
+        step = walk(team, "ABC-12", ("done", "scope"), ("done", "plan"), ("done", "plan-review"))
+    else:
+        out(team("start", "ABC-12", "--level", level, *args))
+        if case != "no_reply":
+            stages = item_dir(team, "ABC-12") / "stages"
+            stages.mkdir()
+            body = old.get(case, situated(unknown=[unsure("u1")]))
+            (stages / "1-situate-situate.json").write_text(json.dumps(body), encoding="utf-8")
+        step = out(team("next", "ABC-12", *args))
+        while step["action"] == "run":
+            step = out(team("done", "ABC-12", step["stage"], *args))
+    assert (step["action"], step["alignment"]) == ("gate", True)
+
+
+def test_align_lists_the_inferred_answers_left_under_risks(team, repo):
+    to_check(team, situated([guessed("s2", "the export <runs> nightly")]), planned([]))
+    out(confidence(team, "ABC-12", repo))
+    found = aligned(team, "ABC-12", PAGE)
+    md = Path(found["md"]).read_text(encoding="utf-8")
+    risks = md.split("## Risks")[1].split("##")[0]
+    assert "- Inferred, not verified: s2 (state): the export <runs> nightly" in risks
+    assert "Inferred, not verified: s2 (state): the export &lt;runs&gt; nightly" in Path(found["html"]).read_text(
+        encoding="utf-8")
+
+
+def test_help_names_the_confidence_check_its_state_and_who_prints_what_next_prints():
+    text = " ".join(run("--help").stdout.split())
+    assert "all but status, align, reply, and confidence print what next prints" in text
+    for part in ("confidence ITEM --repo PATH [--clear ID ...] [--by user] [--note TEXT]",
+                 '{"action": "confidence", situate_n, plan_n}', "cleared ({id, situate_n, by, at, note?} for each",
+                 "a refusal without --clear records nothing of the check", "a stale alignment page is still "
+                 "forgotten first", "situate_n null when the latest situate reply cannot be read", "rests_on", "verified, inferred, or unknown"):
+        assert part in text, part
+
+
+def test_the_situate_prompt_ends_on_lists_of_answers_not_on_reasons_in_place_of_a_list(roles):
+    prompt = out(roles("brief", "situate", "--level", 4, "--item", "X", "--stage", "situate", *VARS))["prompt"]
+    flat = " ".join(prompt.split())
+    assert "says why it is empty" not in flat
+    assert "each of the four lists holds its answers, or is `[]` when the sources give none" in flat
+
+
+def test_an_unreadable_situate_reply_holds_the_gate_and_the_check_names_it(team, repo):
+    to_check(team, situated(), planned([]))
+    broken = item_dir(team, "ABC-12") / "stages" / "1-situate-situate.json"
+    broken.write_text("[]", encoding="utf-8")
+    step = out(team("next", "ABC-12"))
+    assert (step["action"], step["situate_n"], step["plan_n"]) == ("confidence", None, None)
+    refused(team("gate", "ABC-12", "plan-review", "--by", "user"), "the confidence check")
+    result = confidence(team, "ABC-12", repo)
+    refused(result, "1-situate-situate.json is not one JSON object")
+    assert "reopen ABC-12 situate" in result.stderr
+    broken.write_text(json.dumps(situated()), encoding="utf-8")
+    assert out(confidence(team, "ABC-12", repo))["passed"] is True
+
+
+@pytest.mark.parametrize("args", [("--by", "user"), ("--note", "an answer")])
+def test_by_and_note_without_clear_are_refused_and_write_nothing(team, repo, args):
+    to_check(team, situated(), planned([]))
+    path = Path(out(team("status", "ABC-12"))["file"])
+    before = path.read_bytes()
+    refused(confidence(team, "ABC-12", repo, *args), "--by and --note go with --clear")
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("effect, why", [
+    (subprocess.TimeoutExpired("find_quote", 10), "find_quote timed out"),
+    (OSError("no interpreter"), "find_quote could not run (no interpreter)"),
+    (subprocess.CompletedProcess([], 9, "", ""), "find_quote exited 9"),
+])
+def test_quote_result_is_unknown_when_find_quote_times_out_cannot_run_or_exits_oddly(repo, monkeypatch, effect, why):
+    module = load_roles_module()
+
+    def fake(*args, **kwargs):
+        if isinstance(effect, BaseException):
+            raise effect
+        return effect
+    monkeypatch.setattr(module.subprocess, "run", fake)
+    assert module.quote_result(repo, "src/cache.py", QUOTE) == ("unknown", why)

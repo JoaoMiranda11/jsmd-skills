@@ -9,6 +9,14 @@ The request and its sources are at: {request_source}. The repository's rules are
 3. List the people or teams the item affects or depends on, by the role they play, as the sources name them.
 4. List what you could not find out and where you looked for it.
 
+Each of `ask`, `state`, `people` and `unknown` is a list of answers. An answer is an object with `id` (a letter,
+then letters, digits, `-` or `_`, such as s1, used once across the four lists), `text` (one line, with its
+citation), and `label`, exactly one of `verified`, `inferred` or `unknown`. A `verified` answer also carries `quote`,
+text copied from the file that is at least 12 characters long after every run of whitespace is made one space, and
+that occurs once in the file when whitespace and line breaks are not compared, and `path`, that file relative to the
+repository root. An answer backed only by a link carries `link` and is `inferred` at most. Every answer in `unknown`
+is labelled `unknown`; keep it for points that are open, not for routine gaps.
+
 Do not plan or design a change, and do not judge whether the item is worth doing. Nobody can answer you while you
 work: put an open point in `unknown`, never a guess in `state`. Say in `unknown` what you did not check. You are done
-when every source is read and each of the four lists is filled or says why it is empty.
+when every source is read and each of the four lists holds its answers, or is `[]` when the sources give none.
