@@ -17,7 +17,7 @@ theirs is restated or changed here.
 | `team` | At a gate, what the stages since the last gate produced is shown by path, in six lines | At the gate `next` marks `alignment: true`, an alignment page is written first (step 3) |
 | `team` | Each push and pull request waits for its own yes | With `alignment_covers_pr` on as `roles.py list` shows it, the yes to the page covers the ones it lists (step 4) |
 | `team` | A request about the day or the queue gets one line pointing to `lead` | It is answered here, from `todo.md` and each item's `status` |
-| `team` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on their word | Under `go`, a `schema` stop is `go result <item> failed` at once, with no wait and no resume; only a `limit` stop or an `auth` pause waits for the user (step 5's table) |
+| `team` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on their word | Under `go`, a `schema` stop is `go result <item> failed` at once, with no wait and no resume; only a `limit` stop or an `auth` pause waits for the user (`templates/orchestrate-go.md` step 5's table) |
 
 ## Profile
 
@@ -54,56 +54,11 @@ which every other command, `brief` included, reads by itself. `parallel` and `ma
 
 ## go <item> ...
 
-1. Runs of other chats go on beside this one: never wait on, close, or ask about them. `roles.py go show` first;
-   this chat's run is the one whose id it holds, or whose items are the ones asked: resume it (`go resume` when
-   `waiting`; an item with a state goes on with `next`, never `start`). Else show one table (item, class, level,
-   profile, and whether `list` marks a gate `alignment`), leaving out in one line items in another open run; on one
-   yes, `roles.py go open --profile <name> <item> ...`. Pass its id as `--run <id>` to every other `go` verb. The
-   run calls the user only as steps 2 and 3 say, each such message with `go wait`, its answer with `go resume`.
-2. Phase one, up to the alignment: `roles.py start` each item and run it as step 2 does, until `next` reports the
-   gate marked `alignment: true`; write its page (step 3). An item with no such gate goes straight to phase two. A
-   question `team.md` step 4 sends at once, or a gate the profile keeps before the alignment, holds only its item,
-   before `done` for that stage; an `auth` pause or a `limit` stop, once `done ... --fail --kind` recorded it as
-   `team.md` says, holds only its item too. When every item has its page or holds, send one message: each page's
-   path, its two sentences and its `covers`, then the held questions, gates, and stops, numbered per item. An item
-   goes on as soon as it has its own answer; a change is handled as step 3 says, and that page waits again alone.
-3. Phase two, to the delivery: run each item with its yes, or with no alignment gate, through every stage, passing a
-   gate the profile's `stops` leave to the user only on their word, and its `watch` and `close` once the user passes
-   the gate after `ship`. Call the user, with every item waiting at that moment in one message, only for a gate the
-   profile keeps, a question `team.md` step 4 sends, exhausted rounds, a watch `team.md` takes to the user, a
-   failing test or check, an `auth` pause or a `limit` stop, or step 4's delivery. Everything else goes on.
-4. Run `max_parallel` items at once when `parallel` is true and `git.worktree.use` is not `never`, each in its own
-   worktree; else one by one. Before each `build`, while fewer builds run than that cap, run `roles.py go overlap
-   <item> --run <id> --cwd <repo>` (its `--dir`; `--request <path>` if not `stages/request.md`): on `build: true`
-   start it, and on `parallel: false` start no other build until it ends; on `build: false` show its `line` as it is,
-   go on with the other items, and ask again once a build is done or an item ends.
-5. A stage failed with `--kind`, and an item `next` reports `stopped`, go by the table below; one that stops on
-   another failure (rounds exhausted, a failing test or check) gets `go result <item> failed`; one that reaches the
-   delivery, `go result <item> ok`. Read `go show` after each: a `stop` ends the run, saying why. When `stop` is
-   set or no item can go on without the user, send the report: per item, where its change is (branch, pull
-   request, or none), what it waits on, and the stages run. A run whose items are all finished or failed ends with
-   `go close`; after a `stop`, ask whether to close it, and `go close` on the user's word.
-
-   | Class | Here | The user |
-   |---|---|---|
-   | `schema` | The role runs again; at `stopped` (its second strike), `go result <item> failed`, not resumed | Told in the report |
-   | `limit` | The stage runs again once `wait_until` is past; at `stopped` (the third), `go wait`, never `go result <item> failed` | Called at `stopped`; on their word `roles.py resume <item>` and `go resume` |
-   | `auth` | `go wait`, never `go result <item> failed` | Called as steps 2 and 3 say; on their word `roles.py resume <item>` and `go resume` |
-   | `base-moved` | Goes on unasked from the stage `next` names (`plan`, or `build`), never `go result <item> failed` | Asked again at the alignment gate, when the level has one |
+Follow `templates/orchestrate-go.md` (this mod's folder).
 
 ## config
 
-1. Ask `templates/profile-questions.md` (this mod's folder) in its order, one question per message, or in rounds
-   when `conduct.questions` is `rounds`, each with its options and a free answer. A free answer to a closed
-   question is taken as one of its options, or asked again. A profile stores only what differs from the map.
-2. To change a profile, start from `roles.py profile show <name>` and ask only what the user wants changed; the
-   profile written is the whole object, with its other keys kept.
-3. `roles.py profile try <name>` with the profile on stdin. Not `ok`: say the errors and ask again the questions
-   they touch. `ok`: show the profile as JSON and, per level, what its `levels` change from `roles.py list` without
-   a profile; wait for a yes.
-4. Write it with `scripts/config.py set mods.roles.settings.profiles.<name> '<json>'` (the skill's folder), then
-   run `roles.py check`. It fails on this profile: put the old value back (`set` it, or `unset` a new profile)
-   and say why; it fails only on others: keep this one and say which others to fix.
+Follow `templates/orchestrate-config.md` (this mod's folder).
 
 ## Stop when
 
