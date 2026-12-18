@@ -13,9 +13,9 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
    effort is your pick: say which in the opening lines.
 3. The item's folder is where its `pipeline.json` is (`file` in every answer); you write only under `stages/` there.
    Find it with `roles.py status <item>`: `started: true` means every state command (`start`, `next`, `done`, `gate`,
-   `reopen`, `relevel`, `status`, `align`, `reply`), `confidence` too, runs with no `--dir`. Else, with the taskdocs
-   mod on and a folder for the item (`taskdocs.py where <item>`), those commands take `--dir <that folder>`. `brief`
-   takes the same `--dir`; `check` and `list` never take it.
+   `reopen`, `relevel`, `status`, `align`, `reply`), `confidence` too, runs with no `--dir`, and so does `resume`.
+   Else, with the taskdocs mod on and a folder for the item (`taskdocs.py where <item>`), those commands take `--dir
+   <that folder>`. `brief` takes the same `--dir`; `check` and `list` never take it.
 4. You conduct and never do a role's work: you do not read the code, judge a diff, or settle a technical point.
    Each role is a subagent with no access to this conversation.
 
@@ -42,14 +42,12 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
    - Start one fresh subagent with that call's `prompt`, `description`, `model`, and `effort`; the roles of one stage
      start together. Pipe each reply, as it came, to `roles.py reply <item> <stage> <role> --n <n>` (`<n>` from `next`,
      the same `--dir` as `done`), which saves it to `stages/<n>-<stage>-<role>.json`. A reply it refuses with `nothing
-     was saved` is a reply that is not the JSON `brief` asked for: it is started again once; a second one stops the
-     item, naming the role, once step 4 asked about any saved `blocking` finding. A refusal saying another session
-     recorded it: run `next` again. With a reply saved for this `<n>`, do not start that role again.
-   - `plan-review`: its `plan` is `stages/<n>-plan.md`, which you write with only the `steps`, `files`, and `checks`
-     of the plan role's reply; its `request_source` is the request, the `scope` reply, and `stages/decisions.md`,
-     never the plan role's reply or `stages/notes.md`. On a `fail`, write the flaws to `stages/<n>-findings.md`; with
-     `sent_back` 0 in `next`'s answer, `done ... --fail` sends the plan back once, that file in the plan role's
-     `request_source`; otherwise `done` without `--fail`, and the gate shows the flaws left.
+     was saved` is a reply that is not the JSON `brief` asked for: `roles.py done <item> <stage> --n <n> --fail --kind
+     schema --role <role> --note <why>`, then start that role again as `next` says; a `stopped` waits until step 4
+     asked about any saved `blocking` finding; with none saved for the stage, it goes to the user at once. A refusal
+     saying another session recorded it: run `next` again. With a reply saved for this `<n>`, do not start that role
+     again.
+   - `plan-review`: follow `templates/plan-review.md` (this mod's folder).
    - `build`: follow `templates/build.md` (this mod's folder).
    - Then `roles.py done <item> <stage> --n <n>`, with `--note` in one line. A refusal that says another session
      recorded it: run `next` again.
@@ -60,6 +58,11 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
      and their decision is the `--note` of `done`, or a `reopen` of the stage they name.
    - `rounds-exhausted`: `ask-user` asks the user for one more round (`roles.py relevel <item> --more-rounds 1`
      on a yes), a change to the item, or a stop; `stop` ends the item there and says so. Never run past it.
+   - A rate limit: `done ... --fail --kind limit --wait <its retry-after seconds>` (no `--wait` without one), and
+     the stage runs again once `next`'s `wait_until` is past; a login or credential refusal, `--kind auth`; a build
+     whose base branch moved under the plan, `--kind base-moved`; each with `--note`, none of them a `fail` verdict.
+   - `stopped`: tell the user its `class`, its `stage`, and, for `schema`, its `role`, and wait; `roles.py resume
+     <item>` only on their word.
    - `confidence`: `roles.py confidence <item> --repo <repo>`, `<repo>` being the checkout this session runs the
      item in, the tree `situate` read, not `stages/build.json` (written only at `build`). Its refusal does not stop
      the run (setup step 2) and is not a failing check: each answer it names goes to the user as step 4's first
@@ -102,8 +105,8 @@ script each time; this file holds no copy.
 ## Stop when
 
 - `<item>`: `next` says `finished`, and you said where the change is (branch, pushed, merged, released, or none of
-  them) and showed the last role's account; or a gate, a question, a `red` watch, or exhausted rounds waits for
-  the user; or an error stopped the run, shown as it came.
+  them) and showed the last role's account; or a gate, a question, a `red` watch, exhausted rounds, or a `stopped`
+  item waits for the user; or an error stopped the run, shown as it came.
 - `who`: the table is printed.
 
 ## Pitfalls

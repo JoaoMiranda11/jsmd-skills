@@ -537,6 +537,20 @@ def test_team_build_and_review_live_in_the_roles_templates():
         assert line in review
 
 
+def test_team_plan_review_lives_in_the_roles_template():
+    team = text("mods/roles/modes/team.md")
+    assert "- `plan-review`: follow `templates/plan-review.md` (this mod's folder)." in team
+    assert "`stages/<n>-plan.md`" not in team
+    plan_review = text("mods/roles/templates/plan-review.md")
+    for line in ("Its `plan` is `stages/<n>-plan.md`, which you write with only the `steps`, `files`, and `checks` "
+                 "of the plan role's reply",
+                 "never the plan role's reply or `stages/notes.md`",
+                 "On a `fail`, write the flaws to `stages/<n>-findings.md`",
+                 "`done ... --fail` sends the plan back once, that file in the plan role's `request_source`",
+                 "otherwise `done` without `--fail`, and the gate shows the flaws left."):
+        assert line in plan_review, line
+
+
 def test_team_saves_each_reply_through_roles_reply_and_takes_scope_check_findings_to_the_user():
     team = text("mods/roles/modes/team.md")
     for line in ("except a refusal from `reply` that is step 3's case",
@@ -544,7 +558,7 @@ def test_team_saves_each_reply_through_roles_reply_and_takes_scope_check_finding
                  "Pipe each reply, as it came, to `roles.py reply <item> <stage> <role> --n <n>`",
                  "A reply it refuses with `nothing was saved` is a reply that is not the JSON `brief` asked for",
                  "A refusal saying another session recorded it: run `next` again.",
-                 "a second one stops the item, naming the role, once step 4 asked about any saved `blocking` finding",
+                 "a `stopped` waits until step 4 asked about any saved `blocking` finding",
                  "`scope_check` is not anything else",
                  "asking whether to widen the scope",
                  "goes to the user once every role of the stage has a saved reply or a second refusal, before `done`",
@@ -583,3 +597,69 @@ def test_team_runs_the_confidence_check_and_takes_its_refusal_to_the_user():
                  "is not a failing check", "setup step 2", "`--clear <id> --by user",
                  "`reopen <item> situate`", "show its `inferred` at the next gate"):
         assert line in team, line
+
+
+def test_team_sends_each_failure_through_a_class_and_waits_on_a_stopped_item():
+    team = text("mods/roles/modes/team.md")
+    for line in ("runs with no `--dir`, and so does `resume`",
+                 "`roles.py done <item> <stage> --n <n> --fail --kind schema --role <role> --note <why>`",
+                 "With a reply saved for this `<n>`, do not start that role again",
+                 "`done ... --fail --kind limit --wait <its retry-after seconds>`", "once `next`'s `wait_until` is past",
+                 "`--kind auth`", "`--kind base-moved`", "none of them a `fail` verdict",
+                 "`stopped`: tell the user its `class`, its `stage`, and, for `schema`, its `role`",
+                 "`roles.py resume <item>` only on their word",
+                 "a `stopped` item",
+                 "a `stopped` waits until step 4 asked about any saved `blocking` finding; with none saved for the "
+                 "stage, it goes to the user at once"):
+        assert line in team, line
+    for gone in ("started again once", "a second one stops the item", "a second stops the item",
+                 "orchestrate go", "go result", "go wait"):
+        assert gone not in team, gone
+
+
+def test_orchestrate_puts_its_handling_of_a_stopped_item_in_the_differences_table():
+    orchestrate = raw("mods/roles/modes/orchestrate.md")
+    table = orchestrate.split("## Differences")[1].split("## Profile")[0]
+    row = next(line for line in table.splitlines() if "`stopped`" in line)
+    assert row.startswith("| `team` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on their "
+                          "word |")
+    assert "a `schema` stop is `go result <item> failed` at once, with no wait and no resume" in row
+    assert "only a `limit` stop or an `auth` pause waits for the user" in row
+
+
+def test_orchestrate_phase_one_holds_an_auth_or_limit_item_only_once_done_recorded_it():
+    orchestrate = " ".join(raw("mods/roles/modes/orchestrate.md").split())
+    two = orchestrate.split("## go <item> ...")[1].split("2. ")[1].split("3. ")[0]
+    assert ("an `auth` pause or a `limit` stop, once `done ... --fail --kind` recorded it as `team.md` says, holds "
+            "only its item") in two
+
+
+def test_changelog_says_a_waiting_limit_is_a_run_with_wait_until():
+    changelog = " ".join((SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split())
+    unreleased = changelog.split("## Unreleased")[1].split("## 0.")[0]
+    assert "`next` reports a held item as `stopped`" not in unreleased
+    assert ("`next` reports an item stopped by `schema`, `auth`, or a third `limit` as `stopped`, and one waiting "
+            "on a `limit` as `run` with `wait_until`") in unreleased
+
+
+def test_orchestrate_routes_each_failure_class_by_its_table():
+    orchestrate = raw("mods/roles/modes/orchestrate.md")
+    rows = {kind: next(line for line in orchestrate.splitlines() if line.strip().startswith(f"| `{kind}` |"))
+            for kind in ("schema", "limit", "auth", "base-moved")}
+    assert "`go result <item> failed`" in rows["schema"] and "never" not in rows["schema"]
+    for kind in ("limit", "auth", "base-moved"):
+        assert "never `go result <item> failed`" in rows[kind], kind
+    for kind in ("limit", "auth"):
+        assert "`roles.py resume <item>` and `go resume`" in rows[kind], kind
+    steps = " ".join(orchestrate.split("## go <item> ...")[1].split("## config")[0].split())
+    two, three, five = (steps.split(f"{n}. ")[1].split(f"{n + 1}. ")[0] for n in (2, 3, 5))
+    for step in (two, three):
+        assert "an `auth` pause or a `limit` stop" in step, step
+    assert "a stage failed twice" not in five
+    assert "an item `next` reports `stopped`, go by the table below" in five
+    assert "`go result <item> failed`; one that reaches the delivery, `go result <item> ok`" in five
+
+
+def test_orchestrate_prose_lines_fit_in_120_columns():
+    lines = raw("mods/roles/modes/orchestrate.md").splitlines()
+    assert [n for n, line in enumerate(lines, 1) if len(line) > 120 and not line.lstrip().startswith("|")] == []

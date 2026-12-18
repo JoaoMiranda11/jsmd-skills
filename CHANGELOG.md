@@ -15,6 +15,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `find_quote.py` and holds the alignment gate and build while an `unknown`, or an `inferred` answer the plan rests
   on, is open, until you answer or clear it or `situate` runs again; the inferred answers left go on the alignment
   page.
+- `roles` mod: `roles.py done --fail --kind` takes a failure class on any stage: `schema` runs the role again and
+  stops the item on its second bad reply, `limit` waits (`--wait`, 60 s by default) and stops on the third try,
+  `auth` pauses until the new `roles.py resume`, and `base-moved` goes back to the plan (or to build where the
+  level has none). None spends a review round; `next` reports an item stopped by `schema`, `auth`, or a third
+  `limit` as `stopped`, and one waiting on a `limit` as `run` with `wait_until`. `orchestrate go` calls you only
+  for an `auth` pause or an exhausted `limit`.
 
 ## 0.11.0 (2026-12-15)
 
