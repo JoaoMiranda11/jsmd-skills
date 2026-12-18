@@ -792,3 +792,16 @@ def test_validate_before_the_merge_hands_on_to_the_merge_then_watch():
     assert "the merge" in before and "`watch`" in before and "`retro`" in after
     assert "Accepted before the merge" in body and "without asking the requester again" in body
     assert "has not accepted it yet" in raw("modes/watch.md").rstrip().split("\n\n")[-1]
+
+
+def test_triage_writes_out_of_scope_and_tracker_state_only_after_the_yes():
+    steps = re.split(r"^## Stop when", raw("modes/triage.md"), flags=re.MULTILINE)[0]
+    numbered = {int(n): " ".join(body.split())
+                for n, body in re.findall(r"^(\d+)\. (.+?)(?=^\d+\. |\Z)", steps, re.MULTILINE | re.DOTALL)}
+    wait = next(n for n, body in numbered.items() if "wait" in body.lower())
+    before = " ".join(numbered[n] for n in numbered if n < wait)
+    assert "writes or updates `.out-of-scope/`" not in before
+    after = " ".join(numbered[n] for n in numbered if n > wait)
+    assert "`.out-of-scope/`" in after and "after the yes" in after.lower()
+    assert "state" in after and "tracker" in after
+    assert "posted as a comment" in " ".join(numbered.values())
