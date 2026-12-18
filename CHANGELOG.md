@@ -10,6 +10,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   finding classed `blocking`, `related`, or `unrelated`. The new `roles.py reply` checks a role's reply and saves
   it under `stages/`, refusing one without a well-formed `scope_check` (`--check` only checks, for `go-on`
   reviewers). A blocking finding stops the stage until you say whether to widen the scope.
+- `roles` mod: from level 4, `situate` labels every answer `verified`, `inferred`, or `unknown`, and the plan says
+  which answers each step rests on (`rests_on`). The new `roles.py confidence` checks each quote with
+  `find_quote.py` and holds the alignment gate and build while an `unknown`, or an `inferred` answer the plan rests
+  on, is open, until you answer or clear it or `situate` runs again; the inferred answers left go on the alignment
+  page.
 
 ## 0.11.0 (2026-12-15)
 

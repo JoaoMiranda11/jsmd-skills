@@ -574,3 +574,12 @@ def test_go_on_reviewers_check_each_reply_and_take_a_blocking_finding_to_the_use
                  "On a yes, record no verdict from those replies",
                  "an open panel question still waits, and the gate after `review` still holds a pass"):
         assert line in rules, line
+
+
+def test_team_runs_the_confidence_check_and_takes_its_refusal_to_the_user():
+    team = text("mods/roles/modes/team.md")
+    for line in ("`reply`), `confidence` too, runs with no `--dir`",
+                 "`roles.py confidence <item> --repo <repo>`", "not `stages/build.json`",
+                 "is not a failing check", "setup step 2", "`--clear <id> --by user",
+                 "`reopen <item> situate`", "show its `inferred` at the next gate"):
+        assert line in team, line

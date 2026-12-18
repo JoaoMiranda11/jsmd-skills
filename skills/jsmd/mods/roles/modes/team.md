@@ -13,9 +13,9 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
    effort is your pick: say which in the opening lines.
 3. The item's folder is where its `pipeline.json` is (`file` in every answer); you write only under `stages/` there.
    Find it with `roles.py status <item>`: `started: true` means every state command (`start`, `next`, `done`, `gate`,
-   `reopen`, `relevel`, `status`, `align`, `reply`) runs with no `--dir`. Else, with the taskdocs mod on and a
-   folder for the item (`taskdocs.py where <item>`), those commands take `--dir <that folder>`. `brief` takes the
-   same `--dir`; `check` and `list` never take it.
+   `reopen`, `relevel`, `status`, `align`, `reply`), `confidence` too, runs with no `--dir`. Else, with the taskdocs
+   mod on and a folder for the item (`taskdocs.py where <item>`), those commands take `--dir <that folder>`. `brief`
+   takes the same `--dir`; `check` and `list` never take it.
 4. You conduct and never do a role's work: you do not read the code, judge a diff, or settle a technical point.
    Each role is a subagent with no access to this conversation.
 
@@ -60,6 +60,11 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
      and their decision is the `--note` of `done`, or a `reopen` of the stage they name.
    - `rounds-exhausted`: `ask-user` asks the user for one more round (`roles.py relevel <item> --more-rounds 1`
      on a yes), a change to the item, or a stop; `stop` ends the item there and says so. Never run past it.
+   - `confidence`: `roles.py confidence <item> --repo <repo>`, `<repo>` being the checkout this session runs the
+     item in, the tree `situate` read, not `stages/build.json` (written only at `build`). Its refusal does not stop
+     the run (setup step 2) and is not a failing check: each answer it names goes to the user as step 4's first
+     bullet says; once their answer is in `stages/decisions.md`, `--clear <id> --by user --note <it in one line>`,
+     or `reopen <item> situate` when they say to look again. On a pass, show its `inferred` at the next gate.
    - `gate`: show what the stages since the last gate produced, by path and in at most six lines, and wait. On the
      user's yes, `roles.py gate <item> <after> --by user`; an ambiguous reply is not a yes: ask again in one line. On
      a no, write their reason whole to `stages/decisions.md`, then `roles.py reopen <item> <stage> --note <it in one
