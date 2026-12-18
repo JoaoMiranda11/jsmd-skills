@@ -507,3 +507,31 @@ def test_implement_revise_sends_a_red_verification_back_to_fix():
     verify = " ".join(body.split("## Verify")[1].split("## Drafts")[0].split())
     assert "back to § Fix for that item" in verify
     assert "reported as not fixed, with its output" in verify
+
+
+def test_orchestrate_delivery_lives_in_the_roles_template():
+    orchestrate = text("mods/roles/modes/orchestrate.md")
+    assert "4. At the gate after `ship`, follow `templates/delivery.md` (this mod's folder)." in orchestrate
+    assert "stages/delivery.json" not in orchestrate
+    delivery = text("mods/roles/templates/delivery.md")
+    for line in ("saved to `stages/delivery.json` and never done twice",
+                 "`push`, once the repository's own test command passes on the branch's tip",
+                 "The merge, a production deploy, and the acceptance stay the user's"):
+        assert line in delivery
+
+
+def test_team_build_and_review_live_in_the_roles_templates():
+    team = text("mods/roles/modes/team.md")
+    assert "- `build`: follow `templates/build.md` (this mod's folder)." in team
+    assert "- `review`: follow `templates/review-round.md` (this mod's folder)." in team
+    assert "One worktree and branch for the item" not in team and "described `panel: <item>`" not in team
+    build = text("mods/roles/templates/build.md")
+    for line in ("One worktree and branch for the item, kept across rounds.",
+                 "write `stages/build.json` (`repo`, `worktree`, `branch`, `base`)",
+                 "`roles.py relevel <item> --code` before `review`"):
+        assert line in build
+    review = text("mods/roles/templates/review-round.md")
+    for line in ("Add `--fail` when any role's `verdict` is `fail`",
+                 "the next `build` gets that file in `request_source`",
+                 "a question it leaves is the user's (`team` step 4)"):
+        assert line in review
