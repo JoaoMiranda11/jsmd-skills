@@ -28,6 +28,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   it excludes.
 - `go-on start` no longer tells the worker to run a ticket's Check in step 2: it shows the Check, and runs it only
   after the user confirms the plan in step 4.
+- `go-on` asks a worker that reports `done` with uncommitted work for the commit first and only then runs `check`,
+  so the check no longer fails on "commit first".
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.

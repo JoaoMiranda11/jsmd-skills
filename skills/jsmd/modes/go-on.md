@@ -52,7 +52,8 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
 1. Record what a reply brings first: an answer with `answer`, then to the worker (and `seen`) or the next brief; a yes
    to resume with `resume --ack`, then the check-in again; a confirmation's answer with `answer` on its ask.
 2. Handle worker `STATUS` lines (`modes/lead.md`, Report shape):
-   - `done`: `check <run> <attempt>`; request a commit for outstanding work; `--untracked-ok` for caches or builds.
+   - `done`: request a commit for outstanding work first, then `check <run> <attempt>`; `--untracked-ok` for caches
+     or builds.
    - `working`: `seen <run> <attempt>`. `failed`: `fail <run> <attempt> --reason <the worker's words>`.
    - `blocked` or `needs-user`: answer from the plan, the item's pointers, or a decision the user gave in this run,
      citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.

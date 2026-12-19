@@ -895,3 +895,8 @@ def test_go_on_start_rewrites_a_check_that_passes_before_the_work_never_one_that
     assert "rewrite one that passes;" in step2 and "until it passes" not in step2
     assert "rewrite one that passes and `ask` about it" in step5 and "rewrite one that fails" not in step5
     assert "only in step 5, after step 4's yes" in start.split(" 2. ")[0]
+
+
+def test_go_on_done_asks_for_the_commit_before_it_runs_check():
+    done = text("modes/go-on.md").split("- `done`:")[1].split("- `working`")[0]
+    assert done.index("request a commit") < done.index("`check <run> <attempt>`")
