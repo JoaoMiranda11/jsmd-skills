@@ -3145,7 +3145,8 @@ def test_go_open_records_the_run_and_lets_others_open_beside_it(settings, team):
     assert found == {"id": RUN,
                      "run": {"items": ["ABC-1", "ABC-2"], "profile": "work", "opened_at": minute(0), "waits": [],
                              "failures_in_row": 0, "results": {}, "asks": [], "parked": {}},
-                     "minutes_worked": 0, "waiting": False, "stop": None}
+                     "minutes_worked": 0, "waiting": False, "stop": None,
+                     "limit": {"max_minutes": 240, "from": "settings"}}
     assert json.loads(run_file(team).read_text(encoding="utf-8")) == found["run"]
     assert stat.S_IMODE(run_file(team).stat().st_mode) == 0o600
     assert out(go(team, "open", "ABC-3"))["id"] == f"{RUN}-2"
@@ -3199,11 +3200,47 @@ def test_go_minutes_worked_leave_out_every_wait_an_open_one_to_now(team):
 
 def test_go_stops_past_max_minutes_from_the_settings_or_240(settings, team):
     out(go(team, "open", "ABC-1"))
-    assert out(go(team, "show", "--run", RUN, at=240))["stop"] is None
+    shown = out(go(team, "show", "--run", RUN, at=240))
+    assert (shown["stop"], shown["limit"]) == (None, {"max_minutes": 240, "from": "settings"})
     assert out(go(team, "show", "--run", RUN, at=241))["stop"] == "minutes"
     with_limits(settings, team, max_minutes=60)
-    assert out(go(team, "show", "--run", RUN, at=60))["stop"] is None
+    shown = out(go(team, "show", "--run", RUN, at=60))
+    assert (shown["stop"], shown["limit"]) == (None, {"max_minutes": 60, "from": "settings"})
     assert out(go(team, "show", "--run", RUN, at=61))["stop"] == "minutes"
+
+
+def test_go_open_takes_its_own_max_minutes_over_the_settings(settings, team):
+    found = out(go(team, "open", "ABC-1", "--max-minutes", 600))
+    assert (found["run"]["max_minutes"], found["limit"]) == (600, {"max_minutes": 600, "from": "run"})
+    assert json.loads(run_file(team).read_text(encoding="utf-8"))["max_minutes"] == 600
+    for limits in ({}, {"max_minutes": 60}):
+        with_limits(settings, team, **limits)
+        assert out(go(team, "show", "--run", RUN, at=241))["stop"] is None
+        assert out(go(team, "show", "--run", RUN, at=600))["stop"] is None
+        shown = out(go(team, "show", "--run", RUN, at=601))
+        assert (shown["stop"], shown["limit"]) == ("minutes", {"max_minutes": 600, "from": "run"})
+
+
+def test_a_run_with_its_own_limit_never_reads_the_settings_max_minutes(monkeypatch):
+    """config.py refuses a bad go_on.limits itself; this reaches go_shown past it, as a hand-edited file would."""
+    module = load_roles_module()
+    monkeypatch.setattr(module, "config_get", lambda key: {"max_minutes": 0} if key == "go_on.limits" else None)
+    monkeypatch.setenv("JSMD_ROLES_NOW", minute(601))
+    record = {**go_record(), "asks": [], "parked": {}}
+    shown = module.go_shown(RUN, {**record, "max_minutes": 600})
+    assert (shown["stop"], shown["limit"]) == ("minutes", {"max_minutes": 600, "from": "run"})
+    with pytest.raises(module.Refused, match="go_on.limits.max_minutes must be an integer of 1 or more, not 0"):
+        module.go_shown(RUN, record)
+
+
+@pytest.mark.parametrize("minutes", ["0", "-5"])
+def test_go_open_refuses_a_max_minutes_below_1_and_makes_nothing(team, minutes):
+    refused(go(team, "open", "ABC-1", "--max-minutes", minutes),
+            f"roles: --max-minutes must be an integer of 1 or more, not {minutes}")
+    assert not team.state.exists()
+    result = go(team, "open", "ABC-1", "--max-minutes", "x")
+    assert result.returncode == 2 and "invalid int value: 'x'" in result.stderr
+    assert not team.state.exists()
 
 
 def test_go_result_counts_failures_in_a_row_and_trips_the_breaker(settings, team):

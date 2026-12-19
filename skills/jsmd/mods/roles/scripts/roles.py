@@ -2810,13 +2810,13 @@ def new_run_id(folder: Path, opened_at: str, taken: dict) -> str:
     return rid
 
 
-def go_limits() -> dict:
-    """go_on.limits.max_minutes and breaker from the settings, each default when unset."""
+def go_limits(keys: tuple = tuple(GO_LIMITS)) -> dict:
+    """go_on.limits.max_minutes and breaker (or only keys) from the settings, each default when unset."""
     found = config_get("go_on.limits")
     found = found if isinstance(found, dict) else {}
     limits = {}
-    for key, default in GO_LIMITS.items():
-        value = found.get(key, default)
+    for key in keys:
+        value = found.get(key, GO_LIMITS[key])
         if not (is_int(value) and value >= 1):
             raise Refused(f"roles: go_on.limits.{key} must be an integer of 1 or more, not {shown(value)}")
         limits[key] = value
@@ -2830,11 +2830,14 @@ def go_shown(rid: str, record: dict) -> dict:
     for wait in record["waits"]:
         seconds -= ((moment(wait["end"]) if wait["end"] else at) - moment(wait["start"])).total_seconds()
     minutes = max(int(seconds // 60), 0)
-    limits = go_limits()
-    stop = ("minutes" if minutes > limits["max_minutes"]
+    own = record.get("max_minutes")
+    limits = go_limits(("breaker",) if own is not None else tuple(GO_LIMITS))
+    most = own if own is not None else limits["max_minutes"]
+    stop = ("minutes" if minutes > most
             else "breaker" if record["failures_in_row"] >= limits["breaker"] else None)
     waiting = bool(record["waits"]) and record["waits"][-1]["end"] is None
-    return {"id": rid, "run": record, "minutes_worked": minutes, "waiting": waiting, "stop": stop}
+    return {"id": rid, "run": record, "minutes_worked": minutes, "waiting": waiting, "stop": stop,
+            "limit": {"max_minutes": most, "from": "run" if own is not None else "settings"}}
 
 
 def named_run(runs: dict, rid: str | None) -> str:
@@ -2939,6 +2942,8 @@ def command_go(args) -> dict:
             raise Refused(f"roles: {bad[0]!r} is not an item id")
         if twice(args.items):
             raise Refused(f"roles: {twice(args.items)[0]!r} is given twice")
+        if args.max_minutes is not None and args.max_minutes < 1:
+            raise Refused(f"roles: --max-minutes must be an integer of 1 or more, not {args.max_minutes}")
         make_folder(folder / GO_DIR, "the go runs folder")
     elif not folder.is_dir():
         named_run({}, args.run)
@@ -2952,6 +2957,8 @@ def command_go(args) -> dict:
                                   f"{'it' if len(shared) == 1 else 'them'} out or go close that run")
             record = {"items": args.items, "profile": profile_name(args.profile), "opened_at": now(), "waits": [],
                       "failures_in_row": 0, "results": {}, "asks": [], "parked": {}}
+            if args.max_minutes is not None:
+                record["max_minutes"] = args.max_minutes
             rid = new_run_id(folder, record["opened_at"], runs)
             path = folder / GO_DIR / f"{rid}.json"
         else:
@@ -3078,6 +3085,8 @@ def main(argv: list[str] | None = None) -> int:
     which.add_argument("--run", metavar="ID", help="the run's id, as go open printed it")
     opening = runs.add_parser("open", parents=[profiled], help="open a run of these items")
     opening.add_argument("items", nargs="+", metavar="ITEM")
+    opening.add_argument("--max-minutes", type=int, metavar="N", help="the run's own limit of minutes worked, "
+                         "instead of go_on.limits.max_minutes")
     runs.add_parser("wait", parents=[which], help="the run waits on the user from now")
     runs.add_parser("resume", parents=[which], help="the wait on the user ends now")
     ending = runs.add_parser("result", parents=[which], help="record how an item of the run ended")
