@@ -582,8 +582,11 @@ def test_a_push_at_the_gate_after_ship_runs_the_pr_pre_flight_first():
     pre = text("mods/roles/templates/push-preflight.md")
     for part in ("Read `stages/build.json`. In its `worktree`, check that the branch checked out is its `branch` and "
                  "that `HEAD` is its `sha`. Either differs: push nothing",
-                 "The base is `covers.pr.base` when the alignment page names one, else the one `modes/pr.md` step 1 "
-                 "(the skill's folder) picks. A page that covers only the push still covers only the push.",
+                 "`team.md`'s gate after `ship`, `templates/delivery.md`'s `push`, and "
+                 "`templates/orchestrate-auto.md`'s level 1-2 push run this before each push.",
+                 "The base is `covers.pr.base` when the alignment page, or under `orchestrate auto` the item's "
+                 "`stages/covers.json`, names one, else the one `modes/pr.md` step 1 (the skill's folder) picks. A "
+                 "page that covers only the push still covers only the push.",
                  "Start one read-only subagent in that worktree. It runs `modes/pr.md` step 1 against that base, with "
                  "that `HEAD`, and none of its later steps", "returns `{blockers, reported, questions}`",
                  "a conflict, a sequence-number clash, a diverged remote branch, or a merged PR that already does the "
@@ -839,7 +842,8 @@ def test_team_is_a_roles_template_not_a_mode():
 
 
 @pytest.mark.parametrize("rel", ["mods/roles/modes/orchestrate.md", "mods/roles/templates/orchestrate-go.md",
-                                 "mods/roles/templates/orchestrate-config.md"])
+                                 "mods/roles/templates/orchestrate-config.md",
+                                 "mods/roles/templates/orchestrate-auto.md"])
 def test_orchestrate_prose_lines_fit_in_120_columns(rel):
     lines = raw(rel).splitlines()
     assert [n for n, line in enumerate(lines, 1) if len(line) > 120 and not line.lstrip().startswith("|")] == []
@@ -878,6 +882,163 @@ def test_orchestrate_go_asks_roles_py_before_each_build_whether_it_overlaps():
                  "ask again once a build is done or an item ends"):
         assert part in four, part
     assert "one after the other when their plans name the same files" not in steps
+
+
+
+# orchestrate auto (SKILLS-36)
+
+AUTO = "mods/roles/templates/orchestrate-auto.md"
+
+
+def auto_step(n):
+    """Step n of the template's ## Steps, flattened."""
+    steps = " " + " ".join(raw(AUTO).split("## Steps")[1].split("## status")[0].split())
+    return steps.split(f" {n}. ")[1].split(f" {n + 1}. ")[0] if n < 12 else steps.split(" 12. ")[1]
+
+
+def auto_section(name):
+    return " ".join(raw(AUTO).split(f"## {name}\n")[1].split("\n## ")[0].split())
+
+
+def test_orchestrate_auto_finds_only_this_chats_run():
+    one = auto_step(1)
+    for part in ("Only an id this chat holds (opened, or named by the user, in this chat) is this chat's run",
+                 "never take a found run as this chat's unasked",
+                 "under `auto` and `stop` list each open run whose `limit.from` is `run` (id, items, `opened_at`) and "
+                 "ask in the plan box whether one is this chat's", "change nothing before the answer",
+                 "Under `status` with no id held, show those runs and change nothing.",
+                 "None found: under `auto`, open the day (step 2); under `status` and `stop`, say no auto run is open "
+                 "and change nothing.",
+                 "Never wait on, close, or ask about a run the user did not name as this chat's."):
+        assert part in one, part
+
+
+def test_orchestrate_auto_day_table_names_done_when_and_covered_targets():
+    two = auto_step(2)
+    for part in ("Show one table: item, class, level, `done when` (step 3), and, for each level 1-2 item when "
+                 "`roles.py list --profile <name>` shows `alignment_covers_pr` on, the branch, remote and base its yes "
+                 "covers. Both last columns are required.",
+                 "one that cannot be known is shown `unknown` and is not covered",
+                 "each `scripts/todo.py limits` count at or over its limit",
+                 "each level 1-2 item gets `stages/covers.json` with the targets its row showed",
+                 "(`push.branch`, `push.remote`, `pr.base`), an unknown key left out",
+                 "an edit is a yes to the edited set (rule 7)"):
+        assert part in two, part
+
+
+def test_orchestrate_auto_opens_every_run_with_max_minutes_600():
+    two = auto_step(2)
+    assert "`roles.py go open --profile <name> --max-minutes 600 <item> ...`" in two
+    assert "N is 600 for every auto open, never left out, never `go_on.limits.max_minutes`" in two
+    flat = text(AUTO)
+    assert flat.count("go_on.limits.max_minutes") == 1
+    assert "go open --profile" in flat and "go open --profile <name> <item>" not in flat
+
+
+def test_orchestrate_auto_starts_only_items_with_no_state():
+    two, three = auto_step(2), auto_step(3)
+    assert ("`roles.py start` each item with no state; an item with a state (`roles.py status <item>` prints one) "
+            "goes on with `next`, never `start`") in two
+    assert "then as step 2 (`start` only with no state," in three
+
+
+def test_orchestrate_auto_queue_reads_each_source_by_its_own_ready_test():
+    three = auto_step(3)
+    for part in ("an item passing `## Ready` of `templates/backlog.md`",
+                 "leaving out one whose `blocked` names an item not finished and one with `taken` set",
+                 "Leave out an item `scripts/todo.py status` reports `blocked` or `waiting`, and any line under "
+                 "`## Waiting`",
+                 "leave out an item in another open run `go show` lists",
+                 "an item whose `roles.py status` is `finished`", "each id already in this run's `items`",
+                 "take each id once across the two files",
+                 "An item failing its test goes to the refine box with what it lacks, and is not run.",
+                 "Read the queue again each time an item ends or parks.",
+                 "A new ready item after the yes goes to the plan box, batched, with its row; on its own yes "
+                 "`go add <item> --run <id>`", "never under the morning yes"):
+        assert part in three, part
+
+
+def test_orchestrate_auto_has_three_boxes():
+    four = auto_step(4)
+    for part in ("Three boxes, the only messages to the user besides step 8",
+                 "plan: the day table, runs to identify (step 1), new items with their rows, and alignment pages",
+                 "refine: items failing their ready test, `blocking` scope_check findings, and the product, scope, or "
+                 "priority questions `team.md` step 4 sends",
+                 "review: open PRs with the review stage's verdicts, parked items with their reasons, the delivery gate "
+                 "after `ship` of level 3 and up, a level 1-2 target unknown or changed, a run limit reached, and the "
+                 "merge, deploy, tracker update and messages the user still owes",
+                 "`go ask <item> --box <box> --text <question> --run <id>`",
+                 "`go answer <n> --text <reply> --run <id>`", "sending a box is `go wait` and the reply `go resume`"):
+        assert part in four, part
+
+
+def test_orchestrate_auto_levels_1_2_push_under_alignment_covers_pr():
+    five = auto_step(5)
+    for part in ("With `alignment_covers_pr` on, at `finished`: compare `stages/covers.json` with "
+                 "`stages/build.json`'s `branch` and `base` and the branch's remote.",
+                 "run `templates/delivery.md`'s `push` and `pr` bullets as if `covers` listed exactly those two, with "
+                 "no `review` bullet", "A key missing or a value changed: push nothing; the review box shows both values",
+                 "With the option off, or at level 3 and up, the push and PR wait for the user's own yes"):
+        assert part in five, part
+
+
+def test_orchestrate_auto_parks_and_returns():
+    six, seven = auto_step(6), auto_step(7)
+    for part in ("Park, never `failed` (the breaker)", "rounds exhausted, a failing test or check",
+                 "a push-preflight step 1 mismatch", "with both values as its reason",
+                 "`go result <item> parked --reason <why> --run <id>`"):
+        assert part in six, part
+    for part in ("`stopped`: `roles.py resume <item>`", "`roles.py relevel <item> --more-rounds <n>`",
+                 "`relevel --level`", "`roles.py reopen <item> <stage> --note <why>` with the done stage",
+                 "`reopen` takes only a done stage", "Then `go unpark <item> --run <id>`",
+                 "its build asks `go overlap` again"):
+        assert part in seven, part
+
+
+def test_orchestrate_auto_only_auth_interrupts():
+    eight = auto_step(8)
+    assert "Only an `auth` pause calls the user outside a box: `go wait`" in eight
+    assert "but a `limit` at `stopped` waits in the review box" in eight
+
+
+def test_orchestrate_auto_handles_its_limit():
+    nine = auto_step(9)
+    for part in ("when `go show`'s `stop` is `minutes` or `breaker`, start no stage, let those under way end",
+                 "say in the review box which limit (600 minutes, or the breaker), and `go wait`",
+                 "`go close` and a new `auto`, which opens a new run with its own 600"):
+        assert part in nine, part
+
+
+def test_orchestrate_auto_wakes_on_go_on_check_and_never_polls():
+    ten = auto_step(10)
+    assert "a harness check-in every `go_on.check` minutes (default 30;" in ten
+    assert "its prompt naming the run id" in ten and "Never sleep or poll." in ten
+
+
+def test_orchestrate_auto_closes_only_with_nothing_open():
+    eleven = auto_step(11)
+    assert ("`go close` only when no ask has `answer` null, no item waits at a gate, none is parked, and every item "
+            "is finished or failed; else the run stays open, the check-in stays") in eleven
+
+
+def test_orchestrate_auto_status_and_stop():
+    status, stop = auto_section("status"), auto_section("stop")
+    assert "Step 1's run; change nothing." in status
+    for part in ("`roles.py status <item>` for each item", "an open ask, a parked reason, a `wait_until`",
+                 "per box its open asks with their `n`"):
+        assert part in status, part
+    for part in ("with none held, ask as step 1 says and change nothing",
+                 "Start no new item or stage, let the stage under way end", "delete the check-in",
+                 "`go close` when step 11's conditions hold; else `go wait` (unless already waiting) and leave the run "
+                 "open", "resumes them with `next`, never `start`"):
+        assert part in stop, part
+
+
+def test_orchestrate_auto_keeps_rule_7_and_never_calls_go_on():
+    twelve = auto_step(12)
+    assert "Never merge, deploy, write a tracker, or send a message (rule 7)" in twelve
+    assert "Never call `go-on`." in twelve
+    assert len(raw(AUTO).splitlines()) <= 120
 
 
 # Lessons from pstack (refs/notes/pstack.md)
