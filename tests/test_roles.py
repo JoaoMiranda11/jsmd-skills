@@ -3144,7 +3144,7 @@ def test_go_open_records_the_run_and_lets_others_open_beside_it(settings, team):
     found = out(go(team, "open", "ABC-1", "ABC-2", "--profile", "work"))
     assert found == {"id": RUN,
                      "run": {"items": ["ABC-1", "ABC-2"], "profile": "work", "opened_at": minute(0), "waits": [],
-                             "failures_in_row": 0, "results": {}},
+                             "failures_in_row": 0, "results": {}, "asks": [], "parked": {}},
                      "minutes_worked": 0, "waiting": False, "stop": None}
     assert json.loads(run_file(team).read_text(encoding="utf-8")) == found["run"]
     assert stat.S_IMODE(run_file(team).stat().st_mode) == 0o600
@@ -3240,9 +3240,13 @@ def test_go_reads_a_go_json_from_before_ids_as_an_open_run(team):
     record = {"items": ["ABC-1"], "profile": None, "opened_at": minute(0), "waits": [], "failures_in_row": 0,
               "results": {}}
     (team.state / "go.json").write_text(json.dumps(record), encoding="utf-8")
-    assert [run["id"] for run in out(go(team, "show"))["runs"]] == [RUN]
+    shown = out(go(team, "show"))["runs"]
+    assert [run["id"] for run in shown] == [RUN]
+    assert (shown[0]["run"]["asks"], shown[0]["run"]["parked"]) == ([], {})
     refused(go(team, "open", "ABC-1", at=1), f"ABC-1 already in the open go run {RUN}")
     assert out(go(team, "result", "ABC-1", "ok", "--run", RUN))["run"]["results"] == {"ABC-1": "ok"}
+    rewritten = json.loads((team.state / "go.json").read_text(encoding="utf-8"))
+    assert (rewritten["asks"], rewritten["parked"]) == ([], {})
     out(go(team, "close", "--run", RUN))
     assert not (team.state / "go.json").exists() and (team.state / f"go-{RUN}.json").exists()
 
@@ -3252,6 +3256,52 @@ def test_go_refuses_a_record_that_is_not_a_run_and_leaves_it(team):
     run_file(team).write_text('{"items": []}', encoding="utf-8")
     refused(go(team, "show"), "the file is left as it is")
     assert run_file(team).read_text(encoding="utf-8") == '{"items": []}'
+
+
+def question(n, **more):
+    return {"n": n, "item": "A-1", "box": "plan", "text": "which file?", "asked_at": minute(0), "answer": None,
+            "answered_at": None, **more}
+
+
+@pytest.mark.parametrize("more, error", [
+    ({"asks": "x"}, "asks is not a list"),
+    ({"asks": [question(1), question(3)]}, "asks.1 is not"),
+    ({"asks": [question(True)]}, "asks.0 is not"),
+    ({"asks": [question(1, box="ship")]}, "asks.0 is not"),
+    ({"asks": [question(1, text=" ")]}, "asks.0 is not"),
+    ({"asks": [question(1, item="Z-9")]}, "asks.0 is not"),
+    ({"asks": [question(1, answer=" ", answered_at=minute(1))]}, "asks.0 is not"),
+    ({"asks": [question(1, answer="yes")]}, "asks.0 is not"),
+    ({"asks": [question(1, answered_at=minute(1))]}, "asks.0 is not"),
+    ({"parked": {"Z-9": "waits on a key"}}, "parked is not an object from the run's items to non-blank reasons"),
+    ({"parked": {"A-1": " "}}, "parked is not an object from the run's items to non-blank reasons"),
+    ({"parked": {"A-1": "waits on a key"}, "results": {"A-1": "ok"}}, "parked and results both hold A-1"),
+    ({"max_minutes": 0}, "max_minutes 0 is not an integer of 1 or more"),
+    ({"max_minutes": "x"}, "max_minutes x is not an integer of 1 or more"),
+    ({"max_minutes": True}, "max_minutes true is not an integer of 1 or more"),
+])
+def test_go_refuses_a_bad_asks_parked_or_max_minutes_and_leaves_it(team, more, error):
+    (team.state / "go").mkdir(parents=True)
+    record = {**go_record(), "items": ["A-1", "A-2"], "asks": [], "parked": {}, **more}
+    text = json.dumps(record)
+    run_file(team).write_text(text, encoding="utf-8")
+    result = go(team, "show")
+    refused(result, error)
+    assert "the file is left as it is" in result.stderr
+    assert run_file(team).read_text(encoding="utf-8") == text
+
+
+def test_go_never_writes_a_record_its_next_read_would_refuse(tmp_path):
+    module = load_roles_module()
+    path = tmp_path / "go" / f"{RUN}.json"
+    path.parent.mkdir()
+    path.write_text("{}", encoding="utf-8")
+    record = {**go_record(), "asks": [], "parked": {"ABC-1": " "}}
+    with pytest.raises(module.Refused, match="parked is not an object"):
+        module.write_go(path, record)
+    assert path.read_text(encoding="utf-8") == "{}"
+    module.write_go(path, {**record, "parked": {"ABC-1": "waits on a key"}})
+    assert json.loads(path.read_text(encoding="utf-8"))["parked"] == {"ABC-1": "waits on a key"}
 
 
 def test_help_names_go_profile_try_brief_dir_and_the_stale_page():

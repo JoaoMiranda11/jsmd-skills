@@ -2578,6 +2578,11 @@ RUN_ID = re.compile(r"\d{4}-\d{2}-\d{2}T\d{6}Z(-[1-9][0-9]*)?")
 GO_KEYS = {"items", "profile", "opened_at", "waits", "failures_in_row", "results"}
 GO_LIMITS = {"max_minutes": 240, "breaker": 3}  # go_on.limits in the settings, and their defaults
 RESULTS = ("ok", "failed")
+BOXES = ("plan", "refine", "review")  # the box of a question a run keeps with go ask
+ASK_KEYS = {"n", "item", "box", "text", "asked_at", "answer", "answered_at"}
+# keys a run written before them lacks, and what that run reads as (a copy of it: no two runs share a list)
+GO_LATER = {"asks": [], "parked": {}}
+GO_OPTIONAL = {"builds", "max_minutes", *GO_LATER}
 BUILD_KEYS = {"dir", "request", "at"}  # a claim in builds: the item's --dir, its --request, and when it was granted
 TAG = re.compile(r"\[(NEW|MODIFY|DELETE)\]")  # the tag a ticket's ## Touches puts before a path
 TOUCHES = "## Touches"
@@ -2694,8 +2699,9 @@ def is_time(value) -> bool:
 
 def go_problems(record) -> list[str]:
     """What is wrong with a parsed run file; empty when it can be used."""
-    if not isinstance(record, dict) or set(record) - {"builds"} != GO_KEYS:
-        return [f"not an object with exactly {', '.join(sorted(GO_KEYS))}, and optionally builds"]
+    if not isinstance(record, dict) or not GO_KEYS <= set(record) <= GO_KEYS | GO_OPTIONAL:
+        return [f"not an object with exactly {', '.join(sorted(GO_KEYS))}, and optionally "
+                f"{', '.join(sorted(GO_OPTIONAL))}"]
     errors = []
     items = record["items"]
     if not isinstance(items, list) or not items or not all(isinstance(i, str) and ITEM_ID.fullmatch(i) for i in items):
@@ -2728,6 +2734,26 @@ def go_problems(record) -> list[str]:
             and all(claim[key] is None or (is_text(claim[key]) and Path(claim[key]).is_absolute())
                     for key in ("dir", "request")) for item, claim in builds.items()):
         errors.append("builds is not an object from the run's items to {dir, request, at}")
+    if "max_minutes" in record and not (is_int(record["max_minutes"]) and record["max_minutes"] >= 1):
+        errors.append(f"max_minutes {shown(record['max_minutes'])} is not an integer of 1 or more")
+    asks = record.get("asks", [])
+    if not isinstance(asks, list):
+        errors.append("asks is not a list")
+        asks = []
+    for index, ask in enumerate(asks):
+        if not (isinstance(ask, dict) and set(ask) == ASK_KEYS and is_int(ask["n"]) and ask["n"] == index + 1
+                and isinstance(ask["item"], str) and ask["item"] in items and ask["box"] in BOXES
+                and is_text(ask["text"]) and is_time(ask["asked_at"])
+                and (ask["answer"] is None if ask["answered_at"] is None
+                     else is_text(ask["answer"]) and is_time(ask["answered_at"]))):
+            errors.append(f"asks.{index} is not {{n, item, box, text, asked_at, answer, answered_at}} numbered "
+                          f"{index + 1} from 1, for an item of the run and a box of {', '.join(BOXES[:-1])} or "
+                          f"{BOXES[-1]}, answered_at a time exactly when answer is set")
+    parked = record.get("parked", {})
+    if not isinstance(parked, dict) or not all(item in items and is_text(reason) for item, reason in parked.items()):
+        errors.append("parked is not an object from the run's items to non-blank reasons")
+    elif isinstance(results, dict) and any(item in results for item in parked):
+        errors.append(f"parked and results both hold {', '.join(item for item in parked if item in results)}")
     return errors
 
 
@@ -2741,7 +2767,18 @@ def read_go_file(path: Path) -> dict:
             errors = [f"{path}: nested too deep"]
     if errors:
         raise Refused("\n".join(f"roles: {error}; the file is left as it is" for error in errors))
+    for key, value in GO_LATER.items():
+        record.setdefault(key, copy.deepcopy(value))
     return record
+
+
+def write_go(path: Path, record: dict) -> None:
+    """Write a run's record, checked first: a record read_go_file would refuse is never written, since one bad
+    run file stops every go verb of every chat."""
+    errors = go_problems(record)
+    if errors:
+        raise Refused("\n".join(f"roles: {path}: {error}; nothing was written" for error in errors))
+    write_state(path.parent, record, path.name)
 
 
 def run_id(opened_at: str) -> str:
@@ -2914,7 +2951,7 @@ def command_go(args) -> dict:
                     raise Refused(f"roles: {', '.join(shared)} already in the open go run {rid}; leave "
                                   f"{'it' if len(shared) == 1 else 'them'} out or go close that run")
             record = {"items": args.items, "profile": profile_name(args.profile), "opened_at": now(), "waits": [],
-                      "failures_in_row": 0, "results": {}}
+                      "failures_in_row": 0, "results": {}, "asks": [], "parked": {}}
             rid = new_run_id(folder, record["opened_at"], runs)
             path = folder / GO_DIR / f"{rid}.json"
         else:
@@ -2923,7 +2960,7 @@ def command_go(args) -> dict:
         if args.verb == "overlap":
             answer, changed = go_overlap(args, record)
             if changed:
-                write_state(path.parent, record, path.name)
+                write_go(path, record)
             return answer
         if args.verb == "close":
             target = folder / f"go-{rid}.json"
@@ -2944,7 +2981,7 @@ def command_go(args) -> dict:
                 raise Refused(f"roles: {args.item} is not an item of the run; its items: {', '.join(record['items'])}")
             record["results"][args.item] = args.result
             record["failures_in_row"] = record["failures_in_row"] + 1 if args.result == "failed" else 0
-        write_state(path.parent, record, path.name)
+        write_go(path, record)
         return go_shown(rid, record)
 
 
