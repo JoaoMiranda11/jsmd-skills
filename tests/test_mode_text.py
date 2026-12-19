@@ -627,6 +627,30 @@ def test_team_role_variables_live_in_the_roles_template():
         assert line in variables, line
 
 
+FRESH_INPUTS = ("- At the stage named `review`, the `reviewer` role's `request_source` is only the request and the "
+                "scope stage's reply, by path, never `stages/decisions.md`, `stages/notes.md`, or a plan reply; at "
+                "level 1, which has no scope stage, the request alone. `context_reviewer` gets the same `request_source`.")
+CONTEXT_INPUTS = ("- `context`, which only `context_reviewer` takes, is the latest plan reply, `stages/decisions.md`, "
+                  "and `stages/notes.md`, by path, each only when it exists, else `none`; never the dev's reply or an "
+                  "earlier stage's findings.")
+WIDENED = ("On a yes to widen the scope at `review` (`team` step 4), also append the user's answer, in their words, "
+           "to `stages/scope-widened.md`; while that file exists, it is in the `request_source` of both `reviewer` "
+           "and `context_reviewer`.")
+
+
+def test_team_gives_the_fresh_reviewer_no_context_and_the_context_reviewer_the_plan_decisions_and_notes():
+    variables = text("mods/roles/templates/role-vars.md")
+    assert "`request_source` is the request, `stages/decisions.md`, and `stages/notes.md`" in variables
+    for line in (FRESH_INPUTS, CONTEXT_INPUTS, WIDENED):
+        assert line in variables, line
+    review = text("mods/roles/templates/review-round.md")
+    for line in ("That file opens with one line per role of the stage, `<role>: <verdict>`, before what failed.",
+                 "What the user is shown lists each reviewer's `verdict` next to its role; the stage passes only "
+                 "when every verdict is `pass` (`done` refuses otherwise).",
+                 "the panel subagent also gets the `context_reviewer`'s `context` as its CONTEXT"):
+        assert line in review, line
+
+
 def test_team_plan_review_lives_in_the_roles_template():
     team = text("mods/roles/modes/team.md")
     assert "- `plan-review`: follow `templates/plan-review.md` (this mod's folder)." in team
