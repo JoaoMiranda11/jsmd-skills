@@ -919,6 +919,19 @@ def test_mods_turn_on_by_name_and_print_their_rows_and_rules(run_script, tmp_pat
     assert "taskdocs.py where <id>" in out
 
 
+def test_modes_orchestrate_row_comes_from_the_roles_mod_only_when_it_is_on(run_script, tmp_path):
+    ext = extension(tmp_path / "ext", modes=("orchestrate",))
+    mod_file = str(config.MODS_DIR / "roles" / "modes" / "orchestrate.md")
+    off = write(tmp_path, {"version": 1, "extensions": [{"dir": str(ext)}]})
+    out = run_script("config.py", "--file", off, "modes", "--cwd", tmp_path).stdout
+    assert str(ext / "modes" / "orchestrate.md") in out and mod_file not in out
+    on = write(tmp_path, {"version": 1, "mods": {"roles": {}}, "extensions": [{"dir": str(ext)}]})
+    out = run_script("config.py", "--file", on, "modes", "--cwd", tmp_path).stdout
+    assert "jsmd extension skipped:" in out and f"mode orchestrate is already taken by {mod_file}" in out
+    rows = [line for line in out.splitlines() if line.startswith("| `orchestrate` |")]
+    assert len(rows) == 1 and mod_file in rows[0]
+
+
 def test_mods_off_by_default(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "conduct": {"asks": "thread"}})
     assert "taskdocs" not in run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout

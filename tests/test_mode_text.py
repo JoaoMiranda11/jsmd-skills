@@ -1764,3 +1764,85 @@ def test_mode_files_say_where_the_call_goes():
     assert "The `lead.call` name opens the day here" in text("mods/roles/modes/orchestrate.md")
     readme = " ".join((REPO / "README.md").read_text(encoding="utf-8").split())
     assert "`orchestrate`, or `orchestrate auto` by `call_mode`" in readme
+
+
+def test_skill_md_defines_the_roles_mod_and_keeps_the_main_chain_orchestrate():
+    skill = text("SKILL.md")
+    assert ("The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`."
+            in skill)
+    rule = skill[skill.index("The roles mod is on when"):]
+    for part in ("`config.py modes`", "`mods/roles/modes/orchestrate.md`", "`roles.py check`", "`orchestrate go`",
+                 "`team`", "work as if the mod were off"):
+        assert part in rule[:900], part
+
+
+def test_tickets_next_names_implement_and_orchestrate_go_with_the_roles_mod():
+    last = " ".join(raw("modes/tickets.md").rstrip().split("\n\n")[-1].split())
+    assert last.startswith("Next: `implement`") and "roles mod" in last and "`orchestrate go`" in last
+
+
+def test_backlog_pick_names_orchestrate_go_beside_implement():
+    pick = text_of(raw("modes/backlog.md"), "## pick", "## done")
+    assert "The work is then `implement`'s." in pick
+    assert "`orchestrate go <id>`" in pick and "roles mod" in pick
+
+
+def overview_wait_step():
+    body = raw("modes/overview.md")
+    return text_of(body, "7. ", "## Stop when")
+
+
+def test_overview_lists_open_go_on_asks_with_kind_item_and_run():
+    step = overview_wait_step()
+    for part in ("`scripts/go_on.py list`", "`go_on.py status <run>`", "`error`", "`finished`", "`final`", "`asks`",
+                 "`kind` (question or confirmation)", "the run name as the box",
+                 "An ask whose `item` is null belongs to the run: the item cell is the run name",
+                 "Never list `answered`"):
+        assert part in step, part
+
+
+def test_overview_lists_roles_asks_and_user_gates_read_only():
+    step = overview_wait_step()
+    for part in ("`mods/roles/scripts/roles.py go show`", "whose `answer` is null", "box `<run id> · <box>`",
+                 "`roles.py status <item> --read-only`", "`parked`", "`started: false`", "`taskdocs.py where <item>`",
+                 "`--dir <that folder>`", "`who` is `user`", "`gate after <after>`", "box `<run id>`",
+                 "on that ask's line, not a line of its own", "`waiting` is not an entry", "the roles mod is on"):
+        assert part in step, part
+    pitfalls = text_of(raw("modes/overview.md"), "## Pitfalls", "Next: none.")
+    assert "only with `--read-only`" in pitfalls and "Never answer, pass, resume, or close" in pitfalls
+
+
+def test_overview_shows_no_heading_when_nothing_waits_and_names_an_unreadable_source():
+    step = overview_wait_step()
+    assert "with no entry, no heading and nothing else" in step
+    assert "`<command>: <first line of its error>`" in step and "the table stays as it is" in step
+    assert "and the list of what waits on them, when it has entries" in text("modes/overview.md")
+
+
+def test_overview_keeps_its_table_steps():
+    body = raw("modes/overview.md")
+    kept = body[body.index("## Steps\n"):body.index("\n7. ")]
+    assert kept == """## Steps
+
+1. Read the settings with `scripts/config.py get routine`. If they are missing, run the Setup of `modes/routine.md`
+   first. `routine.overview` holds the columns, sections, mark, and `due_soon`; each one missing takes its default.
+2. Read `todo.md` in the routine directory for its tracker ids, then each tracker item's live fields: due date,
+   plus title and any other column the settings ask for that the tracker owns (`## The tracker rule` in
+   `modes/todo.md`). Local items take their fields from `todo.md`.
+3. Run `scripts/todo.py overview --due <id>=<YYYY-MM-DD> ...`, one `--due` per tracker item that has a due date.
+   - Keep its row order; never sort, filter, or judge `action` yourself.
+   - When it prints `refused:`, relay the reason and stop.
+4. Show one table, one row per `rows` entry.
+   - Columns: `routine.overview.columns`, else ID, State, Next step, Due, Action. Headers in the reply language.
+   - ID: the id, linked to `url` when the row has one. When `name` is not a column, follow it with the name cut
+     to about 30 characters (the tracker's title, or the `name` field for a local item).
+   - State: `active`, `idle`, `waiting <by> · <workdays> working days`, or `blocked: <note>`, in the reply
+     language.
+   - Next step: the row's `next`.
+   - Due: the date in the user's format, then `(late)` when `late`, else `(<due_workdays> days)` when it is 5 or
+     less; `—` without a due date.
+   - Action: `routine.overview.action_mark` (default `✓`) when `action` is true, else `—`.
+   - Section: the row's `section` (now, next, waiting, later), in the reply language.
+   - Other columns as the Fields table in `templates/todo.md` says. An empty cell is `—`.
+5. Below the table, one line from `count`: how many need the user out of how many, and how many are late.
+6. When the output has `done_but_listed`, name those items in one line: they are done but still in `todo.md`."""

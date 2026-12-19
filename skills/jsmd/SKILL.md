@@ -118,6 +118,11 @@ plain work.
 The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`; `implement` runs `review` in
 its step 7, so `pr` follows it directly. When the ticket names an environment for acceptance before the merge,
 `validate` runs there, before `pr`'s merge and `watch`.
+The roles mod is on when `config.py modes` prints an `orchestrate` row whose file is this skill's
+`mods/roles/modes/orchestrate.md`, and `roles.py check` passed (once per session, as `mods/roles/rules.md` asks; on
+an error, work as if the mod were off). With it on, `orchestrate go` (several items) or `orchestrate <item>` (one
+item) can carry an item from `tickets` to delivery in place of `implement → pr → watch`; the user chooses, and types
+it as any mod mode.
 
 ## Rules for every mode
 

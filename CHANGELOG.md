@@ -81,6 +81,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `config.py modes` prints the route as a `Call:` line and the session hook announces it; with the mod off or a
   failing map, the call opens `lead`.
 - `roles` mod: `roles.py status --read-only` computes an item's state without locking or writing it.
+- `overview` lists, below the board table, what waits on you in open runs: `go-on` questions and confirmations
+  with their item and run, and, with the `roles` mod on, `orchestrate go` questions with their run and box and the
+  gates that wait on you. `roles.py status --read-only` computes an item's state without locking or writing it.
+  With the `roles` mod on, `tickets`'s `Next:`, `backlog pick`, and the main chain in `SKILL.md` name
+  `orchestrate go` beside `implement`.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.
