@@ -4595,3 +4595,44 @@ def test_item_files_takes_only_dash_bullets_from_touches_and_names_an_unreadable
     (folder / "stages" / "request.md").unlink()
     (folder / "stages" / "request.md").mkdir()
     assert module.item_files(folder, raw, None) == (None, "its request cannot be read")
+
+
+# orchestrate auto (SKILLS-36): the template's own commands against roles.py
+
+AUTO = MOD / "templates" / "orchestrate-auto.md"
+
+
+def test_orchestrate_auto_run_keeps_its_own_limit_and_stops_past_it(settings, team):
+    assert "go open --profile <name> --max-minutes 600" in " ".join(AUTO.read_text(encoding="utf-8").split())
+    with_limits(settings, team, max_minutes=60)
+    auto = out(go(team, "open", "A-1", "--max-minutes", 600))["id"]
+    plain = out(go(team, "open", "B-1", at=1))["id"]
+    assert auto != plain
+    for at in (241, 600):
+        shown = out(go(team, "show", "--run", auto, at=at))
+        assert (shown["stop"], shown["limit"]) == (None, {"max_minutes": 600, "from": "run"}), at
+    assert out(go(team, "show", "--run", auto, at=601))["stop"] == "minutes"
+    shown = out(go(team, "show", "--run", plain, at=62))
+    assert (shown["stop"], shown["limit"]) == ("minutes", {"max_minutes": 60, "from": "settings"})
+    assert out(go(team, "show", "--run", plain, at=61))["stop"] is None
+
+
+@pytest.mark.parametrize("unpark", [True, False])
+def test_orchestrate_auto_return_path_reruns_and_holds_overlap(settings, team, unpark):
+    with_git(settings, team, "parallel")
+    build_items(team, "B-1", "C-1", plans={"B-1": ["a/x.py"], "C-1": ["a/x.py"]})
+    granted(overlap(team, "B-1"))
+    out(team("done", "B-1", "build"))
+    out(go(team, "result", "B-1", "parked", "--reason", "tests fail", "--run", RUN))
+    out(team("reopen", "B-1", "build", "--note", "tests fail"))  # the template's step 7
+    if unpark:
+        out(go(team, "unpark", "B-1", "--run", RUN))
+        held(overlap(team, "C-1"), "C-1 waits for B-1: both touch a/x.py")
+        shown = out(go(team, "show", "--run", RUN))["run"]
+        assert "B-1" not in shown["parked"] and "B-1" not in shown["results"]
+        found = out(team("next", "B-1"))
+        assert (found["action"], found["stage"]) == ("run", "build")
+        out(team("done", "B-1", "build"))
+        granted(overlap(team, "C-1"))
+    else:
+        granted(overlap(team, "C-1"))  # still parked: go overlap skips it, the gap go unpark closes
