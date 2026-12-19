@@ -165,8 +165,11 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        change the level, the kind of item, or the profile (done stages and gates are kept by
                        name), or give N (1 to 5) more review rounds, at most 20 in all; at least one of them.
                        Each change is logged. A limit wait on a stage the new level has not goes, with its strikes
-  status ITEM          {"item", "started": false, "file"} when the item has no pipeline (nothing is made);
-                       else the state as stored, plus "started": true, "file", and "next"
+  status ITEM [--read-only]
+                       {"item", "started": false, "file"} when the item has no pipeline (nothing is made);
+                       else the state as stored, plus "started": true, "file", and "next". --read-only: the same
+                       answer computed in memory, a stale alignment page forgotten in the output only; nothing
+                       is locked or written
   align ITEM < page.json
                        only while next reports the alignment gate: write alignment.md and alignment.html (from
                        this mod's templates/alignment.html, every text HTML-escaped) beside pipeline.json, both
@@ -199,10 +202,11 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        checks again: what it leaves held is refused, with the clears kept
 --note is one non-blank line of at most 300 characters. reopen, and done --fail, take out of done every stage after
 the one reopened in the level's order as the map has it, stages the profile drops included, with their gates.
-Every pipeline command but start forgets a recorded alignment page (sets it to null, writes the state, and logs
-"alignment page forgotten: the profile changed", or "...: the gate is gone") when the profile's content no longer
-has the hash the page recorded, or when the item's level, with the profile as it reads now, has no alignment gate
-that still waits or was passed after the page was written: covers never outlive the gate they were given at.
+Every pipeline command but start and status --read-only forgets a recorded alignment page (sets it to null, writes
+the state, and logs "alignment page forgotten: the profile changed", or "...: the gate is gone") when the profile's
+content no longer has the hash the page recorded, or when the item's level, with the profile as it reads now, has
+no alignment gate that still waits or was passed after the page was written: covers never outlive the gate they
+were given at; status --read-only only leaves the page out of what it prints.
 
 Go runs: what /jsmd orchestrate go runs, several open at once (one per chat), each kept in
 <state_dir>/go/<id>.json, written as pipeline.json is; a go.json left there by an older version is one of them.
@@ -1618,7 +1622,12 @@ def command_status(args) -> dict:
     state = read_state(folder, args.item)
     if state is None:
         return {"item": args.item, "started": False, "file": str(folder / STATE_FILE)}
-    data, profile, state = reading(args, raw, path, profiles, folder, state)
+    if args.read_only:
+        data, profile = item_profile(args, raw, profiles, state, path.parent)
+        state = copy.deepcopy(state)
+        forget_stale_alignment(data, raw, state, profile)
+    else:
+        data, profile, state = reading(args, raw, path, profiles, folder, state)
     return {**state, "started": True, "file": str(folder / STATE_FILE),
             "next": next_step(data, raw, path.parent, state, folder, profile)}
 
@@ -3116,7 +3125,10 @@ def main(argv: list[str] | None = None) -> int:
     kind.add_argument("--text-only", dest="kind", action="store_const", const="text")
     kind.add_argument("--code", dest="kind", action="store_const", const="code")
     relevel.add_argument("--more-rounds", type=int, metavar="N", help="give N more review rounds (1 to 5)")
-    commands.add_parser("status", parents=[item], help="print the item's state and what it does now")
+    status = commands.add_parser("status", parents=[item], help="print the item's state and what it does now")
+    status.add_argument("--read-only", action="store_true",
+                        help="compute what status prints in memory: a stale alignment page is forgotten in the "
+                             "output only, and nothing is locked or written")
     commands.add_parser("align", parents=[item], help="write the item's alignment page from JSON on stdin")
     answer = commands.add_parser("reply", parents=[item], help="check a role's reply on stdin for scope_check and "
                                                                "save it under stages/")

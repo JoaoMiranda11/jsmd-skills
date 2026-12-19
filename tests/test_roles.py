@@ -2929,6 +2929,34 @@ def test_a_profile_changed_to_stops_delivery_forgets_the_page_and_its_covers(set
     assert (status["next"]["action"], status["next"]["stage"]) == ("run", "build")
 
 
+def test_status_read_only_leaves_a_stale_alignment_page_on_disk(settings, team):
+    with_profiles(settings, team, {"fast": {"stops": "alignment-and-delivery", "alignment_covers_pr": True}})
+    at_alignment_gate(team, "ABC-12", "--profile", "fast")
+    aligned(team, "ABC-12", {**PAGE, "covers": FULL_COVERS})
+    with_profiles(settings, team, {"fast": {"stops": "delivery"}})
+    path = next(team.state.glob("items/ABC-12-*/pipeline.json"))
+    (path.parent / ".pipeline.lock").unlink()
+    before, names = path.read_bytes(), sorted(p.name for p in path.parent.iterdir())
+    status = out(team("status", "ABC-12", "--read-only"))
+    assert status["alignment"] is None
+    assert status["log"][-1]["what"] == "alignment page forgotten: the profile changed"
+    assert (status["next"]["action"], status["next"]["stage"]) == ("run", "build")
+    assert path.read_bytes() == before and sorted(p.name for p in path.parent.iterdir()) == names
+    assert not (path.parent / ".pipeline.lock").exists()
+    assert out(team("status", "ABC-12"))["alignment"] is None and stored(team)["alignment"] is None
+
+
+def test_status_read_only_of_a_fresh_page_equals_status(team):
+    at_alignment_gate(team)
+    aligned(team, "ABC-12", PAGE)
+    assert out(team("status", "ABC-12", "--read-only")) == out(team("status", "ABC-12"))
+
+
+def test_status_read_only_of_an_item_with_no_pipeline_makes_nothing(team):
+    found = out(team("status", "XYZ-9", "--read-only"))
+    assert found["started"] is False and not list(team.state.glob("items/XYZ-9-*"))
+
+
 def test_tendencies_edited_while_the_page_waits_forget_the_page(settings, team):
     with_profiles(settings, team, {"work": {"tendencies": ["Keep each change small."]}})
     at_alignment_gate(team, "ABC-12", "--profile", "work")
@@ -3481,7 +3509,8 @@ def test_help_names_go_profile_try_brief_dir_and_the_stale_page():
              "alignment page forgotten: the profile changed", "deepest", "linked git worktree",
              "  go overlap ITEM --run ID", "{item, build, parallel, waits_on", "[--max-minutes N]",
              "  go add ITEM --run ID", "  go result ITEM parked --reason TEXT --run ID", "  go unpark ITEM --run ID",
-             "  go ask ITEM --box plan|refine|review --text TEXT --run ID", "  go answer N --text TEXT --run ID")
+             "  go ask ITEM --box plan|refine|review --text TEXT --run ID", "  go answer N --text TEXT --run ID",
+             "  status ITEM [--read-only]", "and status --read-only")
     assert [part for part in parts if part not in text] == []
     flat = " ".join(text.split())
     assert "every verb but open, show and overlap prints what go show --run prints" in flat

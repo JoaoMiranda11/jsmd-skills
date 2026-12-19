@@ -80,6 +80,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   passes `roles.py check`, or `orchestrate auto` with the new `lead.call_mode: auto`. The router says which;
   `config.py modes` prints the route as a `Call:` line and the session hook announces it; with the mod off or a
   failing map, the call opens `lead`.
+- `roles` mod: `roles.py status --read-only` computes an item's state without locking or writing it.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.
