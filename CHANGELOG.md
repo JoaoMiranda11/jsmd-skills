@@ -26,6 +26,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   someone else's.
 - `grill challenge` ends with `Next: none` and `implement` no longer sends a spike to `pr`, so neither names a mode
   it excludes.
+- `go-on start` no longer tells the worker to run a ticket's Check in step 2: it shows the Check, and runs it only
+  after the user confirms the plan in step 4.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.

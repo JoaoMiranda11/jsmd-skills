@@ -877,3 +877,12 @@ def test_review_step_9_names_the_step_that_covers_each_adds_cell():
 def test_grill_challenge_ends_with_next_none():
     last = raw("modes/grill.md").rstrip().splitlines()[-1]
     assert last == "Next: `spec` in the same conversation, or `implement` if the plan fits one session; in `grill challenge`, none."
+
+
+def test_go_on_start_runs_a_ticket_check_only_after_the_confirmation_of_step_4():
+    start = text("modes/go-on.md").split("## start")[1].split("## Loop")[0]
+    step2 = start.split(" 2. ")[1].split(" 3. ")[0]
+    step5 = start.split(" 5. ")[1].split(" 6. ")[0]
+    assert "Run it in `dir` now" not in step2
+    assert "a check from a ticket is shown, not run, until step 4's confirmation" in step2
+    assert "Then run each ticket check in its `dir`" in step5
