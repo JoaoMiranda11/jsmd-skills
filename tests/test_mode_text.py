@@ -612,6 +612,21 @@ def test_team_build_and_review_live_in_the_roles_templates():
         assert line in review
 
 
+def test_team_role_variables_live_in_the_roles_template():
+    team = text("mods/roles/modes/team.md")
+    assert ("with one `--var` for each name in the role's `vars` and no other, valued as `templates/role-vars.md` "
+            "(this mod's folder) says.") in team
+    moved = "`request_source` is the request, `stages/decisions.md`, and `stages/notes.md`"
+    assert moved not in team
+    variables = text("mods/roles/templates/role-vars.md")
+    for line in (moved + ", plus the `stages/` replies of earlier stages, by path;",
+                 "`rules` the repository's rule files, or `none`;",
+                 "`diff` and `workdir` come from `stages/build.json`;",
+                 "`signals` is the plan role's `signals`, else what the request or the user names (unknown: ask at "
+                 "the gate after `ship`)."):
+        assert line in variables, line
+
+
 def test_team_plan_review_lives_in_the_roles_template():
     team = text("mods/roles/modes/team.md")
     assert "- `plan-review`: follow `templates/plan-review.md` (this mod's folder)." in team

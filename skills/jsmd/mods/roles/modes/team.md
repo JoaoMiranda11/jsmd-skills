@@ -35,10 +35,7 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
    without waiting.
 3. Loop on `roles.py next <item>` until `finished`. On `run`, for each role listed:
    - `roles.py brief <role> --level <n> --item <item> --stage <stage> [--text-only]`, with one `--var` for each name
-     in the role's `vars` and no other: `request_source` is the request, `stages/decisions.md`, and `stages/notes.md`,
-     plus the `stages/` replies of earlier stages, by path; `rules` the repository's rule files, or `none`; `diff` and
-     `workdir` come from `stages/build.json`; `signals` is the plan role's `signals`, else what the request or the
-     user names (unknown: ask at the gate after `ship`).
+     in the role's `vars` and no other, valued as `templates/role-vars.md` (this mod's folder) says.
    - Start one fresh subagent with that call's `prompt`, `description`, `model`, and `effort`; the roles of one stage
      start together. Pipe each reply, as it came, to `roles.py reply <item> <stage> <role> --n <n>` (`<n>` from `next`,
      the same `--dir` as `done`), which saves it to `stages/<n>-<stage>-<role>.json`. A reply it refuses with `nothing
