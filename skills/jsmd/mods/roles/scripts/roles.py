@@ -2850,6 +2850,12 @@ def named_run(runs: dict, rid: str | None) -> str:
     return rid
 
 
+def run_item(record: dict, item: str) -> None:
+    """Refused when item is not one of the run's items."""
+    if item not in record["items"]:
+        raise Refused(f"roles: {item} is not an item of the run; its items: {', '.join(record['items'])}")
+
+
 def worktrees_used(cwd: str) -> bool:
     """Whether git.worktree.use, as config.py git prints it for cwd, is not never; no git section, no worktree, or
     no use in it, and no settings file, all mean never. Any other failure stops, as config_get does."""
@@ -2879,8 +2885,7 @@ def go_overlap(args, record: dict) -> tuple[dict, bool]:
     recorded. Else the item's own claim goes first; it waits on each other item that holds a claim, has no
     result and is not parked, is still at build, and touches a path it touches (or either side names no path it can compare); with
     none, it claims its build in builds."""
-    if args.item not in record["items"]:
-        raise Refused(f"roles: {args.item} is not an item of the run; its items: {', '.join(record['items'])}")
+    run_item(record, args.item)
     raw, path, profiles = read_map(args.map)
     step = item_next(argparse.Namespace(item=args.item, dir=args.dir, profile=None), raw, path, profiles)
     if not on_build(step):
@@ -2992,9 +2997,14 @@ def command_go(args) -> dict:
             record["waits"][-1]["end"] = now()
         elif args.verb == "add":
             record["items"].append(args.item)
+        elif args.verb == "unpark":
+            run_item(record, args.item)
+            if args.item not in record["parked"]:
+                raise Refused(f"roles: {args.item} is not parked in the run; parked: "
+                              f"{', '.join(record['parked']) or 'none'}")
+            del record["parked"][args.item]
         elif args.verb == "result":
-            if args.item not in record["items"]:
-                raise Refused(f"roles: {args.item} is not an item of the run; its items: {', '.join(record['items'])}")
+            run_item(record, args.item)
             if args.result == "parked":
                 if not is_text(args.reason):
                     raise Refused("roles: go result parked needs --reason, a non-blank line")
@@ -3113,6 +3123,8 @@ def main(argv: list[str] | None = None) -> int:
     ending.add_argument("item", metavar="ITEM")
     ending.add_argument("result", choices=(*RESULTS, "parked"))
     ending.add_argument("--reason", metavar="TEXT", help="with parked: why the item is set aside")
+    runs.add_parser("unpark", parents=[which], help="put a parked item of the run back to work").add_argument(
+        "item", metavar="ITEM")
     asking = runs.add_parser("overlap", parents=[which, shared], help="at build start: may ITEM build beside the "
                              "run's other builds; records the build when it may")
     asking.add_argument("item", metavar="ITEM")

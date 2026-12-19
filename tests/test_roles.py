@@ -3325,6 +3325,36 @@ def test_go_result_parked_refuses_and_leaves_the_file(team):
         assert run_file(team).read_text(encoding="utf-8") == before
 
 
+def test_go_unpark_puts_a_parked_item_back_to_work(team):
+    out(go(team, "open", "A-1", "B-1"))
+    out(go(team, "result", "B-1", "failed", "--run", RUN))
+    out(go(team, "result", "A-1", "parked", "--reason", "waits on a key", "--run", RUN))
+    found = out(go(team, "unpark", "A-1", "--run", RUN))["run"]
+    assert (found["parked"], found["results"], found["failures_in_row"]) == ({}, {"B-1": "failed"}, 1)
+    out(go(team, "result", "A-1", "parked", "--reason", "again", "--run", RUN))
+    assert out(go(team, "unpark", "A-1", "--run", RUN))["run"]["parked"] == {}
+    out(go(team, "result", "A-1", "parked", "--reason", "once more", "--run", RUN))
+    found = out(go(team, "result", "A-1", "ok", "--run", RUN))["run"]
+    assert (found["parked"], found["results"]["A-1"]) == ({}, "ok")
+
+
+def test_go_unpark_refuses_and_leaves_the_file(team):
+    out(go(team, "open", "A-1", "B-1", "C-1"))
+    out(go(team, "result", "C-1", "ok", "--run", RUN))
+    before = run_file(team).read_text(encoding="utf-8")
+    for args, error in [
+        (("A-1", "--run", RUN), "roles: A-1 is not parked in the run; parked: none"),
+        (("C-1", "--run", RUN), "roles: C-1 is not parked in the run; parked: none"),
+        (("Z-9", "--run", RUN), "roles: Z-9 is not an item of the run; its items: A-1, B-1, C-1"),
+        (("A-1",), f"roles: --run ID names the run; open runs: {RUN}"),
+        (("A-1", "--run", "2026-01-31T095900Z"), "roles: no go run 2026-01-31T095900Z is open"),
+    ]:
+        refused(go(team, "unpark", *args), error)
+        assert run_file(team).read_text(encoding="utf-8") == before
+    out(go(team, "result", "B-1", "parked", "--reason", "waits on a key", "--run", RUN))
+    refused(go(team, "unpark", "A-1", "--run", RUN), "roles: A-1 is not parked in the run; parked: B-1")
+
+
 def test_go_close_keeps_the_record_beside_and_frees_its_items(team):
     out(go(team, "open", "ABC-1"))
     kept = team.state / f"go-{RUN}.json"
@@ -4399,6 +4429,17 @@ def test_go_overlap_a_parked_item_holds_nothing(settings, team):
     held(overlap(team, "A-1"), "A-1 waits for B-1: both touch a/x.py")
     out(go(team, "result", "B-1", "parked", "--reason", "waits on a key", "--run", RUN))
     granted(overlap(team, "A-1"))
+
+
+def test_go_overlap_an_unparked_item_holds_again(settings, team):
+    with_git(settings, team, "parallel")
+    build_items(team, "A-1", "B-1", plans={"A-1": ["a/x.py"], "B-1": ["a/"]})
+    granted(overlap(team, "B-1"))
+    held(overlap(team, "A-1"), "A-1 waits for B-1: both touch a/x.py")
+    out(go(team, "result", "B-1", "parked", "--reason", "waits on a key", "--run", RUN))
+    granted(overlap(team, "A-1"))
+    out(go(team, "unpark", "B-1", "--run", RUN))
+    held(overlap(team, "A-1"), "A-1 waits for B-1: both touch a/x.py")
 
 
 def test_go_overlap_reads_touches_and_compares_the_normal_form(settings, team):
