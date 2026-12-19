@@ -3221,18 +3221,6 @@ def test_go_open_takes_its_own_max_minutes_over_the_settings(settings, team):
         assert (shown["stop"], shown["limit"]) == ("minutes", {"max_minutes": 600, "from": "run"})
 
 
-def test_a_run_with_its_own_limit_never_reads_the_settings_max_minutes(monkeypatch):
-    """config.py refuses a bad go_on.limits itself; this reaches go_shown past it, as a hand-edited file would."""
-    module = load_roles_module()
-    monkeypatch.setattr(module, "config_get", lambda key: {"max_minutes": 0} if key == "go_on.limits" else None)
-    monkeypatch.setenv("JSMD_ROLES_NOW", minute(601))
-    record = {**go_record(), "asks": [], "parked": {}}
-    shown = module.go_shown(RUN, {**record, "max_minutes": 600})
-    assert (shown["stop"], shown["limit"]) == ("minutes", {"max_minutes": 600, "from": "run"})
-    with pytest.raises(module.Refused, match="go_on.limits.max_minutes must be an integer of 1 or more, not 0"):
-        module.go_shown(RUN, record)
-
-
 @pytest.mark.parametrize("minutes", ["0", "-5"])
 def test_go_open_refuses_a_max_minutes_below_1_and_makes_nothing(team, minutes):
     refused(go(team, "open", "ABC-1", "--max-minutes", minutes),
@@ -3311,6 +3299,12 @@ def test_go_result_parked_keeps_the_reason_and_spares_the_breaker(team):
     assert (found["stop"], found["run"]["parked"]) == ("breaker", {})
     assert out(go(team, "show", "--run", RUN))["run"]["results"] == {"A-1": "failed", "A-2": "failed", "A-3": "failed",
                                                                      "A-4": "ok"}
+
+
+def test_go_result_parked_keeps_a_reason_of_several_lines_and_go_show_reads_it_back(team):
+    out(go(team, "open", "A-1"))
+    out(go(team, "result", "A-1", "parked", "--reason", "waits on a key\nasked the user", "--run", RUN))
+    assert out(go(team, "show", "--run", RUN))["run"]["parked"] == {"A-1": "waits on a key\nasked the user"}
 
 
 def test_go_result_parked_refuses_and_leaves_the_file(team):

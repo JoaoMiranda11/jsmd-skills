@@ -2827,13 +2827,13 @@ def new_run_id(folder: Path, opened_at: str, taken: dict) -> str:
     return rid
 
 
-def go_limits(keys: tuple = tuple(GO_LIMITS)) -> dict:
-    """go_on.limits.max_minutes and breaker (or only keys) from the settings, each default when unset."""
+def go_limits() -> dict:
+    """go_on.limits.max_minutes and breaker from the settings, each default when unset."""
     found = config_get("go_on.limits")
     found = found if isinstance(found, dict) else {}
     limits = {}
-    for key in keys:
-        value = found.get(key, GO_LIMITS[key])
+    for key, default in GO_LIMITS.items():
+        value = found.get(key, default)
         if not (is_int(value) and value >= 1):
             raise Refused(f"roles: go_on.limits.{key} must be an integer of 1 or more, not {shown(value)}")
         limits[key] = value
@@ -2848,7 +2848,7 @@ def go_shown(rid: str, record: dict) -> dict:
         seconds -= ((moment(wait["end"]) if wait["end"] else at) - moment(wait["start"])).total_seconds()
     minutes = max(int(seconds // 60), 0)
     own = record.get("max_minutes")
-    limits = go_limits(("breaker",) if own is not None else tuple(GO_LIMITS))
+    limits = go_limits()
     most = own if own is not None else limits["max_minutes"]
     stop = ("minutes" if minutes > most
             else "breaker" if record["failures_in_row"] >= limits["breaker"] else None)
