@@ -122,6 +122,10 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        named <x>-review: <x> and everything after it go back, as reopen <x> does, sent_back.<x>
                        grows by one, and rounds stay as they are. Logged either way. A plain done clears the
                        stage's strikes and any hold on it.
+                       done review, but for a --kind failure, is refused unless every role the stage runs saved a
+                       reply at this n (through reply); without --fail, also unless each of them whose returns hold
+                       verdict says pass. Each role and what it holds is named. A saved file that is not one JSON
+                       object is refused, naming it
                        --fail --kind K, on any stage: the stage failed for a failure class, not a verdict; it
                        spends no review round, sends no stage back, and leaves seq (next keeps the same n):
                          schema      the reply of --role R (a role the stage runs) was not the JSON asked for:
@@ -1667,6 +1671,22 @@ def failed_for(args, data: dict, raw: dict, state: dict, step: dict, note: str |
         log(state, f"{stage} failed (class base-moved), back to {target}", note)
 
 
+def review_replies(data: dict, folder: Path, step: dict, failed: bool) -> None:
+    """Refuse done review unless every role the stage runs saved a reply at its n, and, without --fail, unless
+    each of them whose returns hold verdict says pass."""
+    roles = [row["role"] for row in step["roles"]]
+    paths = {role: reply_file(folder, step["n"], "review", role) for role in roles}
+    saved = {role: read_reply(path) for role, path in paths.items() if path.is_file()}
+    missing = [role for role in roles if role not in saved]
+    if missing:
+        raise Refused(f"roles: done review needs a saved reply from: {', '.join(missing)}; pipe each through reply "
+                      f"first")
+    wrong = [f"{role}: {shown(saved[role]['verdict']) if 'verdict' in saved[role] else 'no verdict'}"
+             for role in roles if VERDICT in data["roles"][role]["returns"] and saved[role].get(VERDICT) != "pass"]
+    if wrong and not failed:
+        raise Refused(f"roles: done review without --fail needs verdict pass from every reviewer; {'; '.join(wrong)}")
+
+
 def command_done(args) -> dict:
     note = one_line(args.note)
     kind_args(args)
@@ -1681,6 +1701,8 @@ def command_done(args) -> dict:
             failed_for(args, data, raw, state, step, note)
             write_state(folder, state)
             return next_step(data, raw, base, state, folder, profile)
+        if args.stage == "review":
+            review_replies(data, folder, step, args.fail)
         reviewed = reviewed_stage(args.stage)
         if args.fail and args.stage != "review" and reviewed is None:
             raise Refused(f"roles: --fail is only for the stage named review or a stage named <stage>-review, not "
@@ -2035,6 +2057,8 @@ def command_align(args) -> dict:
 
 # A role's reply: checked for scope_check, and for any rule REPLY_RULES holds for its role, then saved.
 
+VERDICT = "verdict"
+VERDICTS = ("pass", "fail")
 REPLY_RULES: dict = {}  # role id -> a function from the parsed reply to the list of what is wrong with it
 FINDING_KEYS = ("what", "class", "where")
 
@@ -2097,13 +2121,18 @@ def latest_reply(folder: Path, stage: str, role: str) -> tuple[int, dict] | None
     if not found:
         return None
     n, path = max(found)
+    return n, read_reply(path)
+
+
+def read_reply(path: Path) -> dict:
+    """A saved reply; one that is not one JSON object is refused, naming the file."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=no_duplicates)
     except (OSError, UnicodeDecodeError, ValueError, RecursionError) as error:
         raise Refused(f"roles: {path} is not one JSON object ({error})")
     if not isinstance(data, dict):
         raise Refused(f"roles: {path} is not one JSON object")
-    return n, data
+    return data
 
 
 def checked_reply(raw: bytes, role: str) -> tuple[dict, str]:
