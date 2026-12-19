@@ -700,7 +700,17 @@ def test_go_on_reviewers_check_each_reply_and_take_a_blocking_finding_to_the_use
                  "`release <run> <attempt> --reason <the refusal>`, which spends no review round",
                  "`scope_check`", "whether to widen the scope", "`note --item <id> --text <their words>`",
                  "On a yes, record no verdict from those replies",
-                 "an open panel question still waits, and the gate after `review` still holds a pass"):
+                 "an open panel question still waits, and the gate after `review` still holds a pass",
+                 "`text_only` roles when every file the attempt's diff changes is `.md` or `.rst`, else `roles`, and "
+                 "start them together",
+                 "`reviewer`'s and `context_reviewer`'s `request_source` is the item's pointers from the run's plan; "
+                 "other roles keep what they got.",
+                 "`context_reviewer`'s `context` is `context/<item id>.md` in the run's `dir` and the run's "
+                 "`notes.md`",
+                 "the item's `notes` and each `answered` entry whose `item` is its id",
+                 "write it again before any later start",
+                 "Write to the one findings file, first one line per reviewer, `<role>: <verdict>`, then every entry",
+                 "gets that context file and the run's `notes.md` as its CONTEXT"):
         assert line in rules, line
 
 
