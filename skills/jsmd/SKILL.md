@@ -67,7 +67,7 @@ starts the chosen mode only as far as its tier allows, and picking an asks-first
 | `wayfind` | The effort spans sessions and the route is unknown | It fits one session: `grill` |
 | `spec` | Decisions are made and the build spans sessions | Still deciding: `grill`. Fits one session: `implement` |
 | `tickets` | A spec or agreed plan must become independent slices | The work fits one session |
-| `implement` | Build something already decided, with rigor sized to its risk: one ticket, or a ticket graph in parallel | Anything is still undecided |
+| `implement` | Build something already decided, with rigor sized to its risk: one ticket | Anything is still undecided |
 | `review` | Judge a diff, at a rigor level 1–5 the user picks (`/jsmd review 4`); `review panel` has reviewers in roles (dev, QA, tech lead, team lead, product) and refuters judge it; `review post` posts it on someone else's PR | Writing the PR body: `pr` |
 | `pr` | Write a branch's PR body; an unreviewed branch gets it marked as such | Judging the code: `review` |
 | `retro` | A session was harder than it should have been | Judging the code: `review` |
@@ -87,7 +87,7 @@ starts the chosen mode only as far as its tier allows, and picking an asks-first
 | `investigate` | Something fails and the cause is unknown | The cause is known: `implement` |
 | `routine` | Start or end the day (`start` also plans the week when due), or write a standup (`start`, `end`, `standup`) | Changing a team tracker's status. Running agent sessions for the day: `lead` |
 | `lead` | Run the day as the user's lead (`start`, `status`, `end`): plan, open one agent session per task, relay between the user and the sessions | Only planning the day: `routine`. A fixed task list worked through without the user: `go-on` |
-| `go-on` | Work through a fixed list of tasks, each with a check, without the user: one worker per task, the user answering only questions and confirmations (`start`, `status`, `resume`, `stop`) | Tasks still undecided: `grill` or `tickets`. One ticket: `implement`. The day's sessions with the user: `lead` |
+| `go-on` | Work through a fixed list of tasks or a tickets folder (`go_on.py plan --tickets`), each with a check, without the user: one worker per task, the user answering only questions and confirmations (`start`, `status`, `resume`, `stop`) | Tasks still undecided: `grill` or `tickets`. One ticket: `implement`. The day's sessions with the user: `lead` |
 | `brief` | Get up to speed on one task: its ask, state, decisions, open questions, and people | Questions about the code: `cite` or `investigate` |
 | `minutes` | Turn a meeting transcript into decisions, actions, and open questions with timestamps | Only an auto summary exists: ask for the transcript |
 | `watch` | A change just went live and must be watched in rounds against agreed thresholds | Something already fails: `investigate` |

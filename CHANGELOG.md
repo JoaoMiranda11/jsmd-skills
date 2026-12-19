@@ -71,6 +71,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   read-only subagent run `pr` step 1 against the page's base, or `pr`'s own when the page covers only the push.
   A conflict, a sequence-number clash, a diverged remote branch, a merged PR that already does the item, or an
   open question pushes nothing until the user's word. `pr`'s later steps stay out.
+- `implement graph` is removed: run a ticket graph with `go-on start` on the tickets folder (`go_on.py plan
+  --tickets <dir>`). Typing `implement graph` no longer runs a graph; `implement` points to `go-on`.
 
 ## 0.12.0 (2026-12-18)
 

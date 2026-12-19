@@ -52,4 +52,4 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
 - The user approved the numbered list.
 - Ticket files or tracker issues are written with acceptance criteria and blocking edges.
 
-Next: `implement`.
+Next: `implement` for one ticket; `go-on start` on the tickets folder (`go_on.py plan --tickets <dir>`) for the graph.
