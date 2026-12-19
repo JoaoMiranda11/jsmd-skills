@@ -2,9 +2,11 @@
 
 Opens the day and takes each item to delivery in this one chat, with the role map's agents, coming back to the
 user only for decisions. Run as `/jsmd orchestrate` (the day), `/jsmd orchestrate <item>` (one item),
-`/jsmd orchestrate go <item> ...` (a list, run through with no stop but the needed ones), `/jsmd orchestrate end`
-(close the day), `/jsmd orchestrate config` (create or change a profile), or `/jsmd orchestrate who [level]` (who
-is on the team). `--profile <name>` picks one.
+`/jsmd orchestrate go <item> ...` (a list, run through with no stop but the needed ones), `/jsmd orchestrate auto`
+(the day, run on its own; it calls the user only in the plan, refine, and review boxes, or for an `auth` pause),
+`/jsmd orchestrate status` and `/jsmd orchestrate stop` (that run's state, or stop it without losing it),
+`/jsmd orchestrate end` (close the day), `/jsmd orchestrate config` (create or change a profile), or
+`/jsmd orchestrate who [level]` (who is on the team). `--profile <name>` picks one.
 
 It is `modes/routine.md` for the day, as `modes/lead.md` `start` uses it, and `templates/team.md` (this mod's folder)
 for each item. Read them from disk at the start of every run and follow them, but for the differences below; nothing
@@ -57,6 +59,18 @@ which every other command, `brief` included, reads by itself. `parallel` and `ma
 
 Follow `templates/orchestrate-go.md` (this mod's folder).
 
+## auto
+
+Follow `templates/orchestrate-auto.md` (this mod's folder).
+
+## status
+
+Follow `templates/orchestrate-auto.md` `## status` (this mod's folder).
+
+## stop
+
+Follow `templates/orchestrate-auto.md` `## stop` (this mod's folder).
+
 ## config
 
 Follow `templates/orchestrate-config.md` (this mod's folder).
@@ -73,6 +87,8 @@ script each time; this file holds no copy. `## Profile` does not run for `who`: 
 
 - The day: every item is `finished` or waits on the user or on something outside, each one's state said in a line.
 - One item: as `templates/team.md` says. `end`: the day file is written and the checks are deleted.
+- `auto`: the turn ends with the run closed or open as the template's step 11 says. `status`: shown, nothing
+  changed. `stop`: the run is closed, or waits with what stays open said.
 - `go`: the report is sent. `config`: the profile is written and `roles.py check` passes, the old value is back,
   or the user stopped.
 - `who`: the table is printed.

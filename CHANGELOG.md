@@ -116,6 +116,14 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `go show` lists. `go result <item> parked --reason TEXT` sets an item aside without counting it for the breaker,
   and `go overlap` no longer holds a build on it; `go unpark <item>` puts it back to work. A run file written
   before `asks` and `parked` reads as having none, and no `go` verb writes a record its next read would refuse.
+- `roles` mod: `/jsmd orchestrate auto` runs the day on its own (`templates/orchestrate-auto.md`). It opens with
+  one table of the day's items (class, level, `done when`, and for level 1-2 the branch, remote and base the yes
+  covers) and one yes, opens its run with `go open --max-minutes 600`, and pulls ready items from `todo.md` and
+  the repository's `TODO.md`, reading the queue again as each item ends or parks. It calls the user only in three
+  batched boxes, plan, refine, and review, or for an `auth` pause; a failing item is parked and comes back through
+  `reopen` and `go unpark`. Level 1-2 items get their push and pull request under `alignment_covers_pr`, only to
+  the targets shown. `/jsmd orchestrate status` shows the run and `/jsmd orchestrate stop` stops it, keeping what
+  still waits on the user open. Merge, deploy, tracker, and messages stay the user's.
 
 ## 0.12.0 (2026-12-18)
 

@@ -1041,6 +1041,30 @@ def test_orchestrate_auto_keeps_rule_7_and_never_calls_go_on():
     assert len(raw(AUTO).splitlines()) <= 120
 
 
+
+def test_orchestrate_mode_lists_auto_status_and_stop():
+    orchestrate = raw("mods/roles/modes/orchestrate.md")
+    head = " ".join(orchestrate.split("## Differences")[0].split())
+    for verb in ("`/jsmd orchestrate auto`", "`/jsmd orchestrate status`", "`/jsmd orchestrate stop`"):
+        assert verb in head, verb
+    flat = " ".join(orchestrate.split())
+    assert "## auto Follow `templates/orchestrate-auto.md` (this mod's folder)." in flat
+    assert "## status Follow `templates/orchestrate-auto.md` `## status` (this mod's folder)." in flat
+    assert "## stop Follow `templates/orchestrate-auto.md` `## stop` (this mod's folder)." in flat
+    stop_when = " ".join(orchestrate.split("## Stop when")[1].split("## Pitfalls")[0].split())
+    assert "`auto`: the turn ends with the run closed or open as the template's step 11 says" in stop_when
+    assert "`auto`" in " ".join(raw("mods/roles/modes.md").split())
+
+
+def test_changelog_unreleased_has_the_auto_line():
+    changelog = (SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
+    unreleased = " ".join(changelog.split("## Unreleased")[1].split("\n## ")[0].split())
+    assert "`roles` mod: `/jsmd orchestrate auto` runs the day on its own" in unreleased
+    assert "`/jsmd orchestrate status`" in unreleased and "`/jsmd orchestrate stop`" in unreleased
+    readme = " ".join((SKILL.parents[1] / "README.md").read_text(encoding="utf-8").split())
+    assert "`/jsmd orchestrate auto` runs the day on its own" in readme
+
+
 # Lessons from pstack (refs/notes/pstack.md)
 
 def test_review_panel_findings_carry_a_proof_the_refuter_reruns():
