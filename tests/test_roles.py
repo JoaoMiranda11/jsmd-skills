@@ -83,7 +83,7 @@ def refused(result, text):
 def test_check_passes_on_the_shipped_map(roles):
     result = roles("check")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == f"ok: 10 roles, levels 1-5, map {MOD / 'roles.json'}"
+    assert result.stdout.strip() == f"ok: 11 roles, levels 1-5, map {MOD / 'roles.json'}"
 
 
 def test_check_fails_on_a_role_with_no_prompt_file(roles, copy):
@@ -271,18 +271,18 @@ def test_list_without_level_prints_every_level(roles):
 
 def test_list_text_only_keeps_only_the_text_only_roles(roles):
     review = out(roles("list", "--level", 3, "--text-only"))["stages"][4]
-    assert [r["role"] for r in review["roles"]] == ["reviewer"]
+    assert [r["role"] for r in review["roles"]] == ["reviewer", "context_reviewer"]
 
 
 def test_list_without_text_only_keeps_every_role_and_shows_text_only(roles):
     review = out(roles("list", "--level", 3))["stages"][4]
-    assert [r["role"] for r in review["roles"]] == ["reviewer", "qa"]
-    assert review["text_only"] == ["reviewer"] and review["panel"] is False
+    assert [r["role"] for r in review["roles"]] == ["reviewer", "context_reviewer", "qa"]
+    assert review["text_only"] == ["reviewer", "context_reviewer"] and review["panel"] is False
 
 
 def test_list_a_stage_without_text_only_runs_every_role_for_text_only_items(roles):
     review = out(roles("list", "--level", 5, "--text-only"))["stages"][5]
-    assert [r["role"] for r in review["roles"]] == ["reviewer", "qa"] and review["panel"] is True
+    assert [r["role"] for r in review["roles"]] == ["reviewer", "context_reviewer", "qa"] and review["panel"] is True
 
 
 def test_list_falls_back_to_dispatch_for_a_null_model_and_effort(roles, settings):
@@ -754,27 +754,83 @@ def review_brief(roles, level, *extra, role="reviewer"):
                      "--var", "diff=main..topic", *extra))["prompt"]
 
 
-def test_brief_peers_is_none_for_a_reviewer_alone(roles):
-    assert "Other reviewers at this stage: none." in review_brief(roles, 1)
+def test_brief_peers_is_none_for_a_reviewer_alone(roles, copy):
+    path = copy(set_in("levels", "1", "stages", 1, "roles", value=["reviewer"]))
+    assert "Other reviewers at this stage: none." in review_brief(roles, 1, "--map", path)
 
 
 def test_brief_peers_names_the_other_roles_of_the_stage(roles):
-    assert "Other reviewers at this stage: QA." in review_brief(roles, 3)
+    assert "Other reviewers at this stage: Context reviewer, QA." in review_brief(roles, 3)
 
 
 def test_brief_peers_follows_the_text_only_set(roles):
-    assert "Other reviewers at this stage: none." in review_brief(roles, 3, "--text-only")
+    assert "Other reviewers at this stage: Context reviewer." in review_brief(roles, 3, "--text-only")
 
 
 def test_brief_peers_names_a_shared_display_once(roles, copy):
     path = copy(both(add_role("qa_two", "QA"),
-                     set_in("levels", "3", "stages", 4, "roles", value=["reviewer", "qa", "qa_two"])))
+                     set_in("levels", "3", "stages", 4, "roles", value=["reviewer", "qa", "qa_two"]),
+                     set_in("levels", "3", "stages", 4, "text_only", value=["reviewer"])))
     assert "Other reviewers at this stage: QA." in review_brief(roles, 3, "--map", path)
 
 
 def test_brief_refuses_a_var_for_peers(roles):
     refused(roles("brief", "reviewer", "--level", 1, "--item", "ABC-12", *VARS, "--var", "diff=a..b",
                   "--var", "peers=QA"), "--var peers is filled by brief itself")
+
+
+# the reviewer with the item's context
+
+CONTEXT_PATHS = ["stages/2-plan-plan.json", "stages/decisions.md", "stages/notes.md"]
+
+
+def test_every_level_reviews_with_a_fresh_reviewer_and_one_with_the_items_context():
+    data = json.loads((MOD / "roles.json").read_text(encoding="utf-8"))
+    for name, level in data["levels"].items():
+        review = next(stage for stage in level["stages"] if stage["stage"] == "review")
+        for members in (review["roles"], review.get("text_only", review["roles"])):
+            assert {"reviewer", "context_reviewer"} <= set(members), name
+        build = next(stage for stage in level["stages"] if stage["stage"] == "build")
+        assert "context_reviewer" not in build["roles"] and "reviewer" not in build["roles"], name
+
+
+@pytest.mark.parametrize("level", [3, 4, 5])
+def test_list_runs_the_context_reviewer_beside_the_fresh_one(roles, level):
+    review = next(s for s in out(roles("list", "--level", level))["stages"] if s["stage"] == "review")
+    assert [r["role"] for r in review["roles"]][:2] == ["reviewer", "context_reviewer"]
+    assert review["roles"][1]["display"] == "Context reviewer"
+
+
+def test_check_refuses_the_context_reviewer_as_the_worker_of_the_build_stage(roles, copy):
+    path = copy(set_in("levels", "3", "stages", 3, "roles", value=["context_reviewer"]))
+    refused(roles("check", "--map", path), "context_reviewer is the worker of the build stage and would review "
+                                           "its own work")
+
+
+def test_only_the_context_reviewers_brief_names_the_plan_decisions_and_notes(roles):
+    request = "stages/request.md,stages/1-scope-scope.json"
+    common = ["--level", 3, "--item", "ABC-12", "--stage", "review", "--var", f"request_source={request}",
+              "--var", "rules=AGENTS.md", "--var", "diff=main..topic"]
+    fresh = out(roles("brief", "reviewer", *common))["prompt"]
+    context = out(roles("brief", "context_reviewer", *common, "--var", f"context={','.join(CONTEXT_PATHS)}"))
+    assert (context["display"], context["description"]) == ("Context reviewer", "context_reviewer: ABC-12")
+    for path in CONTEXT_PATHS:
+        assert path in context["prompt"], path
+    assert [word for word in ("decisions.md", "notes.md", "-plan-plan.json") if word in fresh] == []
+    assert request in fresh and request in context["prompt"]
+
+
+def test_the_fresh_reviewer_takes_no_context(roles):
+    refused(roles("brief", "reviewer", "--level", 3, "--item", "ABC-12", "--stage", "review", *VARS,
+                  "--var", "diff=main..topic", "--var", "context=stages/notes.md"),
+            "--var context is not used by prompts/reviewer.md")
+
+
+def test_both_reviewers_check_the_criteria_when_qa_is_not_their_peer():
+    for name in ("reviewer.md", "context_reviewer.md"):
+        prompt = " ".join((MOD / "prompts" / name).read_text(encoding="utf-8").split())
+        assert "When QA is not among them, nobody else checks the ask: also check the request's acceptance " \
+               "criteria" in prompt, name
 
 
 def test_list_prints_review_rounds_and_after_last_round_for_every_level(roles):
@@ -798,13 +854,42 @@ def team(tmp_path, settings):
     state = tmp_path / "state"
     path = settings({"mods": {"roles": {"settings": {"state_dir": str(state)}}}})
 
-    def call(*args, env=None):
+    def call(*args, env=None, replies=True):
+        if replies:
+            save_review_replies(call, [str(arg) for arg in args], env)
         return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, encoding="utf-8",
                               env={**call.env, **(env or {})}, timeout=20)
     call.state = state
     call.env = {**os.environ, "JSMD_CONFIG": str(path), "XDG_STATE_HOME": str(tmp_path / "xdg"),
                 "HOME": str(tmp_path / "home")}
     return call
+
+
+ITEM_OPTIONS = ("--map", "--dir", "--profile")
+
+
+def save_review_replies(team, args, env):
+    """Before a `done <item> review` that is not a failure class, save through reply a reply from every role the
+    stage runs, as team does: verdict fail with --fail, else pass. done review refuses without them. Nothing is
+    saved when next does not run review, so a done refused for another reason is refused as it was."""
+    if args[:1] != ["done"] or len(args) < 3 or args[2] != "review" or "--kind" in args:
+        return
+    options = [part for index, arg in enumerate(args) if arg in ITEM_OPTIONS for part in args[index:index + 2]]
+    run_env = {**team.env, **(env or {})}
+    step = subprocess.run([sys.executable, str(SCRIPT), "next", args[1], *options], capture_output=True,
+                          encoding="utf-8", env=run_env, timeout=20)
+    if step.returncode != 0:
+        return
+    step = json.loads(step.stdout)
+    if step["action"] != "run" or step["stage"] != "review":
+        return
+    verdict = "fail" if "--fail" in args else "pass"
+    for row in step["roles"]:
+        data = json.dumps({"findings": [], "verdict": verdict, "not_checked": [],
+                           "scope_check": {"in_scope": True, "findings": []}})
+        subprocess.run([sys.executable, str(SCRIPT), "reply", args[1], "review", row["role"], "--n", str(step["n"]),
+                        *options], input=data, capture_output=True, encoding="utf-8", env=run_env, timeout=20,
+                       check=True)
 
 
 def state_of(team, item="ABC-12"):
@@ -959,14 +1044,14 @@ def test_a_text_only_item_is_reviewed_by_the_text_only_roles(team):
     found = walk(team, "ABC-12", ("start", "--level", 3, "--text-only"), ("done", "scope"), ("done", "plan"),
                  ("done", "plan-review"), ("gate", "plan-review", "--by", "user"), ("done", "build"))
     assert found["stage"] == "review" and found["text_only"] is True
-    assert [r["role"] for r in found["roles"]] == ["reviewer"]
+    assert [r["role"] for r in found["roles"]] == ["reviewer", "context_reviewer"]
 
 
 def test_relevel_code_brings_the_other_reviewers_back(team):
     walk(team, "ABC-12", ("start", "--level", 3, "--text-only"), ("done", "scope"), ("done", "plan"),
          ("done", "plan-review"), ("gate", "plan-review", "--by", "user"), ("done", "build"))
     found = out(team("relevel", "ABC-12", "--code"))
-    assert [r["role"] for r in found["roles"]] == ["reviewer", "qa"] and found["text_only"] is False
+    assert [r["role"] for r in found["roles"]] == ["reviewer", "context_reviewer", "qa"] and found["text_only"] is False
     assert state_of(team)["log"][-1]["what"] == "now changes code"
 
 
@@ -1189,7 +1274,8 @@ def test_a_failed_review_also_raises_seq(team):
 
 def test_run_rows_list_the_vars_each_prompt_needs(team):
     found = walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"))
-    assert [row["vars"] for row in found["roles"]] == [["diff", "request_source", "rules"]]
+    assert [row["vars"] for row in found["roles"]] == [["diff", "request_source", "rules"],
+                                                       ["diff", "request_source", "context", "rules"]]
 
 
 def test_next_at_build_asks_for_workdir(team):
@@ -1291,7 +1377,7 @@ def test_relevel_text_only_on_a_code_item_keeps_only_the_text_only_reviewers(tea
          ("gate", "plan-review", "--by", "user"),
          ("done", "build"))
     found = out(team("relevel", "ABC-12", "--text-only"))
-    assert found["text_only"] is True and [r["role"] for r in found["roles"]] == ["reviewer"]
+    assert found["text_only"] is True and [r["role"] for r in found["roles"]] == ["reviewer", "context_reviewer"]
 
 
 MORE_BAD_STATES = {
@@ -3602,7 +3688,7 @@ def to_review(team, item="ABC-12"):
     """Walk level 3 to its review stage, the one with two roles."""
     step = walk(team, item, ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("done", "plan-review"),
                 ("gate", "plan-review", "--by", "user"), ("done", "build"))
-    assert (step["stage"], [r["role"] for r in step["roles"]]) == ("review", ["reviewer", "qa"])
+    assert (step["stage"], [r["role"] for r in step["roles"]]) == ("review", ["reviewer", "context_reviewer", "qa"])
     return step
 
 

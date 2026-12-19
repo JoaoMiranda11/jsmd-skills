@@ -263,7 +263,9 @@ stays as typed. Write a literal brace as {{ or }}. The shipped prompts take:
                                          message), never the text itself
                        {rules}           the paths of the repository's rule files, or none
   dev                  {workdir}         the worktree, on the item's own branch, where the role works and commits
-  reviewer, qa, ship   {diff}            how to see the change: a commit range, a branch, or a diff file's path
+  reviewer, qa, ship,  {diff}            how to see the change: a commit range, a branch, or a diff file's path
+  context_reviewer
+  context_reviewer     {context}         the paths of the item's plan, decisions, and notes, or none
   watch                {signals}         where to look after release: dashboards, log queries, alert names
   plan_reviewer        {plan}            the path of the plan to break, never its author's reasoning
 The situate role answers ask, state, people, and unknown as lists of {id, text, label}, label one of verified,
