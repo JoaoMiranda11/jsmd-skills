@@ -220,9 +220,9 @@ but open, show and overlap prints what go show --run prints:
                        builds. Prints {item, build, parallel, waits_on: [{item, files, reason}], line}. parallel is
                        false, build true, and nothing recorded, when the run's profile has parallel false or
                        max_parallel 1, or git.worktree.use (config.py git --cwd DIR, default .) is never or unset.
-                       Else ITEM's own claim goes, and it waits on each item of builds with no result whose next is
-                       still run build and that touches a path ITEM touches (the same path, or a folder and a path
-                       in it): the files of the latest stages/<n>-plan-<role>.json (highest n, every plan role
+                       Else ITEM's own claim goes, and it waits on each item of builds with no result and not
+                       parked whose next is still run build and that touches a path ITEM touches (the same path,
+                       or a folder and a path in it): the files of the latest stages/<n>-plan-<role>.json (highest n, every plan role
                        saved at it) and the bullets under ## Touches in --request (default stages/request.md),
                        read at this call ("- " bullets only). An item with no path, a latest plan reply that is not
                        one JSON object, a plan files that is not a list of strings, a request it cannot read, or an
@@ -2877,7 +2877,7 @@ def go_overlap(args, record: dict) -> tuple[dict, bool]:
     """Whether args.item may start its build beside the run's other builds, and whether the record changed. Serial
     (the run's profile has parallel false or max_parallel 1, or worktrees are not used): yes, and nothing is
     recorded. Else the item's own claim goes first; it waits on each other item that holds a claim, has no
-    result, is still at build, and touches a path it touches (or either side names no path it can compare); with
+    result and is not parked, is still at build, and touches a path it touches (or either side names no path it can compare); with
     none, it claims its build in builds."""
     if args.item not in record["items"]:
         raise Refused(f"roles: {args.item} is not an item of the run; its items: {', '.join(record['items'])}")
@@ -2895,7 +2895,7 @@ def go_overlap(args, record: dict) -> tuple[dict, bool]:
     request = Path(args.request).expanduser() if args.request else None
     mine, my_reason = item_files(item_folder(args.item, args.dir, create=False), raw, request)
     for other, claim in builds.items():
-        if other in record["results"]:
+        if other in record["results"] or other in record["parked"]:
             continue
         if not on_build(item_next(argparse.Namespace(item=other, dir=claim["dir"], profile=None), raw, path,
                                   profiles)):
@@ -2995,8 +2995,17 @@ def command_go(args) -> dict:
         elif args.verb == "result":
             if args.item not in record["items"]:
                 raise Refused(f"roles: {args.item} is not an item of the run; its items: {', '.join(record['items'])}")
-            record["results"][args.item] = args.result
-            record["failures_in_row"] = record["failures_in_row"] + 1 if args.result == "failed" else 0
+            if args.result == "parked":
+                if not is_text(args.reason):
+                    raise Refused("roles: go result parked needs --reason, a non-blank line")
+                record["parked"][args.item] = args.reason
+                record["results"].pop(args.item, None)
+            else:
+                if args.reason is not None:
+                    raise Refused("roles: --reason goes only with parked")
+                record["parked"].pop(args.item, None)
+                record["results"][args.item] = args.result
+                record["failures_in_row"] = record["failures_in_row"] + 1 if args.result == "failed" else 0
         write_go(path, record)
         return go_shown(rid, record)
 
@@ -3099,9 +3108,11 @@ def main(argv: list[str] | None = None) -> int:
     runs.add_parser("add", parents=[which], help="put an item in the open run").add_argument("item", metavar="ITEM")
     runs.add_parser("wait", parents=[which], help="the run waits on the user from now")
     runs.add_parser("resume", parents=[which], help="the wait on the user ends now")
-    ending = runs.add_parser("result", parents=[which], help="record how an item of the run ended")
+    ending = runs.add_parser("result", parents=[which], help="record how an item of the run ended, or set it "
+                             "aside with parked")
     ending.add_argument("item", metavar="ITEM")
-    ending.add_argument("result", choices=RESULTS)
+    ending.add_argument("result", choices=(*RESULTS, "parked"))
+    ending.add_argument("--reason", metavar="TEXT", help="with parked: why the item is set aside")
     asking = runs.add_parser("overlap", parents=[which, shared], help="at build start: may ITEM build beside the "
                              "run's other builds; records the build when it may")
     asking.add_argument("item", metavar="ITEM")
