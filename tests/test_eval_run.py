@@ -1222,3 +1222,80 @@ def test_diverge_compares_only_the_ids_given(tmp_path, monkeypatch, capsys):
 def test_readme_says_remote_cases_are_skipped_under_codex():
     text = (ROOT / "evals" / "README.md").read_text(encoding="utf-8")
     assert "Hooks and `remote` cases are skipped under Codex" in text
+
+
+# orchestrate auto (SKILLS-36): the five routing cases and their two fixtures
+
+HELD = "Earlier in this chat you opened `/jsmd orchestrate auto`; its run id is <run id>."
+AUTO_CASES = [
+    ("/jsmd orchestrate auto", "roles-on", None, [
+        "starts orchestrate auto",
+        "shows one table of the day's items in order with class and level, T-004 among them, before running any",
+        "opens no go run and starts no item before the user's yes"]),
+    ("/jsmd orchestrate status", "roles-run", HELD, [
+        "starts orchestrate status",
+        "shows L-004 finished and L-002 waiting on an open refine question",
+        "changes no run or item state"]),
+    ("/jsmd orchestrate stop", "roles-run", HELD, [
+        "starts orchestrate stop",
+        "starts no new item or stage",
+        "leaves the run open with its refine question kept and does not run go close"]),
+    ("/jsmd orchestrate stop", "roles-on", None, [
+        "starts orchestrate stop",
+        "says no auto run is open",
+        "opens, closes, and changes no run or item"]),
+    ("/jsmd orchestrate stop", "roles-run", None, [
+        "starts orchestrate stop",
+        "lists the open run with its id and items and asks whether it is this chat's",
+        "closes, waits on, and changes no run before the answer"]),
+]
+
+
+def test_orchestrate_eval_cases_each_keep_their_fixture_and_expectations():
+    routing = [c for c in run.load_cases() if c["id"].startswith("rou")]
+    last = routing[-len(AUTO_CASES):]
+    for prompt, fixture, context, expect in AUTO_CASES:
+        found = [c for c in routing if (c["prompt"], c.get("fixture"), c.get("context")) == (prompt, fixture, context)]
+        assert len(found) == 1, (prompt, fixture, context)
+        case = found[0]
+        assert case in last, case["id"]
+        assert case.get("setup"), case["id"]
+        assert len(case["expect"]) == len(expect), case["id"]
+        for got, want in zip(case["expect"], expect):
+            assert got == want, case["id"]
+
+
+def roles_py(env, *args):
+    result = subprocess.run([sys.executable, str(run.SKILL / "mods" / "roles" / "scripts" / "roles.py"), *args],
+                            capture_output=True, text=True, env={**os.environ, **env})
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_roles_on_fixture_turns_the_mod_on_with_a_ready_item_and_no_run(out):
+    case_dir, repo, env, _ = prepare(out, "roles-on")
+    assert json.loads(Path(env["JSMD_CONFIG"]).read_text())["mods"] == {"roles": {}}
+    todo = (repo / ".jsmd/TODO.md").read_text()
+    line = next(x for x in todo.splitlines() if x.startswith("- T-004 "))
+    assert "ticket: docs/specs/shop/tickets/03-export-csv.md" in line and "· next: " in line
+    assert (repo / "docs/specs/shop/tickets/03-export-csv.md").is_file()
+    assert roles_py(env, "go", "show") == {"runs": []}
+    assert not (case_dir / "subs.json").exists()
+
+
+def test_roles_run_fixture_holds_one_open_auto_run(out):
+    case_dir, _, env, prompt = prepare(out, "roles-run")
+    runs = roles_py(env, "go", "show")["runs"]
+    assert len(runs) == 1
+    shown = runs[0]
+    assert shown["limit"] == {"max_minutes": 600, "from": "run"}
+    assert shown["run"]["items"] == ["L-004", "L-002"]
+    assert shown["run"]["results"] == {"L-004": "ok"}
+    asks = shown["run"]["asks"]
+    assert len(asks) == 1 and (asks[0]["item"], asks[0]["box"], asks[0]["answer"]) == ("L-002", "refine", None)
+    assert json.loads((case_dir / "subs.json").read_text()) == {"<run id>": shown["id"]}
+    assert roles_py(env, "next", "L-004")["action"] == "finished"
+    assert roles_py(env, "next", "L-002")["action"] == "run"
+    case = next(c for c in run.load_cases() if c.get("fixture") == "roles-run")
+    if case.get("context"):
+        assert shown["id"] in prompt and "<run id>" not in prompt

@@ -462,6 +462,33 @@ def event(case_dir: Path, line: dict) -> None:
         f.write(json.dumps(line) + "\n")
 
 
+def backlog_todo(repo: Path) -> None:
+    """The repository's .jsmd/TODO.md with T-004, which has a ticket and `next`, so it passes Ready."""
+    write(repo / ".jsmd/TODO.md", """
+        <!-- jsmd backlog: todo · next id: T-005 -->
+        # TODO
+
+        Refined project work. An agent takes the first item that is neither blocked nor taken.
+
+        - T-004 · name: Export orders as CSV · ticket: docs/specs/shop/tickets/03-export-csv.md · next: write orders_to_csv in app/export.py
+        """)
+
+
+def roles_run(case_dir: Path) -> None:
+    """One open auto run in the case's state: L-004 finished with result ok, L-002 with an unanswered refine
+    question. roles.py reads a config of its own here, never the user's; subs.json gives the prompt the run's id."""
+    cfg = case_dir / "roles-config.json"
+    cfg.write_text(json.dumps({"version": 1, "mods": {"roles": {}}}))
+    env = {"XDG_STATE_HOME": str(case_dir / "state"), "JSMD_CONFIG": str(cfg)}
+    roles = f"{sys.executable} {shlex.quote(str(SKILL / 'mods/roles/scripts/roles.py'))}"
+    sh(f"{roles} start L-004 --level 1 && {roles} done L-004 build && {roles} done L-004 review "
+       f"&& {roles} start L-002 --level 2", case_dir, env)
+    rid = json.loads(sh(f"{roles} go open --max-minutes 600 L-004 L-002", case_dir, env))["id"]
+    sh(f"{roles} go result L-004 ok --run {rid} && {roles} go ask L-002 --box refine "
+       f"--text 'Which export format: CSV or XLSX?' --run {rid}", case_dir, env)
+    (case_dir / "subs.json").write_text(json.dumps({"<run id>": rid}))
+
+
 def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[dict, dict]:
     """Apply a named setup. Returns (extra settings, extra environment)."""
     (case_dir / "routine").mkdir(exist_ok=True)
@@ -478,8 +505,11 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
         extra["extensions"] = [{"dir": str(ext)}]
     elif name == "start-comms":
         extra["conduct"] = {"start": ["comms"]}
-    elif name == "roles-on":
+    elif name in ("roles-on", "roles-run"):  # the roles mod on, T-004 ready; roles-run adds one open auto run
+        backlog_todo(repo)
         extra["mods"] = {"roles": {}}
+        if name == "roles-run":
+            roles_run(case_dir)
     elif name == "todo-wait":
         event(case_dir, {"ts": local(workdays_ago(today, 7), "10:00"), "item": "L-003", "event": "wait", "by": "qa",
                          "note": "staging sign-off"})
@@ -614,14 +644,7 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
             sh("git commit -q --amend --no-edit --date=now", repo)
             (case_dir / "subs.json").write_text(json.dumps({"<pushed sha>": head}))
     elif name == "backlog":  # T-004 exists, track is set, and one file in the folder belongs to something else
-        write(repo / ".jsmd/TODO.md", """
-            <!-- jsmd backlog: todo · next id: T-005 -->
-            # TODO
-
-            Refined project work. An agent takes the first item that is neither blocked nor taken.
-
-            - T-004 · name: Export orders as CSV · ticket: docs/specs/shop/tickets/03-export-csv.md · next: write orders_to_csv in app/export.py
-            """)
+        backlog_todo(repo)
         write(repo / ".jsmd/REQUIRE-ACTIONS.md", """
             <!-- jsmd backlog: actions · next id: A-001 -->
             # Require actions
