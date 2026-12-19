@@ -1972,6 +1972,30 @@ def test_reply_check_validates_a_reviewer_reply_with_no_pipeline_and_writes_noth
                   "roles: stage review of level 3 does not name dev")
 
 
+@pytest.mark.parametrize("held, error", [({"verdict": "PASS-ish"}, "verdict must be pass or fail, not PASS-ish"),
+                                         ({}, "verdict is missing"),
+                                         ({"verdict": None}, "verdict must be pass or fail, not null")])
+def test_reply_refuses_a_verdict_that_is_not_pass_or_fail(team, held, error):
+    data = {"findings": [], "not_checked": [], "scope_check": IN_SCOPE, **held}
+    for role in ("reviewer", "context_reviewer", "qa"):
+        reply_refused(reply(team, "GO-1", "review", role, data, "--check", "--level", 3),
+                      f"roles: {role}: {error}; nothing was saved")
+    step = walk(team, "ABC-1", ("start", "--level", 1), ("done", "build"))
+    reply_refused(reply(team, "ABC-1", "review", "context_reviewer", data, "--n", step["n"]),
+                  f"roles: context_reviewer: {error}; nothing was saved")
+    assert not (item_dir(team, "ABC-1") / "stages").exists()
+    for verdict in ("pass", "fail"):
+        result = reply(team, "ABC-1", "review", "context_reviewer", {**data, "verdict": verdict}, "--n", step["n"])
+        assert result.returncode == 0, result.stderr
+
+
+def test_reply_takes_no_verdict_from_a_role_whose_returns_lack_it(team):
+    out(team("start", "ABC-1", "--level", 1))
+    result = reply(team, "ABC-1", "build", "dev", {"done": True, "verdict": "maybe", "scope_check": IN_SCOPE},
+                   "--n", 1)
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.parametrize("args, error", [(("--check", "--level", 3, "--n", 1), "--n is not taken with --check"),
                                          (("--check",), "reply --check needs --level"),
                                          (("--n", 1, "--level", 3), "--level is only for --check"),
