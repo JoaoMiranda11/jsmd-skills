@@ -10,7 +10,7 @@ The axes `review` rates in `## 1` step 2, and the levels it offers in step 4.
 | 2 Light | Documented standards; run the tests the diff touches |
 | 3 Standard | Read callers and tests; boundary questions; a failure scenario per defect |
 | 4 Strict | Runs twice, out of order, concurrently; duplicated rules in other layers or repos; cost and performance of the changed paths; a rollback step that works |
-| 5 Maximum | The panel (`## panel`): reviewers in roles with fresh context, and a refuter for each finding; full suite and benchmarks; re-review after fixes |
+| 5 Maximum | The panel (`## panel`): reviewers in roles, one given the item's context, and a refuter for each finding; full suite and benchmarks; re-review after fixes |
 
 ## Axes
 

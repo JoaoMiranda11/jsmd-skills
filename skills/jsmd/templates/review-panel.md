@@ -1,7 +1,7 @@
 # Review panel
 
-What `review` runs at level 5 and as `/jsmd review panel [role ...]`: reviewers in roles, each with fresh context,
-then a refuter that tries to break each finding before the user sees it.
+What `review` runs at level 5 and as `/jsmd review panel [role ...]`: reviewers in roles, each started fresh, one
+of them also given the item's context, then a refuter that tries to break each finding before the user sees it.
 
 ## Roles
 
@@ -12,17 +12,19 @@ then a refuter that tries to break each finding before the user sees it.
 | `tech-lead` | Does it fit the system, and can it be undone? | A rule duplicated in another layer, coupling across a boundary, a migration with no rollback, cost on a hot path |
 | `team-lead` | Who else must act, and can it ship as sliced? | A consumer, job, or team that must change or be told; a deploy order; a diff too large to review in one sitting |
 | `product` | Does it do what was asked, as the user sees it? | A criterion missing or wrong, visible behaviour nobody asked for, a message or empty state that misleads |
+| `context` | Does the change do what the plan and the decisions say? | A plan step not done or done otherwise, a decision the change contradicts, a note it ignores |
 
 Security stays in `security-review`; no role repeats it.
 
 ## Steps
 
-1. Pick roles: the ones the user named, else all five. Skip `product` without a spec,
-   ticket, or request to read, and say so.
+1. Pick roles: the ones the user named, else all six. Skip `product` without a spec, ticket, or request to read,
+   and `context` without an item's context paths (a ticket link alone is no item), and say so:
+   `no item: context reviewer not run`.
 2. Start one subagent per role in parallel, with no access to this conversation, using the role brief below and
    the description `<role>: <target>` so `metrics` can group it. Give each the same pinned target. Never pass
    your own findings, the other roles' findings, or the author's reasoning: a reviewer handed a conclusion tends
-   to confirm it.
+   to confirm it. Only `context` gets a CONTEXT line; the other roles get none.
 3. Collect the JSON. A reply outside the shape is rerun once, then reported as failed (shared rule 12).
 4. Merge: one candidate per defect, listing every role that raised it. Two roles that want opposite things, such
    as `product` asking for a field that `tech-lead` calls a contract break, are not a finding: they become one
@@ -34,8 +36,9 @@ Security stays in `security-review`; no role repeats it.
 6. Keep `holds` and `unsure` candidates, `unsure` marked as such, and rate each on the severity scale in
    `templates/review-report.md`. Drop `refuted` ones from the list, but print one line for each under the findings:
    the claim and the refuter's evidence (`path:line`), so the user can overrule it.
-7. Report in the shape `review` uses, each finding tagged with its roles and each defect with its proof, then
-   the questions from step 4, then the refuted lines, then the roles skipped or failed.
+7. Report in the shape `review` uses, each finding tagged with its roles and each defect with its proof, each
+   finding also tagged `fresh`, `context`, or `both`, by which kind of role raised it, then the questions from
+   step 4, then the refuted lines, then the roles skipped or failed.
 
 ## Role brief
 
@@ -46,6 +49,7 @@ Your question: <the role's "Asks" cell>. Stay on it; leave the rest to the other
 TARGET: <repo path> at <sha>, base <base sha> (`git diff <base> <sha>`); or: working tree, files <list>.
 SPEC: <the criteria, verbatim, or a link; or none>
 RULES: <paths of AGENTS.md, CLAUDE.md, review-criteria files>
+CONTEXT: <paths of the item's plan, decisions, and notes; only for the `context` role>
 
 Read at the target, never at another checkout. Run any read-only command; change nothing. For scratch, make your
 own folder with `mktemp -d`, never write to or delete one you did not make, and remove yours before you reply.

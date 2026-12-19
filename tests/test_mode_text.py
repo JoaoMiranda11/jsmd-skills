@@ -1469,3 +1469,21 @@ def test_tickets_rates_a_class_before_reading_dispatch_and_go_on_notes_tips_in_o
     assert "as `dispatch.<class>` names them, the class rated as `implement` step 1 rates it" in step4
     start5 = " ".join(text_of(raw("modes/go-on.md"), "5. Then run each ticket check", "6. With a final check").split())
     assert "`note` each one's tip (`run branch <repo> at <sha>`)" in start5
+
+
+def test_review_panel_runs_a_context_reviewer_only_with_an_item():
+    panel = text("templates/review-panel.md")
+    for part in ("| `context` | Does the change do what the plan and the decisions say? |",
+                 "else all six", "`no item: context reviewer not run`", "(a ticket link alone is no item)",
+                 "Only `context` gets a CONTEXT line; the other roles get none.",
+                 "CONTEXT: <paths of the item's plan, decisions, and notes; only for the `context` role>",
+                 "each finding also tagged `fresh`, `context`, or `both`, by which kind of role raised it",
+                 "each started fresh, one of them also given the item's context"):
+        assert part in panel, part
+    assert "else all five" not in panel and "each with fresh context" not in panel
+    assert "product, and one with the item's context)" in text("SKILL.md")
+    readme = text("../../README.md")
+    assert "and with an item one more reviewer with its context; refuters attack each finding" in readme
+    assert ("the review stage running a reviewer with no context and one with the plan, decisions, and notes,"
+            in readme)
+    assert "reviewers in roles, one given the item's context" in text("templates/review-levels.md")
