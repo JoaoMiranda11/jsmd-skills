@@ -886,3 +886,12 @@ def test_go_on_start_runs_a_ticket_check_only_after_the_confirmation_of_step_4()
     assert "Run it in `dir` now" not in step2
     assert "a check from a ticket is shown, not run, until step 4's confirmation" in step2
     assert "Then run each ticket check in its `dir`" in step5
+
+
+def test_go_on_start_rewrites_a_check_that_passes_before_the_work_never_one_that_fails():
+    start = text("modes/go-on.md").split("## start")[1].split("## Loop")[0]
+    step2 = start.split(" 2. ")[1].split(" 3. ")[0]
+    step5 = start.split(" 5. ")[1].split(" 6. ")[0]
+    assert "rewrite one that passes;" in step2 and "until it passes" not in step2
+    assert "rewrite one that passes and `ask` about it" in step5 and "rewrite one that fails" not in step5
+    assert "only in step 5, after step 4's yes" in start.split(" 2. ")[0]

@@ -21,11 +21,11 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
    end ("improve performance"); name `grill` or `tickets` in one line. For a tickets folder, draft the rows with
    `go_on.py plan --tickets <dir>`; ask the user a check per `missing_check` id and about each `unresolved_blockers`
    line. Show each `checks_to_confirm` check and `blocker_conditions` line with its ticket file: a ticket's command
-   runs, in step 2 or in a check, only after the user's yes; then carry each condition into its row or check.
+   runs only in step 5, after step 4's yes; then carry each condition into its row or check.
 2. Draft one row per item: id (a branch-safe slug), title, dir, after, check, judge, class, model, effort.
    - `check`: a shell command, run in the worker's worktree, that fails while the item is not done and on skipped
-     tests. Run one you or the user wrote in `dir` now and rewrite it until it passes; a check from a ticket is shown,
-     not run, until step 4's confirmation. No check: the user gives one or the item leaves.
+     tests. Run one you or the user wrote in `dir` now; rewrite one that passes; a check from a ticket is shown, not
+     run, until step 4's confirmation. No check: the user gives one or the item leaves.
    - `judge`: any review that must pass before the merge, not only what no command shows: a code review, test quality,
      wording, a design fit. A reviewer other than the worker confirms it, never you.
    - Class as `modes/implement.md` step 1 rates it; model and effort from `dispatch.<class>`, else your pick. The
@@ -37,7 +37,7 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
    the flaws left, each with your recommendation; `allow`; the limits; the final check; `worktree_setup` (what a new
    worktree must run before its check: an install), if any. Wait. One confirmation covers it.
    - `allow`, the limits, and the integrated check: `templates/go-on-terms.md` § Plan terms says what each holds.
-5. Then run each ticket check in its `dir`; rewrite one that fails and `ask` about it. Write the plan to the system
+5. Then run each ticket check in its `dir`; rewrite one that passes and `ask` about it. Write the plan to the system
    temp dir; `go_on.py start <run> --plan <file>` (`<run>`: a slug of the goal); `ask`
    and `answer` each question the user answered (`status` lists them); create the run branches. Write `notes.md` in
    the run's `dir` once: what every worker must know that no profile holds (which guide, where not to write).
