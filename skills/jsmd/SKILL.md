@@ -34,6 +34,7 @@ optional mode in this skill's `mods/` folder that the user turned on; an extensi
 If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A
 message that opens with the name in `lead.call` (settings), in any case, and a comma or colon
 names `lead`.
+`/jsmd routine todo ...` runs `todo` and says in one line that the name is `/jsmd todo`.
 The user names a mode with `/jsmd <mode>` or by calling it the jsmd mode ("the grill mode"); a word such as
 "tickets" or "compact" in a request names nothing. A brief from another agent (a lead's session, a `go-on`
 worker, a `team` role) is not a plain request: follow it, and start or offer no mode it does not name. A message

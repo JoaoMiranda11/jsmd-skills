@@ -830,3 +830,10 @@ def test_watch_next_offers_at_most_two_modes():
     last = raw("modes/watch.md").rstrip().split("\n\n")[-1]
     assert last.startswith("Next:")
     assert set(re.findall(r"`([a-z-]+)`", last)) == {"validate", "retro"}
+
+
+def test_the_routine_todo_alias_is_gone_and_the_router_says_the_new_name():
+    assert "routine todo" not in raw("modes/routine.md")
+    assert "routine todo" not in raw("modes/todo.md")
+    router = text("SKILL.md")
+    assert "`/jsmd routine todo ...` runs `todo` and says in one line that the name is `/jsmd todo`" in router

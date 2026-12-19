@@ -21,6 +21,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   is no longer named there.
 - Shared rule 7 names the verdict with notes next to the external place as a message a conduct rule never
   covers, as `comms` and `config` already do.
+- `/jsmd routine todo ...` is no longer an alias in `routine` and `todo`; the router still runs `todo` for it and
+  says in one line that the name is `/jsmd todo`.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.
