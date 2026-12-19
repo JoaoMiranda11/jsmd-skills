@@ -1113,7 +1113,8 @@ def test_go_on_level_check_template_runs_one_cheap_read_only_check_and_routes_dr
                    "merged nothing at <tip per repo>", "while no checker for it is out",
                    "dependency level <n> check started", "checked by the user at <tip per repo>",
                    "that note counts as checked", "The base is the latest tip noted for that repository",
-                   "Do not send the final report while one is out"):
+                   "Do not send the final report while one is out", "level-check lost <n>",
+                   "means the checker was lost", "ask the same checker again with `SendMessage`"):
         assert phrase in template, phrase
     assert [n for n, line in enumerate(raw("templates/go-on-level-check.md").splitlines(), 1) if len(line) > 120] == []
 
@@ -1129,6 +1130,8 @@ def test_go_on_checks_each_dependency_level_before_the_next():
             "ask is open") in five
     assert "create the run branches and `note` each one's tip" in start5
     assert "A scope finding (rule 11) that blocks an item or a dependency level" in text("templates/go-on-terms.md")
+    assert "a level checker's JSON as `templates/go-on-level-check.md` § Reply says" in " ".join(body.split())
+    assert "A `check started` note with no live checker: the checker is lost" in " ".join(body.split())
     assert "every lower level" not in text("modes/go-on.md")
     loop = body.split("## Loop")[1].split("## What reaches")[0]
     for n in range(1, 7):

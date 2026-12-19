@@ -19,7 +19,9 @@ merging nothing".
 Once per closed dependency level, before any item of a higher one is dispatched and while no checker for it is out,
 start one fresh read-only subagent (`Agent`), never a fork and never a worker, in both `go_on.workers` modes, in the
 background, with the description `level-check: <run> <level>`. First `note <run> --text "dependency level <n> check
-started"`: after a resume, that note or a live agent with that description means a checker is out; start no second one.
+started"`: after a resume, a live agent with that description means a checker is out; start no second one. A started
+note with no live agent and no result note means the checker was lost with the old session: `note <run> --text
+"level-check lost <n>"`, then start one again (still one at a time), or `ask` the user.
 Use `dispatch.trivial`'s model and effort (`scripts/config.py get dispatch.trivial`), else the cheapest the harness
 offers; when the tool refuses the model, use your own and say so. Do not send the final report while one is out.
 
@@ -30,7 +32,8 @@ You compare finished work with its goal. You did not build it. Change nothing: n
 criteria. Run only read-only commands. Read what POINTERS names and the diff; no further.
 
 GOAL: <the run's goal from `next`>
-ITEMS: <per item of the level: id, title, check, and its spec or ticket path when the row came from one>
+ITEMS: <per item of the level: id, title, check, and its spec or ticket path when the row came from one;
+`notes.md` names the tickets dir>
 POINTERS: <per repository whose run branch moved: the diff <base>..<tip> of go-on/<run>/run; outside git, the
 artifact paths and the receipts instead>
 RULES: <paths of the project's rule files>
@@ -47,9 +50,10 @@ run branch's tip now. Classes are rule 11's: `blocking` when the goal cannot be 
 
 ## Reply
 
-A reply outside the shape is rerun once. Off shape again: `ask` the user without `--item`, naming the dependency
-level, and dispatch nothing of a higher one until answered. On the answer (go on, or stop the run), `note <run> --text
-"dependency level <n> checked by the user at <tip per repo>"`: that note counts as checked. No second checker, no
+A reply outside the shape is rerun once: ask the same checker again with `SendMessage`, not a new agent. Off shape
+again: `ask` the user without `--item`, naming the dependency level, and dispatch nothing of a higher one until
+answered. On the answer (go on, or stop the run), `note <run> --text "dependency level <n> checked by the user at
+<tip per repo>"`: that note counts as checked. No second checker, no
 review loop.
 
 ## After
