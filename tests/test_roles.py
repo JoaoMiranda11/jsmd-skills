@@ -3243,6 +3243,37 @@ def test_go_open_refuses_a_max_minutes_below_1_and_makes_nothing(team, minutes):
     assert not team.state.exists()
 
 
+def test_go_add_puts_an_item_in_an_open_run(team):
+    out(go(team, "open", "A-1"))
+    assert out(go(team, "add", "A-2", "--run", RUN))["run"]["items"] == ["A-1", "A-2"]
+    assert out(go(team, "show", "--run", RUN))["run"]["items"] == ["A-1", "A-2"]
+    assert out(go(team, "result", "A-2", "failed", "--run", RUN))["run"]["results"] == {"A-2": "failed"}
+    assert out(go(team, "result", "A-2", "ok", "--run", RUN))["run"]["results"] == {"A-2": "ok"}
+    refused(go(team, "open", "A-2", at=1), f"roles: A-2 already in the open go run {RUN}")
+    out(go(team, "close", "--run", RUN))
+    assert out(go(team, "open", "A-2", at=1))["run"]["items"] == ["A-2"]
+
+
+def test_go_add_refuses_and_leaves_the_file(team):
+    refused(go(team, "add", "A-3", "--run", RUN), f"roles: no go run {RUN} is open; open runs: none")
+    assert not team.state.exists()
+    out(go(team, "open", "A-1"))
+    out(go(team, "open", "B-1", at=1))
+    out(go(team, "open", "C-1", at=2))
+    out(go(team, "close", "--run", "2026-01-31T090200Z"))
+    before = run_file(team).read_text(encoding="utf-8")
+    for args, error in [
+        (("A-1", "--run", RUN), f"roles: A-1 already in the open go run {RUN}; leave it out or go close that run"),
+        (("B-1", "--run", RUN), "roles: B-1 already in the open go run 2026-01-31T090100Z; leave it out"),
+        (("bad id", "--run", RUN), "roles: 'bad id' is not an item id"),
+        (("A-3", "--run", "2026-01-31T095900Z"), "roles: no go run 2026-01-31T095900Z is open; open runs: "),
+        (("A-3",), "roles: --run ID names the run; open runs: "),
+        (("A-3", "--run", "2026-01-31T090200Z"), "roles: no go run 2026-01-31T090200Z is open"),
+    ]:
+        refused(go(team, "add", *args), error)
+        assert run_file(team).read_text(encoding="utf-8") == before
+
+
 def test_go_result_counts_failures_in_a_row_and_trips_the_breaker(settings, team):
     out(go(team, "open", "A-1", "A-2", "A-3"))
     result = lambda item, how: out(go(team, "result", item, how, "--run", RUN))

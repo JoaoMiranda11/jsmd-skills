@@ -110,6 +110,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   and no `roles.py go` verb writes a record its next read would refuse.
 - `roles` mod: `roles.py go open --max-minutes N` gives a run its own limit over `go_on.limits.max_minutes`, and
   `go show` prints `limit` with its value and where it came from. A go run's record keeps `asks` and `parked`; a
+- `roles` mod: `roles.py go add <item> --run ID` puts an item in an open run. `go open --max-minutes N` gives a
+  run its own limit over `go_on.limits.max_minutes`, and `go show` prints `limit` with its value and where it came
+  from. A go run's record keeps `asks` and `parked`; a
   run file written before them reads as having none, and no `go` verb writes a record its next read would refuse.
 
 ## 0.12.0 (2026-12-18)

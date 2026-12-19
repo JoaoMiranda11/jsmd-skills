@@ -2945,16 +2945,23 @@ def command_go(args) -> dict:
         if args.max_minutes is not None and args.max_minutes < 1:
             raise Refused(f"roles: --max-minutes must be an integer of 1 or more, not {args.max_minutes}")
         make_folder(folder / GO_DIR, "the go runs folder")
-    elif not folder.is_dir():
-        named_run({}, args.run)
+    else:
+        if args.verb == "add" and not ITEM_ID.fullmatch(args.item):
+            raise Refused(f"roles: {args.item!r} is not an item id")
+        if not folder.is_dir():
+            named_run({}, args.run)
     with state_lock(folder, GO_LOCK):
         runs = open_runs(folder)
-        if args.verb == "open":
+        if args.verb == "add":
+            named_run(runs, args.run)
+        if args.verb in ("open", "add"):
+            given = args.items if args.verb == "open" else [args.item]
             for rid, (_, record) in runs.items():
-                shared = [item for item in args.items if item in record["items"]]
+                shared = [item for item in given if item in record["items"]]
                 if shared:
                     raise Refused(f"roles: {', '.join(shared)} already in the open go run {rid}; leave "
                                   f"{'it' if len(shared) == 1 else 'them'} out or go close that run")
+        if args.verb == "open":
             record = {"items": args.items, "profile": profile_name(args.profile), "opened_at": now(), "waits": [],
                       "failures_in_row": 0, "results": {}, "asks": [], "parked": {}}
             if args.max_minutes is not None:
@@ -2983,6 +2990,8 @@ def command_go(args) -> dict:
             if not record["waits"] or record["waits"][-1]["end"] is not None:
                 raise Refused("roles: the run is not waiting on the user; go wait starts a wait")
             record["waits"][-1]["end"] = now()
+        elif args.verb == "add":
+            record["items"].append(args.item)
         elif args.verb == "result":
             if args.item not in record["items"]:
                 raise Refused(f"roles: {args.item} is not an item of the run; its items: {', '.join(record['items'])}")
@@ -3087,6 +3096,7 @@ def main(argv: list[str] | None = None) -> int:
     opening.add_argument("items", nargs="+", metavar="ITEM")
     opening.add_argument("--max-minutes", type=int, metavar="N", help="the run's own limit of minutes worked, "
                          "instead of go_on.limits.max_minutes")
+    runs.add_parser("add", parents=[which], help="put an item in the open run").add_argument("item", metavar="ITEM")
     runs.add_parser("wait", parents=[which], help="the run waits on the user from now")
     runs.add_parser("resume", parents=[which], help="the wait on the user ends now")
     ending = runs.add_parser("result", parents=[which], help="record how an item of the run ended")
