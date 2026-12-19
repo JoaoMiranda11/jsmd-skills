@@ -3355,6 +3355,50 @@ def test_go_unpark_refuses_and_leaves_the_file(team):
     refused(go(team, "unpark", "A-1", "--run", RUN), "roles: A-1 is not parked in the run; parked: B-1")
 
 
+def test_go_ask_and_answer_keep_numbered_questions(team):
+    out(go(team, "open", "A-1", "B-1"))
+    ask = lambda item, box, text, at: out(go(team, "ask", item, "--box", box, "--text", text, "--run", RUN, at=at))
+    ask("A-1", "plan", "which file?", 1)
+    ask("B-1", "refine", "which name?", 2)
+    found = ask("A-1", "review", "ship it?", 3)
+    assert [q["n"] for q in found["run"]["asks"]] == [1, 2, 3]
+    assert (found["stop"], found["waiting"]) == (None, False)
+    found = out(go(team, "answer", "2", "--text", "the short one", "--run", RUN, at=4))
+    assert found["run"]["asks"][1] == {"n": 2, "item": "B-1", "box": "refine", "text": "which name?",
+                                       "asked_at": minute(2), "answer": "the short one", "answered_at": minute(4)}
+    ask("B-1", "plan", "and the tests?", 5)
+    for shown in (out(go(team, "show", "--run", RUN)), out(go(team, "show"))["runs"][0]):
+        asks = shown["run"]["asks"]
+        assert [(q["n"], q["item"], q["box"]) for q in asks] == [(1, "A-1", "plan"), (2, "B-1", "refine"),
+                                                                 (3, "A-1", "review"), (4, "B-1", "plan")]
+        assert [(q["answer"], q["answered_at"]) for q in asks if q["n"] != 2] == [(None, None)] * 3
+        assert asks[0]["asked_at"] == minute(1)
+
+
+def test_go_ask_and_answer_refuse_and_leave_the_file(team):
+    out(go(team, "open", "A-1"))
+    out(go(team, "ask", "A-1", "--box", "plan", "--text", "which file?", "--run", RUN))
+    out(go(team, "answer", "1", "--text", "a.py", "--run", RUN))
+    out(go(team, "ask", "A-1", "--box", "review", "--text", "ship it?", "--run", RUN))
+    before = run_file(team).read_text(encoding="utf-8")
+    for args, error in [
+        (("ask", "A-1", "--box", "plan", "--text", " "), "roles: go ask needs --text, a non-blank line"),
+        (("ask", "Z-9", "--box", "plan", "--text", "why?"), "roles: Z-9 is not an item of the run; its items: A-1"),
+        (("answer", "2", "--text", " "), "roles: go answer needs --text, a non-blank line"),
+        (("answer", "3", "--text", "yes"), "roles: no question 3 in the run; its questions: 1, 2"),
+        (("answer", "0", "--text", "yes"), "roles: no question 0 in the run; its questions: 1, 2"),
+        (("answer", "1", "--text", "b.py"), "roles: question 1 is already answered"),
+    ]:
+        refused(go(team, *args, "--run", RUN), error)
+        assert run_file(team).read_text(encoding="utf-8") == before
+    result = go(team, "ask", "A-1", "--box", "ship", "--text", "why?", "--run", RUN)
+    assert result.returncode == 2 and "invalid choice: 'ship'" in result.stderr
+    assert run_file(team).read_text(encoding="utf-8") == before
+    out(go(team, "open", "B-1", at=1))
+    refused(go(team, "answer", "1", "--text", "yes", "--run", "2026-01-31T090100Z"),
+            "roles: no question 1 in the run; its questions: none")
+
+
 def test_go_close_keeps_the_record_beside_and_frees_its_items(team):
     out(go(team, "open", "ABC-1"))
     kept = team.state / f"go-{RUN}.json"

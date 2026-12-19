@@ -112,9 +112,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `go show` prints `limit` with its value and where it came from. A go run's record keeps `asks` and `parked`; a
 - `roles` mod: `roles.py go add <item> --run ID` puts an item in an open run. `go open --max-minutes N` gives a
   run its own limit over `go_on.limits.max_minutes`, and `go show` prints `limit` with its value and where it came
-  from. `go result <item> parked --reason TEXT` sets an item aside without counting it for the breaker, and
-  `go overlap` no longer holds a build on a parked item; `go unpark <item> --run ID` puts it back to work. A go run's record keeps `asks` and `parked`; a run file
-  written before them reads as having none, and no `go` verb writes a record its next read would refuse.
+  from. `go ask <item> --box plan|refine|review --text` and `go answer N --text` keep numbered questions, which
+  `go show` lists. `go result <item> parked --reason TEXT` sets an item aside without counting it for the breaker,
+  and `go overlap` no longer holds a build on it; `go unpark <item>` puts it back to work. A run file written
+  before `asks` and `parked` reads as having none, and no `go` verb writes a record its next read would refuse.
 
 ## 0.12.0 (2026-12-18)
 

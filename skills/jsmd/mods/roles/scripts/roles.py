@@ -2997,6 +2997,22 @@ def command_go(args) -> dict:
             record["waits"][-1]["end"] = now()
         elif args.verb == "add":
             record["items"].append(args.item)
+        elif args.verb == "ask":
+            run_item(record, args.item)
+            if not is_text(args.text):
+                raise Refused("roles: go ask needs --text, a non-blank line")
+            record["asks"].append({"n": len(record["asks"]) + 1, "item": args.item, "box": args.box,
+                                   "text": args.text, "asked_at": now(), "answer": None, "answered_at": None})
+        elif args.verb == "answer":
+            asks = record["asks"]
+            if not is_text(args.text):
+                raise Refused("roles: go answer needs --text, a non-blank line")
+            if not 1 <= args.n <= len(asks):
+                raise Refused(f"roles: no question {args.n} in the run; its questions: "
+                              f"{', '.join(str(ask['n']) for ask in asks) or 'none'}")
+            if asks[args.n - 1]["answer"] is not None:
+                raise Refused(f"roles: question {args.n} is already answered")
+            asks[args.n - 1].update(answer=args.text, answered_at=now())
         elif args.verb == "unpark":
             run_item(record, args.item)
             if args.item not in record["parked"]:
@@ -3125,6 +3141,13 @@ def main(argv: list[str] | None = None) -> int:
     ending.add_argument("--reason", metavar="TEXT", help="with parked: why the item is set aside")
     runs.add_parser("unpark", parents=[which], help="put a parked item of the run back to work").add_argument(
         "item", metavar="ITEM")
+    question = runs.add_parser("ask", parents=[which], help="keep a question the run asks the user about an item")
+    question.add_argument("item", metavar="ITEM")
+    question.add_argument("--box", required=True, choices=BOXES, help="where the question came up")
+    question.add_argument("--text", required=True, help="the question")
+    reply = runs.add_parser("answer", parents=[which], help="keep the user's answer to question N")
+    reply.add_argument("n", type=int, metavar="N")
+    reply.add_argument("--text", required=True, help="the answer")
     asking = runs.add_parser("overlap", parents=[which, shared], help="at build start: may ITEM build beside the "
                              "run's other builds; records the build when it may")
     asking.add_argument("item", metavar="ITEM")
