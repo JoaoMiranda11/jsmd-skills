@@ -51,6 +51,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   no longer runs it, and `conduct.start` takes `support` instead of `help` (`config.py check` names the new mode, and
   `config.py set conduct.start` can fix the old value). The settings key `help`, which feeds `support queue`, keeps
   its name. An extension or mod mode named `support` now clashes with the built-in mode and is skipped: rename it.
+- `go-on` compares each finished dependency level (items at the same `after` depth) with the goal and the items'
+  criteria through one cheap read-only subagent before starting the next level; a drift reaches you as a scope
+  finding, and the last level is left to the final check.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.

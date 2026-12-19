@@ -42,8 +42,8 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
    fail), and get the user's yes on the new command before going on; no yes: the user gives a check or the item
    leaves. Write the plan, with those checks, to the system temp dir; `go_on.py start <run> --plan <file>`
    (`<run>`: a slug of the goal); `ask` and `answer` each question the user answered, a rewritten check included
-   (`status` lists them); create the run branches. Write `notes.md` in the run's `dir` once: what every worker must
-   know that no profile holds (which guide, where not to write).
+   (`status` lists them); create the run branches and `note` each one's tip. Write `notes.md` in the run's `dir`
+   once: what every worker must know that no profile holds (which guide, where not to write).
 6. With a final check, run it on the base in the agreed directory before any claim. Red: `ask` to fix it first or
    accept it as the baseline, naming what fails, and claim nothing until answered; accepted, save its output as
    `baseline.log` in the run's `dir`. Then run the loop.
@@ -68,7 +68,8 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    `templates/go-on-review.md` says. For each `merge` entry in turn, merge its sha with `git merge --no-ff` on the run
    branch, then `merged <run> <id>`. On conflict, `git merge --abort`, `ask` without `--item` naming the item, and
    pause merges in that repo. Brief a worker with the item, conflict, and check, or let the user resolve it; check on
-   the run branch, then `merged`.
+   the run branch, then `merged`. Once the lowest unchecked dependency level is closed and no checker for it is out,
+   check it once as `templates/go-on-level-check.md` says.
 4. `go_on.py next <run>` again. A worker listed `overdue`: one request for its STATUS line; still silent at the next
    check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`:
    - `final`: `check <run> --final --cwd <the agreed directory>` (on `go-on/<run>/run` only when an item is in git).
@@ -77,7 +78,8 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
      a final check with new failures as a question), delete the check-in, Stop.
    - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict, send
      the report (see `stop`) so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
-5. For up to `slots` of `ready`, in order: `dispatch <run> <id>`. Name what a retry changes with `--change` (receipt
+5. For up to `slots` of `ready`, in order, only once every lower dependency level is checked or noted as merging
+   nothing and no blocking drift ask is open: `dispatch <run> <id>`. Name what a retry changes with `--change` (receipt
    failure, model, or brief). A rejection spends no attempt: `dispatch` keeps its work (`--fresh` drops it) and the
    retry fixes every finding. To keep a failed attempt's work: `--from <last sha> --base <previous base>` from `next`;
    recover a missing sha from worker commits. A missing step that the plan or an `answer` settles goes, with its

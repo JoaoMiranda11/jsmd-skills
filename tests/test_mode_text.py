@@ -72,6 +72,9 @@ def test_skill_files_list_names_the_new_templates():
     assert "round summary" in files
 
 
+    assert "go-on level check" in files
+
+
 @pytest.mark.parametrize("mode", ["validate", "support", "minutes"])
 def test_wait_back_and_done_go_through_the_todo_verbs(mode):
     body = text(f"modes/{mode}.md")
@@ -1097,3 +1100,38 @@ def test_the_router_prints_the_command_table_for_a_typed_bare_jsmd_or_help():
     assert "`$jsmd`" in router and "`/jsmd support <id>`" in router
     assert "Loading the skill yourself with no argument prints nothing" in router
     assert "command table" in router.split("## Files")[1]
+
+
+def test_go_on_level_check_template_runs_one_cheap_read_only_check_and_routes_drift_by_rule_11():
+    template = text("templates/go-on-level-check.md")
+    for phrase in ("1 + the highest dependency level among its `after` items", "`plan.json`",
+                   "not the `roles` mod's risk level", "The highest dependency level is never checked",
+                   "checked or noted as merging nothing", "one fresh read-only subagent (`Agent`)",
+                   "`dispatch.trivial`", "the cheapest the harness offers", '"on track"|"drift"',
+                   "rerun once", "No second checker", "`ask` without `--item` whether to widen or change the scope",
+                   "`ask --kind confirmation`", "`note` it on no item", "Change nothing",
+                   "merged nothing at <tip per repo>", "while no checker for it is out",
+                   "dependency level <n> check started", "checked by the user at <tip per repo>",
+                   "that note counts as checked", "The base is the latest tip noted for that repository",
+                   "Do not send the final report while one is out"):
+        assert phrase in template, phrase
+    assert [n for n, line in enumerate(raw("templates/go-on-level-check.md").splitlines(), 1) if len(line) > 120] == []
+
+
+def test_go_on_checks_each_dependency_level_before_the_next():
+    body = raw("modes/go-on.md")
+    three = text_of(body, "3. `go_on.py next <run>`", "4. `go_on.py next <run>` again")
+    five = text_of(body, "5. For up to `slots`", "6. Fill")
+    start5 = text_of(body, "5. Write the plan to the system temp dir", "6. With a final check")
+    assert ("Once the lowest unchecked dependency level is closed and no checker for it is out, check it once as "
+            "`templates/go-on-level-check.md` says") in three
+    assert ("only once every lower dependency level is checked or noted as merging nothing and no blocking drift "
+            "ask is open") in five
+    assert "create the run branches and `note` each one's tip" in start5
+    assert "A scope finding (rule 11) that blocks an item or a dependency level" in text("templates/go-on-terms.md")
+    assert "every lower level" not in text("modes/go-on.md")
+    loop = body.split("## Loop")[1].split("## What reaches")[0]
+    for n in range(1, 7):
+        assert re.search(rf"^{n}\. ", loop, re.M), n
+    changelog = " ".join((SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split())
+    assert "dependency level" in changelog.split("## 0.")[0]

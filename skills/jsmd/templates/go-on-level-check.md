@@ -1,0 +1,65 @@
+# go-on: dependency level check
+
+Used by `modes/go-on.md` Loop steps 3 and 5. When a dependency level closes, one cheap read-only subagent compares
+what was done with the goal and the items' criteria, before anything of the next dependency level starts.
+
+## Levels
+
+An item's dependency level is 0 with no `after`, else 1 + the highest dependency level among its `after` items,
+computed from `plan.json` in the run's `dir`. It is not the `roles` mod's risk level. A dependency level is closed
+when each of its items is done and merged (or done outside git), failed, skipped, or held.
+
+The highest dependency level is never checked: the final check and the report cover it, so a one-level run runs zero
+checks. A closed dependency level that merged nothing starts no checker: `note <run> --text "dependency level <n>
+merged nothing at <tip per repo>"`. Loop step 5 treats it as checked, so the wording there is "checked or noted as
+merging nothing".
+
+## Checker
+
+Once per closed dependency level, before any item of a higher one is dispatched and while no checker for it is out,
+start one fresh read-only subagent (`Agent`), never a fork and never a worker, in both `go_on.workers` modes, in the
+background, with the description `level-check: <run> <level>`. First `note <run> --text "dependency level <n> check
+started"`: after a resume, that note or a live agent with that description means a checker is out; start no second one.
+Use `dispatch.trivial`'s model and effort (`scripts/config.py get dispatch.trivial`), else the cheapest the harness
+offers; when the tool refuses the model, use your own and say so. Do not send the final report while one is out.
+
+Send pointers only, in this block, filled:
+
+```text
+You compare finished work with its goal. You did not build it. Change nothing: no code, tickets, backlog, or ticked
+criteria. Run only read-only commands. Read what POINTERS names and the diff; no further.
+
+GOAL: <the run's goal from `next`>
+ITEMS: <per item of the level: id, title, check, and its spec or ticket path when the row came from one>
+POINTERS: <per repository whose run branch moved: the diff <base>..<tip> of go-on/<run>/run; outside git, the
+artifact paths and the receipts instead>
+RULES: <paths of the project's rule files>
+
+Find where the work drifts from GOAL or from an item's criterion: something missing, something added that nobody
+asked for, a criterion met only in letter. List only what you can show, by quoting the line.
+Reply with this JSON and nothing else:
+{"level": <n>, "result": "on track"|"drift", "drifts": [{"line": "<the goal line or criterion quoted>",
+ "class": "blocking|related|unrelated", "files": ["<path>"]}]}
+```
+
+The base is the latest tip noted for that repository (start step 5 or any dependency level note), and the tip is the
+run branch's tip now. Classes are rule 11's: `blocking` when the goal cannot be met without fixing it.
+
+## Reply
+
+A reply outside the shape is rerun once. Off shape again: `ask` the user without `--item`, naming the dependency
+level, and dispatch nothing of a higher one until answered. On the answer (go on, or stop the run), `note <run> --text
+"dependency level <n> checked by the user at <tip per repo>"`: that note counts as checked. No second checker, no
+review loop.
+
+## After
+
+- `on track`: `note <run> --text "dependency level <n> on track at <tip per repo>"`, nothing to the user, go on.
+- `drift`, by rule 11:
+  - `blocking`: `ask` without `--item` whether to widen or change the scope, and dispatch nothing of a higher
+    dependency level until answered.
+  - `related`: search the tracker, draft the ticket or link the duplicate, send it as `ask --kind confirmation`,
+    create it only on yes, and carry on.
+  - `unrelated`: `note` it on no item, so it reaches the report's notes line and nowhere else.
+- Then `note` the tip as for `on track`, which marks the dependency level checked. A blocking drift is checked once
+  the user has answered.

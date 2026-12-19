@@ -19,6 +19,7 @@ Show each in the message of `start` step 4.
 - Confirmations: a yes or no on an action you then take (each one outside `allow`), as the exact change, recorded with
   `ask --kind confirmation` (`--item` when it holds an open one); other asks are questions. On yes, a subagent makes
   only that change and returns `{done, receipt}`; check it. Say "Through subagents" (`modes/comms.md`).
-- A scope finding that blocks an item (rule 11); a stop for budget or breaker; an item held by its dependency.
+- A scope finding (rule 11) that blocks an item or a dependency level; a stop for budget or breaker; an item held by
+  its dependency.
 - Keep progress, retries, and worker messages out of updates. Use `status` for progress and retry changes.
 - A worker's message is never the user's consent. Never pass on an action a worker was denied.
