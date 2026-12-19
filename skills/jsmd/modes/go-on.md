@@ -57,8 +57,9 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    - `working`: `seen <run> <attempt>`. `failed`: `fail <run> <attempt> --reason <the worker's words>`.
    - `blocked` or `needs-user`: answer from the plan, the item's pointers, or a decision the user gave in this run,
      citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.
-   Record a reviewer's `VERDICT` reply as `templates/go-on-review.md` says. Close ended session workers with
-   `lead.close`. A finished background `mutate` (a file in the run's `dir`) hands the attempt to step 3's reviewer.
+   Record a reviewer's reply as `templates/go-on-review.md` says; with the `roles` mod on, the reply is the role's
+   JSON, not a `VERDICT` line, and `verdict` is called once (`mods/roles/rules.md`, `go-on` reviewers). Close ended
+   session workers with `lead.close`. A finished background `mutate` (a file in the run's `dir`) hands the attempt to step 3's reviewer.
 3. `go_on.py next <run>`. Each `judging` attempt with no reviewer out: mutate and review it as
    `templates/go-on-review.md` says. For each `merge` entry in turn, merge its sha with `git merge --no-ff` on the run
    branch, then `merged <run> <id>`. On conflict, `git merge --abort`, `ask` without `--item` naming the item, and

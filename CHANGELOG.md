@@ -30,6 +30,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   after the user confirms the plan in step 4.
 - `go-on` asks a worker that reports `done` with uncommitted work for the commit first and only then runs `check`,
   so the check no longer fails on "commit first".
+- `go-on` Loop step 2 no longer tells a reviewer's reply to be a `VERDICT` line when the `roles` mod is on: the reply
+  is the role's JSON and `verdict` is called once.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.

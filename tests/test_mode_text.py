@@ -900,3 +900,11 @@ def test_go_on_start_rewrites_a_check_that_passes_before_the_work_never_one_that
 def test_go_on_done_asks_for_the_commit_before_it_runs_check():
     done = text("modes/go-on.md").split("- `done`:")[1].split("- `working`")[0]
     assert done.index("request a commit") < done.index("`check <run> <attempt>`")
+
+
+def test_go_on_loop_step_2_tells_a_roles_reply_is_json_and_verdict_is_called_once():
+    step2 = text("modes/go-on.md").split("2. Handle worker `STATUS` lines")[1].split(" 3. `go_on.py next")[0]
+    for line in ("with the `roles` mod on, the reply is the role's JSON, not a `VERDICT` line",
+                 "`verdict` is called once", "`mods/roles/rules.md`"):
+        assert line in step2, line
+    assert "Record a reviewer's `VERDICT` reply" not in step2
