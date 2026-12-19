@@ -76,8 +76,8 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`:
    - `final`: `check <run> --final --cwd <the agreed directory>` (on `go-on/<run>/run` only when an item is in git).
    - `finished`: no item failed or held, and the final check passed, absent, or failing only what `baseline.log`
-     fails: push each run branch and open its PR, if `allow` has them. Send the report (`templates/go-on-report.md`;
-     a final check with new failures as a question), delete the check-in, Stop.
+     fails: push each run branch and open its PR, if `allow` has them. Send the report (`templates/go-on-report.md`
+     § Audit first; a final check with new failures as a question), delete the check-in, Stop.
    - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict, send
      the report (see `stop`) so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
 5. For up to `slots` of `ready`, in order, only once every lower dependency level is checked or noted as merging
@@ -111,7 +111,7 @@ a subagent runs `git worktree remove <path>` (no `--force`), then `git branch -D
 
 `go_on.py stop <run>`, ask running workers for final reports, check what reports done, and run Loop step 3 for each
 judging attempt (`release` it if the user will not wait for a reviewer). `release` any still running, close workers,
-keep worktrees, delete the check-in, and send the report as `templates/go-on-report.md` lays it out.
+keep worktrees, delete the check-in, and send the report (`templates/go-on-report.md` § Audit first).
 
 ## Stop when
 

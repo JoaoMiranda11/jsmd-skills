@@ -1,7 +1,7 @@
 # pstack
 https://github.com/backnotprop/pstack @ 1f97edc · Licence: MIT.
 About sixty skills and principle files for agent-assisted engineering, with a guide on planning, verifying, and
-unattended runs. Most of its practices were already in jsmd; ten were taken, as ideas written from scratch.
+unattended runs. Most of its practices were already in jsmd; the ideas under Taken were written from scratch.
 
 ## Taken
 - A reviewer's defect is kept only when a command shows it, and the checker reruns that command before accepting
@@ -25,6 +25,9 @@ unattended runs. Most of its practices were already in jsmd; ten were taken, as 
   `skills/figure-it-out/SKILL.md:27` → `grill` step 2 (the most uncertain slice as a spike)
 - Each thread of a status brief carries exactly one tag from a closed set; one without a tag is not done.
   `skills/recall/SKILL.md:35` → `templates/summary.md` § Statuses, used by `compact`, `memory` and `retro`
+- One fresh reader, on another model when there is one, checks a run's notes against what happened before the report
+  is sent. `skills/show-me-your-work/` (directory only; the file and line were not read) → `templates/go-on-report.md`
+  § Audit, `go-on`, `orchestrate go`
 
 ## Avoided
 - Never blocking on the human: shared rule 7 keeps the user's decisions. `skills/principle-never-block-on-the-human/`
@@ -33,6 +36,6 @@ unattended runs. Most of its practices were already in jsmd; ten were taken, as 
 - Harness setup and overnight-run guides tied to one editor or cloud product: `go-on` keeps its own contract.
 
 ## For later
-Board items: competing plans scored by a rubric fixed before fan-out (`skills/arena/`), an outside audit of an
-unattended run's decision trail (`skills/show-me-your-work/`), and a checklist for performance numbers
-(`skills/benchmark-checklist/`). A comment on SKILLS-13 carries the rule for moving to a costlier model.
+Board items: competing plans scored by a rubric fixed before fan-out (`skills/arena/`) and a checklist for
+performance numbers (`skills/benchmark-checklist/`). A comment on SKILLS-13 carries the rule for moving to a
+costlier model.

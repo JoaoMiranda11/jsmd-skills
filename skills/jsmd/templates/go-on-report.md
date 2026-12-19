@@ -1,6 +1,7 @@
 # go-on: run report
 
-Used by `modes/go-on.md` Loop step 4 and `stop`. Send it as one message, in this order:
+Used by `modes/go-on.md` Loop step 4 and `stop`, and by `orchestrate go` step 5
+(`mods/roles/templates/orchestrate-go.md`). Send it as one message, in this order:
 
 1. Per item: state, sha, receipt path, branch, send-backs, and notes.
 2. Failed and held items, each with its reason.
@@ -8,3 +9,58 @@ Used by `modes/go-on.md` Loop step 4 and `stop`. Send it as one message, in this
 4. Run branches, with PR links when `allow` has them.
 5. The final check. With a `baseline.log`, only failing names it lacks are failures.
 6. Busy and budget minutes, and `reached_user`.
+7. With the audit run without a transcript, `transcript: unavailable: <reason>`; then the closing block from `## Audit`
+   (the `Attention (reviewed by <model>)` line and its entries, `no flags`, or the failure line), which ends the report.
+
+## Audit
+
+Run it once for each report you send, right before sending it: in `go-on`, Loop step 4's `finished` branch and `stop`'s
+report (a `budget`, `breaker`, or `stopped` stop sends `stop`'s report); in `orchestrate go`, step 5's report, before
+any `go close`. A resumed run is audited again at its next report, over its whole trail.
+
+Start one fresh subagent (`Agent`), never a fork of this conversation, with the description `auditor: <run>`. The
+auditor is new: not you, and not a worker or reviewer of this run. Before starting it, check that it can read the four
+inputs and can write nothing: a subagent type with no edit or write tool (in Claude Code, `Explore`) whose brief
+forbids any mutating command, or a sandbox mounted read-only (Codex `--sandbox read-only`). When the harness offers
+neither, start no auditor; the audit failed, reason no read-only auditor. When the harness offers another model, use
+it, and another provider only when the project's rules on sending code allow it; else use your own model. Send it only
+the block below, filled.
+
+```text
+You audit the decision trail of a run nobody watched. You did not take part in it. Change nothing. Run only read-only
+commands, and never rerun a check: proof by rerun is the review's. Judge only what the four inputs show. Check each
+note, and each item reported done, against what the transcript, the receipts, and the reviews show happened.
+
+NOTES: <go-on: the `notes` of `go_on.py status <run>`, on items and on no item, and the run's `briefs/notes.md`;
+  orchestrate go: each item's `stages/notes.md` and `stages/decisions.md`, and its `pipeline.json` state>
+RECEIPTS: <go-on: `receipts/<attempt>.json`, `final.json`, and `mutations/<attempt>.json`; orchestrate go: each item's
+  saved stage replies `stages/<n>-<stage>-<role>.json`, `stages/build.json`, and `stages/delivery.json` when it exists>
+REVIEWS: <go-on: `reviews/<attempt>.md` and the `VERDICT` lines; orchestrate go: the review roles' saved replies,
+  `stages/<n>-findings.md`, and `stages/<n>-review-panel.md`>
+TRANSCRIPT: <the path of your own session's transcript that the harness gives you, never one guessed by name or date.
+  When it gives none, the file is truncated, or the project's rules forbid sending it to the auditor's model, write
+  `unavailable: <reason>`.>
+
+An action a note or report claims (a push, a pull request, a merge, a check, a `done`) with no receipt, delivery
+entry, or transcript line for it is weak evidence. With TRANSCRIPT unavailable, put in `weak_evidence` every note that
+no receipt or review backs, with the evidence `transcript unavailable`.
+
+Reply with this JSON and nothing else:
+{"weak_evidence": [...], "said_not_seen": [...], "risky_choice": [...]}
+each entry {"note": "<the note or claim, quoted or by position>", "finding": "<one line>",
+ "evidence": "<receipt path or transcript position>"}. `weak_evidence`: a note the trail does not back;
+`said_not_seen`: a check a note says was run that no receipt or transcript shows; `risky_choice`: a choice a note
+records that the user may want to overrule.
+```
+
+When it replies:
+- A reply outside that shape is rerun once. A second reply outside it, or an audit that cannot run, ends the report with
+  `Audit failed (<reason>): this report was not reviewed and is incomplete.` in place of a closing block: never `no
+  flags`, and never reviewed by a model that did not review it.
+- When TRANSCRIPT was unavailable, the line `transcript: unavailable: <reason>` goes right above the closing block.
+- The closing block ends the report. `Attention (reviewed by <model>)` followed by every entry as given, grouped by
+  list, when any list has one; `no flags` when all three are empty. `<model>` is the model that ran it, so a
+  same-model audit names your own model.
+- Drop no entry and settle no risky choice for the user.
+- The reply changes no run state: no `fail`, `reopen`, `merged`, `dispatch`, `go result`, `go close`, merge, or push
+  comes from it, and a flagged item stays as the run left it.

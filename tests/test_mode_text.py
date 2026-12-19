@@ -1138,3 +1138,60 @@ def test_go_on_checks_each_dependency_level_before_the_next():
         assert re.search(rf"^{n}\. ", loop, re.M), n
     changelog = " ".join((SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split())
     assert "dependency level" in changelog.split("## 0.")[0]
+
+
+def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
+    report = text("templates/go-on-report.md")
+    audit = " ".join(raw("templates/go-on-report.md").split("\n## Audit\n")[1].split())
+    assert "`transcript: unavailable: <reason>`" in report.split("## Audit Run")[0]
+    for part in (
+            "Run it once for each report you send, right before sending it: in `go-on`, Loop step 4's `finished` "
+            "branch and `stop`'s report (a `budget`, `breaker`, or `stopped` stop sends `stop`'s report); in "
+            "`orchestrate go`, step 5's report, before any `go close`. A resumed run is audited again at its next "
+            "report, over its whole trail.",
+            "The auditor is new: not you, and not a worker or reviewer of this run.",
+            "never a fork",
+            "Before starting it, check that it can read the four inputs and can write nothing: a subagent type with "
+            "no edit or write tool (in Claude Code, `Explore`) whose brief forbids any mutating command, or a "
+            "sandbox mounted read-only (Codex `--sandbox read-only`). When the harness offers neither, start no "
+            "auditor; the audit failed, reason no read-only auditor.",
+            "When the harness offers another model, use it",
+            "another provider only when the project's rules on sending code allow it",
+            "never one guessed by name or date",
+            "write `unavailable: <reason>`",
+            "An action a note or report claims (a push, a pull request, a merge, a check, a `done`) with no receipt, "
+            "delivery entry, or transcript line for it is weak evidence.",
+            "With TRANSCRIPT unavailable, put in `weak_evidence` every note that no receipt or review backs, with "
+            "the evidence `transcript unavailable`.",
+            "A reply outside that shape is rerun once.",
+            "A second reply outside it, or an audit that cannot run, ends the report with `Audit failed (<reason>): "
+            "this report was not reviewed and is incomplete.` in place of a closing block: never `no flags`, and "
+            "never reviewed by a model that did not review it.",
+            "When TRANSCRIPT was unavailable, the line `transcript: unavailable: <reason>` goes right above the "
+            "closing block.",
+            "`Attention (reviewed by <model>)` followed by every entry as given, grouped by list, when any list has "
+            "one; `no flags` when all three are empty",
+            "Drop no entry and settle no risky choice for the user.",
+            "The reply changes no run state: no `fail`, `reopen`, `merged`, `dispatch`, `go result`, `go close`, "
+            "merge, or push comes from it, and a flagged item stays as the run left it."):
+        assert part in audit, part
+    for part in ("`receipts/<attempt>.json`", "`final.json`", "notes.md`", "decisions.md`", "`pipeline.json`",
+                 "build.json`", "delivery.json`", "-findings.md`", "-review-panel.md`", "`VERDICT`",
+                 "NOTES", "RECEIPTS", "REVIEWS", "TRANSCRIPT", "`weak_evidence`", "`said_not_seen`",
+                 "`risky_choice`"):
+        assert part in audit, part
+    assert "newest" not in report
+    assert "the closing block from `## Audit`" in report
+    go = text("modes/go-on.md")
+    finished = go.split("- `finished`:")[1].split("- `budget`, `breaker`, `stopped`:")[0]
+    stop = go.split("## stop")[1].split("## Stop when")[0]
+    for part in (finished, stop):
+        assert "`templates/go-on-report.md` § Audit" in part
+    assert "(see `stop`)" in go.split("- `budget`, `breaker`, `stopped`:")[1]
+    steps = " ".join(raw("mods/roles/templates/orchestrate-go.md").split("## Steps")[1].split())
+    five = steps.split("5. ")[1].split("6. ")[0]
+    assert "run this skill's `templates/go-on-report.md` § Audit" in five
+    assert five.index("§ Audit") < five.index("send the report")
+    assert "ending with that section's closing block or failure line" in five
+    for rel in ("mods/roles/templates/orchestrate-go.md", "mods/roles/modes/orchestrate.md"):
+        assert "weak_evidence" not in text(rel), rel

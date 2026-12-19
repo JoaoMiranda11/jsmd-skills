@@ -33,9 +33,10 @@ ones. A bare step number is one of this file's.
 5. A stage failed with `--kind`, and an item `next` reports `stopped`, go by the table below; one that stops on
    another failure (rounds exhausted, a failing test or check) gets `go result <item> failed`; one that reaches the
    delivery, `go result <item> ok`. Read `go show` after each: a `stop` ends the run, saying why. When `stop` is
-   set or no item can go on without the user, send the report: per item, where its change is (branch, pull
-   request, or none), what it waits on, and the stages run. A run whose items are all finished or failed ends with
-   `go close`; after a `stop`, ask whether to close it, and `go close` on the user's word.
+   set or no item can go on without the user, run this skill's `templates/go-on-report.md` § Audit over the run's
+   items, then send the report: per item, where its change is (branch, pull request, or none), what it waits on, and
+   the stages run, ending with that section's closing block or failure line. A run whose items are all finished
+   or failed ends with `go close`; after a `stop`, ask whether to close it, and `go close` on the user's word.
 
    | Class | Here | The user |
    |---|---|---|
