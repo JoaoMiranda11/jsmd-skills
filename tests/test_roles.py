@@ -3485,10 +3485,15 @@ def test_help_names_go_profile_try_brief_dir_and_the_stale_page():
     parts = ("  profile try NAME", "  go open ITEM...", "  go wait --run ID", "  go resume --run ID",
              "  go result ITEM ok|failed --run ID", "  go show [--run ID]", "  go close --run ID", "[--dir PATH]", "JSMD_ROLES_NOW", "minutes_worked", "profile_hash",
              "alignment page forgotten: the profile changed", "deepest", "linked git worktree",
-             "  go overlap ITEM --run ID", "{item, build, parallel, waits_on")
+             "  go overlap ITEM --run ID", "{item, build, parallel, waits_on", "[--max-minutes N]",
+             "  go add ITEM --run ID", "  go result ITEM parked --reason TEXT --run ID", "  go unpark ITEM --run ID",
+             "  go ask ITEM --box plan|refine|review --text TEXT --run ID", "  go answer N --text TEXT --run ID")
     assert [part for part in parts if part not in text] == []
     flat = " ".join(text.split())
     assert "every verb but open, show and overlap prints what go show --run prints" in flat
+    for part in ("each item of builds with no result and not parked", "asks: [{n, item, box, text, asked_at, answer,",
+                 "parked: {item: reason}", '"limit": {max_minutes, from: run or settings}', "max_minutes of the run"):
+        assert part in flat, part
     assert "the id open printed, and prints what go show --run prints" not in flat
     assert flat.count("prints what go show --run prints") == 1
 
@@ -3517,9 +3522,9 @@ def test_list_show_and_try_mark_only_the_alignment_gate(settings, team):
 
 
 def test_help_of_profile_and_go_names_every_verb():
-    profile = run("profile", "--help").stdout + run("--help").stdout
+    profile = " ".join((run("profile", "--help").stdout + run("--help").stdout).split())
     assert "list, show, pick, or try the profiles" in profile
-    assert "open, wait, resume, result, overlap, show, or close" in profile
+    assert "open, add, wait, resume, result, unpark, overlap, ask, answer, show, or close" in profile
 
 
 # confidence: situate labels each answer, roles.py checks each quote, and the build waits on what is still open

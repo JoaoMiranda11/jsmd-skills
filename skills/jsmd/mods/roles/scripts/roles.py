@@ -208,34 +208,51 @@ Go runs: what /jsmd orchestrate go runs, several open at once (one per chat), ea
 <state_dir>/go/<id>.json, written as pipeline.json is; a go.json left there by an older version is one of them.
 An item is in at most one open run. Every verb but open and show takes --run ID, the id open printed; every verb
 but open, show and overlap prints what go show --run prints:
-  go open ITEM... [--profile NAME]
+  go open ITEM... [--profile NAME] [--max-minutes N]
                        start a run of these items with this profile (default when left out); its id is opened_at
-                       with the colons left out, and -2, -3... when taken; refused when an item is in an open run
+                       with the colons left out, and -2, -3... when taken; refused when an item is in an open run.
+                       --max-minutes N (1 or more) is the run's own limit, kept as max_minutes in its record
+  go add ITEM --run ID put one more item in the run; refused when the item is in an open run
   go wait --run ID     the run waits on the user from now; refused while a wait is open
   go resume --run ID   the wait on the user ends now
   go result ITEM ok|failed --run ID
-                       how an item of the run ended: failed adds one to failures_in_row, ok sets it to 0
+                       how an item of the run ended: failed adds one to failures_in_row, ok sets it to 0; either
+                       drops the item from parked
+  go result ITEM parked --reason TEXT --run ID
+                       set the item aside: parked[ITEM] is the reason (a second park replaces it), its result is
+                       dropped, and failures_in_row is left as it is
+  go unpark ITEM --run ID
+                       put a parked item back to work: only its parked entry goes, no result is set, and its claim
+                       in builds stays; refused when the item is not parked
+  go ask ITEM --box plan|refine|review --text TEXT --run ID
+                       keep a question about ITEM: asks gets {n (one more than the last), item, box, text,
+                       asked_at, answer: null, answered_at: null}; an open question changes neither stop nor waits
+  go answer N --text TEXT --run ID
+                       keep the user's answer to question N; refused when N is unknown or already answered
   go overlap ITEM --run ID [--dir PATH] [--request PATH] [--cwd DIR] [--map PATH]
                        asked at each build start, ITEM's next being run build: may ITEM build beside the run's other
                        builds. Prints {item, build, parallel, waits_on: [{item, files, reason}], line}. parallel is
                        false, build true, and nothing recorded, when the run's profile has parallel false or
                        max_parallel 1, or git.worktree.use (config.py git --cwd DIR, default .) is never or unset.
-                       Else ITEM's own claim goes, and it waits on each item of builds with no result and not
-                       parked whose next is still run build and that touches a path ITEM touches (the same path,
-                       or a folder and a path in it): the files of the latest stages/<n>-plan-<role>.json (highest n, every plan role
-                       saved at it) and the bullets under ## Touches in --request (default stages/request.md),
+                       Else ITEM's own claim goes, and it waits on each item of builds with no result and not parked
+                       whose next is still run build and that touches a path ITEM touches (the same path, or a folder
+                       and a path in it): the files of the latest stages/<n>-plan-<role>.json (highest n, every plan
+                       role saved at it) and the bullets under ## Touches in --request (default stages/request.md),
                        read at this call ("- " bullets only). An item with no path, a latest plan reply that is not
                        one JSON object, a plan files that is not a list of strings, a request it cannot read, or an
                        entry naming the whole repository waits on every such item. line is "<ITEM> waits for <Y>:
-                       <reason>" for the first one, else null; with none, builds[ITEM] records {dir, request, at}.
-                       How many build at once (max_parallel) is left to the caller
+                       <reason>" for the first one, else null; with none, builds[ITEM] records {dir, request, at}. How
+                       many build at once (max_parallel) is left to the caller
   go show [--run ID]   with no --run, {"runs": [...]}: every open run, oldest first, each as --run prints it;
                        with --run, {"id", "run": {items, profile, opened_at, waits: [{start, end (null while
-                       open)}], failures_in_row, results: {item: ok|failed}, builds (only once overlap
-                       recorded one): {item: {dir, request, at}}}, "minutes_worked" (whole minutes from
-                       opened_at to now, less every wait, an open one counted to now), "waiting" (a wait is open),
-                       "stop": "minutes" past go_on.limits.max_minutes of the settings (240 when unset), "breaker"
-                       once failures_in_row reaches go_on.limits.breaker (3 when unset), else null}
+                       open)}], failures_in_row, results: {item: ok|failed}, asks: [{n, item, box, text,
+                       asked_at, answer, answered_at}], parked: {item: reason}, max_minutes (only when open gave
+                       it), builds (only once overlap recorded one): {item: {dir, request, at}}}, "minutes_worked"
+                       (whole minutes from opened_at to now, less every wait, an open one counted to now),
+                       "waiting" (a wait is open), "stop": "minutes" past the max_minutes of the run, else
+                       go_on.limits.max_minutes of the settings (240 when unset), "breaker" once failures_in_row
+                       reaches go_on.limits.breaker (3 when unset), else null, "limit": {max_minutes, from: run or
+                       settings}, the limit stop used and where it came from}
   go close --run ID    end the run: its file is renamed go-<id>.json in <state_dir>
 A run file that is not a run's record is refused and left as it is. The clock is now, or JSMD_ROLES_NOW (a time as
 2026-01-31T09:00:00Z), which only tests set.
@@ -2883,8 +2900,8 @@ def go_overlap(args, record: dict) -> tuple[dict, bool]:
     """Whether args.item may start its build beside the run's other builds, and whether the record changed. Serial
     (the run's profile has parallel false or max_parallel 1, or worktrees are not used): yes, and nothing is
     recorded. Else the item's own claim goes first; it waits on each other item that holds a claim, has no
-    result and is not parked, is still at build, and touches a path it touches (or either side names no path it can compare); with
-    none, it claims its build in builds."""
+    result and is not parked, is still at build, and touches a path it touches (or either side names no path it
+    can compare); with none, it claims its build in builds."""
     run_item(record, args.item)
     raw, path, profiles = read_map(args.map)
     step = item_next(argparse.Namespace(item=args.item, dir=args.dir, profile=None), raw, path, profiles)
@@ -3123,7 +3140,8 @@ def main(argv: list[str] | None = None) -> int:
         "--cwd", default=".", metavar="DIR", help="the folder to match (default: the current one)")
     verbs.add_parser("try", parents=[shared], help="check a candidate profile read on stdin, saving nothing"
                      ).add_argument("name", metavar="NAME")
-    go = commands.add_parser("go", help="open, wait, resume, result, overlap, show, or close: the record of a go run")
+    go = commands.add_parser("go", help="open, add, wait, resume, result, unpark, overlap, ask, answer, show, or "
+                             "close: the record of a go run")
     runs = go.add_subparsers(dest="verb", required=True)
     which = argparse.ArgumentParser(add_help=False)
     which.add_argument("--run", metavar="ID", help="the run's id, as go open printed it")
