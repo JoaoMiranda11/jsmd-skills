@@ -746,10 +746,21 @@ def test_orchestrate_puts_its_handling_of_a_stopped_item_in_the_differences_tabl
     orchestrate = raw("mods/roles/modes/orchestrate.md")
     table = orchestrate.split("## Differences")[1].split("## Profile")[0]
     row = next(line for line in table.splitlines() if "`stopped`" in line)
-    assert row.startswith("| `team` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on their "
-                          "word |")
+    assert row.startswith("| `team.md` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on "
+                          "their word |")
     assert "a `schema` stop is `go result <item> failed` at once, with no wait and no resume" in row
     assert "only a `limit` stop or an `auth` pause waits for the user" in row
+
+
+def test_orchestrate_differences_name_team_md_and_the_default_profile_without_overclaiming():
+    orchestrate = raw("mods/roles/modes/orchestrate.md")
+    table = orchestrate.split("## Differences")[1].split("## Profile")[0]
+    assert "as `team <item>`" not in table and "| `team` |" not in table
+    covers = next(line for line in table.splitlines() if "`alignment_covers_pr`" in line)
+    assert "the `default` profile" in covers
+    page = next(line for line in table.splitlines() if "`alignment: true`" in line)
+    assert "with no page is gone" in page and "(1-2 in the shipped map" in page
+    assert "`team`" not in orchestrate
 
 
 def test_orchestrate_phase_one_holds_an_auth_or_limit_item_only_once_done_recorded_it():

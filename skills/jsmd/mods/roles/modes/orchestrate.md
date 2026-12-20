@@ -1,6 +1,6 @@
 # orchestrate
 
-Opens the day and takes each item to delivery in this one chat, with the role agents of `team`, coming back to the
+Opens the day and takes each item to delivery in this one chat, with the role map's agents, coming back to the
 user only for decisions. Run as `/jsmd orchestrate` (the day), `/jsmd orchestrate <item>` (one item),
 `/jsmd orchestrate go <item> ...` (a list, run through with no stop but the needed ones), `/jsmd orchestrate end`
 (close the day), `/jsmd orchestrate config` (create or change a profile), or `/jsmd orchestrate who [level]` (who
@@ -14,11 +14,11 @@ else of theirs is restated or changed here.
 
 | From | There | Here |
 |---|---|---|
-| `lead` | One agent session per task, opened with `lead.open` and followed through a ledger | No session and no ledger: each item runs in this chat as `team <item>` |
-| `team` | At a gate, what the stages since the last gate produced is shown by path, in six lines | At the gate `next` marks `alignment: true`, an alignment page is written first (step 3) |
-| `team` | Each push and pull request waits for its own yes | With `alignment_covers_pr` on as `roles.py list` shows it, the yes to the page covers the ones it lists (step 4) |
-| `team` | A request about the day or the queue gets one line pointing to `lead` | It is answered here, from `todo.md` and each item's `status` |
-| `team` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on their word | Under `go`, a `schema` stop is `go result <item> failed` at once, with no wait and no resume; only a `limit` stop or an `auth` pause waits for the user (`templates/orchestrate-go.md` step 5's table) |
+| `lead` | One agent session per task, opened with `lead.open` and followed through a ledger | No session and no ledger: each item runs in this chat as `templates/team.md` `<item>` says |
+| `team.md` | At a gate, what the stages since the last gate produced is shown by path, in six lines | At the gate `next` marks `alignment: true`, an alignment page is written first (step 3), whatever the profile; a level with no alignment gate (1-2 in the shipped map, or a profile whose stops drop it) has no page. The old team command's gate with no page is gone |
+| `team.md` | Each push and pull request waits for its own yes | The same with `alignment_covers_pr` off, as in the `default` profile; with it on, as `roles.py list` shows it, the yes to the page covers the ones it lists (step 4) |
+| `team.md` | A request about the day or the queue gets one line pointing to `lead` | It is answered here, from `todo.md` and each item's `status` |
+| `team.md` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on their word | Under `go`, a `schema` stop is `go result <item> failed` at once, with no wait and no resume; only a `limit` stop or an `auth` pause waits for the user (`templates/orchestrate-go.md` step 5's table) |
 
 ## Profile
 
@@ -79,7 +79,8 @@ script each time; this file holds no copy. `## Profile` does not run for `who`: 
 
 ## Pitfalls
 
-- A second copy of `lead`, `routine`, or `team` kept here drifts: this file changes only when a row of the table does.
+- A second copy of `lead`, `routine`, or `team.md` kept here drifts: this file changes only when a row of the table
+  does.
 - The page is for the user to understand before saying yes, not a record: what happened is in `pipeline.json`.
 
 Next: none.
