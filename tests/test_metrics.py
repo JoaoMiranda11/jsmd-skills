@@ -197,7 +197,7 @@ def test_a_session_opened_with_a_slash_command_gets_the_item_in_its_arguments(wo
     session(tmp_path, "eee", ("user", slash("clear", "", name_first=True)),
             ("user", "<local-command-stdout></local-command-stdout>"), ("user", "look at abc-78 again"),
             ("assistant", None))
-    session(tmp_path, "fff", ("user", slash("skill", "help ABC-79")))
+    session(tmp_path, "fff", ("user", slash("skill", "support ABC-79")))
     items = {row["item"]: row["sessions"] for row in world("day", DAY)["items"]}
     assert items["ABC-77"] == 1, "the id is in the command's arguments"
     assert items["ABC-78"] == 1, "a command with no arguments is skipped, and the next typed text is read"

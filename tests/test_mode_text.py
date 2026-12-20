@@ -69,17 +69,18 @@ def test_implement_default_branch_and_worktree_base_live_in_a_template():
 def test_skill_files_list_names_the_new_templates():
     files = text("SKILL.md")
     assert "review levels" in files and "default branch)" in files and "implement revise," in files
+    assert "round summary" in files
 
 
-@pytest.mark.parametrize("mode", ["validate", "help", "minutes"])
+@pytest.mark.parametrize("mode", ["validate", "support", "minutes"])
 def test_wait_back_and_done_go_through_the_todo_verbs(mode):
     body = text(f"modes/{mode}.md")
     assert not re.search(r"todo\.py (wait|back|done)", body)
     assert re.search(r"the `todo` mode's `(wait|back|done) <[^`]*>` verb", body)
 
 
-def test_help_still_starts_the_item_with_todo_py():
-    assert "`scripts/todo.py start <id>`" in text("modes/help.md")
+def test_support_still_starts_the_item_with_todo_py():
+    assert "`scripts/todo.py start <id>`" in text("modes/support.md")
 
 
 def test_settings_writes_go_through_config_set():
@@ -932,3 +933,167 @@ def test_go_on_loop_step_2_tells_a_roles_reply_is_json_and_verdict_is_called_onc
     for line in ("`verdict` is called once", "`mods/roles/rules.md`"):
         assert line in step2, line
     assert "Record a reviewer's `VERDICT` reply" not in step2
+
+
+def test_grill_compares_routes_and_recommends_one_before_the_baseline():
+    grill = text("modes/grill.md")
+    step2 = grill[grill.index("2. Start a decision tree") : grill.index("3. Before asking")]
+    for token in ("impediments", "% range", "(inferred)", "source", "spike", "verification harness",
+                  "higher chance", "wait for the user"):
+        assert token in step2, token
+    compare, recommend, baseline = (step2.index(w) for w in ("compare them first", "Recommend exactly one route",
+                                                             "parts stay as the baseline"))
+    assert compare < step2.index("most uncertain slice") < recommend < baseline
+    assert "Ask first whether one bundle fits as the baseline" not in grill
+    brainstorm = text("modes/brainstorm.md")
+    assert "it recommends nothing" in brainstorm
+    assert "do not answer it inside this mode" in brainstorm
+    assert "chance of success" not in brainstorm
+
+
+# Canonical summary (SKILLS-16)
+
+STATUSES = ["merged #N", "open PR #N", "in flight <branch>", "verified uncommitted", "reverted #N", "planned"]
+EXEMPT = ("- Tried and failed:", "- Cut:")
+
+
+def _status_pattern(status):
+    return re.escape(status).replace(r"\#N", r"\#[0-9]+").replace(r"\<branch\>", r"\S+")
+
+
+STATUS = re.compile(r" · (?:" + "|".join(_status_pattern(s) for s in STATUSES) + "|n/a)$")
+
+
+def _summary_blocks(rel):
+    """The fenced blocks of a file whose first non-blank line is `## Objective`."""
+    blocks = re.findall(r"^```[a-z]*\n(.*?)^```", raw(rel), re.MULTILINE | re.DOTALL)
+    return [b for b in blocks if b.strip().splitlines()[0] == "## Objective"]
+
+
+def _bullets_with_status(block):
+    section, found = None, []
+    for line in block.splitlines():
+        if line.startswith("## "):
+            section = line[3:]
+        elif section in ("Facts", "Decisions", "Open") and line.startswith("- "):
+            found.append(line)
+    return found
+
+
+def test_summary_template_has_four_sections_and_the_closed_statuses():
+    template = re.sub(r"^```.*?^```", "", raw("templates/summary.md"), flags=re.MULTILINE | re.DOTALL)
+    assert re.findall(r"^## (.+)$", template, re.MULTILINE) == [
+        "Format", "Statuses", "What memory stores", "Example"]
+    block = _summary_blocks("templates/summary.md")[0]
+    assert re.findall(r"^## (.+)$", block, re.MULTILINE) == ["Objective", "Facts", "Decisions", "Open"]
+    assert "Original:" in block and "Tried and failed:" in block
+    statuses = text("templates/summary.md").split("## Statuses")[1].split("## What memory stores")[0]
+    for status in STATUSES + ["n/a"]:
+        assert status in statuses, status
+
+
+def test_summary_example_pair_has_the_same_shape():
+    example = raw("templates/summary.md").split("## Example")[1]
+    blocks = re.findall(r"^```[a-z]*\n(.*?)^```", example, re.MULTILINE | re.DOTALL)
+    assert len(blocks) == 2 and all(b.strip().splitlines()[0] == "## Objective" for b in blocks)
+    headings, statuses = [], []
+    for block in blocks:
+        headings.append(re.findall(r"^## (.+)$", block, re.MULTILINE))
+        assert len(re.findall(r"^Original: ", block, re.MULTILINE)) == 1
+        bullets = _bullets_with_status(block)
+        tried = [b for b in bullets if b.startswith("- Tried and failed:")]
+        assert len(tried) == 1 and bullets[-1] == tried[0]
+        checked = [b for b in bullets if not b.startswith(EXEMPT)]
+        assert checked and all(STATUS.search(b) for b in checked), checked
+        statuses.append([STATUS.search(b).group(0) for b in checked])
+    assert headings[0] == headings[1] == ["Objective", "Facts", "Decisions", "Open"]
+    assert statuses[0] == statuses[1]
+
+
+def test_summary_example_lines_differ_only_where_the_inputs_differ():
+    example = raw("templates/summary.md").split("## Example")[1]
+    inputs = [" ".join(re.sub(r"^> ?", "", b, flags=re.MULTILINE).split())
+              for b in re.findall(r"(?:^>.*\n)+", example, re.MULTILINE)]
+    blocks = re.findall(r"^```[a-z]*\n(.*?)^```", example, re.MULTILINE | re.DOTALL)
+    assert len(inputs) == 2 and len(blocks) == 2
+    assert "Each gives its own summary" in example and "Both give this summary" not in example
+    tried = [next(b for b in _bullets_with_status(blk) if b.startswith("- Tried and failed:")) for blk in blocks]
+    for line, source in zip(tried, inputs):
+        assert line.endswith("did not help") and "did not help" in source, line
+    objectives = [blk.splitlines()[1] for blk in blocks]
+    for obj, source in zip(objectives, inputs):
+        assert obj.lower().rstrip(".") in source.lower(), obj
+    for blk in blocks:
+        decisions = blk.split("## Decisions")[1].split("## Open")[0]
+        assert "planned" not in decisions and "n/a" in decisions
+
+
+def _unreleased_entries():
+    """The bullet entries of CHANGELOG.md's Unreleased section, each with its whitespace joined."""
+    section = (SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split("## Unreleased")[1]
+    section = re.split(r"^## ", section, flags=re.MULTILINE)[0]
+    return [" ".join(e.split()) for e in re.split(r"^- ", section, flags=re.MULTILINE)[1:]]
+
+
+def test_compact_ends_on_the_canonical_summary():
+    compact, source = text("modes/compact.md"), raw("modes/compact.md")
+    assert "`templates/summary.md` § Format" in compact
+    for old in ("## Continue", "## Keep", "## Dropped", "## Next"):
+        assert old not in source, old
+    assert "headings below" not in compact
+    assert "Omit an empty bullet, except Tried and failed, which says `none`" in compact
+    assert "at most 40 lines" in compact and "- Cut:" in compact
+    assert "Continue is" not in (SKILL.parents[1] / "evals" / "routing.jsonl").read_text(encoding="utf-8")
+    assert any("`compact`" in e and "`templates/summary.md`" in e for e in _unreleased_entries())
+
+
+def test_memory_records_a_round_as_the_canonical_summary():
+    memory = text("modes/memory.md")
+    assert "`templates/summary.md` § Format" in memory
+    for word in ("Objective", "Facts", "Decisions", "Open"):
+        assert word in memory, word
+    record = memory[memory.index("record what a round produced"):memory.index("2. Pick the store")]
+    assert "§ What memory stores" in record and "` · <status>`" in record and "`PR #N`" in record
+    assert re.search(r"status[^.]*never[^.]*`status` field", record), record
+    assert re.search(r"`planned`[^.]*not stored", record), record
+    source = raw("modes/memory.md")
+    for kept in ("depends_on:\n  - <path>@<sha>", "id: <12-char content hash>", "Steps 3 to 10 still apply"):
+        assert kept in source, kept
+    assert any("`memory`" in e and "`compact`" in e for e in _unreleased_entries())
+
+
+def test_retro_ends_on_the_canonical_summary():
+    retro = text("modes/retro.md")
+    last = retro.split("7. Rank")[1]
+    assert "`templates/summary.md` § Format" in last
+    for word in ("Objective", "Facts", "Decisions", "Open"):
+        assert word in last, word
+    open_part = last.split("Open,")[1].split(";")[0]
+    assert re.search(r"`n/a` for a declined", open_part), open_part
+    assert "ends on the round's summary" in retro.split("## Stop when")[1]
+    assert any("`retro`" in e and "`memory`" in e and "`compact`" in e for e in _unreleased_entries())
+
+
+def test_summary_format_lives_only_in_its_template():
+    closed = re.compile("`(" + "|".join(re.escape(s) for s in STATUSES + ["n/a"]) + ")`")
+    for path in MODE_FILES:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            assert not re.match(r"^## (Objective|Facts|Decisions|Open)$", line), (path.name, line)
+            assert len(set(closed.findall(line))) < 3, (path.name, line)
+
+
+def test_summary_change_is_recorded_in_changelog_and_refs():
+    entries = [e for e in _unreleased_entries()
+               if all(n in e for n in ("`templates/summary.md`", "`compact`", "`memory`", "`retro`"))]
+    assert len(entries) == 1
+    row = next(l for l in (SKILL.parents[1] / "refs" / "REFS.md").read_text(encoding="utf-8").splitlines()
+               if l.startswith("| pstack |"))
+    assert "compact, memory (canonical summary" in row and row.count("retro (") == 1
+
+
+def test_the_router_prints_the_command_table_for_a_typed_bare_jsmd_or_help():
+    router = text("SKILL.md")
+    assert "`/jsmd` alone or `/jsmd help`" in router and "`scripts/config.py commands`" in router
+    assert "`$jsmd`" in router and "`/jsmd support <id>`" in router
+    assert "Loading the skill yourself with no argument prints nothing" in router
+    assert "command table" in router.split("## Files")[1]
