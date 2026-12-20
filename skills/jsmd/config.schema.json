@@ -459,9 +459,13 @@
       "additionalProperties": false,
       "properties": {
         "call": {
-          "description": "Name the user addresses the lead by, as in '<call>, start the day'. A message that opens with it, in any case, and a comma or colon names `lead`; the session-start hook (`config.py session`) announces it, so it works from a new session's first message. Letters, digits, spaces, dots, and hyphens, starting with a letter or digit.",
+          "description": "Name the user addresses the lead by, as in '<call>, start the day'. A message that opens with it, in any case, and a comma or colon names the mode the `Call:` line of `config.py modes` gives: `lead`, or with the roles mod on `orchestrate` per `call_mode`. The session-start hook (`config.py session`) announces it, so it works from a new session's first message. Letters, digits, spaces, dots, and hyphens, starting with a letter or digit.",
           "type": "string",
           "pattern": "^\\w[\\w .-]*$"
+        },
+        "call_mode": {
+          "description": "With the `roles` mod on and loaded here, what a message opening with `lead.call` runs: `orchestrate` (default, the day) or `auto` (`orchestrate auto`), once the mod's `roles.py check` passes. With the mod off, not active in this folder, failing to load, or a role map that fails its check, the call runs `lead` whatever this holds. `config.py modes` and the session hook print the route.",
+          "enum": ["orchestrate", "auto"]
         },
         "name": {
           "description": "Session name template. Fields: {epic}, {id}, {title}; an item with no id takes its title's slug as {id}, and a part whose field is still empty is dropped. The name is the session's key in the ledger and in replies, found in the session list by name, never an address the launcher assigned. Default: '[{epic}] {id}: {title}'.",

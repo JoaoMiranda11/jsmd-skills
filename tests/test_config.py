@@ -48,6 +48,7 @@ def test_example_matches_the_schema():
     ({"version": 1, "reply": {"language": "Portuguese"}}, "/reply/language: does not match"),
     ({"version": 1, "reply": {"language": "en\n"}}, "/reply/language: does not match"),
     ({"version": 1, "lead": {"call": "Chief\n"}}, "/lead/call: does not match"),
+    ({"version": 1, "lead": {"call": "Chief", "call_mode": "later"}}, "/lead/call_mode: must be one of"),
     ({"version": 1, "memory": {"url": "http://127.0.0.1:49374\n"}}, "/memory/url: does not match"),
     ({"version": 1, "memory": {"url": "http://127.0.0.1:49374\r"}}, "/memory/url: does not match"),
     ({"version": 1, "memory": {"url": "http://127.0.0.1:49374\nfoo"}}, "/memory/url: does not match"),
@@ -77,6 +78,13 @@ def test_invalid_settings_name_the_failing_path(run_script, tmp_path, data, erro
     result = run_script("config.py", "--file", write(tmp_path, data), "check")
     assert result.returncode == 1
     assert error in result.stderr
+
+
+@pytest.mark.parametrize("mode", [None, "orchestrate", "auto"])
+def test_lead_call_mode_is_optional_and_takes_its_two_values(tmp_path, mode):
+    lead = {"call": "Chief"} if mode is None else {"call": "Chief", "call_mode": mode}
+    data, errors = config.load(write(tmp_path, {"version": 1, "lead": lead}))
+    assert data and errors == []
 
 
 @pytest.mark.parametrize("rounds", [0, 5])
