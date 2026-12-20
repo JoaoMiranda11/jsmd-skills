@@ -12,6 +12,8 @@ Produces one spec document using templates/spec.md that records decisions for a 
 3. Before writing prose, sketch the test seams.
    - For each behaviour, write one observable statement with MUST or SHALL, never "should", and where it is tested.
    - Prefer existing seams and the highest seam that works.
+   - For logic with state (money, permissions, a workflow, a parser), also write the invariants: facts that hold
+     after every step, each one able to be false ("refunded never exceeds paid"), each with its seam.
    - Confirm the seams with the user before continuing.
 4. If the work crosses services or front/back, plan a Contract section.
    - Fields, types, who produces and consumes, compatibility for old consumers.

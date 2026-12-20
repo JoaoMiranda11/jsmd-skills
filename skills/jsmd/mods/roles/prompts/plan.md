@@ -17,6 +17,8 @@ for it. The repository's rules are in: {rules}.
 6. List in `signals` what to look at once the change is released, each with what it should show: a metric, a log
    line, a page. None that the sources name: say so there.
 7. Put each choice the sources and rules do not settle in `questions`, with the options and their cost.
+8. When a plan review's findings are among the sources, change only the steps its flaws name and keep every other
+   step as it was, in the same order and words; add a step rather than rewrite one when a flaw asks for new work.
 
 Change nothing: you only read. Prefer the pattern the repository already uses over a new one, and say which file
 shows it. Say in `questions` what you did not check. You are done when every criterion is covered by a step and

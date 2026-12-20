@@ -61,7 +61,7 @@ starts the chosen mode only as far as its tier allows, and picking an asks-first
 | `wayfind` | The effort spans sessions and the route is unknown | It fits one session: `grill` |
 | `spec` | Decisions are made and the build spans sessions | Still deciding: `grill`. Fits one session: `implement` |
 | `tickets` | A spec or agreed plan must become independent slices | The work fits one session |
-| `implement` | Build something already decided, with rigor sized to its risk: one ticket, or a ticket graph in parallel | Anything is still undecided |
+| `implement` | Build something already decided, with rigor sized to its risk: one ticket, or a ticket graph in parallel; `implement prototype` builds a new idea far enough to judge it, `implement deadline` gets one path working by a deadline | Anything is still undecided, except a new idea to try: `implement prototype` |
 | `review` | Judge a diff, at a rigor level 1–5 the user picks (`/jsmd review 4`); `review panel` has reviewers in roles (dev, QA, tech lead, team lead, product) and refuters judge it; `review post` posts it on someone else's PR | Writing the PR body: `pr` |
 | `pr` | Write a branch's PR body; an unreviewed branch gets it marked as such | Judging the code: `review` |
 | `retro` | A session was harder than it should have been | Judging the code: `review` |
@@ -210,7 +210,7 @@ another path instead. A name in a mode file, such as
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
-  brainstorm, todo, day, week, lead ledger and report line, backlog, brief, security-review checklist, review levels, review report, review panel, go-on plan review, worker brief, review recipe, run report, implement revise, and default branch) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
+  brainstorm, todo, day, week, lead ledger and report line, backlog, brief, security-review checklist, review levels, review report, review panel, go-on plan review, worker brief, review recipe, run report, implement revise, implement prototype, implement deadline, and default branch) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
 - `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
 - `scripts/todo.py`: records todo events, moves an item or sets its next step in `todo.md` under a lock (a done
   item to the day file), and prints states, working days, nudge steps, limits, and the overview rows, with which

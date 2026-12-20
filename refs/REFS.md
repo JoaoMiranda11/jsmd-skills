@@ -21,7 +21,7 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | mem0 | Apache-2.0 | memory | [note](notes/mem0.md) |
 | cognee | Apache-2.0 | memory | [note](notes/cognee.md) |
 | i-have-adhd | MIT | focus | [note](notes/i-have-adhd.md) |
-| ponytail | MIT | lean | [note](notes/ponytail.md) |
+| ponytail | MIT | lean, review (limit values, the load assumed), `roles` review rounds (earlier findings) | [note](notes/ponytail.md) |
 | beads | MIT | tickets, implement, handoff, memory, routine (finish in-progress first) | [note](notes/beads.md) |
 | ralph | MIT | tickets, implement, shared rule 4 | [note](notes/ralph.md) |
 | logseq | AGPL-3.0 (idea only) | memory | [note](notes/logseq.md) |
@@ -59,6 +59,8 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | Claude-Code-Workflow | MIT | brainstorm (a second pass on one axis) | [survey](research/brainstorm-skills.md) |
 | General Morphological Analysis (Ritchey) | paper; licence not read (idea only) | brainstorm (bundles of compatible values across independent axes) | [survey](research/brainstorm-skills.md) |
 | pstack | MIT | review (proof by rerun in the panel; the safety line at levels 4–5), investigate (premise check, repeatable repro, legitimate state), retro (a check seen failing; rule enforcers), roles prompts plan_reviewer and reviewer, go-on brief | [note](notes/pstack.md) |
+| 100x-engineer-skill | MIT | implement prototype and deadline, implement (a test seen failing), spec (invariants), review (limit values, a stalled re-review), implement revise (triage), `roles` (another model reviews) | [note](notes/100x-engineer-skill.md) |
+| claude-code-best-practice | MIT | compact (rewind a failed attempt), `roles` plan prompt (keep the steps no flaw names), `roles` (another model reviews) | [note](notes/claude-code-best-practice.md) |
 | OWASP API Security Top 10 (2023), PCI DSS v4.0 | standards, cited by id only | review (tags in the security-review checklist) | none |
 
 The `guide`, `investigate` and `review` modes also draw on two long onboarding guides for production systems

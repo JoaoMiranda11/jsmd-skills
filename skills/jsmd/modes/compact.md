@@ -32,6 +32,9 @@ Produces the block a harness compaction keeps, so this same work continues on a 
    - A line that only retells a turn is cut. A rejected approach stays only when an answer says it still
      matters, as one line under Constraints.
    - A credential the next stretch needs is the env var name.
+   - When most of this chat is one failed attempt the user has moved past, add one line before the block:
+     rewinding to before it (`/rewind`, or Esc twice) and asking again with what it taught keeps a cleaner
+     context than a summary. Keep what it taught as one line under Constraints, even with no answer asking.
 
 ```markdown
 # Compact

@@ -28,6 +28,25 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   read-only subagent run `pr` step 1 against the page's base, or `pr`'s own when the page covers only the push.
   A conflict, a sequence-number clash, a diverged remote branch, a merged PR that already does the item, or an
   open question pushes nothing until the user's word. `pr`'s later steps stay out.
+- Lessons from 100x-engineer-skill, ponytail, and claude-code-best-practice:
+  - `implement prototype <idea>` builds a new idea far enough to judge it: the riskiest slice first, scored on
+    three tests with at most two pivots, then a first version with every extra behind a seam, both sides of a taste
+    fork behind a switch, one must-not-break test seen failing, and a report with a verdict. No PR; `lean` is
+    suspended for the run.
+  - `implement deadline <when>` gets one path working by the user's deadline: stock taken by running, unfinished
+    work hidden behind flags, only what blocks the path fixed, labelled stubs past half the time, and a check from a
+    clean checkout. No new features, upgrades, or schema changes.
+  - `implement` on a `critical` change sees its main test fail on a defect planted in a throwaway worktree before
+    `review`.
+  - `review`'s boundary questions move to `templates/review-levels.md` and gain two: values just below, at, and just
+    above every limit, judged against the code's own rule; and the load assumed, named in the report. A loop of
+    re-reviews stops after two rounds that leave as many `critical` and `high` findings open.
+  - `implement revise` rereads its triage when it disagrees with more than half the items, and treats a finding
+    raised again as a fix that missed the cause. `roles` mod: from the second review round, reviewers get the
+    earlier findings and the answers to them; the plan role changes only the steps a plan review's flaws name; a
+    null model for a reviewing role is best one from another vendor than the builder's.
+  - `spec` writes invariants for logic with state, each able to be false and tied to a seam.
+  - `compact` says when rewinding past a failed attempt beats summarizing it.
 
 ## 0.12.0 (2026-12-18)
 

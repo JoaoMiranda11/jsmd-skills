@@ -34,7 +34,7 @@ decisions as ADRs; in `grill challenge`, a map of how an idea meets the user's r
      to a round's numbered message is the bare yes of step 4.
    - Accept "don't know" as an answer.
    - Never insist on an answer.
-6. If conversation cannot settle a question, such as "which layout reads better?", say so and propose a throwaway prototype instead of guessing.
+6. If conversation cannot settle a question, such as "which layout reads better?", say so and propose a throwaway prototype (`implement prototype`) instead of guessing.
 7. In `grill docs`, when a term is settled, write it to GLOSSARY.md:
    - Term, one-line definition, and aliases to avoid.
 8. In `grill docs`, write an ADR from templates/adr.md only when the decision is all three:

@@ -9,7 +9,9 @@ were off.
   `go_on.py note <run> --item <id> --text "level <n>"`; after a resume take it from `status`, never rate it again.
 - **Model and effort.** In `go-on start` step 2 and `lead start` step 3, a row's model and effort are the ones `list`
   prints for the role of the `build` stage; `source` says whether each came from the map or from `dispatch.<class>`.
-  A null one is your pick, as that step says. The user still confirms them in the table. A `go-on` row always gets
+  A null one is your pick, as that step says. For a role of the `plan-review` or `review` stage, pick a model
+  from another vendor than the `build` role's when this harness or a command here can start one, and say so: a
+  different model misses less of what the builder explains away. The user still confirms them in the table. A `go-on` row always gets
   a `judge`, since without one no reviewer runs: when the user names none, write "meets the item's criteria under
   the repository's rules".
 - **Worker briefs stay as they are.** A `go-on` worker keeps the brief and the description `dispatch` writes, and

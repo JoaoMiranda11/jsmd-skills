@@ -1,5 +1,5 @@
 # ponytail
-https://github.com/DietrichGebert/ponytail @ ebd8654 · Licence: MIT; skill frontmatter also MIT.
+https://github.com/DietrichGebert/ponytail @ c018488 · Licence: MIT; skill frontmatter also MIT.
 One always-on prompt that makes a coding agent write the smallest change that fully solves the task, plus review,
 audit, and cost-tracking commands built around it.
 
@@ -13,6 +13,11 @@ audit, and cost-tracking commands built around it.
   `skills/ponytail/SKILL.md:34-41` → `lean` steps 4–7 and Pitfalls
 - A fixed list of what is never cut. `skills/ponytail/SKILL.md:44` → `lean` step 8
 
+- At every limit, try the values just below and above it, judged against the rule the code applies; name the load
+  assumed. `skills/ponytail-review/SKILL.md:26,34-36` → `templates/review-levels.md` § Boundary questions
+- A fresh review round gets the decisions already made and raises one again only with a new case.
+  `skills/ponytail-task-to-pr/SKILL.md:90` → `mods/roles/templates/review-round.md`
+
 ## Avoided
 - `shortcut:` comments in the code and a command that harvests them: deferred work goes to the tracker or backlog
   through shared rule 11 instead. `skills/ponytail/SKILL.md:42`
@@ -21,3 +26,5 @@ audit, and cost-tracking commands built around it.
 - Its own closing line on what was skipped: shared rule 9 already asks for it. `skills/ponytail/SKILL.md:15`
 - The advertised gains were not taken as given: an independent run of 80 paired tasks measured smaller ones
   (blog.jetbrains.com/ai/2026/07/ponytail-skill-claude-tested).
+- `ponytail-task-to-pr` (push, post, and resolve in a loop of up to ten rounds): `implement`, `review post`, and
+  `implement revise` keep each write behind the user's yes (shared rule 7).

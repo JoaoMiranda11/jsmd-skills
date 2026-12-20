@@ -55,6 +55,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
      When the repo has a backlog, also write `taken: <branch>` on the ticket's backlog line.
    - Test-first at the agreed seams: write one failing test, make it pass, then move to the next.
    - Run typecheck and lint; once at the end, run the full relevant suite.
+   - For `critical`, before `review`, see the main test fail on a planted defect, as
+     `templates/implement-reference.md` § Seen failing says.
    - Before `review`, compare your work with the ticket's `Touches` as `templates/implement-reference.md`
      § Touches comparison says.
    - Run `review` at the class's level on the diff, then commit.
@@ -86,7 +88,9 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - Review once, at the end, on the integration branch named above, at the highest class among the tickets. Do
      not review mid-run; it flags unbuilt tickets as failures and loops.
 9. For `implement revise <PR>`: follow `templates/implement-revise.md`. Never inside a `go-on` worker: report
-   `needs-user` instead.
+   `needs-user` instead. The same holds for `implement prototype <idea>`, a new idea built to be judged
+   (`templates/implement-prototype.md`), and `implement deadline <when>`, one path working by a deadline
+   (`templates/implement-deadline.md`).
 10. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
     Without it, use a conventional summary.
     - Add decision trailers when useful: `Constraint:`, `Rejected:`, `Not-tested:`.
@@ -99,6 +103,7 @@ Run `review` alone, with no second agent and no install: the run's own check and
 - Do not close the ticket or tick criteria unless the user asks.
 - For `revise`: every listed item has a verdict, each fix is verified or reported not fixed with its output,
   replies are drafted, and the push is done or declined.
+- For `prototype` and `deadline`: as their template's § Stop when says.
 
 ## Pitfalls
 

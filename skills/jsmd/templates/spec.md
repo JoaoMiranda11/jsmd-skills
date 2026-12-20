@@ -20,6 +20,7 @@
 
 ## Seams
 - <behaviour: where it will be tested; prefer an existing seam, or the highest seam that works>
+- <invariant, for logic with state: a fact that holds after every step and can be false; where it is tested>
 
 ## Out of scope
 - <explicit non-goal>

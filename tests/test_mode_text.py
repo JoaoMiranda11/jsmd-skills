@@ -838,3 +838,60 @@ def test_the_routine_todo_alias_is_gone_and_the_router_says_the_new_name():
     router = text("SKILL.md")
     line = next(l for l in raw("SKILL.md").splitlines() if "routine todo" in l)
     assert "runs `todo`" in line and "`/jsmd todo`" in line and "one line" in line
+
+
+def test_review_boundary_questions_live_in_the_levels_template_with_limits_and_load():
+    review = raw("modes/review.md")
+    step4 = text_of(review, "4. Boundary questions", "5. From level 3")
+    assert "`templates/review-levels.md` § Boundary questions" in step4 and "load you assumed" in step4
+    assert "PUT" not in review
+    questions = text("templates/review-levels.md").split("## Boundary questions")[1]
+    assert "just below, at, and just above it" in questions and "the rule the code itself applies" in questions
+    assert "one caller running a script, or many users and processes at once" in questions
+    assert "drops every field it does not send" in questions and "`scripts/deployed.py`" in questions
+    rereview = text("modes/review.md").split("## Re-review")[1].split("## Post")[0]
+    assert "stops when two rounds in a row leave at least as many open `critical` and `high` findings" in rereview
+
+
+def test_implement_sees_the_main_test_fail_and_names_its_two_variants():
+    implement = raw("modes/implement.md")
+    step7 = text_of(implement, "7. For a single ticket", "8. For `implement graph`")
+    assert "For `critical`, before `review`, see the main test fail" in step7
+    assert "`templates/implement-reference.md` § Seen failing" in step7
+    seen = text("templates/implement-reference.md").split("## Seen failing")[1]
+    assert "`git worktree add --detach <path> <sha>`" in seen and "fix the test, never the defect" in seen
+    step9 = text_of(implement, "9. For `implement revise <PR>`", "10. Write the commit")
+    assert "`templates/implement-prototype.md`" in step9 and "`templates/implement-deadline.md`" in step9
+    assert "For `prototype` and `deadline`: as their template's § Stop when says." in text("modes/implement.md")
+    for name in ("prototype", "deadline"):
+        body = raw(f"templates/implement-{name}.md")
+        assert "## Stop when" in body and "`state=needs-user`" in body
+        assert "Steps 1 to 3 of `implement` do not run" in " ".join(body.split())
+
+
+def test_prototype_scores_pivots_twice_and_keeps_extras_behind_seams():
+    body = text("templates/implement-prototype.md")
+    assert "At most two pivots" in body and "never the polish" in body
+    assert "behind one seam" in body and "build both behind a switch" in body
+    assert "`lean` is suspended" in body and "no PR" in body
+    assert "§ Seen failing" in body and "That no `review` ran" in body
+
+
+def test_deadline_takes_the_users_time_and_checks_from_a_clean_checkout():
+    body = text("templates/implement-deadline.md")
+    assert "never pick one (shared rule 10)" in body
+    assert "Not allowed: new features, dependency upgrades, schema or data changes" in body
+    assert "more than a quarter of the time left becomes a stub" in body
+    assert "At half the time used" in body and "a check of an older commit proves nothing" in body
+
+
+def test_borrowed_review_habits_reach_revise_roles_spec_and_compact():
+    revise = text("templates/implement-revise.md").split("## Triage")[1].split("## Fix")[0]
+    assert "more than half of the listed items" in revise and "never the same one again" in revise
+    assert "raised again only with a new case" in text("mods/roles/templates/review-round.md")
+    assert "keep every other step as it was" in text("mods/roles/prompts/plan.md")
+    assert "from another vendor than the `build` role's" in text("mods/roles/rules.md")
+    assert "each one able to be false" in text("modes/spec.md")
+    assert "<invariant, for logic with state" in raw("templates/spec.md")
+    compact = text("modes/compact.md").split("## Pitfalls")[0]
+    assert "`/rewind`" in compact and "one line under Constraints, even with no answer asking" in compact
