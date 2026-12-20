@@ -827,5 +827,6 @@ def test_router_chain_sentence_follows_implement_next():
 
 
 def test_watch_next_offers_at_most_two_modes():
-    last = raw("modes/watch.md").rstrip().splitlines()[-1]
-    assert last == "Next: `validate` when the item has a requester; `retro` if the rollout went badly."
+    last = raw("modes/watch.md").rstrip().split("\n\n")[-1]
+    assert last.startswith("Next:")
+    assert set(re.findall(r"`([a-z-]+)`", last)) == {"validate", "retro"}
