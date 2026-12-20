@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "jsmd"
+TEAM_MD = "mods/roles/modes/team.md"
 MODE_FILES = sorted(SKILL.glob("modes/*.md"))
 POINTER = re.compile(r"`templates/([a-z0-9-]+\.md)`\s*§\s*([^\n]+(?:\n[^\n]+)?)")
 
@@ -781,6 +782,15 @@ def test_orchestrate_routes_each_failure_class_by_its_table():
     assert "a stage failed twice" not in five
     assert "an item `next` reports `stopped`, go by the table below" in five
     assert "`go result <item> failed`; one that reaches the delivery, `go result <item> ok`" in five
+
+
+def test_who_lives_in_orchestrate_not_team():
+    orchestrate = text("mods/roles/modes/orchestrate.md")
+    for line in ("## who [level]", "`roles.py list [--level <n>]`", "/jsmd orchestrate who [level]",
+                 "`who`: the table is printed.", "with `--profile <name>`, pass it to `list`"):
+        assert line in orchestrate, line
+    team = text(TEAM_MD)
+    assert "## who" not in team and "team who" not in team
 
 
 @pytest.mark.parametrize("rel", ["mods/roles/modes/orchestrate.md", "mods/roles/templates/orchestrate-go.md",

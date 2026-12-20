@@ -3,7 +3,8 @@
 Opens the day and takes each item to delivery in this one chat, with the role agents of `team`, coming back to the
 user only for decisions. Run as `/jsmd orchestrate` (the day), `/jsmd orchestrate <item>` (one item),
 `/jsmd orchestrate go <item> ...` (a list, run through with no stop but the needed ones), `/jsmd orchestrate end`
-(close the day), or `/jsmd orchestrate config` (create or change a profile). `--profile <name>` picks one.
+(close the day), `/jsmd orchestrate config` (create or change a profile), or `/jsmd orchestrate who [level]` (who
+is on the team). `--profile <name>` picks one.
 
 It is `modes/routine.md` for the day, as `modes/lead.md` `start` uses it, and `team.md` (this folder) for each item.
 Read them from disk at the start of every run and follow them, but for the differences below; nothing else of
@@ -60,12 +61,21 @@ Follow `templates/orchestrate-go.md` (this mod's folder).
 
 Follow `templates/orchestrate-config.md` (this mod's folder).
 
+## who [level]
+
+`roles.py list [--level <n>]`, printed as one table per level: stage, plain name (`display`), role, model · effort
+(with `source` when it is `dispatch`), then one line each for the review lenses (the `review` stage's roles, its
+text-only roles, the panel), the gates, and the review rounds with what follows the last one. Read it from the
+script each time; this file holds no copy. `## Profile` does not run for `who`: with `--profile <name>`, pass it to
+`list` and name the profile above the tables; without it, print the map as it is.
+
 ## Stop when
 
 - The day: every item is `finished` or waits on the user or on something outside, each one's state said in a line.
 - One item: as `team.md` says. `end`: the day file is written and the checks are deleted.
 - `go`: the report is sent. `config`: the profile is written and `roles.py check` passes, the old value is back,
   or the user stopped.
+- `who`: the table is printed.
 
 ## Pitfalls
 

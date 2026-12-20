@@ -1,7 +1,7 @@
 # team
 
 Takes one item through the stages its risk level asks for, one fresh subagent per role, from the role map. Run as
-`/jsmd team <item>` or `/jsmd team who [level]`. No day view and no queue: those are `lead`'s.
+`/jsmd team <item>`. No day view and no queue: those are `lead`'s.
 
 ## Setup
 
@@ -92,19 +92,11 @@ Takes one item through the stages its risk level asks for, one fresh subagent pe
 6. A request that is not about the item (the day, the queue, another item) gets one line pointing to `lead`, and
    the item goes on.
 
-## who [level]
-
-`roles.py list [--level <n>]`, printed as one table per level: stage, plain name (`display`), role, model · effort
-(with `source` when it is `dispatch`), then one line each for the review lenses (the `review` stage's roles, its
-text-only roles, the panel), the gates, and the review rounds with what follows the last one. Read it from the
-script each time; this file holds no copy.
-
 ## Stop when
 
 - `<item>`: `next` says `finished`, and you said where the change is (branch, pushed, merged, released, or none of
   them) and showed the last role's account; or a gate, a question, a `red` watch, exhausted rounds, or a `stopped`
   item waits for the user; or an error stopped the run, shown as it came.
-- `who`: the table is printed.
 
 ## Pitfalls
 
