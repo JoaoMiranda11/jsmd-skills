@@ -43,9 +43,9 @@ names `lead`.
 `/jsmd routine todo ...` runs `todo` and says in one line that the name is `/jsmd todo`.
 The user names a mode with `/jsmd <mode>` or by calling it the jsmd mode ("the grill mode"); a word such as
 "tickets" or "compact" in a request names nothing. A brief from another agent (a lead's session, a `go-on`
-worker, a `team` role) is not a plain request: follow it, and start or offer no mode it does not name. A message
-sent while a mode runs ("I didn't follow", a side question) is answered inside that mode and starts no other;
-`focus` and `lean`, which only shape replies, do not count as running.
+worker, a role from the role map) is not a plain request: follow it, and start or offer no mode it does not
+name. A message sent while a mode runs ("I didn't follow", a side question) is answered inside that mode and starts
+no other; `focus` and `lean`, which only shape replies, do not count as running.
 Without a name, start a mode only as its tier says. If two modes fit, ask in one line which one; the answer
 starts the chosen mode only as far as its tier allows, and picking an asks-first mode is its yes.
 - **Starts by itself:** `review`, `investigate`, `cite`, `pr`, `brief`, `explain`, `minutes`, `estimate`, `metrics`,
@@ -252,9 +252,9 @@ another path instead. A name in a mode file, such as
   (`commands`).
 - `mods/<name>/`: optional modes, each in the shape of an extension, turned on under `mods` in the settings.
   `mods/remote/` holds only rules, on only in a session opened through Remote Control.
-  `mods/roles/` holds rules, the role map `roles.json`, its `prompts/`, the modes `team` and `orchestrate`, `scripts/roles.py`,
-  which checks the map, lists a level's stages, prints a role's brief, and keeps an item's pipeline state, and
-  `scripts/threads.py`, the index of chat threads.
+  `mods/roles/` holds rules, the role map `roles.json`, its `prompts/`, the mode `orchestrate`, whose per-item
+  steps are `templates/team.md`, `scripts/roles.py`, which checks the map, lists a level's stages, prints a role's
+  brief, and keeps an item's pipeline state, and `scripts/threads.py`, the index of chat threads.
 - `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
 - `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.
 

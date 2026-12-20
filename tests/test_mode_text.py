@@ -763,6 +763,21 @@ def test_orchestrate_differences_name_team_md_and_the_default_profile_without_ov
     assert "`team`" not in orchestrate
 
 
+def test_readme_skill_md_and_the_unreleased_changelog_name_no_team_command():
+    root = SKILL.parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    for gone in ("/jsmd team", "team who", "as `team` does"):
+        assert gone not in readme, gone
+    assert "`/jsmd orchestrate who [level]` prints who is on the team" in " ".join(readme.split())
+    assert "`team`" not in raw("SKILL.md")
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    unreleased = " ".join(changelog.split("## Unreleased")[1].split("\n## ")[0].split())
+    assert "`team` and the push" not in unreleased
+    assert ("`team` is no longer a command; `/jsmd orchestrate <item>` runs one item and `/jsmd orchestrate who "
+            "[level]` replaces `team who`") in unreleased
+    assert "`team`'s gate with no page is gone" in unreleased
+
+
 def test_orchestrate_phase_one_holds_an_auth_or_limit_item_only_once_done_recorded_it():
     go = " ".join(raw("mods/roles/templates/orchestrate-go.md").split())
     two = go.split("## Steps")[1].split("2. ")[1].split("3. ")[0]
