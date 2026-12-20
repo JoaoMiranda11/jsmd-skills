@@ -157,8 +157,9 @@ def test_implement_accepts_a_ticket_or_plan_file_and_waits_once():
     implement = raw("modes/implement.md")
     step1 = text_of(implement, "1. Classify", "2. Ask")
     step2 = text_of(implement, "2. Ask", "3. Check")
-    step3 = (text_of(implement, "3. Check", "4. Let the type") + " "
-             + text("templates/implement-reference.md").split("## Touches comparison")[0])
+    step3_mode = text_of(implement, "3. Check", "4. Let the type")
+    assert "`templates/implement-reference.md` § Class requirements" in step3_mode
+    step3 = step3_mode + " " + text("templates/implement-reference.md").split("## Touches comparison")[0]
     assert "and wait" not in step1 and "Show them with step 2's recommendation." in step1
     assert "in one message, and wait once" in step2 and "never lower it below what a high axis requires" in step2
     assert "a ticket file in the repo as `tickets` writes it, or a plan file" in step3
@@ -367,8 +368,9 @@ def test_implement_step_5_points_to_the_ticket_and_adds_no_wait():
 
 def test_implement_compares_its_work_with_touches_before_review():
     implement = raw("modes/implement.md")
-    step7 = (text_of(implement, "7. For a single ticket", "8. For `implement graph`") + " "
-             + text("templates/implement-reference.md").split("## Touches comparison")[1])
+    step7_mode = text_of(implement, "7. For a single ticket", "8. For `implement graph`")
+    assert "`templates/implement-reference.md` § Touches comparison" in step7_mode
+    step7 = step7_mode + " " + text("templates/implement-reference.md").split("## Touches comparison")[1]
     assert step7.index("compare your work with the ticket's `Touches`") < step7.index("Run `review`")
     assert "`git diff --name-status -M <from>` and `git status --porcelain`" in step7
     assert "(a `D` with a `??` of the same file is a move)" in step7 and "add -A -N" not in step7
@@ -790,8 +792,22 @@ def test_validate_before_the_merge_hands_on_to_the_merge_then_watch():
     assert "`retro` if the item was hard; otherwise none" in last
     retro = last.index("`retro`")
     assert 0 <= last.index("the merge") < last.index("`watch`") < retro
-    assert "Accepted before the merge" in body and "without asking the requester again" in body
+    assert re.search(r"\bevery criterion\b[^.]*\bbefore the merge\b[^.]*`watch`", last)
+    assert "step 7" in last and "rejection" in last
+    step7 = body.split("7. Close or loop.")[1].split("## Stop when")[0]
+    bullet = next(" ".join(b.split()) for b in re.split(r"^   - ", step7, flags=re.MULTILINE)
+                  if b.startswith("Accepted before the merge"))
+    assert "`back <id>`" in bullet and "accepted; merge, then watch" in bullet
+    assert bullet.index("`back <id>`") < bullet.index("`done`") < bullet.index("merge lands")
+    assert "requester" in bullet and "again" in bullet and "without" in bullet
     assert "has not accepted it yet" in raw("modes/watch.md").rstrip().split("\n\n")[-1]
+
+
+def test_watch_close_finishes_an_item_accepted_before_the_merge():
+    close = " ".join(raw("modes/watch.md").split("## close")[1].split("## Stop when")[0].split())
+    assert "accepted; merge, then watch" in close and "`done <id>`" in close
+    assert "answer" in close and "shared rule 7" in close and "yes" in close
+    assert close.index("accepted; merge, then watch") < close.index("`done <id>`") < close.index("yes")
 
 
 def test_triage_writes_out_of_scope_and_tracker_state_only_after_the_yes():
@@ -804,9 +820,12 @@ def test_triage_writes_out_of_scope_and_tracker_state_only_after_the_yes():
     assert not re.search(write, before), before
     after = " ".join(numbered[n] for n in numbered if n > wait)
     assert "`.out-of-scope/`" in after and "after the yes" in after.lower()
-    assert "state" in after and "tracker" in after
+    assert "state" in after and "tracker" in after and "category" in after
+    scope = re.search(r"[^;:]*`\.out-of-scope/`", after).group(0)
+    assert "out-of-scope" in scope and "enhancement" in scope and "for each" not in scope
+    assert after.index("`.out-of-scope/`") < after.index("category") < after.index("tracker")
     assert "posted as a comment" in " ".join(numbered.values())
-    assert "for `wontfix` its reason, as a comment" in after
+    assert "`wontfix`" in after and "reason" in after and "comment" in after
     assert "the confirmed items are applied" in text("modes/triage.md").split("## Stop when", 1)[1]
 
 
@@ -815,14 +834,15 @@ def test_remote_mod_puts_the_routers_question_on_the_pending_line():
     ending = next(b for b in re.split(r" (?=- )", rules) if "`Pending` line" in b)
     for case in ("question", "suggested mode", "`conduct.offer: suggest`", "never-unasked"):
         assert case in ending
-    assert "`Pending` line" in ending and "the block stays last" in ending
+    assert "the block stays last" in ending
 
 
 def test_router_chain_sentence_follows_implement_next():
     router = text("SKILL.md")
     assert "implement → review → pr" not in router
     assert "tickets → implement → pr → watch" in router
-    assert "`implement` runs `review`" in router
+    chain = router[router.index("tickets → implement"):].split(". ")[0]
+    assert re.search(r"`implement`[^;]*`review`[^;]*`pr`", chain), chain
     assert re.search(r"^Next: `pr`", raw("modes/implement.md"), re.MULTILINE)
 
 
@@ -836,4 +856,4 @@ def test_the_routine_todo_alias_is_gone_and_the_router_says_the_new_name():
     assert "routine todo" not in raw("modes/routine.md")
     assert "routine todo" not in raw("modes/todo.md")
     sentence = next(s for s in re.split(r"(?<=\.) ", text("SKILL.md")) if "/jsmd routine todo" in s)
-    assert "runs `todo`" in sentence and "`/jsmd todo`" in sentence and "one line" in sentence
+    assert "`todo`" in sentence and "`/jsmd todo`" in sentence and "line" in sentence

@@ -26,8 +26,9 @@ Categories: `bug`, `enhancement`.
 7. If the tracker lacks a label you need, ask the user to create it once. Do not invent labels.
 8. Show all recommendations and wait. Every comment you post starts with one line saying an AI agent wrote it,
    in the language of the item's thread (`Written by an AI agent.` in English).
-9. After the yes, apply each confirmed item: write or update its `.out-of-scope/` file, set its category and state
-   on the tracker, then post the `ready-for-agent` brief, or for `wontfix` its reason, as a comment on the item.
+9. After the yes, apply each confirmed item: for an out-of-scope enhancement, write or update its `.out-of-scope/`
+   file; set its category and state on the tracker, then post the `ready-for-agent` brief, or for `wontfix` its
+   reason, as a comment on the item.
 
 ## Stop when
 

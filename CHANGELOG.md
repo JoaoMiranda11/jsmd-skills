@@ -7,7 +7,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 ## Unreleased
 
 - `validate` run before the merge now ends with `Next:` the merge, then `watch`, and leaves the item open until
-  the merge lands; `watch` sends on to `validate` only when the requester has not accepted yet.
+  the merge lands; `watch close` then marks it done, and `watch` sends on to `validate` only when the requester
+  has not accepted yet.
 - `triage` writes `.out-of-scope/` only after the user's yes, and a new last step names the tracker write of the
   confirmed category and state before the `ready-for-agent` brief is posted.
 - `remote` mod: when the router would end the reply on a question or a suggested mode, that line goes on the

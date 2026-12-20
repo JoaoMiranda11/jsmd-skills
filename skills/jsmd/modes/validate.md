@@ -62,5 +62,5 @@ recorded in `todo`, so the item closes on their word rather than on the merge. R
   write no such steps yourself.
 - A second round asks only about the rejected criteria. Asking about all of them again reads as starting over.
 
-Next: when the acceptance ran before the merge, the merge, then `watch` once it is deployed. When it ran
-after, `retro` if the item was hard; otherwise none.
+Next: when every criterion was accepted before the merge, the merge, then `watch` once it is deployed. A rejection
+follows step 7. When the acceptance ran after the merge, `retro` if the item was hard; otherwise none.
