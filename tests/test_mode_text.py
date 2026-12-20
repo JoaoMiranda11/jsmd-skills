@@ -72,6 +72,41 @@ def test_skill_files_list_names_the_new_templates():
     assert "round summary" in files
 
 
+    assert "number check," in files
+
+
+def test_number_check_template_asks_the_claim_first_and_ends_in_one_verdict():
+    body = raw("templates/number-check.md")
+    headings = re.findall(r"^## (.+)$", body, re.MULTILINE)
+    assert headings[:3] == ["Claim", "From runs", "Verdict"]
+    for verdict in ("faster", "slower", "no measurable difference", "inconclusive"):
+        assert f"`{verdict}`" in body, verdict
+    flat = text("templates/number-check.md")
+    for phrase in ("paired difference", "resolution", "range of the paired differences",
+                   "At least 5 runs of each side, alternated A B A B ..., giving at least 5 pairs",
+                   "the changed side minus the other side", "which direction is better",
+                   "Take the first rule that applies", "Otherwise, `inconclusive`",
+                   "overlapping ranges do not decide the verdict", "ranges overlap",
+                   "the same window does not replace alternation"):
+        assert phrase in flat, phrase
+    assert body.index("Take the first rule that applies") > body.index("## Verdict")
+    assert re.search(r"ranges overlap.*verdict: `faster`", flat)
+
+
+def test_pr_watch_and_review_cost_point_at_number_check():
+    for mode in ("pr", "watch"):
+        assert "`templates/number-check.md`" in raw(f"modes/{mode}.md"), mode
+    cost = [l for l in raw("templates/review-levels.md").splitlines() if l.strip().startswith("| Cost |")]
+    assert len(cost) == 1 and "`templates/number-check.md`" in cost[0]
+    assert "§ Axes" in text("modes/review.md")
+    watch = text("modes/watch.md")
+    for phrase in ("read each source once now", "green: carry on to the next planned round",
+                   "yellow: name the source that is not green", "red: read `modes/comms.md`",
+                   "No number, no colour", "is not comparable"):
+        assert phrase in watch, phrase
+    assert "five alternated pairs" in watch
+
+
     assert "go-on level check" in files
 
 

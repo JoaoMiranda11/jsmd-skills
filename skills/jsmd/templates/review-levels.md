@@ -22,4 +22,4 @@ Rate each axis low, medium, or high risk, with one line of evidence:
 | Reversibility | If it breaks, can we undo it fast without lasting damage? | Data migration, messages or payments sent, public contract changed |
 | Criticality | Is the changed code sensitive? | Auth, payments, personal data, security, concurrency core, infra |
 | Relevance | Does the change make sense and add value? | Unclear purpose, duplicates something, nobody asked for it |
-| Cost | Does it add running cost or slow anything down? | Hot path, new paid calls, N+1 queries, larger payloads |
+| Cost | Does it add running cost or slow anything down? | Hot path, new paid calls, N+1 queries, larger payloads, a speed claim (check it with `templates/number-check.md`) |

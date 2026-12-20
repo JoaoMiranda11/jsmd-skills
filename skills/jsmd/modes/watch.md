@@ -73,6 +73,8 @@ one colour per source.
 - Never mark a source green from a screenshot, a feeling, or "no complaints". No number, no colour.
 - A number read over a different window than the baseline's (5 minutes against 1 hour) is not comparable. Read
   both the same way, and keep the window in `how`.
+- A claim that the change made something faster or slower goes through `templates/number-check.md`. Without five
+  alternated pairs it is `inconclusive`: name the evidence missing. A matching window does not replace alternation.
 - Rollback, flag changes, and deploys stay with the person the plan names, even when a tool could do them.
 
 Next: `validate` when the item has a requester who has not accepted it yet; `retro` if the rollout

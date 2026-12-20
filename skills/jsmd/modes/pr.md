@@ -32,6 +32,8 @@ Produces the body of a pull request. Does not create branches, push, or open the
    trimmed diff, or a diagram if the host renders it. A reader should get the change without opening the diff.
 6. **Evidence**: before and after. The test that failed and now passes, the command with its output, or a
    screenshot path with how it was taken. "Tests are green" alone is not evidence.
+   A performance number goes through `templates/number-check.md`: state its verdict, and do not claim an
+   `inconclusive` one.
 7. **Merge danger**:
    - One-way or two-way door, and why. Label this as the author's view and invite the reviewer to challenge it.
    - Blast radius: who and what breaks if it is wrong.

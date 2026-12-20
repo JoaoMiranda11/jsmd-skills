@@ -58,6 +58,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   another model when the harness offers one, checks the run's notes against its receipts, reviews, and transcript.
   The report ends with `Attention (reviewed by <model>)` and its flags, or `no flags`, and says the audit failed and
   the report is incomplete when it could not run.
+- New `templates/number-check.md`: a performance number gets a claim, answers from runs (alternated pairs, error
+  count, physical limit), and one verdict (`faster`, `slower`, `no measurable difference`, `inconclusive`) before
+  anyone acts on it; `pr` (Evidence), `watch` and the Cost axis of `review` point at it.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.
