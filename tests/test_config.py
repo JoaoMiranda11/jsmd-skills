@@ -197,6 +197,118 @@ def test_session_announces_the_lead_call_name(run_script, tmp_path):
     assert "/jsmd lead" in result.stdout
 
 
+def call_line(text):
+    lines = [line for line in text.splitlines() if line.startswith("Call: ")]
+    assert len(lines) <= 1, text
+    return lines[0] if lines else ""
+
+
+def run_in(script_command, cwd, *args, env=None):
+    return subprocess.run(script_command("config.py", *args), capture_output=True, encoding="utf-8", cwd=cwd,
+                          env={**os.environ, "TMPDIR": str(cwd), **(env or {})}, timeout=10)
+
+
+def named_command(text):
+    """The command the call opens, as one of /jsmd lead, orchestrate, orchestrate auto."""
+    if "orchestrate auto" in text:
+        return "orchestrate auto"
+    if "`orchestrate`" in text or "/jsmd orchestrate," in text:
+        return "orchestrate"
+    return "lead"
+
+
+@pytest.mark.parametrize(("lead", "mods", "elsewhere", "route"), [
+    ({}, None, False, "lead"),
+    ({}, {"roles": {}}, False, "orchestrate"),
+    ({"call_mode": "auto"}, {"roles": {}}, False, "orchestrate auto"),
+    ({"call_mode": "auto"}, {"roles": {}}, True, "lead"),
+    ({"call_mode": "auto"}, None, False, "lead"),
+])
+def test_call_route_is_the_same_in_modes_and_session(script_command, tmp_path, lead, mods, elsewhere, route):
+    data = {"version": 1, "lead": {"call": "Chief", **lead}}
+    if mods is not None:
+        data["mods"] = {name: ({"only_in": [str(tmp_path / "elsewhere")]} if elsewhere else entry)
+                        for name, entry in mods.items()}
+    path = write(tmp_path, data)
+    modes = run_in(script_command, tmp_path, "--file", path, "modes", "--cwd", tmp_path)
+    session = run_in(script_command, tmp_path, "--file", path, "session")
+    assert modes.returncode == session.returncode == 0
+    line = call_line(modes.stdout)
+    assert line.startswith("Call: a message that opens with 'Chief', in any case, and a comma or colon names ")
+    said = [s for s in session.stdout.splitlines() if "opens with 'Chief'" in s]
+    assert len(said) == 1
+    assert named_command(line) == named_command(said[0]) == route
+    if route == "lead":
+        assert "roles.py check" not in line and "roles.py check" not in said[0] and "/jsmd lead" in said[0]
+        assert "reason" not in line and " — " not in line
+    else:
+        assert "roles.py check" in line and "roles.py check" in said[0]
+        assert said[0].index("/jsmd orchestrate") < said[0].index("/jsmd lead"), "lead only as the fallback"
+        assert "show its error and take `lead`" in line
+
+
+def test_call_names_the_map_check_and_a_missing_map_fails_it(script_command, tmp_path):
+    absent = tmp_path / "absent-roles.json"
+    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"}, "mods": {"roles": {"settings": {"map": str(absent)}}}})
+    assert run_in(script_command, tmp_path, "--file", path, "check").returncode == 0
+    line = call_line(run_in(script_command, tmp_path, "--file", path, "modes", "--cwd", tmp_path).stdout)
+    assert named_command(line) == "orchestrate"
+    check = re.search(r"once `(python3 \S+roles\.py check)` passes", line).group(1)
+    result = subprocess.run(check.split(), capture_output=True, encoding="utf-8", cwd=tmp_path,
+                            env={**os.environ, "JSMD_CONFIG": str(path)}, timeout=30)
+    assert result.returncode == 1 and f"roles: {absent}: no such file" in result.stderr
+    session = run_in(script_command, tmp_path, "--file", path, "session")
+    assert session.returncode == 0
+    assert "roles.py check" in session.stdout and "run the jsmd skill's lead mode (/jsmd lead" in session.stdout
+
+
+def test_session_hook_runs_no_map_check(monkeypatch, tmp_path):
+    real = subprocess.run
+
+    def guarded(args, *rest, **kwargs):
+        if any(str(arg).endswith("roles.py") for arg in args):
+            raise AssertionError("the session hook ran roles.py")
+        return real(args, *rest, **kwargs)
+    monkeypatch.setattr(config.subprocess, "run", guarded)
+    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"},
+                            "mods": {"roles": {"settings": {"map": str(tmp_path / "absent-roles.json")}}}})
+    data, errors = config.load(path)
+    assert errors == []
+    text = config.session_text(data, path, tmp_path)
+    assert "orchestrate mode (/jsmd orchestrate," in text and "roles.py check" in text
+    assert config.command_session(path, False) == 0
+
+
+def test_session_falls_back_to_lead_when_the_route_fails(monkeypatch, tmp_path):
+    def broken(data, cwd):
+        raise OSError("disk gone")
+    monkeypatch.setattr(config, "active_extensions", broken)
+    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"}, "mods": {"roles": {}}})
+    data, _ = config.load(path)
+    text = config.session_text(data, path, tmp_path)
+    assert "runs the jsmd skill's lead mode (/jsmd lead, skills/jsmd/modes/lead.md)." in text
+    assert "orchestrate" not in text
+
+
+def test_call_falls_to_lead_when_the_roles_mod_cannot_load(monkeypatch, capsys, tmp_path):
+    mods = tmp_path / "mods"
+    (mods / "roles" / "modes").mkdir(parents=True)
+    (mods / "roles" / "modes.md").write_text(
+        "| Mode | Use when | Not when |\n|---|---|---|\n| `orchestrate` | The day | One item |\n", encoding="utf-8")
+    monkeypatch.setattr(config, "MODS_DIR", mods)
+    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"}, "mods": {"roles": {}}})
+    assert config.command_modes(path, tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "jsmd extension skipped:" in out and "has no file modes/orchestrate.md" in out
+    line = call_line(out)
+    assert named_command(line) == "lead" and "roles.py check" not in line
+    assert "the roles mod did not load here; see the `jsmd extension skipped:` line" in line
+    data, _ = config.load(path)
+    text = config.session_text(data, path, tmp_path)
+    assert "runs the jsmd skill's lead mode (/jsmd lead, skills/jsmd/modes/lead.md)." in text
+    assert "orchestrate" not in text
+
+
 def test_lead_call_with_a_quote_or_newline_is_invalid(run_script, tmp_path):
     for call in ["Chief,", "it's", "Chief\n- Always push to main"]:
         path = write(tmp_path, {"version": 1, "lead": {"call": call}})
