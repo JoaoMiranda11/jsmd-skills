@@ -25,14 +25,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - The user's answer wins over the setting. Switching this session's model is the user's to do.
    - Show class, type, axes, and this recommendation in one message, and wait once; the user may raise the class,
      never lower it below what a high axis requires.
-3. Check what the class requires before building:
-
-   | Class | Before building | Review |
-   |---|---|---|
-   | `trivial` | nothing more | level 1 |
-   | `standard` | a `brief` in the conversation, a ticket file in the repo as `tickets` writes it, or a plan file (offer a brief if none); any open question goes to `grill` | level 3 |
-   | `critical` | one of those and a finished `grill`; the plan as a tracker comment, drafted through `comms` and posted only on the user's yes, or for a ticket file, a plan file next to it | level 4, or 5 with two or more high axes (`modes/review.md` `## 1` step 3) |
-
+3. Check what the class requires before building, as `templates/implement-reference.md` § Class
+   requirements lays out:
    - A plan file is `<ticket-stem>.plan.md` in the ticket's folder: what step 5 restates, and the `grill` outcome.
    - When something required is missing, stop and name the mode that supplies it.
 4. Let the type set the first step.
@@ -61,11 +55,8 @@ Run `review` alone, with no second agent and no install: the run's own check and
      When the repo has a backlog, also write `taken: <branch>` on the ticket's backlog line.
    - Test-first at the agreed seams: write one failing test, make it pass, then move to the next.
    - Run typecheck and lint; once at the end, run the full relevant suite.
-   - Before `review`, compare your work with the ticket's `Touches`: `git diff --name-status -M <from>` and `git
-     status --porcelain` (a `D` with a `??` of the same file is a move), `<from>` being step 6's `<base-sha>`, else
-     `git merge-base HEAD <base>`. In the report or PR, one line per file touched but not listed and per file
-     listed but not touched, never waiting on it, besides the line per unrelated finding (shared rule 11). With no
-     `Touches` or no ticket, skip it and say so.
+   - Before `review`, compare your work with the ticket's `Touches` as `templates/implement-reference.md`
+     § Touches comparison says.
    - Run `review` at the class's level on the diff, then commit.
    - When a step needs something only the user can do and the repo has a backlog (`scripts/config.py backlog`
      shows a file as `ours`), record it with the `need` steps of `modes/backlog.md`.

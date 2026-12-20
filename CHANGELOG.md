@@ -6,6 +6,21 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- `validate` run before the merge now ends with `Next:` the merge, then `watch`, and leaves the item open until
+  the merge lands; `watch close` then marks it done, and `watch` sends on to `validate` only when the requester
+  has not accepted yet, or to `retro` for a hard item already accepted.
+- `triage` writes `.out-of-scope/` only after the user's yes, and a new last step names the tracker write of the
+  confirmed category and state before the `ready-for-agent` brief, or a `wontfix` reason, is posted.
+- `remote` mod: when the router would end the reply on a question or a suggested mode, that line goes on the
+  `Pending` line, so the State/Done/Pending/Where block stays the last thing in the reply.
+- The router's chain sentence reads `implement → pr`, matching `implement`'s `Next:`, since its step 7 already
+  runs `review`.
+- `watch` ends with two next modes, `validate` and `retro`, so the router's table decides; the closing message
+  is no longer named there.
+- Shared rule 7 names the verdict with notes next to the external place as a message a conduct rule never
+  covers, as `comms` and `config` already do.
+- `/jsmd routine todo ...` is no longer an alias in `routine` and `todo`; the router still runs `todo` for it and
+  says in one line that the name is `/jsmd todo`.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.

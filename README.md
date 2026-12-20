@@ -157,10 +157,10 @@ Name a mode, or describe the task and let the agent pick one:
 | Set up | `config` |
 | Evidence | `cite`, `investigate`, `quiet`, `brief`, `watch` |
 
-The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`: an item closes
-when its requester accepts it, not when it merges. A mode ends on its result and stops; it names the next mode only
-when you ask what comes next, the goal needs it, or your next message asks to build what it decided, and you
-start it.
+The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`: an item closes when its
+requester accepts it, not when it merges; one accepted before the merge closes when `watch` does. A mode ends on its
+result and stops; it names the next mode only when you ask what comes next, the goal needs it, or your next message
+asks to build what it decided, and you start it.
 
 `skills/jsmd/SKILL.md` routes to one file per mode in `skills/jsmd/modes/` and holds the rules every mode shares.
 The thirteen scripts in `skills/jsmd/scripts/` need only Python 3.10+, plus `git` for `deployed.py`, `drift.py`,

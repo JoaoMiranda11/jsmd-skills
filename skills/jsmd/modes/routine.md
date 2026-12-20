@@ -2,7 +2,6 @@
 
 Produces the day's plan (`start`), the day's record (`end`), and a standup text (`standup`). Run as
 `/jsmd routine start|end [YYYY-MM-DD]|standup`.
-`/jsmd routine todo ...` runs the `todo` mode (`modes/todo.md`).
 
 ## Setup
 

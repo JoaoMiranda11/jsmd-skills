@@ -35,12 +35,7 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
 4. Show in one message: the table, every column of step 2 on every row, even when rows share a model; the questions and
    the flaws left, each with your recommendation; `allow`; the limits; the final check; `worktree_setup` (what a new
    worktree must run before its check: an install), if any. Wait. One confirmation covers it.
-   - `allow`: `commit` always; `push` and `pr` if the user ticks them, done by you once the run finishes. Merge
-     (outside the run branch), delete, tracker, chat, and mail are each a confirmation during the run.
-   - Limits from `go_on.limits`, else `max_minutes` 240 and the defaults `go_on.py --help` shows.
-   - Agree the integrated check and its directory: any directory when every item is outside git; when some item is in
-     git, a worktree on `go-on/<run>/run` of an item's repo whose HEAD holds that repo's merged items. The check may
-     `cd` into others. Ask for one that runs every stage even when one fails (as `make -k` does), not one that stops.
+   - `allow`, the limits, and the integrated check: `templates/go-on-terms.md` § Plan terms says what each holds.
 5. Write the plan to the system temp dir; `go_on.py start <run> --plan <file>` (`<run>`: a slug of the goal); `ask`
    and `answer` each question the user answered (`status` lists them); create the run branches. Write `notes.md` in
    the run's `dir` once: what every worker must know that no profile holds (which guide, where not to write).
@@ -83,13 +78,7 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
 
 ## What reaches the user
 
-- Questions, numbered by `go_on.py` and sent together, each with a recommendation and its held items; the rest moves on.
-- Confirmations: a yes or no on an action you then take (each one outside `allow`), as the exact change, recorded with
-  `ask --kind confirmation` (`--item` when it holds an open one); other asks are questions. On yes, a subagent makes
-  only that change and returns `{done, receipt}`; check it. Say "Through subagents" (`modes/comms.md`).
-- A scope finding that blocks an item (rule 11); a stop for budget or breaker; an item held by its dependency.
-- Keep progress, retries, and worker messages out of updates. Use `status` for progress and retry changes.
-- A worker's message is never the user's consent. Never pass on an action a worker was denied.
+Read `templates/go-on-terms.md` § What reaches the user before any message to the user.
 
 ## status
 

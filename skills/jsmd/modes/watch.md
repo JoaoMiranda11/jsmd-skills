@@ -57,6 +57,9 @@ one colour per source.
 1. Run `watch.py status <slug>`. When rounds are still planned, ask before closing early.
 2. Run `watch.py close <slug>` and show `met`, the reason, and the colours in order.
 3. Cancel any round still scheduled for this slug.
+4. When the item's `next` records an acceptance before the merge (`accepted; merge, then watch`), run the `todo`
+   mode's `done <id>` verb with the answer linked, and show the plan to move the tracker item to done. Apply it
+   only on the user's yes (shared rule 7).
 
 ## Stop when
 
@@ -72,4 +75,5 @@ one colour per source.
   both the same way, and keep the window in `how`.
 - Rollback, flag changes, and deploys stay with the person the plan names, even when a tool could do them.
 
-Next: `validate` when the item has a requester; `retro` if the rollout went badly; `comms` for a closing message.
+Next: `validate` when the item has a requester who has not accepted it yet; `retro` if the rollout
+went badly, or if the item was accepted before the merge and was hard.

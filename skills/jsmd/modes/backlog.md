@@ -22,16 +22,7 @@ the user can do (`REQUIRE-ACTIONS.md`), and unrefined ideas (`IDEAS.md`). Run as
 
 ## Verbs
 
-| Verb | Does |
-|---|---|
-| (none) | Show the state |
-| `add <text or tracker id>` | File one item in the right file |
-| `need <action> for <ids>` | Record an action only the user can do, and block what waits on it |
-| `refine <I-id>` | Turn an idea into a TODO item, or say which mode it needs first |
-| `move <id> <where>` | Reorder an item, or demote a TODO item to IDEAS |
-| `pick [todo or support]` | Name the next item an agent should take |
-| `done <id>` | Delete the item and release what it blocked |
-| `review` | Prune ideas, close finished work, and remind open actions |
+The verbs, and what each does, are in the table of `templates/backlog.md` § Verbs; read it first.
 
 ## Show
 
@@ -56,8 +47,8 @@ the user can do (`REQUIRE-ACTIONS.md`), and unrefined ideas (`IDEAS.md`). Run as
 ## need
 
 1. Every id in `for` must exist in TODO or SUPPORT. For one that does not, ask in one line whether to `add` it
-   first, before writing anything. An item that lands in IDEAS cannot be blocked: write the action under Other
-   and name the idea in `why`.
+   first, before writing anything. An item that lands in IDEAS cannot be blocked: write the action under Other and
+   name the idea in `why`.
 2. Fill `how` with what the user needs to act without asking back. Look in the repo first: deploy config, CI,
    README. When it is not there, ask in one line before writing.
 3. Write the block under Blocking when `for` names items, else under Other.

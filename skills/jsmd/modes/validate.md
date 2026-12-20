@@ -36,8 +36,11 @@ recorded in `todo`, so the item closes on their word rather than on the merge. R
    - An answer that names no criterion ("looks good") accepts only the criteria it can be read against. Ask once
      about the rest.
 7. Close or loop.
-   - Every criterion accepted: run the `todo` mode's `done <id>` verb, link the answer, and show the plan to move the
-     tracker item to done. Apply it only on the user's yes (shared rule 7).
+   - Every criterion accepted after the merge: run the `todo` mode's `done <id>` verb, link the answer, and show
+     the plan to move the tracker item to done. Apply it only on the user's yes (shared rule 7).
+   - Every criterion accepted before the merge: run the `todo` mode's `back <id>` verb so nudges stop, link the
+     answer, and set `next` to `accepted; merge, then watch`; do not run `done`. `watch close` runs it, without
+     asking the requester again.
    - A rejection the code causes is a bug: draft a ticket after a duplicate search (shared rule 11), then
      `implement`. Validate again afterwards, asking only about the rejected criteria.
    - A rejection that asks for something no criterion said is new scope: note it and propose `grill` or `spec`
@@ -47,8 +50,9 @@ recorded in `todo`, so the item closes on their word rather than on the merge. R
 ## Stop when
 
 - The request is drafted, and once sent the item waits on the requester; or
-- every criterion has the requester's verdict, and the item is done with the answer linked, or each rejection has
-  a ticket or a proposed `grill`/`spec`.
+- every criterion has the requester's verdict, and the item is done with the answer linked (when accepted before
+  the merge: the answer is linked and `next` is `accepted; merge, then watch`), or each rejection has a ticket or
+  a proposed `grill`/`spec`.
 
 ## Pitfalls
 
@@ -58,4 +62,5 @@ recorded in `todo`, so the item closes on their word rather than on the merge. R
   write no such steps yourself.
 - A second round asks only about the rejected criteria. Asking about all of them again reads as starting over.
 
-Next: `retro` if the item was hard; otherwise none.
+Next: when every criterion was accepted before the merge, the merge, then `watch` once it is deployed. A rejection
+follows step 7. When the acceptance ran after the merge, `retro` if the item was hard; otherwise none.

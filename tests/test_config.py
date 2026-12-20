@@ -494,8 +494,8 @@ def test_modes_standing_yes_header_matches_skill_and_needs_a_rule(run_script, tm
     schema = json.loads((config.SKILL_DIR / "config.schema.json").read_text(encoding="utf-8"))
     rules = schema["properties"]["conduct"]["properties"]["rules"]["description"]
     assert phrase in skill and bounds in skill and "for a tracker write and for a message" in skill
-    external = "never covers a message for an external place"
-    assert external in skill and "external place" in rules
+    assert "never covers a message for an external place or a verdict with notes" in skill
+    assert "never covers a message for an external place or a verdict with notes" in rules
     comms = " ".join((config.SKILL_DIR / "modes" / "comms.md").read_text(encoding="utf-8").split())
     assert "never for an external place" in comms and "reason \"conduct rule\"" in comms
     audiences = " ".join((config.SKILL_DIR / "templates" / "audiences.md").read_text(encoding="utf-8").split())

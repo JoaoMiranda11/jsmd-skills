@@ -97,3 +97,16 @@ An item is refined, and may enter TODO, only when all three hold:
 
 Anything else is an idea. A tracker item always enters SUPPORT, ready or not; when it is vague, its `next` is
 `brief <id>`.
+
+## Verbs
+
+| Verb | Does |
+|---|---|
+| (none) | Show the state |
+| `add <text or tracker id>` | File one item in the right file |
+| `need <action> for <ids>` | Record an action only the user can do, and block what waits on it |
+| `refine <I-id>` | Turn an idea into a TODO item, or say which mode it needs first |
+| `move <id> <where>` | Reorder an item, or demote a TODO item to IDEAS |
+| `pick [todo or support]` | Name the next item an agent should take |
+| `done <id>` | Delete the item and release what it blocked |
+| `review` | Prune ideas, close finished work, and remind open actions |

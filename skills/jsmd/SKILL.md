@@ -34,6 +34,7 @@ optional mode in this skill's `mods/` folder that the user turned on; an extensi
 If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A
 message that opens with the name in `lead.call` (settings), in any case, and a comma or colon
 names `lead`.
+`/jsmd routine todo ...` runs `todo` and says in one line that the name is `/jsmd todo`.
 The user names a mode with `/jsmd <mode>` or by calling it the jsmd mode ("the grill mode"); a word such as
 "tickets" or "compact" in a request names nothing. A brief from another agent (a lead's session, a `go-on`
 worker, a `team` role) is not a plain request: follow it, and start or offer no mode it does not name. A message
@@ -101,8 +102,9 @@ counts as asking what comes next, when that mode's `Next:` names a mode. Do any 
 then route the `Next:` mode by its tier, with its arguments, and end the reply; where `Next:` offers two modes, the
 table decides. A mode's own closing report still names the next mode only as a fact, never as an offer. After a mode that ends `Next: none.`, or once the user declined that suggestion in this session,
 handle the message as plain work.
-The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`. When the ticket
-names an environment for acceptance before the merge, `validate` runs there, before `pr`'s merge and `watch`.
+The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`; `implement` runs `review` in
+its step 7, so `pr` follows it directly. When the ticket names an environment for acceptance before the merge,
+`validate` runs there, before `pr`'s merge and `watch`.
 
 ## Rules for every mode
 
@@ -143,9 +145,11 @@ names an environment for acceptance before the merge, `validate` runs there, bef
    One that names a write to a tracker covers showing the plan and waiting: do that write under the conditions
    it states, without asking, and say after that you did. It never covers a push, a merge, a delete, or a publish.
    One that names a message to send replaces only step 9's ask in `comms`: the text still goes through steps 3 to
-   8 and the send guard, and the rule never covers a message for an external place. A mode's prohibition, confirmation, or worker boundary still
-   wins over either standing yes, for a tracker write and for a message: `todo` never changes a tracker, `go-on`
-   and `lead` still confirm tracker, chat, and mail, and a worker's boundary still holds. A mode that cites rule 7 for its tracker write follows it, so the standing yes applies there.
+   8 and the send guard, and the rule never covers a message for an external place or a verdict with notes. A mode's
+   prohibition, confirmation, or worker boundary still wins over either standing yes, for a tracker write and for a
+   message: `todo` never changes a tracker, `go-on` and `lead` still confirm tracker, chat, and mail, and a worker's
+   boundary still holds. A mode that cites rule 7 for its tracker write follows it, so the standing yes applies
+   there.
 8. **No secrets or real personal data in any artifact or reply.** Use env var names, never values. Use synthetic
    data. Mask logs before quoting them. Never ask the user to paste a secret: write the command that loads it, and
    the user runs it. Check a secret by its existence, length, or update time, never by printing it. A value
@@ -206,7 +210,10 @@ another path instead. A name in a mode file, such as
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
-  brainstorm, todo, day, week, lead ledger and report line, backlog, brief, security-review checklist, review levels, review report, review panel, go-on plan review, worker brief, review recipe, run report, implement revise, and default branch) and `agents/investigator.md`, the subagent `investigate` and `help` hand checks to.
+  brainstorm, todo, day, week, lead ledger and report line, backlog, brief, security-review checklist, review
+  levels, review report, review panel, go-on plan review, go-on terms, worker brief, review recipe, run report,
+  implement revise, implement reference, and default branch) and `agents/investigator.md`, the subagent
+  `investigate` and `help` hand checks to.
 - `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
 - `scripts/todo.py`: records todo events, moves an item or sets its next step in `todo.md` under a lock (a done
   item to the day file), and prints states, working days, nudge steps, limits, and the overview rows, with which
