@@ -866,8 +866,11 @@ def test_the_routine_todo_alias_is_gone_and_the_router_says_the_new_name():
 def test_review_step_9_names_the_step_that_covers_each_adds_cell():
     review = text("modes/review.md")
     step9 = review[review.index("9. Run what the level adds"):review.index("## security-review")]
-    for part in ("the tests the diff adds or changes, whoever wrote it, from level 2",
-                 "run the changed path twice, out of order, and concurrently, and carry out the rollback step",
+    assert step9.index("before step 7's report") < step9.index("from level 2")
+    for part in ("the tests the diff adds or changes, whoever wrote it",
+                 "run the changed path twice, out of order, and concurrently",
+                 "carry out the rollback step", "duplicated in other layers or repos",
+                 "cost and performance of the changed paths",
                  "the full suite and the benchmarks",
                  "re-review after the fixes is `## Re-review`"):
         assert part in step9, part
