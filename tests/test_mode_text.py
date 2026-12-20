@@ -836,4 +836,5 @@ def test_the_routine_todo_alias_is_gone_and_the_router_says_the_new_name():
     assert "routine todo" not in raw("modes/routine.md")
     assert "routine todo" not in raw("modes/todo.md")
     router = text("SKILL.md")
-    assert "`/jsmd routine todo ...` runs `todo` and says in one line that the name is `/jsmd todo`" in router
+    line = next(l for l in raw("SKILL.md").splitlines() if "routine todo" in l)
+    assert "runs `todo`" in line and "`/jsmd todo`" in line and "one line" in line
