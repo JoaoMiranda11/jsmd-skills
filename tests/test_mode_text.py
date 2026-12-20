@@ -891,7 +891,8 @@ def test_go_on_start_runs_a_ticket_check_only_after_the_confirmation_of_step_4()
     step5 = start.split(" 5. ")[1].split(" 6. ")[0]
     assert "Run it in `dir` now" not in step2
     assert "a check from a ticket is shown, not run, until step 4's confirmation" in step2
-    assert "Then run each ticket check in its `dir`" in step5
+    assert "run each ticket check in its `dir`" in step5
+    assert step5.index("`go_on.py start") < step5.index("run each ticket check") < step5.index("`ask` about it")
 
 
 def test_go_on_start_rewrites_a_check_that_passes_before_the_work_never_one_that_fails():

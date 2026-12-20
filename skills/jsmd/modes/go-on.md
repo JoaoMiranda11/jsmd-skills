@@ -37,9 +37,9 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
    the flaws left, each with your recommendation; `allow`; the limits; the final check; `worktree_setup` (what a new
    worktree must run before its check: an install), if any. Wait. One confirmation covers it.
    - `allow`, the limits, and the integrated check: `templates/go-on-terms.md` § Plan terms says what each holds.
-5. Then run each ticket check in its `dir`; rewrite one that passes and `ask` about it. Write the plan to the system
-   temp dir; `go_on.py start <run> --plan <file>` (`<run>`: a slug of the goal); `ask`
-   and `answer` each question the user answered (`status` lists them); create the run branches. Write `notes.md` in
+5. Then write the plan to the system temp dir and run `go_on.py start <run> --plan <file>` (`<run>`: a slug of the
+   goal). After `start`, run each ticket check in its `dir`; rewrite one that passes and `ask` about it. `ask` and
+   `answer` each question the user answered (`status` lists them); create the run branches. Write `notes.md` in
    the run's `dir` once: what every worker must know that no profile holds (which guide, where not to write).
 6. With a final check, run it on the base in the agreed directory before any claim. Red: `ask` to fix it first or
    accept it as the baseline, naming what fails, and claim nothing until answered; accepted, save its output as
@@ -59,7 +59,8 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
      citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.
    Record a reviewer's reply as `templates/go-on-review.md` says; with the `roles` mod on, the reply is the role's
    JSON, not a `VERDICT` line, and `verdict` is called once (`mods/roles/rules.md`, `go-on` reviewers). Close ended
-   session workers with `lead.close`. A finished background `mutate` (a file in the run's `dir`) hands the attempt to step 3's reviewer.
+   session workers with `lead.close`. A finished background `mutate` (a file in the run's `dir`) hands the attempt
+   to step 3's reviewer.
 3. `go_on.py next <run>`. Each `judging` attempt with no reviewer out: mutate and review it as
    `templates/go-on-review.md` says. For each `merge` entry in turn, merge its sha with `git merge --no-ff` on the run
    branch, then `merged <run> <id>`. On conflict, `git merge --abort`, `ask` without `--item` naming the item, and
