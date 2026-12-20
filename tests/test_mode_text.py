@@ -166,7 +166,9 @@ def test_implement_accepts_a_ticket_or_plan_file_and_waits_once():
     assert "for a ticket file, a plan file next to it" in step3
     assert "`<ticket-stem>.plan.md` in the ticket's folder" in step3
     assert "level 4 or 5" not in step3 and "level 4, or 5 with two or more high axes (`modes/review.md` `## 1` step 3)" in step3
-    assert implement.rstrip().splitlines()[-1] == "Next: `pr`; for `critical`, `watch` once the change is deployed."
+    last = " ".join(implement.rstrip().split("\n\n")[-1].split())
+    assert last.startswith("Next: `pr`") and "`watch`" in last and "`critical`" in last
+    assert re.search(r"`spike`[^;]*\bnone\b|\bnone for a `spike`", last), last
     rules = (REPO / "evals" / "rules.jsonl").read_text(encoding="utf-8")
     assert "names brief and grill as missing" not in rules and "accepts the ticket 07 file in place of a brief" in rules
 
@@ -860,3 +862,73 @@ def test_the_routine_todo_alias_is_gone_and_the_router_says_the_new_name():
     assert "routine todo" not in raw("modes/todo.md")
     sentence = next(s for s in re.split(r"(?<=\.) ", text("SKILL.md")) if "/jsmd routine todo" in s)
     assert "`todo`" in sentence and "`/jsmd todo`" in sentence and "line" in sentence
+
+
+def test_review_step_9_names_the_step_that_covers_each_adds_cell():
+    review = text("modes/review.md")
+    step9 = review[review.index("9. Run what the level adds"):review.index("## security-review")]
+    assert "before step 7's report" in step9.split(";")[0]
+    level2 = step9[step9.index("from level 2"):step9.index("at level 4")]
+    level4 = step9[step9.index("at level 4"):step9.index("at level 5")]
+    level5 = step9[step9.index("at level 5"):step9.index("re-review")]
+    assert "tests the diff touches" in level2 and "covering the changed code" in level2 and "whoever wrote" in level2
+    assert "step 4" in level4
+    for part in ("twice", "out of order", "concurrently", "rollback step", "disposable copy", "skipped per step 8",
+                 "duplicated in other layers or repos", "cost and performance"):
+        assert part in level4, part
+    assert "full suite" in level5 and "benchmarks" in level5 and "`## panel`" in level5 and "step 5" in level5
+    assert "`## Re-review`" in step9.split(";")[-1]
+    assert "Every check of the chosen level is done" in review and len(raw("modes/review.md").splitlines()) <= 120
+
+
+def test_grill_challenge_ends_with_next_none():
+    last = " ".join(raw("modes/grill.md").rstrip().split("\n\n")[-1].split())
+    assert last.startswith("Next:") and "`spec`" in last and "`implement`" in last
+    assert re.search(r"`grill challenge`[^;.]*\bnone\b", last), last
+    router = text("SKILL.md")
+    assert re.search(r"`Next:` gives none for the case that ran.{0,60}inside a condition", router)
+
+
+def test_go_on_start_runs_a_ticket_check_only_after_the_confirmation_of_step_4():
+    start = text("modes/go-on.md").split("## start")[1].split("## Loop")[0]
+    step2 = start.split(" 2. ")[1].split(" 3. ")[0]
+    step5 = start.split(" 5. ")[1].split(" 6. ")[0]
+    assert "Run it in `dir` now" not in step2
+    ticket = step2[step2.index("from a ticket"):]
+    assert "not run" in ticket and "step 5" in ticket, ticket
+    assert re.search(r"run each ticket check in its `dir`", step5)
+    passes = step5[step5.index("run each ticket check"):step5.index("`go_on.py start")]
+    assert "rewrite" in passes and "must fail" in passes and "yes" in passes, passes
+    after_start = step5[step5.index("`go_on.py start"):]
+    assert "`answer`" in after_start and "rewritten check" in after_start
+    no_yes = step5[step5.index("no yes"):step5.index("Write the plan")]
+    assert "gives a check" in no_yes and "leaves" in no_yes, no_yes
+    step4 = start.split(" 4. ")[1].split(" 5. ")[0]
+    assert re.search(r"One confirmation covers it, except[^.]*step 5", step4)
+
+
+def test_go_on_start_rewrites_a_check_that_passes_before_the_work_never_one_that_fails():
+    start = text("modes/go-on.md").split("## start")[1].split("## Loop")[0]
+    step2 = start.split(" 2. ")[1].split(" 3. ")[0]
+    step5 = start.split(" 5. ")[1].split(" 6. ")[0]
+    assert re.search(r"rewrite one that passes\b", step2) and "until it passes" not in step2
+    assert re.search(r"passes before the work: rewrite it", step5) and "rewrite one that fails" not in step5
+    review = text("templates/go-on-plan-review.md")
+    assert re.search(r"rewritten check[^;]*except one from a ticket, which runs only in step 5", review)
+    step1 = start.split(" 2. ")[0]
+    assert re.search(r"ticket's command first runs in step 5, after step 4's yes", step1)
+    assert step1.index("carry each condition") < step1.index("first runs in step 5")
+
+
+def test_go_on_done_asks_for_the_commit_before_it_runs_check():
+    done = text("modes/go-on.md").split("- `done`:")[1].split("- `working`")[0]
+    assert re.search(r"\bcommit\b.*`check <run> <attempt>`", done), done
+
+
+def test_go_on_loop_step_2_tells_a_roles_reply_is_json_and_verdict_is_called_once():
+    step2 = text("modes/go-on.md").split("2. Handle worker `STATUS` lines")[1].split(" 3. `go_on.py next")[0]
+    roles = step2[step2.index("`roles` mod"):]
+    assert "JSON" in roles and roles.index("JSON") < roles.index("`VERDICT`") and "not a `VERDICT`" in roles
+    for line in ("`verdict` is called once", "`mods/roles/rules.md`"):
+        assert line in step2, line
+    assert "Record a reviewer's `VERDICT` reply" not in step2

@@ -42,8 +42,9 @@ When it replies:
 - A reply outside that shape is rerun once; a second one, tell the user in step 4 that the plan was not reviewed. A
   row missing from `reviewed` was not reviewed: run the review again for those rows, or say so in step 4.
 - Read the evidence of each flaw. Shown: change the rows and apply step 2 to them again (run a rewritten check in
-  `dir`: it must fail now; a new or split row gets its check and its `after`; a raised class brings its model,
-  effort, and what step 2 asks of that class). Not shown, or a change that is the user's to make (scope, cost, an
-  order or a choice they gave): leave the rows and show the flaw in step 4.
+  `dir`: it must fail now, except one from a ticket, which runs only in step 5, after step 4's yes; a new or split
+  row gets its check and its `after`; a raised class brings its model, effort, and what step 2 asks of that class).
+  Not shown, or a change that is the user's to make (scope, cost, an order or a choice they gave): leave the rows
+  and show the flaw in step 4.
 - Step 4 lists, beside the questions: each row the review changed, with its flaw in one line; each flaw you left;
   and each `unread` entry, as not reviewed.

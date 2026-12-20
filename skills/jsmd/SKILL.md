@@ -100,8 +100,10 @@ user's goal cannot be met without it; then name it in one line, as a fact.
 A message right after a mode ended that asks to build or carry out what the mode decided ("start building it")
 counts as asking what comes next, when that mode's `Next:` names a mode. Do any plain part of the message first,
 then route the `Next:` mode by its tier, with its arguments, and end the reply; where `Next:` offers two modes, the
-table decides. A mode's own closing report still names the next mode only as a fact, never as an offer. After a mode that ends `Next: none.`, or once the user declined that suggestion in this session,
-handle the message as plain work.
+table decides. A mode's own closing report still names the next mode only as a fact, never as an offer.
+After a mode whose `Next:` gives none for the case that ran (`Next: none.`, or a none inside a condition such as
+"in `grill challenge`, none"), or once the user declined that suggestion in this session, handle the message as
+plain work.
 The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`; `implement` runs `review` in
 its step 7, so `pr` follows it directly. When the ticket names an environment for acceptance before the merge,
 `validate` runs there, before `pr`'s merge and `watch`.
