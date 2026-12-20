@@ -2,12 +2,15 @@
 
 Status: <todo | in progress | done>
 Spec: <path or link to the spec>
+Parent: <number of the ticket this one is a child of, or none>
+Model: <suggested model for a leaf, as the dispatch setting of its class names it, or none>
+Effort: <suggested effort for a leaf, as the dispatch setting of its class names it, or none>
 
 ## Goal
 <one-line user-visible result or demonstration after delivery>
 
 ## Blocked by
-- <native tracker blocker link, or ticket number that must merge first>
+- <ticket number that must merge first: for a parent, one bullet per child; or a native tracker blocker link>
 - <ticket number> deployed to <environment>, checked by `<command>` (only when merging is not enough)
 
 ## Starting state

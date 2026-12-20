@@ -8,8 +8,9 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
 2. In each git repo, use a local `go-on/<run>/run` worktree from `config.py git --cwd <repo>` or the default branch.
    Start `go-on/<run>/<id>-<n>` at its tip. Merge to the run branch without confirmation. Ask to merge elsewhere.
 3. Read `scripts/config.py get go_on`; missing keys take the defaults named below. Workers, by `go_on.workers`:
-   - `subagent` (default): use `Agent` with `run_in_background: true`, the row's model and effort (say so when the
-     tool refuses one), and `dispatch`'s `description`. Its final message is its report. Use `SendMessage` to reach it.
+   - `subagent` (default): use `Agent` with `run_in_background: true`, the attempt's model and effort (the row's, or
+     what `dispatch --model`/`--effort` gave a retry; say so when the tool refuses one), and `dispatch`'s
+     `description`. Its final message is its report. Use `SendMessage` to reach it.
    - `session`: `dispatch --no-worktree`, then `modes/lead.md` Setup steps 3 and 4 with the `lead` settings, the id
      `<run>-<id>-<n>` in `{worktree}`, the name `go-on <run> <attempt>`. Its worktree: `git -C <dir> worktree list`.
 4. End the turn after dispatch. Use replies, notices, and a harness check-in every `go_on.check` minutes (default 30)
@@ -31,6 +32,8 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
      wording, a design fit. A reviewer other than the worker confirms it, never you.
    - Class as `modes/implement.md` step 1 rates it; model and effort from `dispatch.<class>`, else your pick. The
      worker brief is the `brief` step 3 there asks of `standard`; a `critical` item joins once step 3 is met.
+     A ticket's `suggestions` entry is shown beside them in step 4's table and enters the row only when the user
+     picks it.
    - An item that needs another's result, or edits the same files, gets an `after` on it.
 3. Always have one fresh read-only subagent (`Agent`) review the plan as `templates/go-on-plan-review.md` says, even
    for a short list you read yourself. Fix the rows it proves wrong; the questions and what you leave go to step 4.
@@ -85,7 +88,9 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    failure, model, or brief). A rejection spends no attempt: `dispatch` keeps its work (`--fresh` drops it) and the
    retry fixes every finding. To keep a failed attempt's work: `--from <last sha> --base <previous base>` from `next`;
    recover a missing sha from worker commits. A missing step that the plan or an `answer` settles goes, with its
-   done-when, into the spec, then into `--change`; else `ask`.
+   done-when, into the spec, then into `--change`; else `ask`. Move a retry to a costlier model with `dispatch
+   --model --effort` only when the user asks or after two failed attempts on the row's model, and name which reason
+   in `--change`; with neither, keep the row's.
 6. Fill the brief's `fill` slots, open the worker on it, `attach <run> <attempt> --worker <name> --worktree <path>`.
 
 ## status

@@ -2323,6 +2323,26 @@ def test_dispatch_claims_adds_the_worktree_at_the_run_branch_tip_and_writes_the_
     assert code == 0, err
 
 
+def test_dispatch_model_and_effort_override_the_row_in_the_brief(go, tmp_path):
+    repo = dispatch_world(go, tmp_path, item("T1", **{"class": "trivial", "model": "small-model", "effort": "low"}))
+    first = go("dispatch", "r1", "T1")[1]
+    assert "MODEL: small-model · EFFORT: low" in brief_of(tmp_path)
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", first["worktree"])
+    go("fail", "r1", "T1@1", "--reason", "check failed")
+    trees = worktree_count(repo)
+    code, _, err = go("dispatch", "r1", "T1", "--model", "big-model", "--fresh")
+    assert code == 1 and err.startswith("refused:") and "--change" in err
+    assert worktree_count(repo) == trees and go.states() == {"T1": "ready"}
+    code, out, err = go("dispatch", "r1", "T1", "--fresh", "--change", "two failed attempts on small-model",
+                        "--model", "big-model", "--effort", "high")
+    assert code == 0, err
+    text = brief_of(tmp_path, "T1@2")
+    assert "MODEL: big-model · EFFORT: high" in text and "two failed attempts on small-model" in text
+    row = next(row for row in go("status", "r1")[1]["items"] if row["id"] == "T1")
+    saved = json.loads((tmp_path / "state" / "r1" / "plan.json").read_text(encoding="utf-8"))
+    assert saved["items"][0]["model"] == "small-model" and row["state"] == "running"
+
+
 def test_dispatch_places_the_worktree_where_the_git_settings_say(go, tmp_path, monkeypatch):
     settings = tmp_path / "settings.json"
     settings.write_text(json.dumps({"version": 1, "git": {"worktree": {"use": "always", "dir": "../placed/{branch}"}}}),
@@ -2564,9 +2584,9 @@ def test_plan_drafts_the_items_of_a_tickets_folder(go, tickets):
     assert out["unresolved_blockers"] == {
         "03-ui": [{"blocker": "OPS-9", "reason": "names no ticket in the folder"}]}
     assert out["ignored"] == [{"file": "README.md", "reason": "no 'Status:' line"}]
-    assert out["blocker_conditions"] == {}
+    assert out["blocker_conditions"] == {} and out["suggestions"] == {}
     assert set(out) == {"items", "missing_check", "checks_to_confirm", "skipped", "unresolved_blockers",
-                        "blocker_conditions", "ignored"}
+                        "blocker_conditions", "ignored", "suggestions"}
 
 
 def test_plan_invents_nothing_and_writes_nothing(go, tickets, tmp_path):
@@ -2618,7 +2638,8 @@ def test_plan_of_an_empty_folder_is_empty_and_a_missing_one_is_refused(go, tmp_p
     (tmp_path / "none").mkdir()
     code, out, _ = go("plan", "--tickets", tmp_path / "none")
     assert code == 0 and out == {"items": [], "missing_check": [], "checks_to_confirm": [], "skipped": [],
-                                 "unresolved_blockers": {}, "blocker_conditions": {}, "ignored": []}
+                                 "unresolved_blockers": {}, "blocker_conditions": {}, "ignored": [],
+                                 "suggestions": {}}
     code, out, err = go("plan", "--tickets", tmp_path / "absent")
     assert code == 1 and out is None and "no such tickets folder" in err
     (tmp_path / "file.md").write_text("# Ticket 1: x\n\nStatus: todo\n", encoding="utf-8")
@@ -2739,11 +2760,61 @@ def test_the_ticket_template_is_read_by_the_plan(go_on_mod):
     assert found["check"] == ["<a shell command that fails until this ticket is done>"]
     assert go_on_mod.ticket_command(found["check"]) is None
     assert len(found["blockers"]) == 2 and found["blockers"][1].startswith("<ticket number> deployed to")
+    assert "for a parent, one bullet per child" in found["blockers"][0]
+    assert go_on_mod.ticket_suggestion(found) is None  # the template's placeholders suggest nothing
     template = TEMPLATE.read_text(encoding="utf-8")
+    for field in ("Parent: <", "Model: <", "Effort: <"):
+        line = next(line for line in template.splitlines() if line.startswith(field))
+        assert line.endswith(", or none>") and line.count("<") == line.count(">") == 1, line
     touches = template.split("## Touches\n")[1].split("\n## ")[0]
     assert "- [NEW|MODIFY|DELETE] <path>: <short reason" in touches and "only when the path is ambiguous or shared" in touches
     criteria = " ".join(template.split("## Acceptance criteria\n")[1].split())
     assert "the observation or result that decides it" in criteria and "for the reason it states" in criteria
+
+
+def test_plan_reports_a_ticket_model_and_effort_as_a_suggestion(go, tmp_path):
+    folder = tmp_path / "t"
+    write_ticket(folder, "01-leaf.md", "01", "leaf", check="true")
+    write_ticket(folder, "02-half.md", "02", "half", check="true")
+    write_ticket(folder, "03-twice.md", "03", "twice", check="true")
+    write_ticket(folder, "04-none.md", "04", "none", check="true")
+    write_ticket(folder, "05-copy.md", "05", "copy", check="true")
+    lines = {"01-leaf.md": "Model: small-model\nEffort: low\n", "02-half.md": "Effort: medium\n",
+             "03-twice.md": "Model: a\nModel: b\n", "04-none.md": "Model: none\nEffort: None\n"}
+    template = TEMPLATE.read_text(encoding="utf-8")
+    lines["05-copy.md"] = "".join(line + "\n" for line in template.splitlines()
+                                  if line.startswith(("Parent:", "Model:", "Effort:")))
+    for name, extra in lines.items():
+        path = folder / name
+        path.write_text(path.read_text(encoding="utf-8").replace("Spec: docs/spec.md\n",
+                                                                 "Spec: docs/spec.md\n" + extra), encoding="utf-8")
+    code, out, _ = go("plan", "--tickets", folder)
+    assert code == 0
+    assert out["suggestions"] == {"01-leaf": {"model": "small-model", "effort": "low"},
+                                  "02-half": {"model": None, "effort": "medium"}}
+    assert all(set(row) == {"id", "title", "check", "after"} for row in out["items"])  # never a row value
+
+
+def test_a_ticket_tree_runs_leaves_together_and_the_parent_after_them(go, tmp_path, plain):
+    folder = tmp_path / "tree"
+    write_ticket(folder, "01-parent.md", "01", "wire the parts", check="true", blockers=["02", "03"])
+    write_ticket(folder, "02-left.md", "02", "left leaf", check="true")
+    write_ticket(folder, "03-right.md", "03", "right leaf", check="true")
+    items = go("plan", "--tickets", folder)[1]["items"]
+    assert {row["id"]: row["after"] for row in items}["01-parent"] == ["02-left", "03-right"]
+    rows = [{**row, "dir": str(plain)} for row in items]
+    assert go.start({"goal": "g", "items": rows, "limits": {"max_minutes": 60, "parallel": 2}})[0] == 0
+    out = go("next", "r1")[1]
+    assert sorted(out["ready"]) == ["02-left", "03-right"] and out["slots"] == 2
+    for leaf in ("02-left", "03-right"):
+        assert go("claim", "r1", leaf)[0] == 0
+    assert go.states()["01-parent"] == "waiting"
+    go("attach", "r1", "02-left@1", "--worker", "w-left")
+    go("check", "r1", "02-left@1", "--cwd", plain)
+    assert go.states()["01-parent"] == "waiting"  # one child done is not enough
+    go("attach", "r1", "03-right@1", "--worker", "w-right")
+    go("check", "r1", "03-right@1", "--cwd", plain)
+    assert go.states()["01-parent"] == "ready"
 
 
 def test_a_ticket_plans_the_same_with_or_without_touches(go, tmp_path):
@@ -2776,7 +2847,7 @@ def test_plan_lists_each_check_taken_from_a_ticket_file_for_the_user_to_see(go, 
 def test_the_mode_names_every_list_the_lead_must_act_on(go, tickets):
     text = MODE.read_text(encoding="utf-8")
     out = go("plan", "--tickets", tickets)[1]
-    for key in ("missing_check", "checks_to_confirm", "unresolved_blockers", "blocker_conditions"):
+    for key in ("missing_check", "checks_to_confirm", "unresolved_blockers", "blocker_conditions", "suggestions"):
         assert key in out and f"`{key}`" in text, key
     assert "`--fresh`" in text
 

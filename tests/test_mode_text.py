@@ -1227,3 +1227,69 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
     assert "ending with that section's closing block or failure line" in five
     for rel in ("mods/roles/templates/orchestrate-go.md", "mods/roles/modes/orchestrate.md"):
         assert "weak_evidence" not in text(rel), rel
+
+
+def test_tickets_split_to_leaves_by_the_leaf_test():
+    step3 = text_of(raw("modes/tickets.md"), "3. Test each proposed ticket", "4. Draft numbered tickets")
+    assert "one session builds it, one `Check:` command decides it, and no design choice is left" in step3
+    assert "at most 3 paths in `Touches`" in step3 and "into children until each passes" in step3
+    assert "A change whose tickets all pass the leaf test stays a flat list." in step3
+    assert "lists each child under `Blocked by`, and each child names it in `Parent:`" in step3
+    assert "with its own `Check:`" in step3
+    # a parent with nothing of its own to commit is no ticket: its children are top-level, grouped under a heading
+    assert "nothing of its own to commit is no ticket" in step3
+    assert "its children write `Parent: none` and show grouped under a heading in step 9's list" in step3
+
+
+def test_tickets_leaves_carry_model_effort_and_check():
+    tickets = raw("modes/tickets.md")
+    step4 = text_of(tickets, "4. Draft numbered tickets", "5. Write acceptance criteria")
+    assert "fill `Model:` and `Effort:` as `dispatch.<class>` names them" in step4
+    assert "the cheapest the leaf test supports" in step4 and "any other ticket writes `none`" in step4
+    step9 = text_of(tickets, "9. Show the numbered list", "10. After approval")
+    assert "indented as a tree" in step9
+    assert "List each leaf missing `Model:`, `Effort:`, or `Check:` as incomplete" in step9
+    assert "If the list is long for the size of the change, say so and propose merging tickets." in step9
+
+
+def test_tickets_tree_runs_bottom_up_in_go_on():
+    tickets = raw("modes/tickets.md")
+    step7 = text_of(tickets, "7. Add blocking edges", "8. Order the list")
+    assert "between leaves too" in step7
+    step11 = text_of(tickets, "11. Treat a ticket as ready", "## Stop when")
+    assert "A tree runs with `go-on start` on the tickets folder" in step11
+    assert "leaves whose blockers are merged run in parallel, and each parent after its children" in step11
+
+
+def test_go_on_shows_a_ticket_suggestion_and_moves_up_only_for_a_reason():
+    go_on = raw("modes/go-on.md")
+    step2 = text_of(go_on, "2. Draft one row per item", "3. Always have one fresh")
+    assert "A ticket's `suggestions` entry is shown beside them in step 4's table" in step2
+    assert "enters the row only when the user picks it" in step2
+    setup3 = text_of(go_on, "3. Read `scripts/config.py get go_on`", "4. End the turn")
+    assert "the attempt's model and effort" in setup3 and "`dispatch --model`" in setup3
+    loop5 = text_of(go_on, "5. For up to `slots`", "6. Fill the brief")
+    assert "Move a retry to a costlier model with `dispatch --model --effort` only when the user asks" in loop5
+    assert "after two failed attempts on the row's model" in loop5
+    assert "name which reason in `--change`; with neither, keep the row's" in loop5
+    terms = text("templates/go-on-terms.md")
+    assert "propose `attempts` 3" in terms and "a ticket's suggested model below its `dispatch.<class>` entry" in terms
+    report = text("templates/go-on-report.md")
+    assert "the model it ran on and an offer to rerun it on a costlier one" in report
+    rules = text("mods/roles/rules.md")
+    model = rules[rules.index("**Model and effort.**"):rules.index("**Worker briefs stay as they are.**")]
+    assert "A ticket's `suggestions` entry is shown beside them; the user picks." in model
+
+
+def test_implement_shows_the_ticket_suggestion_and_moves_up_only_for_a_reason():
+    step2 = text_of(raw("modes/implement.md"), "2. Ask", "3. Check")
+    assert "Show the ticket's `Model:` and `Effort:` beside it, when it has them; they never replace it on their own." in step2
+    assert "Recommend a costlier model only when the user asks, or after two runs on the chosen model failed" in step2
+    assert "say which reason applied" in step2 and "With neither, keep the chosen one." in step2
+    assert "The user's answer wins over the setting." in step2
+
+
+def test_pstack_row_names_the_escalation_rule():
+    row = next(line for line in (REPO / "refs" / "REFS.md").read_text(encoding="utf-8").splitlines()
+               if line.startswith("| pstack |"))
+    assert "go-on (move to a costlier model" in row and "implement (the same rule)" in row

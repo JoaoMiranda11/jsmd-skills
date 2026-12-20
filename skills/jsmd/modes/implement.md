@@ -23,6 +23,9 @@ Run `review` alone, with no second agent and no install: the run's own check and
 2. Ask how to run it, every time.
    - Recommend the entry for the class from `scripts/config.py get dispatch.<class>`: model, effort, and notes
      such as harness flags. A spike takes the next class up; `critical` stays `critical`.
+   - Show the ticket's `Model:` and `Effort:` beside it, when it has them; they never replace it on their own.
+   - Recommend a costlier model only when the user asks, or after two runs on the chosen model failed the ticket's
+     `Check:`; say which reason applied. With neither, keep the chosen one.
    - Without that setting, recommend in words ("the strongest model, high effort") and offer to fill `dispatch`.
    - The user's answer wins over the setting. Switching this session's model is the user's to do.
    - Show class, type, axes, and this recommendation in one message, and wait once; the user may raise the class,

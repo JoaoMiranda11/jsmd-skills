@@ -9,9 +9,9 @@ were off.
   `go_on.py note <run> --item <id> --text "level <n>"`; after a resume take it from `status`, never rate it again.
 - **Model and effort.** In `go-on start` step 2 and `lead start` step 3, a row's model and effort are the ones `list`
   prints for the role of the `build` stage; `source` says whether each came from the map or from `dispatch.<class>`.
-  A null one is your pick, as that step says. The user still confirms them in the table. A `go-on` row always gets
-  a `judge`, since without one no reviewer runs: when the user names none, write "meets the item's criteria under
-  the repository's rules".
+  A null one is your pick, as that step says. A ticket's `suggestions` entry is shown beside them; the user picks.
+  The user still confirms them in the table. A `go-on` row always gets a `judge`, since without one no reviewer
+  runs: when the user names none, write "meets the item's criteria under the repository's rules".
 - **Worker briefs stay as they are.** A `go-on` worker keeps the brief and the description `dispatch` writes, and
   a `lead` session the brief of `lead start` step 5: the map gives them their model and effort only. A role's
   prompt is for an agent nobody answers, which neither of them is.

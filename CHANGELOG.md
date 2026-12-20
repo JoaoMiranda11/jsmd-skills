@@ -73,6 +73,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   open question pushes nothing until the user's word. `pr`'s later steps stay out.
 - `implement graph` is removed: run a ticket graph with `go-on start` on the tickets folder (`go_on.py plan
   --tickets <dir>`). Typing `implement graph` no longer runs a graph; `implement` points to `go-on`.
+- `tickets` splits a spec into a tree down to leaves a smaller model can build alone (one session, one `Check:`,
+  no design choice left), each with a suggested `Model:` and `Effort:`; the ticket template gains `Parent:`,
+  `Model:`, and `Effort:`. `go-on start` on the tickets folder runs leaves in parallel and each parent after its
+  children, and shows a ticket's suggestion (the new `suggestions` of `go_on.py plan --tickets`) beside the row's
+  model; it moves a retry to a costlier model (the new `go_on.py dispatch --model/--effort`, which needs
+  `--change`) only on the user's ask or after two failed attempts, naming which. `implement` shows the suggestion
+  and follows the same rule.
 
 ## 0.12.0 (2026-12-18)
 
