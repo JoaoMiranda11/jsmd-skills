@@ -37,10 +37,12 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
    the flaws left, each with your recommendation; `allow`; the limits; the final check; `worktree_setup` (what a new
    worktree must run before its check: an install), if any. Wait. One confirmation covers it.
    - `allow`, the limits, and the integrated check: `templates/go-on-terms.md` § Plan terms says what each holds.
-5. Then write the plan to the system temp dir and run `go_on.py start <run> --plan <file>` (`<run>`: a slug of the
-   goal). After `start`, run each ticket check in its `dir`; rewrite one that passes and `ask` about it. `ask` and
-   `answer` each question the user answered (`status` lists them); create the run branches. Write `notes.md` in
-   the run's `dir` once: what every worker must know that no profile holds (which guide, where not to write).
+5. Then run each ticket check in its `dir`. One that passes before the work: rewrite it, run it again (it must
+   fail), and get the user's yes on the new command before going on. Write the plan, with those checks, to the
+   system temp dir; `go_on.py start <run> --plan <file>` (`<run>`: a slug of the goal); `ask` and `answer` each
+   question the user answered, a rewritten check included (`status` lists them); create the run branches. Write
+   `notes.md` in the run's `dir` once: what every worker must know that no profile holds (which guide, where not
+   to write).
 6. With a final check, run it on the base in the agreed directory before any claim. Red: `ask` to fix it first or
    accept it as the baseline, naming what fails, and claim nothing until answered; accepted, save its output as
    `baseline.log` in the run's `dir`. Then run the loop.

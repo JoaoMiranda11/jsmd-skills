@@ -867,14 +867,17 @@ def test_the_routine_todo_alias_is_gone_and_the_router_says_the_new_name():
 def test_review_step_9_names_the_step_that_covers_each_adds_cell():
     review = text("modes/review.md")
     step9 = review[review.index("9. Run what the level adds"):review.index("## security-review")]
-    assert step9.index("before step 7's report") < step9.index("from level 2")
-    for part in ("the tests the diff adds or changes, whoever wrote it",
-                 "run the changed path twice, out of order, and concurrently",
-                 "carry out the rollback step", "duplicated in other layers or repos",
-                 "cost and performance of the changed paths",
-                 "the full suite and the benchmarks",
-                 "re-review after the fixes is `## Re-review`"):
-        assert part in step9, part
+    assert "before step 7's report" in step9.split(";")[0]
+    level2 = step9[step9.index("from level 2"):step9.index("at level 4")]
+    level4 = step9[step9.index("at level 4"):step9.index("at level 5")]
+    level5 = step9[step9.index("at level 5"):step9.index("re-review")]
+    assert "tests the diff adds or changes" in level2 and "whoever wrote" in level2
+    assert "step 4" in level4
+    for part in ("twice", "out of order", "concurrently", "rollback step", "disposable copy", "not run",
+                 "duplicated in other layers or repos", "cost and performance"):
+        assert part in level4, part
+    assert "full suite" in level5 and "benchmarks" in level5 and "`## panel`" in level5 and "step 5" in level5
+    assert "`## Re-review`" in step9.split(";")[-1]
     assert "Every check of the chosen level is done" in review and len(raw("modes/review.md").splitlines()) <= 120
 
 
@@ -891,8 +894,10 @@ def test_go_on_start_runs_a_ticket_check_only_after_the_confirmation_of_step_4()
     step5 = start.split(" 5. ")[1].split(" 6. ")[0]
     assert "Run it in `dir` now" not in step2
     assert "a check from a ticket is shown, not run, until step 4's confirmation" in step2
-    assert "run each ticket check in its `dir`" in step5
-    assert step5.index("`go_on.py start") < step5.index("run each ticket check") < step5.index("`ask` about it")
+    assert re.search(r"run each ticket check in its `dir`", step5)
+    passes = step5[step5.index("run each ticket check"):step5.index("`go_on.py start")]
+    assert "rewrite" in passes and "must fail" in passes and "yes" in passes, passes
+    assert "a rewritten check included" in step5[step5.index("`go_on.py start"):]
 
 
 def test_go_on_start_rewrites_a_check_that_passes_before_the_work_never_one_that_fails():
@@ -900,13 +905,15 @@ def test_go_on_start_rewrites_a_check_that_passes_before_the_work_never_one_that
     step2 = start.split(" 2. ")[1].split(" 3. ")[0]
     step5 = start.split(" 5. ")[1].split(" 6. ")[0]
     assert "rewrite one that passes;" in step2 and "until it passes" not in step2
-    assert "rewrite one that passes and `ask` about it" in step5 and "rewrite one that fails" not in step5
+    assert re.search(r"passes before the work: rewrite it", step5) and "rewrite one that fails" not in step5
+    review = text("templates/go-on-plan-review.md")
+    assert re.search(r"rewritten check[^;]*except one from a ticket, which runs only in step 5", review)
     assert "only in step 5, after step 4's yes" in start.split(" 2. ")[0]
 
 
 def test_go_on_done_asks_for_the_commit_before_it_runs_check():
     done = text("modes/go-on.md").split("- `done`:")[1].split("- `working`")[0]
-    assert done.index("request a commit") < done.index("`check <run> <attempt>`")
+    assert re.search(r"\bcommit\b.*`check <run> <attempt>`", done), done
 
 
 def test_go_on_loop_step_2_tells_a_roles_reply_is_json_and_verdict_is_called_once():
