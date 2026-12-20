@@ -1059,7 +1059,7 @@ def test_changelog_unreleased_has_the_auto_line():
     flat_log = " ".join(changelog.split())
     assert "`roles` mod: `/jsmd orchestrate auto` runs the day on its own" in flat_log
     assert "`/jsmd orchestrate status`" in flat_log and "`/jsmd orchestrate stop`" in flat_log
-    readme = " ".join((SKILL.parents[1] / "README.md").read_text(encoding="utf-8").split())
+    readme = " ".join((REPO / "README.md").read_text(encoding="utf-8").split())
     assert "`/jsmd orchestrate auto` runs the day on its own" in readme
 
 
@@ -1757,3 +1757,10 @@ def test_router_routes_the_call_by_the_call_line():
     roles = router_row("mods/roles/modes.md", "orchestrate")
     assert roles.startswith("Open the day and take each item to delivery in this chat")
     assert "`lead.call` name opens it while this mod is on" in roles
+
+
+def test_mode_files_say_where_the_call_goes():
+    assert "when the router's `Call:` line names `lead`, or the role map fails its check" in text("modes/lead.md")
+    assert "The `lead.call` name opens the day here" in text("mods/roles/modes/orchestrate.md")
+    readme = " ".join((REPO / "README.md").read_text(encoding="utf-8").split())
+    assert "`orchestrate`, or `orchestrate auto` by `call_mode`" in readme

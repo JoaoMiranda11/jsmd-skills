@@ -6,7 +6,8 @@ user only for decisions. Run as `/jsmd orchestrate` (the day), `/jsmd orchestrat
 (the day, run on its own; it calls the user only in the plan, refine, and review boxes, or for an `auth` pause),
 `/jsmd orchestrate status` and `/jsmd orchestrate stop` (that run's state, or stop it without losing it),
 `/jsmd orchestrate end` (close the day), `/jsmd orchestrate config` (create or change a profile), or
-`/jsmd orchestrate who [level]` (who is on the team). `--profile <name>` picks one.
+`/jsmd orchestrate who [level]` (who is on the team). `--profile <name>` picks one. The `lead.call` name opens the
+day here, or `auto` under `lead.call_mode: auto`, while this mod is on and `roles.py check` passes (router).
 
 It is `modes/routine.md` for the day, as `modes/lead.md` `start` uses it, and `templates/team.md` (this mod's folder)
 for each item. Read them from disk at the start of every run and follow them, but for the differences below; nothing

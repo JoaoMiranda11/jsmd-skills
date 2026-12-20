@@ -54,7 +54,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `estimate` | `estimate` | where the team's delivery history comes from: a file or a command |
 | `metrics` | `metrics`, `routine end` | idle gap, item id pattern, projects counted, prices per model |
 | `routine` | `routine`, `todo`, `overview`, `lead` | routine directory, repos, sources, working-day calendar, nudge steps, limits, and the todo and overview tables |
-| `lead` | `lead` | the name that calls the lead, session names, the commands that open, message, list, and close sessions, how sessions report back, nudges before escalating, minutes between check-ins |
+| `lead` | `lead` | the name that calls the lead (with the `roles` mod on and its map passing `roles.py check`, `orchestrate`, or `orchestrate auto` by `call_mode`), session names, the commands that open, message, list, and close sessions, how sessions report back, nudges before escalating, minutes between check-ins |
 | `go_on` | `go-on` | what runs each task (a background subagent or a `lead` session), minutes between check-ins, the limits proposed for a run |
 | `backlog` | `backlog`, `implement`, `tickets` | where a repo's task files live (default `.jsmd/`), their names, whether they are committed; per-folder overrides |
 | `artifacts` | `grill docs`, `spec`, `wayfind`, `tickets`, `triage` | where a repo's glossary, decision records, specs and tickets, and rejected ideas go, and whether they are committed or kept local; per-folder overrides |
