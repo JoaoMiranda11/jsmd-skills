@@ -22,10 +22,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `/jsmd routine todo ...` is no longer an alias in `routine` and `todo`; the router still runs `todo` for it and
   says in one line that the name is `/jsmd todo`.
 - `review` `## 2` step 9 names the step that covers each check a level adds (run twice, out of order and
-  concurrently, the rollback step, full suite and benchmarks, re-review) and the tests of the diff itself, yours or
-  someone else's.
+  concurrently, the rollback step, duplicated rules, cost and performance, full suite and benchmarks, re-review)
+  and the tests of the diff itself, yours or someone else's, all run before the report.
 - `grill challenge` ends with `Next: none` and `implement` no longer sends a spike to `pr`, so neither names a mode
-  it excludes.
+  it excludes; the router treats a none inside a `Next:` condition as none.
 - `go-on start` no longer tells the worker to run a ticket's Check in step 2: it shows the Check, and runs it only
   after the user confirms the plan in step 4.
 - `go-on` asks a worker that reports `done` with uncommitted work for the commit first and only then runs `check`,
