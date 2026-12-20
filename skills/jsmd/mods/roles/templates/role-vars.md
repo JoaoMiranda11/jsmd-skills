@@ -1,6 +1,6 @@
 # Role variables
 
-What `team` step 3 gives each `--var` of a role's `vars`.
+What `team.md` step 3 gives each `--var` of a role's `vars`.
 
 - `request_source` is the request, `stages/decisions.md`, and `stages/notes.md`, plus the `stages/` replies of
   earlier stages, by path; `rules` the repository's rule files, or `none`; `diff` and `workdir` come from
@@ -12,6 +12,6 @@ What `team` step 3 gives each `--var` of a role's `vars`.
 - `context`, which only `context_reviewer` takes, is the latest plan reply, `stages/decisions.md`, and
   `stages/notes.md`, by path, each only when it exists, else `none`; never the dev's reply or an earlier stage's
   findings.
-- On a yes to widen the scope at `review` (`team` step 4), also append the user's answer, in their words, to
+- On a yes to widen the scope at `review` (`team.md` step 4), also append the user's answer, in their words, to
   `stages/scope-widened.md`; while that file exists, it is in the `request_source` of both `reviewer` and
   `context_reviewer`.

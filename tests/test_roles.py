@@ -1507,7 +1507,7 @@ def test_help_names_reopen_and_lists_workdir_with_the_prompt_variables():
 
 
 def test_team_md_walk_of_level_5_runs_every_stage_once_per_round_and_never_repeats_n(team):
-    """The calls modes/team.md and orchestrate.md make, on level 5 of the shipped map: one failed plan review,
+    """The calls templates/team.md and orchestrate.md make, on level 5 of the shipped map: one failed plan review,
     the page at the alignment gate, four failed reviews, one more round after the rounds run out, and a no at the
     gate after review, up to finished."""
     assert out(team("status", "ABC-12"))["started"] is False

@@ -6,9 +6,9 @@ user only for decisions. Run as `/jsmd orchestrate` (the day), `/jsmd orchestrat
 (close the day), `/jsmd orchestrate config` (create or change a profile), or `/jsmd orchestrate who [level]` (who
 is on the team). `--profile <name>` picks one.
 
-It is `modes/routine.md` for the day, as `modes/lead.md` `start` uses it, and `team.md` (this folder) for each item.
-Read them from disk at the start of every run and follow them, but for the differences below; nothing else of
-theirs is restated or changed here.
+It is `modes/routine.md` for the day, as `modes/lead.md` `start` uses it, and `templates/team.md` (this mod's folder)
+for each item. Read them from disk at the start of every run and follow them, but for the differences below; nothing
+else of theirs is restated or changed here.
 
 ## Differences
 

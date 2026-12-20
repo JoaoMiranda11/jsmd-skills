@@ -1,7 +1,8 @@
-# team
+# One item through its stages
 
-Takes one item through the stages its risk level asks for, one fresh subagent per role, from the role map. Run as
-`/jsmd team <item>`. No day view and no queue: those are `lead`'s.
+The `orchestrate` mode runs this for each item (`modes/orchestrate.md` step 2); it is not a mode. Takes one item
+through the stages its risk level asks for, one fresh subagent per role, from the role map. No day view and no
+queue: those are `lead`'s.
 
 ## Setup
 

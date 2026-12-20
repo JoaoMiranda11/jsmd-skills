@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "jsmd"
-TEAM_MD = "mods/roles/modes/team.md"
+TEAM_MD = "mods/roles/templates/team.md"
 MODE_FILES = sorted(SKILL.glob("modes/*.md"))
 POINTER = re.compile(r"`templates/([a-z0-9-]+\.md)`\s*§\s*([^\n]+(?:\n[^\n]+)?)")
 
@@ -573,7 +573,7 @@ def test_orchestrate_delivery_lives_in_the_roles_template():
 
 def test_a_push_at_the_gate_after_ship_runs_the_pr_pre_flight_first():
     pointer = "follow `templates/push-preflight.md` (this mod's folder)."
-    gate = text("mods/roles/modes/team.md").split("- The gate after `ship` is the delivery")[1].split("4. ")[0]
+    gate = text(TEAM_MD).split("- The gate after `ship` is the delivery")[1].split("4. ")[0]
     assert "Before each push of yours, " + pointer in gate
     push = text("mods/roles/templates/delivery.md").split("- `push`,")[1].split("- `pr`,")[0]
     assert "and then `templates/push-preflight.md` (this mod's folder) lets it go;" in push
@@ -597,7 +597,7 @@ def test_a_push_at_the_gate_after_ship_runs_the_pr_pre_flight_first():
 
 
 def test_team_build_and_review_live_in_the_roles_templates():
-    team = text("mods/roles/modes/team.md")
+    team = text(TEAM_MD)
     assert "- `build`: follow `templates/build.md` (this mod's folder)." in team
     assert "- `review`: follow `templates/review-round.md` (this mod's folder)." in team
     assert "One worktree and branch for the item" not in team and "described `panel: <item>`" not in team
@@ -609,12 +609,12 @@ def test_team_build_and_review_live_in_the_roles_templates():
     review = text("mods/roles/templates/review-round.md")
     for line in ("Add `--fail` when any role's `verdict` is `fail`",
                  "the next `build` gets that file in `request_source`",
-                 "a question it leaves is the user's (`team` step 4)"):
+                 "a question it leaves is the user's (`team.md` step 4)"):
         assert line in review
 
 
 def test_team_role_variables_live_in_the_roles_template():
-    team = text("mods/roles/modes/team.md")
+    team = text(TEAM_MD)
     assert ("with one `--var` for each name in the role's `vars` and no other, valued as `templates/role-vars.md` "
             "(this mod's folder) says.") in team
     moved = "`request_source` is the request, `stages/decisions.md`, and `stages/notes.md`"
@@ -634,7 +634,7 @@ FRESH_INPUTS = ("- At the stage named `review`, the `reviewer` role's `request_s
 CONTEXT_INPUTS = ("- `context`, which only `context_reviewer` takes, is the latest plan reply, `stages/decisions.md`, "
                   "and `stages/notes.md`, by path, each only when it exists, else `none`; never the dev's reply or an "
                   "earlier stage's findings.")
-WIDENED = ("On a yes to widen the scope at `review` (`team` step 4), also append the user's answer, in their words, "
+WIDENED = ("On a yes to widen the scope at `review` (`team.md` step 4), also append the user's answer, in their words, "
            "to `stages/scope-widened.md`; while that file exists, it is in the `request_source` of both `reviewer` "
            "and `context_reviewer`.")
 
@@ -653,7 +653,7 @@ def test_team_gives_the_fresh_reviewer_no_context_and_the_context_reviewer_the_p
 
 
 def test_team_plan_review_lives_in_the_roles_template():
-    team = text("mods/roles/modes/team.md")
+    team = text(TEAM_MD)
     assert "- `plan-review`: follow `templates/plan-review.md` (this mod's folder)." in team
     assert "`stages/<n>-plan.md`" not in team
     plan_review = text("mods/roles/templates/plan-review.md")
@@ -667,7 +667,7 @@ def test_team_plan_review_lives_in_the_roles_template():
 
 
 def test_team_saves_each_reply_through_roles_reply_and_takes_scope_check_findings_to_the_user():
-    team = text("mods/roles/modes/team.md")
+    team = text(TEAM_MD)
     for line in ("except a refusal from `reply` that is step 3's case",
                  "(`start`, `next`, `done`, `gate`, `reopen`, `relevel`, `status`, `align`, `reply`)",
                  "Pipe each reply, as it came, to `roles.py reply <item> <stage> <role> --n <n>`",
@@ -716,7 +716,7 @@ def test_go_on_reviewers_check_each_reply_and_take_a_blocking_finding_to_the_use
 
 
 def test_team_runs_the_confidence_check_and_takes_its_refusal_to_the_user():
-    team = text("mods/roles/modes/team.md")
+    team = text(TEAM_MD)
     for line in ("`reply`), `confidence` too, runs with no `--dir`",
                  "`roles.py confidence <item> --repo <repo>`", "not `stages/build.json`",
                  "is not a failing check", "setup step 2", "`--clear <id> --by user",
@@ -725,7 +725,7 @@ def test_team_runs_the_confidence_check_and_takes_its_refusal_to_the_user():
 
 
 def test_team_sends_each_failure_through_a_class_and_waits_on_a_stopped_item():
-    team = text("mods/roles/modes/team.md")
+    team = text(TEAM_MD)
     for line in ("runs with no `--dir`, and so does `resume`",
                  "`roles.py done <item> <stage> --n <n> --fail --kind schema --role <role> --note <why>`",
                  "With a reply saved for this `<n>`, do not start that role again",
@@ -755,7 +755,7 @@ def test_orchestrate_puts_its_handling_of_a_stopped_item_in_the_differences_tabl
 def test_orchestrate_phase_one_holds_an_auth_or_limit_item_only_once_done_recorded_it():
     go = " ".join(raw("mods/roles/templates/orchestrate-go.md").split())
     two = go.split("## Steps")[1].split("2. ")[1].split("3. ")[0]
-    assert ("an `auth` pause or a `limit` stop, once `done ... --fail --kind` recorded it as `modes/team.md` says, holds "
+    assert ("an `auth` pause or a `limit` stop, once `done ... --fail --kind` recorded it as `templates/team.md` says, holds "
             "only its item") in two
 
 
@@ -791,6 +791,19 @@ def test_who_lives_in_orchestrate_not_team():
         assert line in orchestrate, line
     team = text(TEAM_MD)
     assert "## who" not in team and "team who" not in team
+
+
+def test_team_is_a_roles_template_not_a_mode():
+    rows = re.findall(r"^\| `([a-z][a-z-]*)` \|", raw("mods/roles/modes.md"), re.MULTILINE)
+    assert rows == ["orchestrate"]
+    assert not (SKILL / "mods/roles/modes" / "team.md").exists()
+    assert len(raw("mods/roles/templates/team.md").splitlines()) <= 120
+    assert ("`/jsmd team <item>` or `/jsmd team who [level]` gets one line naming `/jsmd orchestrate <item>` or "
+            "`/jsmd orchestrate who [level]`, and nothing starts.") in text("mods/roles/rules.md")
+    assert "`templates/team.md` (this mod's folder)" in text("mods/roles/modes/orchestrate.md")
+    stale = [str(path.relative_to(SKILL)) for path in SKILL.glob("mods/**/*") if path.is_file()
+             and path.suffix in (".md", ".json", ".py") and "modes/team.md" in path.read_text(encoding="utf-8")]
+    assert stale == []
 
 
 @pytest.mark.parametrize("rel", ["mods/roles/modes/orchestrate.md", "mods/roles/templates/orchestrate-go.md",

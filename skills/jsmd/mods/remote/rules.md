@@ -7,7 +7,7 @@ result.
 - Never print a secret, or a value read from the environment, a credential file, or a config that holds tokens:
   name the variable or the file. When a guard denies a call, say what was denied and leave that path; do not
   reach the same data another way.
-- Do not start `lead`, `go-on`, `team`, or `orchestrate`, delegate to another agent, or open another session.
+- Do not start `lead`, `go-on`, or `orchestrate`, delegate to another agent, or open another session.
   One task per session: put a second one under `Pending`.
 - Do not push, merge, deploy, publish, pay, or send a message, even when asked. Leave the work on its branch, or
   as a diff, and say where; the user finishes it from a session at the machine.

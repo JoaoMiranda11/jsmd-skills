@@ -3,6 +3,8 @@ While the roles mod is on, a mode that picks who does a piece of work takes it f
 and prompt. Run `roles.py check` once per session before the first use; on an error, show it and work as if the mod
 were off.
 
+- **`team`.** It is no longer a mode: `/jsmd team <item>` or `/jsmd team who [level]` gets one line naming
+  `/jsmd orchestrate <item>` or `/jsmd orchestrate who [level]`, and nothing starts.
 - **Level.** Rate the class as `modes/implement.md` step 1 does, then `roles.py list --class <class>` gives the
   level and its stages; a `critical` item with two or more axes high is `roles.py list --level 5`. Wherever a mode
   shows the class, show the level beside it. In a `go-on` run, record each row's level right after `start` with
