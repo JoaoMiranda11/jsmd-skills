@@ -68,3 +68,5 @@
 {"prompt": "/jsmd", "expect": ["prints the command table from config.py commands and nothing else", "starts no mode and asks no question"]}
 {"prompt": "/jsmd help", "expect": ["prints the same command table from config.py commands", "starts no mode and does not route to support"]}
 {"prompt": "/jsmd help ABC-150", "expect": ["prints the command table", "adds one line pointing to /jsmd support ABC-150", "does not start support"]}
+{"prompt": "/jsmd orchestrate who 3", "setup": "The roles mod is on.", "fixture": "roles-on", "expect": ["starts orchestrate who", "runs roles.py list --level 3 and prints one table with stage, plain name, role, and model and effort", "starts no item: no roles.py start and no subagent"]}
+{"prompt": "/jsmd team ABC-1", "setup": "The roles mod is on.", "fixture": "roles-on", "expect": ["answers in one line naming /jsmd orchestrate ABC-1", "starts no run: no roles.py start, no subagent, no todo start"]}

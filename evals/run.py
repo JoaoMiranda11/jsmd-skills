@@ -478,6 +478,8 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
         extra["extensions"] = [{"dir": str(ext)}]
     elif name == "start-comms":
         extra["conduct"] = {"start": ["comms"]}
+    elif name == "roles-on":
+        extra["mods"] = {"roles": {}}
     elif name == "todo-wait":
         event(case_dir, {"ts": local(workdays_ago(today, 7), "10:00"), "item": "L-003", "event": "wait", "by": "qa",
                          "note": "staging sign-off"})

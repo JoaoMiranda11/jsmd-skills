@@ -91,6 +91,16 @@ def test_settings_are_valid_and_the_tracker_answers(out):
     assert item["assignee"] == "Dev One" and len(item["comments"]) == 3
 
 
+def test_roles_on_settings_load_the_roles_mod_with_orchestrate_only(out):
+    _, _, env, _ = prepare(out, "roles-on")
+    config = [sys.executable, str(run.SCRIPTS / "config.py"), "--file", env["JSMD_CONFIG"]]
+    check = subprocess.run(config + ["check"], capture_output=True, text=True)
+    assert check.returncode == 0, check.stdout + check.stderr
+    modes = subprocess.run(config + ["modes"], capture_output=True, text=True).stdout
+    assert "| `orchestrate` |" in modes
+    assert "| `team` |" not in modes and "not listed in" not in modes
+
+
 def test_hooks_case_gives_the_readme_hooks_to_the_skill_arm_only(out):
     case = next(c for c in run.load_cases() if c.get("hooks"))
     _, _, env, _ = run.prepare(case, "skill", SimpleNamespace(out=str(out), tag=""), TODAY)
