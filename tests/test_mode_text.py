@@ -1745,7 +1745,7 @@ def router_row(rel, mode):
 
 def test_router_routes_the_call_by_the_call_line():
     router = text("SKILL.md")
-    for phrase in ("the `Call:` line of `config.py modes`", "orchestrate auto", "roles.py check",
+    for phrase in ("the `Call:` line of `config.py modes`", "orchestrate auto", "When the line names `orchestrate` or `orchestrate auto`, first run", "roles.py check",
                    "the role map failed its check", "names `lead`", "`/jsmd lead`"):
         assert phrase in router, phrase
     assert "and a comma or colon names `lead`." not in router, "the call no longer always names lead"

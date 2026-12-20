@@ -2,6 +2,7 @@ import importlib.util
 import os
 import shutil
 import json
+import shlex
 import subprocess
 import sys
 from datetime import date
@@ -1357,7 +1358,7 @@ def test_call_fixtures_route_the_call(out, fixture, mode, check):
         return
     command = line.split("once `", 1)[1].split("` passes", 1)[0]
     assert command.endswith("roles.py check")
-    result = subprocess.run(command.split(), capture_output=True, text=True, cwd=repo,
+    result = subprocess.run(shlex.split(command), capture_output=True, text=True, cwd=repo,
                             env={**os.environ, "JSMD_CONFIG": env["JSMD_CONFIG"]})
     assert result.returncode == check, result.stderr
     if check:

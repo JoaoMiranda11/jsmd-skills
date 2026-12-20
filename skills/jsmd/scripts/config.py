@@ -23,9 +23,10 @@ Commands:
   session [--json] [--event start|prompt]
                        print the always-on reply settings, the lead's call name and the mode it
                        opens, and a line to load the skill for a request it covers (unless
-                       conduct.offer is suggest) for a session-start hook, and the rules of the `remote` mod when it is on and the session was opened
-                       from outside the machine; prints nothing when the file is missing, and never
-                       fails the session.
+                       conduct.offer is suggest) for a session-start hook, and the rules of the
+                       `remote` mod when it is on and the session was opened from outside the
+                       machine; prints nothing when the file is missing, and never fails the
+                       session.
                        --event prompt prints only the reply language, for a hook on every user message
   backlog [--cwd DIR]  print, as JSON, where the repo's backlog files are: the backlog section with
                        every matching override merged in, defaults filled; each file's path and
@@ -66,6 +67,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -648,7 +650,7 @@ def call_route(data: dict, loaded: list[dict], cwd: Path) -> dict | None:
         if Path(extension["dir"]) == roles and any(row[0] == "orchestrate" for row in extension["rows"]):
             mode = "orchestrate auto" if lead.get("call_mode") == "auto" else "orchestrate"
             return {"call": call, "mode": mode, "file": roles / "modes" / "orchestrate.md",
-                    "check": f"python3 {roles / 'scripts' / 'roles.py'} check", "reason": None}
+                    "check": f"python3 {shlex.quote(str(roles / 'scripts' / 'roles.py'))} check", "reason": None}
     entry = (data.get("mods") or {}).get("roles")
     reason = None
     if isinstance(entry, dict) and is_active(entry, cwd):

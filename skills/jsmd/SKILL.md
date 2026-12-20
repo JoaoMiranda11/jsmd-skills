@@ -41,7 +41,7 @@ If the user names a mode, use it; a mode you pass yourself as the skill's argume
 message that opens with the name in `lead.call` (settings), in any case, and a comma or colon names the mode the
 `Call:` line of `config.py modes` gives: `lead`, `orchestrate`, or `orchestrate auto`; with no `Call:` line, a
 message opening with the name the session announced names `lead`. The call is the user naming that mode, so the
-never-unasked tier does not hold it back. When the line names `orchestrate`, first run the `roles.py check` it
+never-unasked tier does not hold it back. When the line names `orchestrate` or `orchestrate auto`, first run the `roles.py check` it
 names (it counts as the roles mod's check for the session): on an error, show it and take `lead`, saying the role
 map failed its check; only on `ok` read the orchestrate file. Say in one line the mode and argument the call
 took, and why when it fell to `lead`. `/jsmd lead` typed by the user still runs `lead`.

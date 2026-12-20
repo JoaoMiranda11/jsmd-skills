@@ -2,6 +2,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
+import shutil
 import subprocess
 
 import pytest
@@ -253,8 +255,8 @@ def test_call_names_the_map_check_and_a_missing_map_fails_it(script_command, tmp
     assert run_in(script_command, tmp_path, "--file", path, "check").returncode == 0
     line = call_line(run_in(script_command, tmp_path, "--file", path, "modes", "--cwd", tmp_path).stdout)
     assert named_command(line) == "orchestrate"
-    check = re.search(r"once `(python3 \S+roles\.py check)` passes", line).group(1)
-    result = subprocess.run(check.split(), capture_output=True, encoding="utf-8", cwd=tmp_path,
+    check = re.search(r"once `(python3 .+roles\.py'? check)` passes", line).group(1)
+    result = subprocess.run(shlex.split(check), capture_output=True, encoding="utf-8", cwd=tmp_path,
                             env={**os.environ, "JSMD_CONFIG": str(path)}, timeout=30)
     assert result.returncode == 1 and f"roles: {absent}: no such file" in result.stderr
     session = run_in(script_command, tmp_path, "--file", path, "session")
@@ -279,15 +281,32 @@ def test_session_hook_runs_no_map_check(monkeypatch, tmp_path):
     assert config.command_session(path, False) == 0
 
 
-def test_session_falls_back_to_lead_when_the_route_fails(monkeypatch, tmp_path):
-    def broken(data, cwd):
-        raise OSError("disk gone")
-    monkeypatch.setattr(config, "active_extensions", broken)
-    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"}, "mods": {"roles": {}}})
-    data, _ = config.load(path)
+def test_session_falls_back_to_lead_when_the_route_fails(tmp_path):
+    # `only_in` with an unknown user's home passes `check` but makes is_active raise while the route is built
+    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"},
+                            "mods": {"roles": {"only_in": ["~nosuchuser_zz/x"]}}})
+    data, errors = config.load(path)
+    assert errors == []
     text = config.session_text(data, path, tmp_path)
     assert "runs the jsmd skill's lead mode (/jsmd lead, skills/jsmd/modes/lead.md)." in text
     assert "orchestrate" not in text
+    assert config.command_session(path, False) == 0
+
+
+def test_call_check_command_survives_a_skill_path_with_spaces(monkeypatch, capsys, tmp_path):
+    skill = tmp_path / "my skill"
+    shutil.copytree(config.SKILL_DIR, skill, ignore=shutil.ignore_patterns("__pycache__"))
+    mods = skill / "mods"
+    monkeypatch.setattr(config, "MODS_DIR", mods)
+    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"}, "mods": {"roles": {}}})
+    assert config.command_modes(path, tmp_path) == 0
+    line = call_line(capsys.readouterr().out)
+    command = line.split("once `", 1)[1].split("` passes", 1)[0]
+    words = shlex.split(command)
+    assert words[1] == str(mods / "roles" / "scripts" / "roles.py") and words[2:] == ["check"]
+    result = subprocess.run(words, capture_output=True, encoding="utf-8", cwd=tmp_path,
+                            env={**os.environ, "JSMD_CONFIG": str(path)}, timeout=30)
+    assert result.returncode == 0, result.stderr
 
 
 def test_call_falls_to_lead_when_the_roles_mod_cannot_load(monkeypatch, capsys, tmp_path):
