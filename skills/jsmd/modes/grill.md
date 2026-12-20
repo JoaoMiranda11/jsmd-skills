@@ -66,4 +66,5 @@ decisions as ADRs; in `grill challenge`, a map of how an idea meets the user's r
   the trade-off.
 - If the question count keeps growing, the scope is too big. Propose `wayfind` and stop.
 
-Next: `spec` in the same conversation, or `implement` if the plan fits one session; in `grill challenge`, none.
+Next: `spec` in the same conversation, or `implement` if the plan fits one session; in `grill challenge`,
+none.
