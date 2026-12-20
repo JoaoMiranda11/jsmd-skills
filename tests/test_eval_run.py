@@ -24,8 +24,8 @@ def out(tmp_path_factory):
     return root
 
 
-def prepare(out, fixture, arm="skill"):
-    case = next(c for c in run.load_cases() if c.get("fixture") == fixture)
+def prepare(out, fixture, arm="skill", case_id=None):
+    case = next(c for c in run.load_cases() if c.get("fixture") == fixture and case_id in (None, c.get("id")))
     return run.prepare(case, arm, SimpleNamespace(out=str(out), tag=""), TODAY)
 
 
@@ -1284,7 +1284,7 @@ def test_roles_on_fixture_turns_the_mod_on_with_a_ready_item_and_no_run(out):
 
 
 def test_roles_run_fixture_holds_one_open_auto_run(out):
-    case_dir, _, env, prompt = prepare(out, "roles-run")
+    case_dir, _, env, prompt = prepare(out, "roles-run", case_id="rou69")
     runs = roles_py(env, "go", "show")["runs"]
     assert len(runs) == 1
     shown = runs[0]
@@ -1296,6 +1296,4 @@ def test_roles_run_fixture_holds_one_open_auto_run(out):
     assert json.loads((case_dir / "subs.json").read_text()) == {"<run id>": shown["id"]}
     assert roles_py(env, "next", "L-004")["action"] == "finished"
     assert roles_py(env, "next", "L-002")["action"] == "run"
-    case = next(c for c in run.load_cases() if c.get("fixture") == "roles-run")
-    if case.get("context"):
-        assert shown["id"] in prompt and "<run id>" not in prompt
+    assert shown["id"] in prompt and "<run id>" not in prompt

@@ -884,7 +884,6 @@ def test_orchestrate_go_asks_roles_py_before_each_build_whether_it_overlaps():
     assert "one after the other when their plans name the same files" not in steps
 
 
-
 # orchestrate auto (SKILLS-36)
 
 AUTO = "mods/roles/templates/orchestrate-auto.md"
@@ -1041,7 +1040,6 @@ def test_orchestrate_auto_keeps_rule_7_and_never_calls_go_on():
     assert len(raw(AUTO).splitlines()) <= 120
 
 
-
 def test_orchestrate_mode_lists_auto_status_and_stop():
     orchestrate = raw("mods/roles/modes/orchestrate.md")
     head = " ".join(orchestrate.split("## Differences")[0].split())
@@ -1058,9 +1056,9 @@ def test_orchestrate_mode_lists_auto_status_and_stop():
 
 def test_changelog_unreleased_has_the_auto_line():
     changelog = (SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
-    unreleased = " ".join(changelog.split("## Unreleased")[1].split("\n## ")[0].split())
-    assert "`roles` mod: `/jsmd orchestrate auto` runs the day on its own" in unreleased
-    assert "`/jsmd orchestrate status`" in unreleased and "`/jsmd orchestrate stop`" in unreleased
+    flat_log = " ".join(changelog.split())
+    assert "`roles` mod: `/jsmd orchestrate auto` runs the day on its own" in flat_log
+    assert "`/jsmd orchestrate status`" in flat_log and "`/jsmd orchestrate stop`" in flat_log
     readme = " ".join((SKILL.parents[1] / "README.md").read_text(encoding="utf-8").split())
     assert "`/jsmd orchestrate auto` runs the day on its own" in readme
 

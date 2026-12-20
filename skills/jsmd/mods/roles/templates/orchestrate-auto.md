@@ -6,13 +6,14 @@ restated here. A bare step number is one of this file's.
 
 ## Steps
 
-1. This chat's run. Only an id this chat holds (opened, or named by the user, in this chat) is this chat's run;
-   with one, `go show --run <id>`, `go resume` when `waiting`, and its items go on with `next`. With none held,
-   never take a found run as this chat's unasked: `go show`, and under `auto` and `stop` list each open run whose
-   `limit.from` is `run` (id, items, `opened_at`) and ask in the plan box whether one is this chat's or, under
-   `auto`, whether to open a new day; change nothing before the answer. Under `status` with no id held, show those
-   runs and change nothing. None found: under `auto`, open the day (step 2); under `status` and `stop`, say no auto
-   run is open and change nothing. Never wait on, close, or ask about a run the user did not name as this chat's.
+1. This chat's run. Only an id this chat holds (opened, or named by the user, in this chat) is this chat's run; with
+   one, `go show --run <id>`, `go resume` when `waiting` (under `auto` only), and its items go on with `next`. With
+   none held, never take a found run as this chat's unasked: `go show`, and under `auto` and `stop` list each open run
+   whose `limit.from` is `run` (id, items, `opened_at`) and ask in the plan box whether one is this chat's or, under
+   `auto`, whether to open a new day; the question goes in the reply, with no `go ask` (no run is held); change
+   nothing before the answer. Under `status` with no id held, show those runs and change nothing. None found: under
+   `auto`, open the day (step 2); under `status` and `stop`, say no auto run is open and change nothing. Never wait
+   on, close, or ask about a run the user did not name as this chat's.
 2. Open the day. The profile as `modes/orchestrate.md` `## Profile`; the order as its step 1 (`modes/lead.md`
    `start` steps 1 and 2, `modes/routine.md` `start` step 5); the queue of step 3; each item's class and level as
    `team.md` step 1 rates them. Show one table: item, class, level, `done when` (step 3), and, for each level 1-2
@@ -51,7 +52,8 @@ restated here. A bare step number is one of this file's.
    - review: open PRs with the review stage's verdicts, parked items with their reasons, the delivery gate after
      `ship` of level 3 and up, a level 1-2 target unknown or changed, a run limit reached, and the merge, deploy,
      tracker update and messages the user still owes.
-   Each question is `go ask <item> --box <box> --text <question> --run <id>` and its reply
+   Each question once a run is held (not step 1's, nor step 2's table) is
+   `go ask <item> --box <box> --text <question> --run <id>` and its reply
    `go answer <n> --text <reply> --run <id>`; sending a box is `go wait` and the reply `go resume`. These replace
    the calls of `templates/orchestrate-go.md` steps 2 and 3.
 5. Levels 1 and 2 have no gate, so no alignment page and no `ship`. With `alignment_covers_pr` on, at `finished`:
