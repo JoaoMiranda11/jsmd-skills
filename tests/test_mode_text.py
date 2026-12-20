@@ -1735,3 +1735,25 @@ def test_a_criterion_changed_at_a_gate_reaches_both_reviewers():
     for prompt in ("reviewer", "context_reviewer"):
         body = text(f"mods/roles/prompts/{prompt}.md")
         assert "acceptance criteria (`stages/criteria.md` instead when your sources list it)" in body, prompt
+
+
+def router_row(rel, mode):
+    rows = [line for line in raw(rel).splitlines() if line.startswith(f"| `{mode}` |")]
+    assert len(rows) == 1
+    return rows[0].split(" | ")[1]
+
+
+def test_router_routes_the_call_by_the_call_line():
+    router = text("SKILL.md")
+    for phrase in ("the `Call:` line of `config.py modes`", "orchestrate auto", "roles.py check",
+                   "the role map failed its check", "names `lead`", "`/jsmd lead`"):
+        assert phrase in router, phrase
+    assert "and a comma or colon names `lead`." not in router, "the call no longer always names lead"
+    assert router_row("SKILL.md", "routine").startswith("Plan or end the day yourself, with no agent sessions")
+    lead = router_row("SKILL.md", "lead")
+    assert lead.startswith("Open the day with agent sessions you follow, one per task")
+    assert "the `lead.call` name opens it unless the `Call:` line names another mode" in lead
+    assert "orchestrate" not in lead and "orchestrate" not in router_row("SKILL.md", "routine")
+    roles = router_row("mods/roles/modes.md", "orchestrate")
+    assert roles.startswith("Open the day and take each item to delivery in this chat")
+    assert "`lead.call` name opens it while this mod is on" in roles

@@ -38,8 +38,13 @@ asked. With words after `help`, add one line: another team's request is `/jsmd s
 yourself with no argument prints nothing.
 
 If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A
-message that opens with the name in `lead.call` (settings), in any case, and a comma or colon
-names `lead`.
+message that opens with the name in `lead.call` (settings), in any case, and a comma or colon names the mode the
+`Call:` line of `config.py modes` gives: `lead`, `orchestrate`, or `orchestrate auto`; with no `Call:` line, a
+message opening with the name the session announced names `lead`. The call is the user naming that mode, so the
+never-unasked tier does not hold it back. When the line names `orchestrate`, first run the `roles.py check` it
+names (it counts as the roles mod's check for the session): on an error, show it and take `lead`, saying the role
+map failed its check; only on `ok` read the orchestrate file. Say in one line the mode and argument the call
+took, and why when it fell to `lead`. `/jsmd lead` typed by the user still runs `lead`.
 `/jsmd routine todo ...` runs `todo` and says in one line that the name is `/jsmd todo`.
 The user names a mode with `/jsmd <mode>` or by calling it the jsmd mode ("the grill mode"); a word such as
 "tickets" or "compact" in a request names nothing. A brief from another agent (a lead's session, a `go-on`
@@ -85,8 +90,8 @@ starts the chosen mode only as far as its tier allows, and picking an asks-first
 | `quiet` | A command's output is long and mostly noise | You need the raw output to edit lines |
 | `guide` | Someone must learn a codebase from zero | A single question about it: `cite` |
 | `investigate` | Something fails and the cause is unknown | The cause is known: `implement` |
-| `routine` | Start or end the day (`start` also plans the week when due), or write a standup (`start`, `end`, `standup`) | Changing a team tracker's status. Running agent sessions for the day: `lead` |
-| `lead` | Run the day as the user's lead (`start`, `status`, `end`): plan, open one agent session per task, relay between the user and the sessions | Only planning the day: `routine`. A fixed task list worked through without the user: `go-on` |
+| `routine` | Plan or end the day yourself, with no agent sessions (`start` also plans the week when due), or write a standup (`start`, `end`, `standup`) | Changing a team tracker's status. Running agent sessions for the day: `lead` |
+| `lead` | Open the day with agent sessions you follow, one per task, as the user's lead (`start`, `status`, `end`): plan, open the sessions, relay between the user and them; the `lead.call` name opens it unless the `Call:` line names another mode | Only planning the day: `routine`. A fixed task list worked through without the user: `go-on` |
 | `go-on` | Work through a fixed list of tasks or a tickets folder (`go_on.py plan --tickets`), each with a check, without the user: one worker per task, the user answering only questions and confirmations (`start`, `status`, `resume`, `stop`) | Tasks still undecided: `grill` or `tickets`. One ticket: `implement`. The day's sessions with the user: `lead` |
 | `brief` | Get up to speed on one task: its ask, state, decisions, open questions, and people | Questions about the code: `cite` or `investigate` |
 | `minutes` | Turn a meeting transcript into decisions, actions, and open questions with timestamps | Only an auto summary exists: ask for the transcript |
