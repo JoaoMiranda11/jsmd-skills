@@ -101,8 +101,8 @@ counts as asking what comes next, when that mode's `Next:` names a mode. Do any 
 then route the `Next:` mode by its tier, with its arguments, and end the reply; where `Next:` offers two modes, the
 table decides. A mode's own closing report still names the next mode only as a fact, never as an offer. After a mode that ends `Next: none.`, or once the user declined that suggestion in this session,
 handle the message as plain work.
-The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`; `implement` runs `review` in its step 7, so `pr`
-follows it directly. When the ticket names an environment for acceptance before the merge, `validate` runs there,
+The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`; `implement` runs
+`review` in its step 7, so `pr` follows it directly. When the ticket names an environment for acceptance before the merge, `validate` runs there,
 before `pr`'s merge and `watch`.
 
 ## Rules for every mode
