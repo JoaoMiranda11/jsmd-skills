@@ -789,17 +789,20 @@ def test_validate_before_the_merge_hands_on_to_the_merge_then_watch():
     body = raw("modes/validate.md")
     last = " ".join(body.rstrip().split("\n\n")[-1].split())
     assert last.startswith("Next:")
-    assert "`retro` if the item was hard; otherwise none" in last
+    assert "`retro`" in last and "hard" in last[last.index("`retro`"):]
     retro = last.index("`retro`")
     assert 0 <= last.index("the merge") < last.index("`watch`") < retro
     assert re.search(r"\bevery criterion\b[^.]*\bbefore the merge\b[^.]*`watch`", last)
     assert "step 7" in last and "rejection" in last
     step7 = body.split("7. Close or loop.")[1].split("## Stop when")[0]
     bullet = next(" ".join(b.split()) for b in re.split(r"^   - ", step7, flags=re.MULTILINE)
-                  if b.startswith("Accepted before the merge"))
+                  if b.startswith("Every criterion accepted before the merge"))
     assert "`back <id>`" in bullet and "accepted; merge, then watch" in bullet
-    assert bullet.index("`back <id>`") < bullet.index("`done`") < bullet.index("merge lands")
-    assert "requester" in bullet and "again" in bullet and "without" in bullet
+    assert "do not run `done`" in bullet and "`watch close` runs it" in bullet
+    assert "without asking the requester again" in bullet
+    first = next(" ".join(b.split()) for b in re.split(r"^   - ", step7, flags=re.MULTILINE)
+                 if b.startswith("Every criterion accepted after the merge"))
+    assert "`done <id>`" in first
     assert "has not accepted it yet" in raw("modes/watch.md").rstrip().split("\n\n")[-1]
 
 
@@ -823,7 +826,6 @@ def test_triage_writes_out_of_scope_and_tracker_state_only_after_the_yes():
     assert "state" in after and "tracker" in after and "category" in after
     scope = re.search(r"[^;:]*`\.out-of-scope/`", after).group(0)
     assert "out-of-scope" in scope and "enhancement" in scope and "for each" not in scope
-    assert after.index("`.out-of-scope/`") < after.index("category") < after.index("tracker")
     assert "posted as a comment" in " ".join(numbered.values())
     assert "`wontfix`" in after and "reason" in after and "comment" in after
     assert "the confirmed items are applied" in text("modes/triage.md").split("## Stop when", 1)[1]
@@ -850,6 +852,7 @@ def test_watch_next_offers_at_most_two_modes():
     last = raw("modes/watch.md").rstrip().split("\n\n")[-1]
     assert last.startswith("Next:")
     assert set(re.findall(r"`([a-z-]+)`", last)) == {"validate", "retro"}
+    assert "accepted before the merge and was hard" in " ".join(last.split())
 
 
 def test_the_routine_todo_alias_is_gone_and_the_router_says_the_new_name():

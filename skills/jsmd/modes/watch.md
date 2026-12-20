@@ -76,4 +76,4 @@ one colour per source.
 - Rollback, flag changes, and deploys stay with the person the plan names, even when a tool could do them.
 
 Next: `validate` when the item has a requester who has not accepted it yet; `retro` if the rollout
-went badly.
+went badly, or if the item was accepted before the merge and was hard.

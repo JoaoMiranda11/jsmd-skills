@@ -36,11 +36,11 @@ recorded in `todo`, so the item closes on their word rather than on the merge. R
    - An answer that names no criterion ("looks good") accepts only the criteria it can be read against. Ask once
      about the rest.
 7. Close or loop.
-   - Every criterion accepted: run the `todo` mode's `done <id>` verb, link the answer, and show the plan to move the
-     tracker item to done. Apply it only on the user's yes (shared rule 7).
-   - Accepted before the merge: run the `todo` mode's `back <id>` verb so nudges stop, link the answer, and set
-     `next` to `accepted; merge, then watch` instead; run `done` once the merge lands and the watch closes,
-     without asking the requester again.
+   - Every criterion accepted after the merge: run the `todo` mode's `done <id>` verb, link the answer, and show
+     the plan to move the tracker item to done. Apply it only on the user's yes (shared rule 7).
+   - Every criterion accepted before the merge: run the `todo` mode's `back <id>` verb so nudges stop, link the
+     answer, and set `next` to `accepted; merge, then watch`; do not run `done`. `watch close` runs it, without
+     asking the requester again.
    - A rejection the code causes is a bug: draft a ticket after a duplicate search (shared rule 11), then
      `implement`. Validate again afterwards, asking only about the rejected criteria.
    - A rejection that asks for something no criterion said is new scope: note it and propose `grill` or `spec`
