@@ -11,9 +11,10 @@ in this reply, still rating Criticality from the changed file list (step 2), for
    - For a whole repository, take that diff size as `## 2` step 1 says.
 2. Rate each axis (Impact, Reversibility, Criticality, Relevance, Cost) low, medium, or high risk, with one
    line of evidence, as `templates/review-levels.md` § Axes lays them out.
-3. Recommend exactly the level this rule gives: all low → 1; any medium → 3; any high → 4; two or more high → 5. Never
-   adjust the recommendation yourself: a reason to go higher or lower is a separate line under the axis ratings, for the
-   user to weigh. Doubtful relevance also goes at the top of the report as a question: should this ship at all?
+3. Recommend exactly the level this rule gives: all low → 1; any medium → 3; any high → 4; two or more high → 5.
+   Never adjust the recommendation yourself: a reason to go higher or lower is a separate line under the axis
+   ratings, for the user to weigh. Doubtful relevance also goes at the top of the report as a question: should this
+   ship at all?
 4. Show the table of `templates/review-levels.md` § Levels with the recommended level marked and the axis ratings above
    it, and end the reply there. The review starts once the user picks.
 
@@ -84,9 +85,10 @@ below, and report the pinned sha and their result.
    alone, a defect gives its failure scenario). Something wrong the diff did not touch goes under "outside the diff".
 4. With a comparison branch, before reporting a weakness outside the diff, check it at that branch's tip and drop
    it if it is fixed there. A finding in the diff is judged at the pinned target only.
-5. Report one line per section checked: `<letter> <name>: <number of each finding | clear>`, by its number in the findings
-   list of `## 2` step 7 (run alone, list the findings numbered from 1 first); then the sections skipped and why, then each
-   changed file that no row of the table covers. "Clear" means the items were checked, not that the section looked fine.
+5. Report one line per section checked: `<letter> <name>: <number of each finding | clear>`, by its number in the
+   findings list of `## 2` step 7 (run alone, list the findings numbered from 1 first); then the sections skipped
+   and why, then each changed file that no row of the table covers. "Clear" means the items were checked, not that
+   the section looked fine.
 
 ## panel
 

@@ -1,6 +1,6 @@
 # Review levels
 
-The levels `review` offers in `## 1` step 4.
+The axes `review` rates in `## 1` step 2, and the levels it offers in step 4.
 
 ## Levels
 
