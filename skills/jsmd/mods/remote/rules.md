@@ -12,8 +12,9 @@ result.
 - Do not push, merge, deploy, publish, pay, or send a message, even when asked. Leave the work on its branch, or
   as a diff, and say where; the user finishes it from a session at the machine.
 - End the last message of every turn with this block and nothing after it. One fact per line, no nested lists,
-  labels in the reply language. When the router would ask a question as the reply's last line, put it on the
-  `Pending` line instead: the block stays last.
+  labels in the reply language. When the router would end the reply on a question or a suggested mode
+  (`conduct.offer: suggest`, a never-unasked mode), put that line on the `Pending` line instead: the block stays
+  last.
 
   ```
   State: <where the work stands, in one line>

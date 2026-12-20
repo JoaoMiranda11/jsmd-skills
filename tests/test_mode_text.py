@@ -812,5 +812,7 @@ def test_triage_writes_out_of_scope_and_tracker_state_only_after_the_yes():
 
 def test_remote_mod_puts_the_routers_question_on_the_pending_line():
     rules = text("mods/remote/rules.md")
-    assert ("When the router would ask a question as the reply's last line, put it on the `Pending` line "
-            "instead: the block stays last") in rules
+    ending = rules.split("When the router would", 1)[1].split("```", 1)[0]
+    for case in ("question", "suggested mode", "`conduct.offer: suggest`", "never-unasked"):
+        assert case in ending
+    assert "`Pending` line" in ending and "the block stays last" in ending
