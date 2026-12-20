@@ -800,8 +800,11 @@ def test_triage_writes_out_of_scope_and_tracker_state_only_after_the_yes():
                 for n, body in re.findall(r"^(\d+)\. (.+?)(?=^\d+\. |\Z)", steps, re.MULTILINE | re.DOTALL)}
     wait = next(n for n, body in numbered.items() if "wait" in body.lower())
     before = " ".join(numbered[n] for n in numbered if n < wait)
-    assert "writes or updates `.out-of-scope/`" not in before
+    write = r"\b(?:writes?|updates?|creates?|adds?)\b[^.;]*`\.out-of-scope/`"
+    assert not re.search(write, before.replace("written in step", "")), before
     after = " ".join(numbered[n] for n in numbered if n > wait)
     assert "`.out-of-scope/`" in after and "after the yes" in after.lower()
     assert "state" in after and "tracker" in after
     assert "posted as a comment" in " ".join(numbered.values())
+    assert "for `wontfix` its reason, as a comment" in after
+    assert "the confirmed items are applied" in text("modes/triage.md").split("## Stop when", 1)[1]
