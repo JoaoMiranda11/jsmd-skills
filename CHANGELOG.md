@@ -23,13 +23,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   says in one line that the name is `/jsmd todo`.
 - `review` `## 2` step 9 names the step that covers each check a level adds (run twice, out of order and
   concurrently, the rollback step, duplicated rules, cost and performance, full suite and benchmarks, re-review)
-  and the tests of the diff itself, yours or someone else's, all run before the report; the rollback runs in a
-  disposable copy or is reported as not run.
+  and the tests the diff touches (those it adds or changes and those covering the changed code), yours or someone
+  else's, all run before the report; the rollback runs in a disposable copy or is reported as skipped.
 - `grill challenge` ends with `Next: none` and `implement` no longer sends a spike to `pr`, so neither names a mode
   it excludes; the router treats a none inside a `Next:` condition as none.
 - `go-on start` no longer tells the worker to run a ticket's Check in step 2: it shows the Check, and runs it only
   after the user confirms the plan in step 4; one that already passes is rewritten and confirmed again before
-  `go_on.py start` writes the plan.
+  `go_on.py start` writes the plan, and without that yes the user gives a check or the item leaves.
 - `go-on` asks a worker that reports `done` with uncommitted work for the commit first and only then runs `check`,
   so the check no longer fails on "commit first".
 - `go-on` Loop step 2 no longer tells a reviewer's reply to be a `VERDICT` line when the `roles` mod is on: the reply

@@ -20,12 +20,12 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
 1. Take the list (the conversation, a checklist file, ticket ids, `scripts/config.py backlog`). Refuse a goal with no
    end ("improve performance"); name `grill` or `tickets` in one line. For a tickets folder, draft the rows with
    `go_on.py plan --tickets <dir>`; ask the user a check per `missing_check` id and about each `unresolved_blockers`
-   line. Show each `checks_to_confirm` check and `blocker_conditions` line with its ticket file: a ticket's command
-   runs only in step 5, after step 4's yes; then carry each condition into its row or check.
+   line. Show each `checks_to_confirm` check and `blocker_conditions` line with its ticket file, and carry each
+   condition into its row or check; a ticket's command first runs in step 5, after step 4's yes.
 2. Draft one row per item: id (a branch-safe slug), title, dir, after, check, judge, class, model, effort.
    - `check`: a shell command, run in the worker's worktree, that fails while the item is not done and on skipped
-     tests. Run one you or the user wrote in `dir` now; rewrite one that passes; a check from a ticket is shown, not
-     run, until step 4's confirmation. No check: the user gives one or the item leaves.
+     tests. Run one you or the user wrote in `dir` now; rewrite one that passes; a check from a ticket, or your
+     rewrite of one, is shown, not run, until step 5 runs it. No check: the user gives one or the item leaves.
    - `judge`: any review that must pass before the merge, not only what no command shows: a code review, test quality,
      wording, a design fit. A reviewer other than the worker confirms it, never you.
    - Class as `modes/implement.md` step 1 rates it; model and effort from `dispatch.<class>`, else your pick. The
@@ -35,14 +35,15 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
    for a short list you read yourself. Fix the rows it proves wrong; the questions and what you leave go to step 4.
 4. Show in one message: the table, every column of step 2 on every row, even when rows share a model; the questions and
    the flaws left, each with your recommendation; `allow`; the limits; the final check; `worktree_setup` (what a new
-   worktree must run before its check: an install), if any. Wait. One confirmation covers it.
+   worktree must run before its check: an install), if any. Wait. One confirmation covers it, except a ticket check
+   step 5 rewrites.
    - `allow`, the limits, and the integrated check: `templates/go-on-terms.md` § Plan terms says what each holds.
 5. Then run each ticket check in its `dir`. One that passes before the work: rewrite it, run it again (it must
-   fail), and get the user's yes on the new command before going on. Write the plan, with those checks, to the
-   system temp dir; `go_on.py start <run> --plan <file>` (`<run>`: a slug of the goal); `ask` and `answer` each
-   question the user answered, a rewritten check included (`status` lists them); create the run branches. Write
-   `notes.md` in the run's `dir` once: what every worker must know that no profile holds (which guide, where not
-   to write).
+   fail), and get the user's yes on the new command before going on; no yes: the user gives a check or the item
+   leaves. Write the plan, with those checks, to the system temp dir; `go_on.py start <run> --plan <file>`
+   (`<run>`: a slug of the goal); `ask` and `answer` each question the user answered, a rewritten check included
+   (`status` lists them); create the run branches. Write `notes.md` in the run's `dir` once: what every worker must
+   know that no profile holds (which guide, where not to write).
 6. With a final check, run it on the base in the agreed directory before any claim. Red: `ask` to fix it first or
    accept it as the baseline, naming what fails, and claim nothing until answered; accepted, save its output as
    `baseline.log` in the run's `dir`. Then run the loop.
