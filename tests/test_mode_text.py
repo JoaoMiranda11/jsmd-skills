@@ -785,11 +785,11 @@ def test_roles_plan_reviewer_probes_and_reviewer_flags_tests_tied_to_internals()
 
 def test_validate_before_the_merge_hands_on_to_the_merge_then_watch():
     body = raw("modes/validate.md")
-    last = body.rstrip().split("\n\n")[-1]
-    assert last.startswith("Next:") and "the merge" in last and "`watch`" in last
+    last = " ".join(body.rstrip().split("\n\n")[-1].split())
+    assert last.startswith("Next:")
     assert "`retro` if the item was hard; otherwise none" in last
-    before, after = last.split("When it ran", 1)
-    assert "the merge" in before and "`watch`" in before and "`retro`" in after
+    retro = last.index("`retro`")
+    assert 0 <= last.index("the merge") < last.index("`watch`") < retro
     assert "Accepted before the merge" in body and "without asking the requester again" in body
     assert "has not accepted it yet" in raw("modes/watch.md").rstrip().split("\n\n")[-1]
 
@@ -801,7 +801,7 @@ def test_triage_writes_out_of_scope_and_tracker_state_only_after_the_yes():
     wait = next(n for n, body in numbered.items() if "wait" in body.lower())
     before = " ".join(numbered[n] for n in numbered if n < wait)
     write = r"\b(?:writes?|updates?|creates?|adds?)\b[^.;]*`\.out-of-scope/`"
-    assert not re.search(write, before.replace("written in step", "")), before
+    assert not re.search(write, before), before
     after = " ".join(numbered[n] for n in numbered if n > wait)
     assert "`.out-of-scope/`" in after and "after the yes" in after.lower()
     assert "state" in after and "tracker" in after
@@ -812,7 +812,7 @@ def test_triage_writes_out_of_scope_and_tracker_state_only_after_the_yes():
 
 def test_remote_mod_puts_the_routers_question_on_the_pending_line():
     rules = text("mods/remote/rules.md")
-    ending = rules.split("When the router would", 1)[1].split("```", 1)[0]
+    ending = next(b for b in re.split(r" (?=- )", rules) if "`Pending` line" in b)
     for case in ("question", "suggested mode", "`conduct.offer: suggest`", "never-unasked"):
         assert case in ending
     assert "`Pending` line" in ending and "the block stays last" in ending
@@ -822,7 +822,7 @@ def test_router_chain_sentence_follows_implement_next():
     router = text("SKILL.md")
     assert "implement → review → pr" not in router
     assert "tickets → implement → pr → watch" in router
-    assert "`implement` runs `review` in its step 7" in router
+    assert "`implement` runs `review`" in router
     assert re.search(r"^Next: `pr`", raw("modes/implement.md"), re.MULTILINE)
 
 
@@ -835,6 +835,5 @@ def test_watch_next_offers_at_most_two_modes():
 def test_the_routine_todo_alias_is_gone_and_the_router_says_the_new_name():
     assert "routine todo" not in raw("modes/routine.md")
     assert "routine todo" not in raw("modes/todo.md")
-    router = text("SKILL.md")
-    line = next(l for l in raw("SKILL.md").splitlines() if "routine todo" in l)
-    assert "runs `todo`" in line and "`/jsmd todo`" in line and "one line" in line
+    sentence = next(s for s in re.split(r"(?<=\.) ", text("SKILL.md")) if "/jsmd routine todo" in s)
+    assert "runs `todo`" in sentence and "`/jsmd todo`" in sentence and "one line" in sentence

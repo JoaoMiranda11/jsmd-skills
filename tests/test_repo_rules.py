@@ -35,8 +35,9 @@ def test_mode_file_has_the_agents_md_shape(path):
     verbs = [line for line in sections if line not in ("## Stop when", "## Pitfalls")]
     assert "## Steps" in sections or verbs, "the mode needs '## Steps' or a section per verb"
     assert len(sections) == len(set(sections)), "a section heading appears twice"
-    for first, second in zip(text, text[1:]):
-        assert not (first.startswith("## ") and second.startswith("## ")), f"empty section: {first}"
+    content = [line for line in text if line.strip()]
+    for first, second in zip(content, content[1:]):
+        assert not (first.startswith("## ") and second.startswith(("## ", "Next:"))), f"empty section: {first}"
     # The `Next:` line may wrap, so check the start of the last paragraph.
     last_paragraph = path.read_text(encoding="utf-8").rstrip().split("\n\n")[-1]
     assert last_paragraph.startswith("Next:"), "the mode must end with a 'Next:' line"
