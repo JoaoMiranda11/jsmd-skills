@@ -788,3 +788,7 @@ def test_validate_before_the_merge_hands_on_to_the_merge_then_watch():
     last = body.rstrip().split("\n\n")[-1]
     assert last.startswith("Next:") and "the merge" in last and "`watch`" in last
     assert "`retro` if the item was hard; otherwise none" in last
+    before, after = last.split("When it ran", 1)
+    assert "the merge" in before and "`watch`" in before and "`retro`" in after
+    assert "Accepted before the merge" in body and "without asking the requester again" in body
+    assert "has not accepted it yet" in raw("modes/watch.md").rstrip().split("\n\n")[-1]
