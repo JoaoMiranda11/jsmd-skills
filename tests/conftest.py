@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -25,3 +26,17 @@ def run_script(script_command, tmp_path):
         )
 
     return run
+
+
+@pytest.fixture
+def tiers():
+    """(skill dir, built-in modes, the router's 'Starts by itself' set, its 'Never unasked' set)."""
+    skill = Path(__file__).resolve().parents[1] / "skills" / "jsmd"
+    router = (skill / "SKILL.md").read_text(encoding="utf-8")
+
+    def named(label):
+        block = re.search(rf"- \*\*{label}:\*\*(.*?)(?=\n- \*\*|\n\n)", router, re.S).group(1)
+        return set(re.findall(r"`([a-z-]+)`", block.split(" and ")[0] if label == "Never unasked" else block))
+
+    built_in = {path.stem for path in (skill / "modes").glob("*.md")}
+    return skill, built_in, named("Starts by itself"), named("Never unasked")

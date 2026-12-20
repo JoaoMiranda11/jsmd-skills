@@ -225,6 +225,28 @@ def test_modes_prints_active_rows_and_rules(run_script, tmp_path):
     assert "Classify the channel first." in result.stdout
 
 
+def test_an_extension_mode_may_name_a_group_and_modes_prints_the_same_columns(run_script, tmp_path):
+    grouped = extension(tmp_path / "grouped", modes=("deploy", "canary"), table=(
+        "| Mode | Use when | Not when | Group |\n|---|---|---|---|\n"
+        "| `deploy` | Shipping the deploy | Anything else | deliver |\n"
+        "| `canary` | Shipping the canary | Anything else | |\n"))
+    plain = extension(tmp_path / "plain", modes=("deploy", "canary"))
+    outputs = []
+    for ext in (grouped, plain):
+        path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(ext)}]})
+        assert run_script("config.py", "--file", path, "check").returncode == 0
+        out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+        outputs.append(out.replace(str(ext), "EXT"))
+    assert outputs[0] == outputs[1] and "| `deploy` | Shipping the deploy | Anything else |" in outputs[0]
+
+
+def test_a_group_written_in_another_case_puts_the_row_in_the_templates_group(run_script, tmp_path):
+    ext = extension(tmp_path / "ext", table=(
+        "| Mode | Use when | Not when | Group |\n|---|---|---|---|\n| `deploy` | a | b | **the day and the queues** |\n"))
+    rows = table_of(commands(run_script, tmp_path, {"extensions": [{"dir": str(ext)}]}).stdout)
+    assert ("The day and the queues", "`/jsmd deploy`", "a", "you") in rows
+
+
 def test_modes_honours_only_in(run_script, tmp_path):
     ext = extension(tmp_path / "ext")
     work = tmp_path / "work"
@@ -240,6 +262,7 @@ def test_modes_honours_only_in(run_script, tmp_path):
 @pytest.mark.parametrize(("build", "error"), [
     (lambda root: root, "extension directory not found"),
     (lambda root: extension(root, modes=("review",)), "mode review is already taken by"),
+    (lambda root: extension(root, modes=("help",)), "mode help is already taken by"),
     (lambda root: extension(root, table="| Mode | Use when | Not when |\n|---|---|---|\n| `Deploy` | a | b |\n"),
      "mode name 'Deploy' must match"),
     (lambda root: extension(root, table="no table here\n"), "no rows in a | Mode | Use when | Not when | table"),
@@ -250,6 +273,15 @@ def test_modes_honours_only_in(run_script, tmp_path):
     (lambda root: extension(root, table="| Mode | Use when | Not when |\n|---|---|---|\n"
                                          "| `deploy` | a | b |\n| `deploy` | c | d |\n"),
      "mode deploy is listed twice"),
+    (lambda root: extension(root, table="| Mode | Use when | Not when | Group |\n|---|---|---|---|\n"
+                                         "| `deploy` | a | b | Shipping |\n"),
+     "mode deploy names group Shipping; use one of: Decide, Build"),
+    (lambda root: extension(root, table="| Mode | Use when | Not when | Group |\n|---|---|---|---|\n"
+                                         "| `deploy` | a | b | *** |\n"),
+     "mode deploy names group ***; use one of: Decide, Build"),
+    (lambda root: extension(root, table="| Mode | Use when | Not when |\n|---|---|---|\n"
+                                         "| `deploy` | a | b | Build | extra |\n"),
+     "row 'deploy' needs 3 or 4 cells"),
 ])
 def test_broken_extension_fails_check_and_is_skipped_by_modes(run_script, tmp_path, build, error):
     ext = build(tmp_path / "ext")
@@ -524,6 +556,78 @@ def test_conduct_start_names_the_modes_a_plain_request_starts(run_script, tmp_pa
     assert run_script("config.py", "--file", empty, "modes", "--cwd", tmp_path).stdout == ""
 
 
+@pytest.mark.parametrize("start", [["help"], ["help", "help"]])
+def test_conduct_start_help_is_named_support_and_fixable_with_set(run_script, tmp_path, start):
+    path = write(tmp_path, {"version": 1, "conduct": {"start": start}})
+    checked = run_script("config.py", "--file", path, "check")
+    assert checked.returncode == 1
+    assert "/conduct/start/0" in checked.stderr and "now support" in checked.stderr
+    fixed = run_script("config.py", "--file", path, "set", "conduct.start", '["support"]')
+    assert fixed.returncode == 0, fixed.stderr
+    again = run_script("config.py", "--file", path, "check")
+    assert again.returncode == 0 and again.stdout.strip().endswith("valid")
+
+
+def test_a_write_that_leaves_the_file_invalid_is_still_refused(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "conduct": {"start": ["help"]}})
+    result = run_script("config.py", "--file", path, "set", "conduct.start", '["help"]')
+    assert result.returncode == 1 and "Nothing written" in result.stderr
+
+
+def test_a_key_holding_a_colon_does_not_pass_as_a_renamed_mode(run_script, tmp_path):
+    types = {"x": "help", "x: must be one of support, z": "help"}
+    content = json.dumps({"version": 1, "git": {"branch": {"pattern": "{slug}", "types": types}}})
+    path = tmp_path / "settings.json"
+    path.write_text(content, encoding="utf-8")
+    assert run_script("config.py", "--file", path, "check").returncode == 1
+    refused_cleanly(run_script, tmp_path, content, "version", "1")
+
+
+def refused_cleanly(run_script, tmp_path, content, key, value):
+    path = tmp_path / "settings.json"
+    path.write_text(content, encoding="utf-8")
+    result = run_script("config.py", "--file", path, "set", key, value)
+    assert result.returncode == 1 and "Traceback" not in result.stderr
+    assert "The file is already invalid" in result.stderr
+    assert path.read_text(encoding="utf-8") == content
+
+
+@pytest.mark.parametrize("content", ["[]", '"x"'])
+@pytest.mark.parametrize("key, value", [("version", "1"), ("conduct.start", '["support"]'), ("mods.x", "{}")])
+def test_a_file_whose_top_level_is_not_an_object_is_refused_cleanly(run_script, tmp_path, content, key, value):
+    refused_cleanly(run_script, tmp_path, content, key, value)
+
+
+@pytest.mark.parametrize("content", ['{"version": 1, "mods": "x"}', '{"version": 1, "extensions": 3}'])
+@pytest.mark.parametrize("key", ["mods.x", "extensions.x"])
+def test_a_file_whose_mods_or_extensions_is_not_an_object_is_refused_cleanly(run_script, tmp_path, content, key):
+    refused_cleanly(run_script, tmp_path, content, key, "{}")
+
+
+@pytest.mark.parametrize("content, key", [
+    ('{"version": 1, "extensions": {}}', "mods.x"),
+    ('{"version": 1, "extensions": {"a": 1}}', "extensions.x"),
+    ('{"version": 1, "mods": {"remote": 3}}', "mods.x"),
+    ('{"version": 1, "extensions": [], "unknown": 1}', "mods.x"),
+    ('{"version": 1, "conduct": {"start": ["help"]}, "unknown": 1}', "conduct.start"),
+])
+def test_a_file_with_an_error_other_than_a_renamed_mode_is_refused_cleanly(run_script, tmp_path, content, key):
+    refused_cleanly(run_script, tmp_path, content, key, '["support"]' if key == "conduct.start" else "{}")
+
+
+def test_a_file_that_does_not_parse_is_refused_with_the_already_invalid_message(run_script, tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text("{not json", encoding="utf-8")
+    result = run_script("config.py", "--file", path, "set", "version", "1")
+    assert result.returncode == 1 and "The file is already invalid" in result.stderr
+
+
+def test_a_repeated_renamed_mode_is_named_once(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "conduct": {"start": ["help", "help"]}})
+    checked = run_script("config.py", "--file", path, "check")
+    assert checked.returncode == 1 and checked.stderr.count("now support") == 1
+
+
 @pytest.mark.parametrize("value", ['["review"]', '["brief"]', '["deploy"]', '["Comms"]', '"comms"', '[3]'])
 def test_conduct_start_takes_only_built_in_modes_that_do_not_start_already(run_script, tmp_path, value):
     path = write(tmp_path, {"version": 1})
@@ -531,18 +635,8 @@ def test_conduct_start_takes_only_built_in_modes_that_do_not_start_already(run_s
     assert result.returncode == 1 and "/conduct/start" in result.stderr
 
 
-def tiers():
-    skill = Path(__file__).resolve().parents[1] / "skills" / "jsmd"
-    router = (skill / "SKILL.md").read_text(encoding="utf-8")
-    def named(label):
-        block = re.search(rf"- \*\*{label}:\*\*(.*?)(?=\n- \*\*|\n\n)", router, re.S).group(1)
-        return set(re.findall(r"`([a-z-]+)`", block.split(" and ")[0] if label == "Never unasked" else block))
-    built_in = {path.stem for path in (skill / "modes").glob("*.md")}
-    return skill, built_in, named("Starts by itself"), named("Never unasked")
-
-
-def test_conduct_start_lists_every_mode_the_router_only_suggests():
-    skill, built_in, starts, never = tiers()
+def test_conduct_start_lists_every_mode_the_router_only_suggests(tiers):
+    skill, built_in, starts, never = tiers
     schema = json.loads((skill / "config.schema.json").read_text(encoding="utf-8"))
     listed = schema["properties"]["conduct"]["properties"]["start"]["items"]["enum"]
     always = {"review", "investigate", "cite", "pr", "brief"}
@@ -550,12 +644,12 @@ def test_conduct_start_lists_every_mode_the_router_only_suggests():
     assert sorted(listed) == sorted(built_in - always)
 
 
-def test_the_router_tiers_name_only_built_in_modes_and_none_twice():
-    _, built_in, starts, never = tiers()
+def test_the_router_tiers_name_only_built_in_modes_and_none_twice(tiers):
+    _, built_in, starts, never = tiers
     starts.discard("conduct.start")
     assert starts and never and not starts & never
     assert starts <= built_in and never <= built_in, (starts - built_in, never - built_in)
-    assert never == {"go-on", "lead", "comms", "watch", "validate", "help"}
+    assert never == {"go-on", "lead", "comms", "watch", "validate", "support"}
     assert built_in - starts - never, "the asks-first tier holds every other built-in mode"
 
 
@@ -1160,3 +1254,159 @@ def test_a_language_tag_with_an_extension_subtag_passes(run_script, tmp_path):
 def test_a_format_other_than_regex_is_refused():
     schema = {"type": "string", "format": "date"}
     assert config.validate("2026-01-01", schema, schema) == ["/: unsupported format date"]
+
+
+def test_mode_verbs_reads_lowercase_sections_tables_and_invocations():
+    text = "\n".join([
+        "# m", "", "## add <text or id>", "", "## Setup", "", "## 1. Pick the level", "", "## <item>", "",
+        "## Show (no verb)", "", "## Verbs", "", "| Verb | Does |", "|---|---|", "| (none) | Show |",
+        "| `done <id>` | Close |", "| `wait <id> <who>` | Wait |", "", "## Stop when", "",
+        "Run `/jsmd m panel` or `m retro here`; `/jsmd m 4` and `/jsmd m <x>` and `/jsmd other nope` name none.",
+    ])
+    assert config.mode_verbs(text, "m") == {"add", "done", "wait", "panel", "retro"}
+
+
+def test_mode_verbs_keeps_a_capitalised_heading_out_unless_it_is_invoked():
+    assert config.mode_verbs("## Post\n\n## Stop when\n", "review") == set()
+    assert config.mode_verbs("## Post\n\nRun /jsmd review post.\n", "review") == {"post"}
+
+
+def test_command_groups_are_the_bold_labels_of_the_first_cell_in_order(tmp_path):
+    path = tmp_path / "commands.md"
+    path.write_text("Legend.\n\n| When | Command | What | Starts |\n|---|---|---|---|\n"
+                    "| **Decide** | `/jsmd a` | x | asks |\n| | `/jsmd b` | y | you |\n"
+                    "| **The day and the queues** | `/jsmd c` | z | itself |\n", encoding="utf-8")
+    assert config.command_groups(path) == ["Decide", "The day and the queues"]
+
+
+def table_of(stdout):
+    """[(group, command, what, starts)] of the printed command table, the group carried down, label unbolded."""
+    rows, group = [], None
+    for line in stdout.splitlines():
+        cells = [cell.strip() for cell in line.strip("|").split("|")] if line.startswith("|") else []
+        if len(cells) == 4 and cells[1].startswith("`/jsmd"):
+            group = cells[0].strip("*") or group
+            rows.append((group, cells[1], cells[2], cells[3]))
+    return rows
+
+
+def mode_of(row):
+    match = re.match(r"`/jsmd ([a-z-]+)\b", row[1])
+    return match.group(1) if match else None
+
+
+def commands(run_script, tmp_path, data=None, *extra):
+    path = write(tmp_path, {"version": 1, **(data or {})})
+    return run_script("config.py", "--file", path, "commands", "--cwd", tmp_path, *extra)
+
+
+def starts_of(rows, mode):
+    return next(row[3] for row in rows if row[1].startswith(f"`/jsmd {mode}`") or row[1].startswith(f"`/jsmd {mode} "))
+
+
+def test_commands_prints_the_default_table_with_no_mod_extension_or_label_for_them(run_script, tmp_path):
+    result = commands(run_script, tmp_path)
+    rows = table_of(result.stdout)
+    assert result.returncode == 0 and result.stdout.startswith("`Starts`:")
+    modes = " ".join(row[1] for row in rows)
+    assert "/jsmd orchestrate" not in modes and "/jsmd team" not in modes and "/jsmd taskdocs" not in modes
+    assert "**Run without me**" in result.stdout and "Your modes" not in result.stdout
+    assert starts_of(rows, "grill") == "asks" and starts_of(rows, "review") == "itself"
+    assert rows[-1][1] == "`/jsmd` · `/jsmd help`"
+
+
+def test_commands_shows_the_roles_rows_inside_run_without_me_and_not_taskdocs(run_script, tmp_path):
+    rows = table_of(commands(run_script, tmp_path, {"mods": {"roles": {}}}).stdout)
+    modes = [mode_of(row) for row in rows]
+    group = {mode_of(row): row[0] for row in rows}
+    assert group["orchestrate"] == group["team"] == "Run without me"
+    assert modes.index("team") == modes.index("orchestrate") + 1 and "taskdocs" not in modes
+
+
+def test_commands_reads_an_extensions_verbs_from_its_file_and_lists_it_under_your_modes(run_script, tmp_path):
+    ext = extension(tmp_path / "ext")
+    (ext / "modes" / "deploy.md").write_text(
+        "# deploy\n\nRun `/jsmd deploy to staging`, or `deploy the app`.\n\n## plan\n\n## Setup\n\n## undo <id>\n",
+        encoding="utf-8")
+    other = extension(tmp_path / "other", modes=("canary",))
+    (other / "modes" / "canary.md").write_text(
+        "# canary\n\n## Verbs\n\n| Verb | Does |\n|---|---|\n| `ramp <n>` | Ramp |\n| `abort` | Stop |\n",
+        encoding="utf-8")
+    result = commands(run_script, tmp_path, {"extensions": [{"dir": str(ext)}, {"dir": str(other)}]})
+    rows = table_of(result.stdout)
+    assert ("Your modes", "`/jsmd deploy` · `plan` · `undo`", "Shipping the deploy", "you") in rows
+    assert ("Your modes", "`/jsmd canary` · `abort` · `ramp`", "Shipping the canary", "you") in rows
+    assert rows[-2][0] == rows[-1][0] == "Your modes"
+
+
+def test_commands_places_a_grouped_extension_in_its_group_and_keeps_the_help_row_last(run_script, tmp_path):
+    ext = extension(tmp_path / "ext", modes=("deploy", "canary", "setup"), table=(
+        "| Mode | Use when | Not when | Group |\n|---|---|---|---|\n"
+        "| `deploy` | Shipping | x | deliver |\n| `canary` | Canary | x | |\n| `setup` | Setting up | x | Set up |\n"))
+    path = write(tmp_path, {"version": 1, "extensions": [{"dir": str(ext)}]})
+    result = run_script("config.py", "--file", path, "commands", "--cwd", tmp_path)
+    rows = table_of(result.stdout)
+    modes = [mode_of(row) for row in rows]
+    assert rows[modes.index("deploy")][0] == "Deliver" and modes[modes.index("deploy") - 1] == "drift"
+    assert rows[modes.index("canary")][0] == "Your modes"
+    assert rows[modes.index("setup")][0] == "Set up" and rows[-2][1] == "`/jsmd` · `/jsmd help`"
+    assert modes.index("setup") == len(rows) - 3 and modes[-1] == "canary"
+    listed = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+    assert all(f"| `{name}` |" in listed for name in ("deploy", "canary", "setup"))
+
+
+def test_commands_and_modes_list_the_same_mod_and_extension_modes(run_script, tmp_path):
+    ext = extension(tmp_path / "ext", modes=("deploy",))
+    data = {"mods": {"roles": {}, "taskdocs": {}}, "extensions": [{"dir": str(ext)}]}
+    path = write(tmp_path, {"version": 1, **data})
+    listed = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+    in_modes = set(re.findall(r"^\| `([a-z-]+)` \|", listed, re.M))
+    shown = {mode_of(row) for row in table_of(commands(run_script, tmp_path, data).stdout)}
+    assert in_modes == {"orchestrate", "team", "taskdocs", "deploy"} and in_modes <= shown
+
+
+def test_commands_applies_conduct_start_and_offer_to_the_starts_column(run_script, tmp_path):
+    started = table_of(commands(run_script, tmp_path, {"conduct": {"start": ["grill"]}}).stdout)
+    assert starts_of(started, "grill") == "itself" and starts_of(started, "brainstorm") == "asks"
+    suggest = commands(run_script, tmp_path, {"conduct": {"offer": "suggest"}})
+    rows = table_of(suggest.stdout)
+    assert all(row[3] != "asks" for row in rows)
+    assert starts_of(rows, "review") == "itself" and starts_of(rows, "grill") == "you"
+    assert "Starts includes your conduct settings" in suggest.stdout and "shows the defaults" not in suggest.stdout
+    both = table_of(commands(run_script, tmp_path, {"conduct": {"offer": "suggest", "start": ["grill"]}}).stdout)
+    assert starts_of(both, "grill") == "itself" and starts_of(both, "spec") == "you"
+    plain = commands(run_script, tmp_path)
+    assert "Starts includes your conduct settings" not in plain.stdout and "shows the defaults" in plain.stdout
+
+
+def test_commands_with_invalid_settings_prints_the_default_table_and_the_invalid_line(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "conduct": {"offer": "nope"}, "mods": {"roles": {}}})
+    result = run_script("config.py", "--file", path, "commands", "--cwd", tmp_path)
+    rows = table_of(result.stdout)
+    assert result.returncode == 0 and "are invalid" in result.stdout
+    assert starts_of(rows, "grill") == "asks" and not any("orchestrate" in row[1] for row in rows)
+
+
+def test_commands_skips_a_broken_extension_and_still_prints_the_table(run_script, tmp_path):
+    ext = extension(tmp_path / "ext", modes=("review",))
+    result = commands(run_script, tmp_path, {"extensions": [{"dir": str(ext)}]})
+    assert result.returncode == 0 and result.stdout.startswith("jsmd extension skipped:")
+    assert "`/jsmd brainstorm`" in result.stdout and "Your modes" not in result.stdout
+
+
+def test_commands_with_no_settings_file_prints_the_default_table(run_script, tmp_path):
+    result = run_script("config.py", "--file", tmp_path / "missing.json", "commands", "--cwd", tmp_path)
+    assert result.returncode == 0 and "`/jsmd brainstorm`" in result.stdout
+
+
+def test_config_help_names_commands(run_script):
+    result = run_script("config.py", "--help")
+    assert "commands [--cwd DIR]" in result.stdout
+
+
+def test_commands_prints_the_template_table_unchanged_when_nothing_applies(run_script, tmp_path):
+    template = (config.SKILL_DIR / "templates" / "commands.md").read_text(encoding="utf-8")
+    block = [line for line in template.splitlines() if line.startswith("|") and "(mod `" not in line]
+    printed = [line for line in commands(run_script, tmp_path).stdout.splitlines() if line.startswith("|")]
+    assert [line.split("|", 2)[2] for line in printed] == [line.split("|", 2)[2] for line in block]
+    assert "| **Run without me** | `/jsmd go-on start`" in "\n".join(printed)  # the label moved to the next kept row

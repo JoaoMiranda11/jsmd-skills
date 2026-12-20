@@ -9,7 +9,7 @@ description: >-
   item to close, or a chat to compact. Load it yourself with no argument; a mode argument comes only from the user
   typing /jsmd <mode>. Modes: brainstorm, grill, wayfind, spec, tickets, implement, review, pr, retro, handoff,
   compact, triage, teach, explain, focus, lean, comms, write, cite, memory, quiet, guide, investigate, routine, lead,
-  go-on, todo, overview, backlog, brief, minutes, watch, metrics, estimate, help, drift, validate, config.
+  go-on, todo, overview, backlog, brief, minutes, watch, metrics, estimate, support, drift, validate, config.
 ---
 
 # jsmd
@@ -18,9 +18,10 @@ Pick one mode, read its file in `modes/`, follow it. Run one mode at a time.
 
 ## Routing
 
-First run `scripts/config.py modes`. It prints the mod and extension modes active in this directory, their rules,
-and the user's conduct settings; empty output means none. Follow the conduct settings in every mode. A mod is an
-optional mode in this skill's `mods/` folder that the user turned on; an extension is a folder of their own.
+First run `scripts/config.py modes` (for `/jsmd` alone or `/jsmd help`, see the paragraph after this list). It
+prints the mod and extension modes active in this directory, their rules, and the user's conduct settings; empty
+output means none. Follow the conduct settings in every mode. A mod is an optional mode in this skill's `mods/`
+folder that the user turned on; an extension is a folder of their own.
 - Mod and extension modes join the table below. Read one from the file path its row prints. Never start one
   unasked: suggest it in one line, even when it is the only fit.
 - A mod or extension mode resolves `scripts/` and `templates/` against its own folder, unless it names this
@@ -30,6 +31,11 @@ optional mode in this skill's `mods/` folder that the user turned on; an extensi
 - A template `config.py modes` lists as replaced: fill the replacement instead of the file in `templates/`. A
   field the mode's steps write or read keeps its name; when the replacement lacks one, say so and use the field.
 - Relay each `jsmd extension skipped:` line to the user once, in one line.
+
+When the user's own message is `/jsmd` alone or `/jsmd help` (`$jsmd` or `$jsmd help` under Codex), run
+`scripts/config.py commands` instead of `modes` and reply with its output as is: no mode runs and no question is
+asked. With words after `help`, add one line: another team's request is `/jsmd support <id>`. Loading the skill
+yourself with no argument prints nothing.
 
 If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A
 message that opens with the name in `lead.call` (settings), in any case, and a comma or colon
@@ -49,7 +55,7 @@ starts the chosen mode only as far as its tier allows, and picking an asks-first
   on the retry policy?`), as the reply's only question and its last line. A plain yes as the user's next message
   runs it with those arguments; any other answer (a narrower yes, a yes later on, a new request) is routed again
   as a new message. With `conduct.offer: suggest`, suggest it instead (`/jsmd grill <topic>`) and end the reply.
-- **Never unasked:** `go-on`, `lead`, `comms`, `watch`, `validate`, `help`, and every mod or extension mode: they
+- **Never unasked:** `go-on`, `lead`, `comms`, `watch`, `validate`, `support`, and every mod or extension mode: they
   start agents, spend a run's budget, or reach people outside. Suggest it in one line with its arguments and end
   the reply (a built-in one starts by itself only when `conduct.start` lists it); a yes to that line is not a
   start: say the user types it.
@@ -88,7 +94,7 @@ starts the chosen mode only as far as its tier allows, and picking an asks-first
 | `validate` | The requester must accept a delivered item, criterion by criterion | Checking the code yourself: `review` or `watch` |
 | `metrics` | Where time and tokens went: a day, a range, or one item, measured from session transcripts | Planning the day: `routine` |
 | `estimate` | Someone needs a date for an item: ready and in production, from the team's history | Committing to a date: that is the user's, through `comms` |
-| `help` | Another team asked for help and needs an answer they can act on | Your own failure with no requester: `investigate` |
+| `support` | Another team asked for help and needs an answer they can act on | Your own failure with no requester: `investigate`. A task for the repo's queue: `backlog` |
 | `drift` | Docs may be stale after changes reached production; check them against those commits | Writing a new doc: `write` |
 | `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status. One table of what needs the user: `overview` |
 | `overview` | See the board in one table: each item's state, next step, due date, and whether it needs the user | Changing an item or its order: `todo` |
@@ -212,10 +218,10 @@ another path instead. A name in a mode file, such as
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
-  brainstorm, todo, day, week, lead ledger and report line, backlog, brief, security-review checklist, review
-  levels, review report, review panel, go-on plan review, go-on terms, worker brief, review recipe, run report,
-  implement revise, implement reference, and default branch) and `agents/investigator.md`, the subagent
-  `investigate` and `help` hand checks to.
+  brainstorm, todo, day, week, command table, lead ledger and report line, backlog, brief, security-review
+  checklist, review levels, review report, review panel, go-on plan review, go-on terms, worker brief, review
+  recipe, run report, implement revise, implement reference, round summary, and default branch) and
+  `agents/investigator.md`, the subagent `investigate` and `support` hand checks to.
 - `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
 - `scripts/todo.py`: records todo events, moves an item or sets its next step in `todo.md` under a lock (a done
   item to the day file), and prints states, working days, nudge steps, limits, and the overview rows, with which
@@ -242,7 +248,8 @@ another path instead. A name in a mode file, such as
   its glossary, decision records, specs, and rejected ideas go (`artifacts`), prints the always-on reply settings,
   the lead's call name, and the line that loads the skill for the session-start hook, with the `remote` mod's rules in a session opened from
   outside the machine, and with `--event prompt` only the reply language for a hook on every message (`session`), and prints the mod and extension modes, rules, and template replacements active here
-  (`modes`).
+  (`modes`), and prints the command table with the active mods, extensions, and conduct settings applied
+  (`commands`).
 - `mods/<name>/`: optional modes, each in the shape of an extension, turned on under `mods` in the settings.
   `mods/remote/` holds only rules, on only in a session opened through Remote Control.
   `mods/roles/` holds rules, the role map `roles.json`, its `prompts/`, the modes `team` and `orchestrate`, `scripts/roles.py`,

@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from skills.jsmd.scripts import config
+
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "jsmd"
 MODE_FILES = sorted(SKILL.glob("modes/*.md")) + sorted(SKILL.glob("mods/*/modes/*.md"))
 ROW = re.compile(r"^\| `([a-z][a-z-]*)` \|", re.MULTILINE)
@@ -59,3 +61,128 @@ def test_description_fits_and_names_every_mode():
     assert len(description) <= 1024, f"description has {len(description)} characters, the limit is 1024"
     named = re.search(r"Modes: ([a-z, -]+)\.$", description).group(1).split(", ")
     assert sorted(named) == sorted(table_modes(SKILL / "SKILL.md"))
+
+
+COMMANDS = SKILL / "templates" / "commands.md"
+# The only verb sections that are not verbs of their row: review.md:81 is invoked as `/jsmd review security`, and
+# routine's `week` is a section `start` runs, not a command.
+VERB_MAP = {"security-review": "security"}
+INTERNAL_SECTIONS = {"week"}
+GROUP_LABELS = ["Decide", "Build", "Run without me", "Deliver", "The day and the queues", "Keep context",
+                "Talk to people", "Read and learn", "Set up"]
+
+
+def row_verbs(command, mode):
+    """The verbs in a Command cell: the word after `/jsmd <mode> ` in the first token and the first word of each
+    later token (after a leading `<mode> `), skipping placeholders, brackets, and numbers."""
+    verbs = set()
+    for token in re.findall(r"`([^`]*)`", command):
+        for prefix in (f"/jsmd {mode}", mode):
+            if token == prefix or token.startswith(prefix + " "):
+                token = token.removeprefix(prefix).strip()
+                break
+        match = re.match(r"[a-z][a-z-]*\b(?![<\[])", token)
+        if match:
+            verbs.add(match.group(0))
+    return verbs
+
+
+def command_rows(text):
+    """{mode: (group, verbs, starts)} for each table row whose Command cell starts with `/jsmd <mode>`, with the
+    group carried down from the last bold label, plus the commands of the rows that name no mode."""
+    rows, others, group = {}, [], None
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) != 4:
+            continue
+        label = re.match(r"\*\*(.+)\*\*$", cells[0])
+        group = label.group(1) if label else group
+        mode = re.match(r"`/jsmd ([a-z][a-z-]*)\b", cells[1])
+        if mode:
+            assert mode.group(1) not in rows, f"{mode.group(1)} has two rows"
+            rows[mode.group(1)] = (group, row_verbs(cells[1], mode.group(1)), cells[3])
+        elif cells[1].startswith("`/jsmd`"):
+            others.append(cells[1])
+    return rows, others
+
+
+def mode_files():
+    return {path.stem: path for path in MODE_FILES}
+
+
+def file_verbs(path):
+    verbs = config.mode_verbs(path.read_text(encoding="utf-8"), path.stem)
+    return {VERB_MAP.get(verb, verb) for verb in verbs} - INTERNAL_SECTIONS
+
+
+def test_the_command_table_has_one_row_per_mode_and_only_the_help_row_besides():
+    rows, others = command_rows(COMMANDS.read_text(encoding="utf-8"))
+    assert sorted(rows) == sorted(mode_files()), (set(rows) ^ set(mode_files()))
+    assert others == ["`/jsmd` · `/jsmd help`"]
+
+
+def test_a_row_for_a_mode_that_does_not_exist_fails_the_comparison():
+    text = COMMANDS.read_text(encoding="utf-8") + "| | `/jsmd ghost` | Nothing | asks |\n"
+    rows, _ = command_rows(text)
+    assert "ghost" in rows and sorted(rows) != sorted(mode_files())
+
+
+def test_a_mode_named_only_in_prose_or_another_rows_cell_is_not_a_row():
+    text = "| When | Command | What | Starts |\n|---|---|---|---|\n| **G** | `/jsmd a` | uses `/jsmd b` | asks |\n"
+    rows, _ = command_rows("Run `/jsmd c` first.\n\n" + text)
+    assert list(rows) == ["a"]
+
+
+def test_a_row_names_each_verb_of_its_file_and_no_other():
+    rows, _ = command_rows(COMMANDS.read_text(encoding="utf-8"))
+    for mode, path in mode_files().items():
+        assert rows[mode][1] == file_verbs(path), (mode, rows[mode][1] ^ file_verbs(path))
+
+
+def test_the_routine_row_lists_its_verbs_and_not_the_internal_week_section():
+    rows, _ = command_rows(COMMANDS.read_text(encoding="utf-8"))
+    assert {"start", "end", "standup"} <= rows["routine"][1] and "week" not in rows["routine"][1]
+
+
+def test_row_verbs_reads_the_first_token_and_the_later_ones():
+    assert row_verbs("`/jsmd review [1-5]` · `review panel` · `review post`", "review") == {"panel", "post"}
+    assert row_verbs("`/jsmd go-on start` · `status` · `close <slug>`", "go-on") == {"start", "status", "close"}
+    assert row_verbs("`/jsmd orchestrate` · `<item>` · `go <item> ...` · `end`", "orchestrate") == {"go", "end"}
+
+
+def test_starts_agrees_with_the_router_tiers(tiers):
+    _, built_in, starts, never = tiers
+    starts.discard("conduct.start")
+    rows, _ = command_rows(COMMANDS.read_text(encoding="utf-8"))
+    for mode, (_, _, how) in rows.items():
+        expected = "itself" if mode in starts else "you" if mode in never or mode not in built_in else "asks"
+        assert how == expected, f"{mode}: the table says {how}, the router says {expected}"
+
+
+def test_the_command_groups_are_the_nine_labels_in_order():
+    assert config.command_groups() == GROUP_LABELS
+
+
+def test_every_roles_row_sits_in_run_without_me_with_team_after_orchestrate():
+    rows, _ = command_rows(COMMANDS.read_text(encoding="utf-8"))
+    assert rows["orchestrate"][0] == rows["team"][0] == "Run without me"
+    modes = list(rows)
+    assert modes.index("team") == modes.index("orchestrate") + 1
+
+
+def table_block(path):
+    """From the `| When | Command |` header to the table's last line."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    start = next(n for n, line in enumerate(lines) if line.startswith("| When | Command |"))
+    end = start
+    while end + 1 < len(lines) and lines[end + 1].startswith("|"):
+        end += 1
+    return lines[start:end + 1]
+
+
+def test_the_readme_holds_the_same_command_table_as_the_template():
+    assert table_block(SKILL.parents[1] / "README.md") == table_block(COMMANDS)
+    legend = COMMANDS.read_text(encoding="utf-8").split("\n\n")[0]
+    assert legend in (SKILL.parents[1] / "README.md").read_text(encoding="utf-8")

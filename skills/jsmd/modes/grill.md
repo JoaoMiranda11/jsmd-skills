@@ -15,7 +15,16 @@ decisions as ADRs; in `grill challenge`, a map of how an idea meets the user's r
 2. Start a decision tree with the user's topic at the root.
    - From a `brainstorm` output, in chat or a note: its goal and constraints are pinned, its axes are the first
      branches, its option ids are the candidates, and each `assumption` of the bundle taken is an open question.
-     Ask first whether one bundle fits as the baseline.
+   - With two or more routes on the table (brainstorm bundles, or routes the user names), compare them first, one
+     line per route: its impediments (what could stop or slow it), a chance of success as a % range, and a
+     one-line reason.
+   - Put a source right after each chance (a past run, a doc, a measurement; code cited per shared rule 1) or
+     `(inferred)`, never in a footnote; never a bare figure.
+   - When a route is cut into ordered slices, the most uncertain slice goes first as a spike, before what depends
+     on it, and the verification harness and a recorded run of the current checks come before the work.
+   - Recommend exactly one route in one line, naming the chance and the impediments weighed; if a route with a
+     higher chance is not the one recommended, say why. Then wait for the user's word.
+   - With a route taken (a brainstorm bundle or one the user names), ask which of its parts stay as the baseline.
 3. Before asking, check code, docs, and GLOSSARY.md for an existing answer.
    - If found, state the answer and move on.
    - Facts are yours to find; decisions are the user's.

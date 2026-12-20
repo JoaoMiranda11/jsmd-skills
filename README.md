@@ -48,7 +48,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `comms` | `comms` | the circle of each place (`me`, `team`, `org`, `external`), review rate, log, internal terms, guarded tools |
 | `drift` | `drift` | the doc folders (or a branch of a docs repo) to check and how many days back |
 | `memory` | `memory` | where notes live: `.memory/` files (default) or an ai-memory server, with its URL, workspace and project |
-| `help` | `help` | the source and query that list open help requests |
+| `help` | `support` | the source and query that list open support requests (the key keeps the name `help`) |
 | `dispatch` | `implement`, `lead start`, `go-on start` | recommended model and effort per risk class; the agent still asks every time |
 | `git` | `implement` | base branch, worktrees (`always`, `parallel`, `never`), branch name pattern, commit style; per-folder overrides |
 | `estimate` | `estimate` | where the team's delivery history comes from: a file or a command |
@@ -136,7 +136,7 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd validate ABC-123  the requester accepts or rejects each criterion; closes on their word, not the merge
 /jsmd metrics        today's clock, time and tokens per item, rework, read from session transcripts
 /jsmd estimate ABC-123  likely and safe dates (p50, p85) from the team's history; never a promise
-/jsmd help ABC-150   another team's request: brief, three checked hypotheses, your sign-off, reply, follow-up
+/jsmd support ABC-150   another team's request: brief, three checked hypotheses, your sign-off, reply, follow-up
 /jsmd drift          docs that this week's production changes may have made stale, with proposed edits
 /jsmd todo           priorities as a table: ID, priority, epic, name, description, next action, complexity, due, %
 /jsmd todo wait L-003 qa   the ball is with QA; todo.py counts working days and proposes when to nudge
@@ -146,16 +146,52 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd compact        what this chat must keep so the same work continues after a compaction
 ```
 
-| Group | Modes |
-|---|---|
-| Plan | `brainstorm`, `grill`, `wayfind`, `spec`, `tickets`, `estimate` |
-| Build and ship | `implement`, `lean`, `review`, `pr`, `validate`, `triage` |
-| Improve | `retro`, `write`, `metrics`, `drift` |
-| Move and remember | `handoff`, `compact` (continue here on a clean context), `memory`, `routine` (start and end the day), `lead` (run the day's agent sessions), `go-on` (work through a task list without you), `todo` (personal priorities and item state), `overview` (the board in one table), `backlog` (a repo's task files), `minutes` |
-| Learn and read | `teach`, `guide`, `explain` |
-| Talk | `focus`, `comms`, `help` |
-| Set up | `config` |
-| Evidence | `cite`, `investigate`, `quiet`, `brief`, `watch` |
+`Starts`: `itself` (the agent starts it and says so), `asks` (one line, then it runs on a yes), `you` (only when typed). The table shows the defaults; `/jsmd` prints it with your conduct settings applied.
+
+| When | Command | What you get | Starts |
+|---|---|---|---|
+| **Decide** | `/jsmd brainstorm` | Independent axes and options, before judging | asks |
+| | `/jsmd grill` · `grill docs` · `grill challenge <files>` | A plan with no open questions; `docs` also writes glossary and decision records; `challenge` tests an idea against reference files | asks |
+| | `/jsmd wayfind` | A map of decisions for an effort that spans sessions | asks |
+| | `/jsmd spec` | One document recording what was decided | asks |
+| | `/jsmd tickets` | The spec split into independent slices with blocking edges | asks |
+| | `/jsmd brief <id>` | One screen on a task: ask, state, decisions, open questions, people | itself |
+| | `/jsmd estimate <item>` | Likely and safe dates (p50, p85) from the team's history | itself |
+| | `/jsmd triage` | A category and state for each issue or PR that came from outside | asks |
+| **Build** | `/jsmd implement` · `implement revise <PR>` · `implement graph` | Commits for one ticket, rigor sized to risk; `revise` answers a PR's comments and failing checks; `graph` builds a ticket graph in parallel | asks |
+| | `/jsmd investigate` | The cause of a failure, reproduced before any fix | itself |
+| | `/jsmd review [1-5]` · `review panel` · `review security` · `review post` | Findings on a diff at a rigor level; `panel` adds role reviewers and refuters; `post` puts it on someone else's PR | itself |
+| | `/jsmd pr` | The PR body; an unreviewed branch is marked as such | itself |
+| | `/jsmd lean` · `lean always` | Every code change is the smallest one that solves the task | asks |
+| **Run without me** | `/jsmd orchestrate` · `<item>` · `go <item> ...` · `end` · `config` | Items taken to delivery by role agents, from one item to the whole day (mod `roles`) | you |
+| | `/jsmd team <item>` · `team who` | One item through the stages its risk level asks for, one role agent per stage (mod `roles`) | you |
+| | `/jsmd go-on start` · `status` · `resume` · `stop` | A fixed list or a ticket graph, each task proven by a check | you |
+| | `/jsmd lead start` · `status` · `end` | The day as agent sessions you can open and work in; the lead relays | you |
+| **Deliver** | `/jsmd watch start` · `round` · `status` · `close <slug>` | A rollout watched in rounds against agreed thresholds; never rolls back | you |
+| | `/jsmd validate <id>` | The requester's verdict on each acceptance criterion | you |
+| | `/jsmd retro` | Ranked fixes to the environment after a hard session | asks |
+| | `/jsmd drift [since <date>]` | Docs that production changes may have made stale, with proposed edits | itself |
+| **The day and the queues** | `/jsmd routine start` · `end [date]` · `standup` | The day's plan, the day's record, a standup text | asks |
+| | `/jsmd todo` · `add` · `start` · `stop` · `wait` · `back` · `move` · `next` · `block` · `unblock` · `nudge` · `done` · `review` | Personal priorities and each item's state | asks |
+| | `/jsmd overview` | What waits on you, in one table | asks |
+| | `/jsmd backlog` · `add` · `need` · `refine` · `move` · `pick` · `done` · `review` | A repo's task files: ready work, tracker work, actions only you can do, ideas | asks |
+| | `/jsmd metrics [day, range, or item]` | Where time and tokens went, read from session transcripts | itself |
+| | `/jsmd taskdocs` · `show` · `start` · `log` · `scope` · `plan` · `resume` · `adopt <id>` | One folder per tracker item: scope, timeline, plan versions, resume (mod `taskdocs`) | you |
+| **Keep context** | `/jsmd compact` | What this chat must keep to continue after a compaction | asks |
+| | `/jsmd handoff` | One file that lets another agent or person continue | asks |
+| | `/jsmd memory` | A fact stored for later sessions, or stored notes read or pruned | asks |
+| **Talk to people** | `/jsmd comms <audience>` · `comms learn` · `comms retro` | A message in your voice; `learn` learns that voice; `retro` reviews what went out | you |
+| | `/jsmd support <id>` · `support queue` | Another team's request answered, from intake to their confirmation | you |
+| | `/jsmd minutes <transcript>` | Decisions, actions, and open questions, each with a timestamp | itself |
+| **Read and learn** | `/jsmd cite` | An answer where every claim has a source you can open | itself |
+| | `/jsmd explain` | A message you could not follow, rewritten | itself |
+| | `/jsmd guide` | An onboarding guide for a codebase | asks |
+| | `/jsmd teach` | A learning workspace that grows across sessions | asks |
+| | `/jsmd write` | A skill, AGENTS.md, spec, ticket, or prompt, created or edited | asks |
+| | `/jsmd quiet` | A noisy command's output as a compact summary | asks |
+| **Set up** | `/jsmd config` · `config <section>` · `config git` | Personal settings, one section at a time | asks |
+| | `/jsmd focus` · `focus always` | Every reply shaped for action | asks |
+| | `/jsmd` · `/jsmd help` | This table | you |
 
 The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`: an item closes when its
 requester accepts it, not when it merges; one accepted before the merge closes when `watch` does. A mode ends on its
@@ -175,7 +211,9 @@ settings:
 
 ```text
 my-extension/
-  modes.md         | Mode | Use when | Not when | — one row per mode, same as the router's table
+  modes.md         | Mode | Use when | Not when | Group | — one row per mode, same as the router's table;
+                   Group is optional: one of the command table's groups (Decide ... Set up), else the mode
+                   is listed under Your modes
   modes/<mode>.md  one file per mode, in the same shape as the built-in ones
   rules.md         optional: extra rules; they add to the shared rules, never loosen them
   overrides/       optional: your own spec.md, ticket.md, adr.md, handoff.md, pr.md, guide.md, week.md, or
@@ -195,8 +233,8 @@ extension or mod at a time may replace each.
 A rule in `rules.md` applies to every mode unless it names the ones it is for, such as "In `tickets` and `spec`:
 link every item to the team's board".
 
-`config.py check` refuses a mode name already taken by a built-in mode or another extension, a row without
-its file, and an override the list above does not allow or another folder already provides. `config.py modes` prints what is active in the current directory; the router runs it first and only
+`config.py check` refuses a mode name already taken by a built-in mode, `help` (the command table), or another extension, a row without
+its file, and an override the list above does not allow or another folder already provides. `config.py modes` prints what is active in the current directory (`config.py commands` prints the command table: an extension mode appears under its Group, or under Your modes, with the verbs read from its file's lowercase `## <verb>` sections and a `## Verbs` table, never from prose, so an internal section takes a capitalised heading); the router runs it first and only
 suggests extension modes, never starts one unasked.
 
 ## Mods

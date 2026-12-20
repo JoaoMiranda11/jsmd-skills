@@ -34,6 +34,23 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   so the check no longer fails on "commit first".
 - `go-on` Loop step 2 no longer tells a reviewer's reply to be a `VERDICT` line when the `roles` mod is on: the reply
   is the role's JSON and `verdict` is called once.
+- `grill`: with two or more routes on the table, it first compares them, each with its impediments and a chance of
+  success as a % range with a reason and a source or `(inferred)`; a route cut into slices puts the most uncertain
+  one first as a spike, after the verification harness and a run of the current checks; it recommends one route and
+  waits for the user.
+- `compact`, `retro`, and `memory` when it records a round, end on one summary per objective from
+  `templates/summary.md` (Objective, Facts, Decisions, Open; a status per line from a closed set, a Tried and
+  failed line, a pointer to the original text); `compact`'s Continue/Keep/Dropped/Next block is gone, and `memory`
+  still stores one note per fact but shows a `planned` line without storing it.
+- `/jsmd` alone and `/jsmd help` print the command table (`config.py commands`): every mode and its verbs, grouped
+  by moment of the work, how each starts with your conduct settings applied, and the active mod and extension
+  modes. An extension mode can name its group in an optional fourth `Group` cell of its `modes.md`, else it shows
+  under Your modes; the README holds the same table with the defaults. A mod or extension can no longer take the
+  name `help`.
+- The mode `help` is now `support`: run `/jsmd support <id or link>` or `/jsmd support queue`. `/jsmd help <id>`
+  no longer runs it, and `conduct.start` takes `support` instead of `help` (`config.py check` names the new mode, and
+  `config.py set conduct.start` can fix the old value). The settings key `help`, which feeds `support queue`, keeps
+  its name. An extension or mod mode named `support` now clashes with the built-in mode and is skipped: rename it.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.

@@ -35,6 +35,10 @@ Commands:
   modes [--cwd DIR]    print the mod and extension modes and rules, and the conduct settings, active
                        in DIR (default: the current directory); skips a broken mod or extension with a
                        one-line warning, never fails
+  commands [--cwd DIR] print the command table (templates/commands.md): every mode and its verbs by
+                       moment of the work, how each starts with the conduct settings applied, the
+                       active mods, and each extension mode under its Group or under Your modes;
+                       skips a broken mod or extension with a one-line warning, never fails
   artifacts [--cwd DIR]
                        print, as JSON, where the modes write the repo's glossary, decision records,
                        specs, and rejected ideas: the artifacts section with every matching override
@@ -47,8 +51,8 @@ Commands:
 A mod is an optional mode shipped in this skill's mods/ folder, in the same shape as an extension, and
 turned on by naming it under `mods` in the settings. The `remote` mod holds only rules and is on only in a
 session opened through Claude Code's Remote Control (or with JSMD_REMOTE=1). `check` also checks every mod and extension: its
-modes.md routing table, one modes/<mode>.md per row, no mode name taken by a built-in mode or another
-mod or extension, each mod's settings against its settings.schema.json, and overrides/: a file there
+modes.md routing table (an optional fourth column, Group, puts the mode in one of the command table's groups), one modes/<mode>.md per row, no mode name taken by a built-in mode, `help` (the command table), or
+another mod or extension, each mod's settings against its settings.schema.json, and overrides/: a file there
 replaces the skill's template of the same name, only for spec, ticket, adr, handoff, pr, guide, week,
 and security-review, and only one mod or extension may replace each.
 """
@@ -70,6 +74,7 @@ SKILL_DIR = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = SKILL_DIR / "config.schema.json"
 MODS_DIR = SKILL_DIR / "mods"
 MODE_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
+RESERVED = {"help": SKILL_DIR / "SKILL.md"}  # the command table is the router's own entry, not a mode file
 REPLACEABLE = ("spec.md", "ticket.md", "adr.md", "handoff.md", "pr.md", "guide.md", "week.md",  # document skeletons
                "security-review.md")  # and the review checklist
 SUPPORTED = {
@@ -214,7 +219,42 @@ def load(path: Path) -> tuple[dict | None, list[str]]:
 
 def problems(data) -> list[str]:
     """Schema errors, then, when the shape is right, each mod's settings checked against its own schema."""
-    return validate(data, load_schema(), load_schema()) or mod_settings_errors(data)
+    errors = validate(data, load_schema(), load_schema()) or mod_settings_errors(data)
+    return errors + renamed_mode_hints(data, errors)
+
+
+RENAMED_MODES = {"help": "support"}
+
+
+def renamed_mode_hints(data, errors: list[str]) -> list[str]:
+    """Name the new mode once for each renamed one still listed in conduct.start (the enum error alone does not)."""
+    if not errors or not isinstance(data, dict) or not isinstance(data.get("conduct"), dict):
+        return []
+    start = data["conduct"].get("start")
+    if not isinstance(start, list):
+        return []
+    first = {}
+    for index, item in enumerate(start):
+        if isinstance(item, str) and item in RENAMED_MODES:
+            first.setdefault(item, index)
+    return [f"/conduct/start/{index}: the mode {item} is now {RENAMED_MODES[item]}; write {RENAMED_MODES[item]}"
+            for item, index in first.items()]
+
+
+def renamed_mode_error(data, error: str) -> bool:
+    """True when the error is about a value in RENAMED_MODES in conduct.start, the one list of mode names: its enum
+    error or the hint naming the new mode. The pointer is matched whole, so a key holding ': ' cannot pass."""
+    match = re.fullmatch(r"/conduct/start/(\d+): (.*)", error, re.S)
+    conduct = data.get("conduct") if isinstance(data, dict) else None
+    start = conduct.get("start") if isinstance(conduct, dict) else None
+    if not match or not isinstance(start, list) or int(match[1]) >= len(start):
+        return False
+    value, message = start[int(match[1])], match[2]
+    if not isinstance(value, str) or value not in RENAMED_MODES:
+        return False
+    new = RENAMED_MODES[value]
+    return (message.startswith("must be one of ") and new in message.removeprefix("must be one of ").split(", ")
+            or message == f"the mode {value} is now {new}; write {new}")
 
 
 def mod_settings_errors(data: dict) -> list[str]:
@@ -350,6 +390,15 @@ def read_extension(entry: dict) -> tuple[dict | None, list[str]]:
         return None, [str(error)]
 
 
+def canonical_group(cell: str) -> str | None:
+    """The command table's label a Group cell names (case and `**` ignored), "" for an empty cell, None for a
+    label the table does not have, a cell of only asterisks included."""
+    if not cell.strip():
+        return ""
+    cell = cell.strip().strip("*").strip()
+    return next((label for label in command_groups() if cell and label.lower() == cell.lower()), None)
+
+
 def read_extension_files(entry: dict) -> tuple[dict | None, list[str]]:
     """Return the extension's dir, routing rows, rules text, and template overrides, or the errors that make it
     unusable. modes.md is optional for a folder that only adds rules or overrides."""
@@ -373,16 +422,20 @@ def read_extension_files(entry: dict) -> tuple[dict | None, list[str]]:
         errors.append(f"{table}: no rows in a | Mode | Use when | Not when | table")
     for cells in parsed:
         name = cells[0].strip("`")
-        if len(cells) != 3:
-            errors.append(f"{table}: row {name!r} needs 3 cells (Mode, Use when, Not when)")
+        group = canonical_group(cells[3]) if len(cells) == 4 else ""
+        if len(cells) not in (3, 4):
+            errors.append(f"{table}: row {name!r} needs 3 or 4 cells (Mode, Use when, Not when, optional Group)")
         elif not MODE_NAME.match(name):
             errors.append(f"{table}: mode name {name!r} must match {MODE_NAME.pattern}")
         elif name in (row[0] for row in rows):
             errors.append(f"{table}: mode {name} is listed twice")
         elif not (root / "modes" / f"{name}.md").is_file():
             errors.append(f"{table}: mode {name} has no file modes/{name}.md")
+        elif len(cells) == 4 and cells[3] and group is None:
+            errors.append(f"{table}: mode {name} names group {cells[3].strip('*') or cells[3]}; use one of: "
+                          f"{', '.join(command_groups())}")
         else:
-            rows.append((name, cells[1], cells[2]))
+            rows.append((name, cells[1], cells[2], group or None))
     listed = {cells[0].strip("`") for cells in parsed}
     for path in sorted((root / "modes").glob("*.md")):
         if path.stem not in listed:
@@ -424,7 +477,7 @@ def is_active(entry: dict, cwd: Path) -> bool:
 def load_extensions(entries: list[dict]) -> tuple[list[dict], list[str]]:
     """Read extensions in order; one that fails, reuses a taken mode name, or replaces a template another one
     already replaces, is dropped with its errors."""
-    owners = {name: SKILL_DIR / "modes" / f"{name}.md" for name in builtin_modes()}
+    owners = {**{name: SKILL_DIR / "modes" / f"{name}.md" for name in builtin_modes()}, **RESERVED}
     replaced: dict[str, Path] = {}
     loaded, errors = [], []
     for entry in entries:
@@ -501,13 +554,46 @@ def conduct_text(data: dict, cwd: Path) -> str:
     return "\n".join([header, ""] + [f"- {line}" for line in lines])
 
 
+COMMANDS_PATH = SKILL_DIR / "templates" / "commands.md"
+
+
+def mode_verbs(text: str, mode: str, prose: bool = True) -> set[str]:
+    """The verbs a mode file defines: the first word of a lowercase `## ` heading, the first backticked word of
+    each row under `## Verbs`, and, unless prose is False, the word after `/jsmd <mode> ` or after `<mode> ` at the
+    start of a backticked span. A number, a placeholder, or an `Other` heading gives none. An extension's file is
+    read with prose False: no test checks its table row, so a sentence must not turn into a verb."""
+    word = r"([a-z][a-z-]*)\b(?![<\[])"
+    verbs = set(re.findall(rf"^## {word}", text, re.MULTILINE))
+    table = re.search(r"^## Verbs\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    for cells in table_rows(table.group(1)) if table else []:
+        match = re.match(r"`([a-z][a-z-]*)\b", cells[0])
+        if match:
+            verbs.add(match.group(1))
+    if not prose:
+        return verbs
+    name = re.escape(mode)
+    verbs |= set(re.findall(rf"/jsmd {name} {word}", text))
+    verbs |= set(re.findall(rf"`{name} {word}", text))
+    return verbs
+
+
+def command_groups(path: Path = COMMANDS_PATH) -> list[str]:
+    """The group labels of the command table, in order: the bold text in the first cell of each row that has one."""
+    groups = []
+    for line in read_text(path).splitlines():
+        match = re.match(r"\|\s*\*\*([^*|]+)\*\*\s*\|", line)
+        if match:
+            groups.append(match.group(1).strip())
+    return groups
+
+
 def modes_text(extensions: list[dict], cwd: Path) -> str:
     lines = []
     if any(extension["rows"] for extension in extensions):
         lines = [f"jsmd mod and extension modes active in {cwd}:", "",
                  "| Mode | Use when | Not when | File |", "|---|---|---|---|"]
     for extension in extensions:
-        for name, use, avoid in extension["rows"]:
+        for name, use, avoid, *_ in extension["rows"]:
             lines.append(f"| `{name}` | {use} | {avoid} | {extension['dir'] / 'modes' / f'{name}.md'} |")
     overrides = [(name, path) for extension in extensions for name, path in sorted(extension["overrides"].items())]
     if overrides:
@@ -521,17 +607,29 @@ def modes_text(extensions: list[dict], cwd: Path) -> str:
     return "\n".join(lines).strip("\n")
 
 
+def active(path: Path, cwd: Path) -> tuple[dict | None, list[dict], list[str], list[str]]:
+    """The settings, the mods and extensions loaded for cwd, why each other one was skipped, and the settings'
+    own errors (when there are any, nothing else is loaded). Shared by `modes` and `commands`."""
+    data, errors = load(path)
+    if errors:
+        return None, [], [], errors
+    mods, mod_errors = mod_entries(data or {})
+    entries = [e for e in mods + (data or {}).get("extensions", []) if is_active(e, cwd)]
+    loaded, problems = load_extensions(entries)
+    return data, loaded, mod_errors + problems, []
+
+
+def invalid_line(path: Path) -> str:
+    return (f"jsmd settings at {path} are invalid, so no mod, extension, or conduct setting was loaded. "
+            f"Run: python3 {Path(__file__)} check")
+
+
 def command_modes(path: Path, cwd: Path) -> int:
     try:
-        data, errors = load(path)
-        if errors:
-            print(f"jsmd settings at {path} are invalid, so no mod, extension, or conduct setting was loaded. "
-                  f"Run: python3 {Path(__file__)} check")
+        data, loaded, problems, invalid = active(path, cwd)
+        if invalid:
+            print(invalid_line(path))
             return 0
-        mods, mod_errors = mod_entries(data or {})
-        entries = [e for e in mods + (data or {}).get("extensions", []) if is_active(e, cwd)]
-        loaded, problems = load_extensions(entries)
-        problems = mod_errors + problems
         for problem in problems:
             print(f"jsmd extension skipped: {problem}")
         parts = [modes_text(loaded, cwd)] if loaded else []
@@ -542,6 +640,97 @@ def command_modes(path: Path, cwd: Path) -> int:
             print(("\n" if problems else "") + "\n\n".join(parts))
     except Exception as error:  # the router calls this on every invocation and must keep working
         print(f"jsmd extensions could not be read ({error.__class__.__name__}: {error}).")
+    return 0
+
+
+YOUR_MODES = "Your modes"
+DEFAULTS_LEGEND = "The table shows the defaults; `/jsmd` prints it with your conduct settings applied."
+COMMAND_ROW = re.compile(r"^`/jsmd ([a-z][a-z-]*)\b")
+
+
+def extension_row(extension: dict, name: str, use: str) -> list[str]:
+    """The command-table cells (command, what you get, starts) for one extension mode, verbs read from its file."""
+    try:
+        verbs = mode_verbs(read_text(extension["dir"] / "modes" / f"{name}.md"), name, prose=False)
+    except Unreadable:
+        verbs = set()
+    command = " · ".join([f"`/jsmd {name}`"] + [f"`{verb}`" for verb in sorted(verbs)])
+    return [command, use, "you"]
+
+
+def commands_text(data: dict | None, loaded: list[dict]) -> str:
+    """The command table of templates/commands.md for the active mods and extensions and the conduct settings."""
+    lines = read_text(COMMANDS_PATH).splitlines()
+    first = next(n for n, line in enumerate(lines) if line.startswith("|"))
+    last = max(n for n, line in enumerate(lines) if line.startswith("|"))
+    head, body = lines[first:first + 2], lines[first + 2:last + 1]
+    mod_modes = {name for ext in loaded if Path(ext["dir"]).parent == MODS_DIR for name, *_ in ext["rows"]}
+    groups: list[tuple[str, list[list[str]]]] = []
+    for line in body:
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        label = re.match(r"\*\*(.+)\*\*$", cells[0])
+        if label or not groups:
+            groups.append((label.group(1) if label else "", []))
+        mode = COMMAND_ROW.match(cells[1])
+        if mode and "(mod `" in cells[2] and mode.group(1) not in mod_modes:
+            continue  # a mod that is off, or outside its only_in
+        groups[-1][1].append(cells[1:])
+    conduct = (data or {}).get("conduct", {})
+    started = list(dict.fromkeys(conduct.get("start", [])))
+    suggest = conduct.get("offer") == "suggest"
+    changed = set()
+    for _, rows in groups:
+        for row in rows:
+            mode = COMMAND_ROW.match(row[0])
+            if not mode or "(mod `" in row[1]:
+                continue
+            if mode.group(1) in started and row[2] != "itself":
+                row[2] = "itself"
+                changed.add("start")
+            elif suggest and row[2] == "asks":
+                row[2] = "you"
+                changed.add("offer")
+    extra: list[list[str]] = []
+    for ext in loaded:
+        if Path(ext["dir"]).parent == MODS_DIR:
+            continue
+        for name, use, _, group in ext["rows"]:
+            cells = extension_row(ext, name, use)
+            target = next((rows for label, rows in groups if label == group), None)
+            if target is None:
+                extra.append(cells)
+                continue
+            at = next((n for n, row in enumerate(target) if row[0].startswith("`/jsmd` ")), len(target))
+            target.insert(at, cells)
+    if extra:
+        groups.append((YOUR_MODES, extra))
+    table = [*head]
+    for label, rows in groups:
+        for n, row in enumerate(rows):
+            cells = [f"**{label}**" if n == 0 else "", *row]
+            table.append("|" + "|".join(f" {cell} " if cell else " " for cell in cells) + "|")
+    text = "\n".join(lines[:first] + table + lines[last + 1:]).rstrip("\n")
+    notes = []
+    if "start" in changed:
+        notes.append("the modes in `conduct.start` start by themselves")
+    if "offer" in changed:
+        notes.append("`conduct.offer: suggest` makes every asks-first mode `you`")
+    if notes:  # the legend's "shows the defaults" is no longer true
+        text = text.replace(DEFAULTS_LEGEND, f"Starts includes your conduct settings: {'; '.join(notes)}.")
+    return text
+
+
+def command_commands(path: Path, cwd: Path) -> int:
+    try:
+        data, loaded, problems, invalid = active(path, cwd)
+        out = [f"jsmd extension skipped: {problem}" for problem in problems]
+        out += [""] if problems else []
+        out.append(commands_text(data, loaded))
+        if invalid:
+            out += ["", invalid_line(path)]
+        print("\n".join(out))
+    except Exception as error:  # the router calls this when the user types /jsmd and must keep working
+        print(f"jsmd command table could not be read ({error.__class__.__name__}: {error}).")
     return 0
 
 
@@ -666,7 +855,9 @@ def command_write(path: Path, key: str, raw: str | None) -> int:
 
 def write_locked(path: Path, key: str, raw: str | None) -> int:
     data, errors = load(path)
-    if errors:
+    # A renamed mode is the only error a write may fix (the result must validate, checked below); any other comes
+    # before every check that assumes a valid file.
+    if errors and not all(renamed_mode_error(data, error) for error in errors):
         print("\n".join(errors), file=sys.stderr)
         print("The file is already invalid; fix it before changing it.", file=sys.stderr)
         return 1
@@ -1035,6 +1226,9 @@ def main(argv: list[str] | None = None) -> int:
     modes = commands.add_parser("modes", help="print the mod and extension modes and rules active here")
     modes.add_argument("--cwd", type=Path, default=Path.cwd(),
                        help="directory to match against each extension's only_in (default: current)")
+    table = commands.add_parser("commands", help="print the command table with the active modes and settings")
+    table.add_argument("--cwd", type=Path, default=Path.cwd(),
+                       help="directory to match against each extension's only_in (default: current)")
     args = parser.parse_args(argv)
     path = args.file.expanduser()
 
@@ -1045,6 +1239,8 @@ def main(argv: list[str] | None = None) -> int:
         return command_session(path, args.json, args.event)
     if args.command == "modes":
         return command_modes(path, args.cwd.expanduser())
+    if args.command == "commands":
+        return command_commands(path, args.cwd.expanduser())
     if args.command in ("set", "unset"):
         return command_write(path, args.key, args.value if args.command == "set" else None)
     data, errors = load(path)

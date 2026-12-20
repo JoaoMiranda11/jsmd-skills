@@ -1,8 +1,8 @@
-# help
+# support
 
 Answers a request for help from another team, from intake to a closing confirmed by the requester: context,
 at most three checked hypotheses, the user's sign-off on the cause, a reply through `comms`, and a follow-up until
-the requester confirms. Run as `/jsmd help <id or link>` or `/jsmd help queue`.
+the requester confirms. Run as `/jsmd support <id or link>` or `/jsmd support queue`.
 
 ## queue
 
@@ -15,7 +15,7 @@ the requester confirms. Run as `/jsmd help <id or link>` or `/jsmd help queue`.
 ## Steps
 
 1. Register it: the `add` step of `modes/todo.md` with `from: other-team`, then `scripts/todo.py start <id>`.
-   When `todo.py limits` reports `from other-team` over its cap, say so and ask which help waits.
+   When `todo.py limits` reports `from other-team` over its cap, say so and ask which request waits.
 2. Run `brief <id>`. From it, write the ask in one line, in the requester's terms: what they see, where, since
    when, and what they expected.
 3. When the ask lacks what any check needs (an id, a time, an environment), go to the `need-info` outcome now.
@@ -56,8 +56,8 @@ the requester confirms. Run as `/jsmd help <id or link>` or `/jsmd help queue`.
 ## Pitfalls
 
 - The requester's guess at the cause is a hypothesis like any other, not a starting fact.
-- A help that turns into a bug is still a help: it closes when the requester has a way forward, not when the bug
-  ships.
+- A request that turns into a bug is still a support request: it closes when the requester has a way forward,
+  not when the bug ships.
 - Replies to other teams often reach a wider circle than the evidence came from: let `comms` drop what came from
   the team's private threads.
 - A workaround that needs data changes in production goes to the user, never into the reply as a step to run.
