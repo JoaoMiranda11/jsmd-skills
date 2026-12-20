@@ -10,11 +10,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   the merge lands; `watch` sends on to `validate` only when the requester has not accepted yet.
 - `triage` writes `.out-of-scope/` only after the user's yes, and a new last step names the tracker write of the
   confirmed category and state before the `ready-for-agent` brief is posted.
-- `remote` mod: when the router would ask a question as the reply's last line (an asks-first mode), the question
-  goes on the `Pending` line, so the State/Done/Pending/Where block stays the last thing in the reply.
 - `remote` mod: when the router would end the reply on a question or a suggested mode, that line goes on the
   `Pending` line, so the State/Done/Pending/Where block stays the last thing in the reply.
-- The router's chain sentence reads `implement → pr`, matching `implement`'s `Next:`, since its step 7 already runs `review`.
 - The router's chain sentence reads `implement → pr`, matching `implement`'s `Next:`, since its step 7 already
   runs `review`.
 - `watch` ends with two next modes, `validate` and `retro`, so the router's table decides; the closing message
