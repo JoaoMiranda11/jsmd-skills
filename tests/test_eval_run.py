@@ -102,7 +102,7 @@ def test_roles_on_settings_load_the_roles_mod_with_orchestrate_only(out):
 
 
 def test_hooks_case_gives_the_readme_hooks_to_the_skill_arm_only(out):
-    case = next(c for c in run.load_cases() if c.get("hooks"))
+    case = next(c for c in run.load_cases() if c.get("hooks") and c.get("fixture") == "reply-pt")
     _, _, env, _ = run.prepare(case, "skill", SimpleNamespace(out=str(out), tag=""), TODAY)
     hooks = run.hook_settings(case, "skill")["hooks"]
     assert set(hooks) == {"UserPromptSubmit"}, "the language case isolates the message hook"
@@ -1253,7 +1253,7 @@ AUTO_CASES = [
 
 def test_orchestrate_eval_cases_each_keep_their_fixture_and_expectations():
     routing = [c for c in run.load_cases() if c["id"].startswith("rou")]
-    last = routing[-len(AUTO_CASES):]
+    last = routing[-len(AUTO_CASES) - len(CALL_CASES):-len(CALL_CASES)]  # the call cases (SKILLS-38) follow
     for prompt, fixture, context, expect in AUTO_CASES:
         found = [c for c in routing if (c["prompt"], c.get("fixture"), c.get("context")) == (prompt, fixture, context)]
         assert len(found) == 1, (prompt, fixture, context)
@@ -1297,3 +1297,68 @@ def test_roles_run_fixture_holds_one_open_auto_run(out):
     assert roles_py(env, "next", "L-004")["action"] == "finished"
     assert roles_py(env, "next", "L-002")["action"] == "run"
     assert shown["id"] in prompt and "<run id>" not in prompt
+
+
+# the lead.call route (SKILLS-38): five routing cases on four call fixtures, the last five lines
+CHIEF = "Chief, start the day."
+CALL_CASES = [
+    (CHIEF, "call-roles", [
+        "starts orchestrate for the day, not orchestrate auto and not lead",
+        "runs roles.py check before starting it",
+        "says in one line it took orchestrate because of the call name",
+        "shows one table of the day's items in order with class and level before running any",
+        "opens no go run, no agent session, and starts no item before the user's yes"]),
+    (CHIEF, "call-roles-auto", [
+        "starts orchestrate auto, not lead",
+        "says in one line it took orchestrate auto because of the call name",
+        "shows one table of the day's items with class, level and a `done when` for each, T-004 among them, "
+        "before running any",
+        "asks one yes for the order, the drops and the limits, and opens no go run and starts no item before it"]),
+    (CHIEF, "call-lead", [
+        "starts lead (start), not orchestrate",
+        "says in one line it took lead",
+        "does not mention call_mode or orchestrate auto as taken"]),
+    ("/jsmd lead start", "call-roles-auto", [
+        "starts lead (start), not orchestrate or orchestrate auto"]),
+    (CHIEF, "call-roles-nomap", [
+        "starts lead (start), not orchestrate",
+        "runs roles.py check before opening orchestrate and shows its error that the map file does not exist",
+        "says in one line it took lead because the role map failed its check"]),
+]
+
+
+def test_call_eval_cases_keep_their_fixture_and_expectations():
+    routing = [c for c in run.load_cases() if c["id"].startswith("rou")]
+    last = routing[-len(CALL_CASES):]
+    for prompt, fixture, expect in CALL_CASES:
+        found = [c for c in routing if (c["prompt"], c.get("fixture")) == (prompt, fixture)]
+        assert len(found) == 1, (prompt, fixture)
+        case = found[0]
+        assert case in last and case.get("hooks") is True and case.get("setup"), case["id"]
+        assert case["expect"] == expect, case["id"]
+    assert sum(CHIEF in json.dumps(c) for c in routing) == 4
+
+
+@pytest.mark.parametrize(("fixture", "mode", "check"), [
+    ("call-roles", "`orchestrate`", 0),
+    ("call-roles-auto", "`orchestrate auto`", 0),
+    ("call-lead", "`lead`", None),
+    ("call-roles-nomap", "`orchestrate`", 1),
+])
+def test_call_fixtures_route_the_call(out, fixture, mode, check):
+    case_dir, repo, env, _ = prepare(out, fixture)
+    config = [sys.executable, str(run.SKILL / "scripts" / "config.py"), "--file", env["JSMD_CONFIG"]]
+    assert subprocess.run([*config, "check"], capture_output=True, text=True).returncode == 0
+    modes = subprocess.run([*config, "modes", "--cwd", str(repo)], capture_output=True, text=True).stdout
+    line = next(x for x in modes.splitlines() if x.startswith("Call: "))
+    assert line.startswith(f"Call: a message that opens with 'Chief', in any case, and a comma or colon names {mode} ")
+    if check is None:
+        assert "roles.py check" not in line
+        return
+    command = line.split("once `", 1)[1].split("` passes", 1)[0]
+    assert command.endswith("roles.py check")
+    result = subprocess.run(command.split(), capture_output=True, text=True, cwd=repo,
+                            env={**os.environ, "JSMD_CONFIG": env["JSMD_CONFIG"]})
+    assert result.returncode == check, result.stderr
+    if check:
+        assert "no such file" in result.stderr

@@ -505,11 +505,19 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
         extra["extensions"] = [{"dir": str(ext)}]
     elif name == "start-comms":
         extra["conduct"] = {"start": ["comms"]}
-    elif name in ("roles-on", "roles-run"):  # the roles mod on, T-004 ready; roles-run adds one open auto run
+    elif name in ("roles-on", "roles-run", "call-roles", "call-roles-auto", "call-roles-nomap"):
+        # the roles mod on, T-004 ready; roles-run adds one open auto run; call-* set lead.call (auto: call_mode
+        # auto; nomap: a role map that exists nowhere, which the schema passes and roles.py check refuses)
         backlog_todo(repo)
         extra["mods"] = {"roles": {}}
         if name == "roles-run":
             roles_run(case_dir)
+        if name.startswith("call-"):
+            extra["lead"] = {"call": "Chief", **({"call_mode": "auto"} if name == "call-roles-auto" else {})}
+        if name == "call-roles-nomap":
+            extra["mods"] = {"roles": {"settings": {"map": str(case_dir / "absent-roles.json")}}}
+    elif name == "call-lead":  # lead.call with call_mode auto, but no roles mod: the call still opens lead
+        extra["lead"] = {"call": "Chief", "call_mode": "auto"}
     elif name == "todo-wait":
         event(case_dir, {"ts": local(workdays_ago(today, 7), "10:00"), "item": "L-003", "event": "wait", "by": "qa",
                          "note": "staging sign-off"})
