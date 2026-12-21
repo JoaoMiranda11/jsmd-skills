@@ -1,6 +1,6 @@
 # Pre-flight before a push
 
-`team.md`'s gate after `ship`, `templates/delivery.md`'s `push`, and `templates/orchestrate-auto.md`'s level 1-2
+`team.md`'s gate after `ship`, `templates/delivery.md`'s `push`, and `templates/orchestrate-auto.md`'s light-item
 push run this before each push.
 
 1. Read `stages/build.json`. In its `worktree`, check that the branch checked out is its `branch` and that `HEAD`

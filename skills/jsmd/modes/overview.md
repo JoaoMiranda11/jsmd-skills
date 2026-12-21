@@ -39,8 +39,10 @@ open `go-on` and `roles` runs. Read-only.
      `roles.py status <item> --read-only`; when it answers `started: false` and the taskdocs mod is on
      (`config.py modes` prints its row), run `taskdocs.py where <item> --read-only` and, when its `dir` is not null, ask
      again with `--dir <that dir>`. When `next.action` is `gate` and its `who` is `user`, one entry: the item,
-     `gate after <after>` (plus `(alignment)` when `alignment` is true), box `<run id>`. An item with an open ask in
-     that run gets the gate on that ask's line, not a line of its own. A run's `waiting` is not an entry.
+     `gate after <after>` (plus `(alignment)` when `alignment` is true), box `<run id>`; when it is `stopped` with
+     `class` `auth` or `limit`, one entry: the item, `<class> pause at <stage>`, box `<run id>`. An item with an open
+     ask in that run gets the gate or pause on that ask's line, not a line of its own. A run's `waiting` is not an
+     entry.
    - A command that exits non-zero, or a `list` entry with `error`, is one line, `<command>: <first line of its
      error>`; the table stays as it is.
 

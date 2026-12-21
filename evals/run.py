@@ -426,7 +426,7 @@ def settings(case_dir: Path, repo: Path, extra: dict, today: date) -> Path:
         - [ABC-123](https://tracker.example/ABC-123) · next: read the retry thread · from: team · cx: M · pct: ~20
 
         ## Next
-        - L-004 · name: CSV export · prio: P3 · desc: ticket 03 · next: start the module · from: team · cx: M
+        - L-004 · name: CSV export · prio: P3 · desc: ticket docs/specs/shop/tickets/03-export-csv.md · next: start the module · from: team · cx: M
 
         ## Waiting
         - L-003 · name: Staging sign-off for notes · prio: P2 · desc: QA checks notes on staging · next: get QA's sign-off · from: team · cx: S

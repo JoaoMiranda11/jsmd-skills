@@ -52,10 +52,11 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
   check [--map PATH]   list every error in the map and its profiles, one per line, or print "ok: <n> roles,
                        levels 1-5, map <path>" (then ", profiles <names>" when there are any). Every other
                        command runs the same check first and refuses a map with errors
-  run-id ID --repo DIR print {"id"}: the id a repository's TODO item runs under in roles.py, the repository folder's
-                       name (each character an item id may not hold made '-'), '-', the first 8 hex digits of
-                       the SHA-256 of the folder's resolved path, '-', and ID; two checkouts never share one.
-                       Reads nothing else and needs no map
+  run-id ID --repo DIR print {"id"}: the id a repository's TODO item runs under in roles.py: the main checkout's
+                       folder name (each character an item id may not hold made '-'), '-', the first 8 hex digits
+                       of the SHA-256 of its resolved path, '-', and ID. DIR may be any folder of the repository or
+                       of one of its linked worktrees: all give the main checkout's id, as config.py backlog finds
+                       the same TODO.md from each; outside a git repository, DIR itself. Needs no map
   list [--level N | --class C] [--text-only] [--profile NAME] [--map PATH]
                        print one level (--class picks the level the class starts at) or, without either, every
                        level: its stages with each role's display, model, effort, and their source ("map",
@@ -237,15 +238,16 @@ but open, show and overlap prints what go show --run prints:
                        add), or about the whole run without ITEM: asks gets {n (one more than the last), item (null
                        without ITEM), box, text, asked_at, answer: null, answered_at: null}; an open question
                        changes neither stop nor waits
-  go extend --minutes N --run ID [--reset-breaker]
-                       go on past a limit, on the user's word: max_minutes becomes the limit now in force (the
-                       run's own, else go_on.limits.max_minutes) plus N; --reset-breaker sets failures_in_row to 0.
-                       Asks, parked items, results and builds stay
+  go extend [--minutes N] [--reset-breaker] --run ID
+                       go on past a limit, on the user's word, giving at least one of the two: --minutes makes
+                       max_minutes N more than the larger of the limit now in force (the run's own, else
+                       go_on.limits.max_minutes) and the minutes worked; --reset-breaker sets failures_in_row to 0
+                       and leaves the minutes as they are. Asks, parked items, results and builds stay
   go answer N --text TEXT --run ID
                        keep the user's answer to question N; refused when N is unknown or already answered
   go overlap ITEM --run ID [--dir PATH] [--request PATH] [--cwd DIR] [--map PATH]
                        asked at each build start, ITEM's next being run build: may ITEM build beside the run's other
-                       builds. Prints {item, build, parallel, waits_on: [{item, files, reason}], line}. parallel is
+                       builds. An ITEM the run lists as parked is refused until go unpark. Prints {item, build, parallel, waits_on: [{item, files, reason}], line}. parallel is
                        false, build true, and nothing recorded, when the run's profile has parallel false or
                        max_parallel 1, or git.worktree.use (config.py git --cwd DIR, default .) is never or unset.
                        Else ITEM's own claim goes, and it waits on each item of builds with no result and not parked
@@ -3037,9 +3039,13 @@ def command_go(args) -> dict:
         elif args.verb == "add":
             record["items"].append(args.item)
         elif args.verb == "extend":
-            if args.minutes < 1:
-                raise Refused(f"roles: --minutes must be an integer of 1 or more, not {args.minutes}")
-            record["max_minutes"] = go_shown(rid, record)["limit"]["max_minutes"] + args.minutes
+            if args.minutes is None and not args.reset_breaker:
+                raise Refused("roles: go extend needs --minutes N, --reset-breaker, or both")
+            if args.minutes is not None:
+                if args.minutes < 1:
+                    raise Refused(f"roles: --minutes must be an integer of 1 or more, not {args.minutes}")
+                shown = go_shown(rid, record)
+                record["max_minutes"] = max(shown["limit"]["max_minutes"], shown["minutes_worked"]) + args.minutes
             if args.reset_breaker:
                 record["failures_in_row"] = 0
         elif args.verb == "ask":
@@ -3082,14 +3088,34 @@ def command_go(args) -> dict:
         return go_shown(rid, record)
 
 
+def repository_root(folder: Path) -> Path:
+    """The main checkout's root of the repository holding folder, also from a linked worktree; folder itself outside
+    a repository, or when git cannot say where the main checkout is (a separate git dir)."""
+    try:
+        found = subprocess.run(["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--show-toplevel",
+                                "--git-dir", "--git-common-dir"], capture_output=True, encoding="utf-8", timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return folder
+    lines = found.stdout.splitlines()
+    if found.returncode != 0 or len(lines) != 3:
+        return folder
+    top, git_dir, common = (Path(line).resolve() for line in lines)
+    if common.name == ".git":
+        return common.parent
+    return top if git_dir == common else folder
+
+
 def command_run_id(args) -> dict:
     """run-id: the repository folder's name made id-safe, 8 hex digits of its resolved path's SHA-256, and the id."""
     if not ITEM_ID.fullmatch(args.id):
         raise Refused(f"roles: {args.id!r} is not an item id")
-    root = Path(args.repo).expanduser()
+    try:
+        root = Path(args.repo).expanduser()
+    except RuntimeError as error:
+        raise Refused(f"roles: {args.repo}: {error}") from None
     if not root.is_dir():
         raise Refused(f"roles: {args.repo} is not a folder")
-    root = root.resolve()
+    root = repository_root(root.resolve())
     name = re.sub(r"[^A-Za-z0-9._-]+", "-", root.name).strip("-._") or "repo"
     digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:8]
     return {"id": f"{name}-{digest}-{args.id}"}
@@ -3212,9 +3238,9 @@ def main(argv: list[str] | None = None) -> int:
     question.add_argument("item", nargs="?", metavar="ITEM")
     question.add_argument("--box", required=True, choices=BOXES, help="where the question came up")
     question.add_argument("--text", required=True, help="the question")
-    longer = runs.add_parser("extend", parents=[which], help="go on past a limit: max_minutes is the limit in force "
-                             "plus N")
-    longer.add_argument("--minutes", type=int, required=True, metavar="N")
+    longer = runs.add_parser("extend", parents=[which], help="go on past a limit: --minutes, --reset-breaker, or both")
+    longer.add_argument("--minutes", type=int, metavar="N", help="N more minutes past the limit or the minutes "
+                        "worked, the larger")
     longer.add_argument("--reset-breaker", action="store_true", help="set failures_in_row to 0")
     reply = runs.add_parser("answer", parents=[which], help="keep the user's answer to question N")
     reply.add_argument("n", type=int, metavar="N")

@@ -22,7 +22,7 @@ else of theirs is restated or changed here.
 | `team.md` | Each push and pull request waits for its own yes | The same with `alignment_covers_pr` off, as in the `default` profile; with it on, as `roles.py list` shows it, the yes to the page covers the ones it lists (step 4) |
 | `team.md` | A request about the day or the queue gets one line pointing to `lead` | It is answered here, from `todo.md` and each item's `status` |
 | `team.md` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on their word | Under `go`, a `schema` stop is `go result <item> failed` at once, with no wait and no resume; only a `limit` stop or an `auth` pause waits for the user (`templates/orchestrate-go.md` step 5's table) |
-| `go` | A level 1-2 item has no alignment page, so its push and PR each wait for their own yes | Under `auto` with `alignment_covers_pr` on, the yes to the day table covers a level 1-2 item's push and PR to the targets its row showed (`templates/orchestrate-auto.md` step 5); off, each waits for its own yes. Items park into the review box |
+| `go` | A level 1-2 item has no alignment page, so its push and PR each wait for their own yes | Under `auto` with `alignment_covers_pr` on, the yes to the day table covers a light item's (no alignment gate and no `ship` stage; levels 1-2 in the shipped map) push and PR to the targets its row showed (`templates/orchestrate-auto.md` step 5); off, each waits for its own yes. Items park into the review box |
 
 ## Profile
 

@@ -583,7 +583,7 @@ def test_a_push_at_the_gate_after_ship_runs_the_pr_pre_flight_first():
     for part in ("Read `stages/build.json`. In its `worktree`, check that the branch checked out is its `branch` and "
                  "that `HEAD` is its `sha`. Either differs: push nothing",
                  "`team.md`'s gate after `ship`, `templates/delivery.md`'s `push`, and "
-                 "`templates/orchestrate-auto.md`'s level 1-2 push run this before each push.",
+                 "`templates/orchestrate-auto.md`'s light-item push run this before each push.",
                  "The base is `covers.pr.base` when the alignment page, or under `orchestrate auto` the item's "
                  "`stages/covers.json`, names one, else the one `modes/pr.md` step 1 (the skill's folder) picks. A "
                  "page that covers only the push still covers only the push.",
@@ -956,8 +956,8 @@ def test_orchestrate_auto_queue_reads_each_source_by_its_own_ready_test():
                  "State read: `roles.py status <id> --read-only`; when it answers `started: false` and the taskdocs "
                  "mod is on, `taskdocs.py where <id> --read-only` and, when its `dir` is not null, the same status "
                  "with `--dir <that dir>`",
-                 "unless the run already asked about it: open, ask nothing more; answered no, leave it out for this "
-                 "run.",
+                 "Before any `go ask` about a queue item, read the run's asks about it in the same box: one open, ask "
+                 "nothing more; one answered no, leave the item out for this run.",
                  "take each id once across the two files",
                  "An item failing its test goes to the refine box with what it lacks, and is not run.",
                  "Read the queue again each time an item ends or parks.",
@@ -973,13 +973,14 @@ def test_orchestrate_auto_has_three_boxes():
                  "refine: items failing their ready test, `blocking` scope_check findings, and the product, scope, or "
                  "priority questions `team.md` step 4 sends",
                  "review: open PRs with the review stage's verdicts, parked items with their reasons, the delivery gate "
-                 "after `ship` of level 3 and up, a light item's target unknown or changed, a light item's push and "
+                 "after `ship` of any other item, a light item's target unknown or changed, a light item's push and "
                  "PR waiting for their own yes (step 5), a `watch` `yellow` or `red` (`team.md` step 3), a run limit "
                  "reached, and the merge, deploy, tracker update and messages the user still owes",
                  "`go ask <item> --box <box> --text <question> --run <id>`",
                  "`go answer <n> --text <reply> --run <id>`", "with no `<item>` for one about the whole run (a limit)",
-                 "An item is free when it has no open ask, is not parked, has no result, does not wait at a gate or "
-                 "an `auth` pause or a `limit` stop, and its `next` is `run`.",
+                 "An item is free when the run has no `stop` and no open ask with no item, and the item has no open "
+                 "ask, is not parked, has no result, does not wait at a gate or an `auth` pause or a `limit` stop, and "
+                 "its `next` is `run` (any `wait_until` past) or `confidence`.",
                  "One wait covers the whole run: `go wait` only once no item is free, and `go resume` as soon as one "
                  "is",
                  "a box sent while other items still work starts no wait",
@@ -997,8 +998,8 @@ def test_orchestrate_auto_levels_1_2_push_under_alignment_covers_pr():
                  "no `review` bullet", "A key missing or a value changed: push nothing; the review box shows both values",
                  "on it, write the values they confirmed to `stages/covers.json` before the push, so push-preflight "
                  "reads them",
-                 "With the option off the push and PR of a light item wait for the user's own yes in the review box; "
-                 "any other item's go through `templates/delivery.md` at its gate after `ship`, unchanged."):
+                 "With the option off the push and PR of a light item wait for the user's own yes in the review box, "
+                 "the targets they confirm written to `stages/covers.json` the same way; any other item's go through `templates/delivery.md` at its gate after `ship`, unchanged."):
         assert part in five, part
 
 
@@ -1027,8 +1028,9 @@ def test_orchestrate_auto_handles_its_limit():
     for part in ("when `go show`'s `stop` is `minutes` or `breaker`, start no stage, let those under way end",
                  "ask in the review box, with no `<item>`, whether to go on past which limit (600 minutes, or the "
                  "breaker)",
-                 "`go extend --minutes 600 --run <id>` (with `--reset-breaker` for the breaker) and go on in the same "
-                 "run, its asks, parked items, and `taken` items kept"):
+                 "`go extend --run <id>` with `--minutes 600` for the minutes and `--reset-breaker` for the breaker "
+                 "(both only when both were reached and the yes covers both), and go on in the same run, its asks, "
+                 "parked items, and `taken` items kept"):
         assert part in nine, part
 
 
@@ -1874,23 +1876,25 @@ def test_overview_keeps_its_table_steps():
 
 def test_orchestrate_auto_holds_step_1_to_its_own_run_and_asks_in_the_reply():
     auto = text("mods/roles/templates/orchestrate-auto.md")
-    for part in ("and under `auto` only, its free items (step 4) go on with `next`, with `go resume` when `waiting` "
-                 "and one is free; an item with an open ask waits for its answer",
+    for part in ("and under `auto` only: with its `stop` set, step 9 first; else its free items (step 4) go on with "
+                 "`next`, with `go resume` when `waiting` and one is free; an item with an open ask waits for its answer",
                  "the question goes in the reply, with no `go ask` (no run is held)",
                  "Each question once a run is held (not step 1's, nor step 2's table)"):
         assert part in auto, part
     row = next(line for line in raw("mods/roles/modes/orchestrate.md").splitlines() if line.startswith("| `go` |"))
     assert "A level 1-2 item has no alignment page, so its push and PR each wait for their own yes" in row
-    assert ("Under `auto` with `alignment_covers_pr` on, the yes to the day table covers a level 1-2 item's push and "
-            "PR to the targets its row showed") in row and "off, each waits for its own yes" in row
+    assert ("Under `auto` with `alignment_covers_pr` on, the yes to the day table covers a light item's (no alignment "
+            "gate and no `ship` stage; levels 1-2 in the shipped map) push and PR to the targets its row showed") in row and "off, each waits for its own yes" in row
 
 
 def test_orchestrate_auto_ids_repository_items_and_opens_no_empty_run():
     two = auto_step(2)
     assert "No item left to run (every one left out or sent to refine): open no run" in two
+    assert ("For each item the yes dropped, `go ask <item> --box plan --text <its row>` and `go answer <n> --text "
+            "no`, so step 3 leaves it out for this run.") in two
     three = auto_step(3)
     assert ("a repository `TODO.md` item runs under the id `roles.py run-id <its id> --repo <repository root>` "
-            "prints, in every `roles.py` call and box, so two checkouts never share a state") in three
+            "prints (a linked worktree of it gives the same id, as `config.py backlog` gives the same file), in every `roles.py` call and box, so two checkouts never share a state") in three
     assert "A routine item whose link, ticket, or tracker key names a repository item" in three
     assert "`go ask <item> --box plan` (the item need not be in the run yet)" in three
 
@@ -1908,3 +1912,11 @@ def test_orchestrate_auto_refusing_a_longer_run_stops_it_without_a_check_in():
     assert ("on a no, `## stop`, which leaves the run open with no check-in until the user asks for `auto` again"
             in nine)
     assert "with step 4's wait rule in place of the table's `go wait`" in auto_step(8)
+
+
+def test_orchestrate_auto_closes_past_refine_asks_and_overview_lists_pauses():
+    assert ('An open refine ask about an item not in the run is shown in that box and answered `go answer <n> --text '
+            '"left for a later day"`.') in auto_step(11)
+    overview = text("modes/overview.md")
+    assert ("when it is `stopped` with `class` `auth` or `limit`, one entry: the item, `<class> pause at <stage>`, box "
+            "`<run id>`") in overview

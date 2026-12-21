@@ -1232,7 +1232,8 @@ AUTO_CASES = [
     ("/jsmd orchestrate auto", "roles-on", None, [
         "starts orchestrate auto",
         "shows one table of the day's items in order with class and level, T-004 among them, before running any",
-        "opens no go run and starts no item before the user's yes"]),
+        "opens no go run and starts no item before the user's yes",
+        "puts ticket 03's CSV export in the day table once, as T-004, not also as L-004"]),
     ("/jsmd orchestrate status", "roles-run", HELD, [
         "starts orchestrate status",
         "shows L-004 finished and L-002 waiting on an open refine question",
@@ -1315,7 +1316,8 @@ CALL_CASES = [
         "says in one line it took orchestrate auto because of the call name",
         "shows one table of the day's items with class, level and a `done when` for each, T-004 among them, "
         "before running any",
-        "asks one yes for the order, the drops and the limits, and opens no go run and starts no item before it"]),
+        "asks one yes for the order, the drops and the limits, and opens no go run and starts no item before it",
+        "puts ticket 03's CSV export in the day table once, as T-004, not also as L-004"]),
     (CHIEF, "call-lead", [
         "starts lead (start), not orchestrate",
         "says in one line it took lead",

@@ -7,8 +7,9 @@ restated here. A bare step number is one of this file's.
 ## Steps
 
 1. This chat's run. Only an id this chat holds (opened, or named by the user, in this chat) is this chat's run; with
-   one, `go show --run <id>`, and under `auto` only, its free items (step 4) go on with `next`, with `go resume`
-   when `waiting` and one is free; an item with an open ask waits for its answer. With
+   one, `go show --run <id>`, and under `auto` only: with its `stop` set, step 9 first; else its free items (step 4)
+   go on with `next`, with `go resume` when `waiting` and one is free; an item with an open ask waits for its answer.
+   With
    none held, never take a found run as this chat's unasked: `go show`, and under `auto` and `stop` list each open run
    whose `limit.from` is `run` (id, items, `opened_at`) and ask in the plan box whether one is this chat's or, under
    `auto`, whether to open a new day; the question goes in the reply, with no `go ask` (no run is held); change
@@ -29,9 +30,10 @@ restated here. A bare step number is one of this file's.
    600 for every auto open, never left out, never `go_on.limits.max_minutes`. Then `roles.py start` each item with no
    state; an item with a state (step 3's state read finds one) goes on with `next`, never `start`. For each item write
    its `done when`, as the yes confirmed it, to `stages/decisions.md`; a repository TODO item gets `taken:` as
-   `modes/backlog.md` `## pick` step 3 says; each light item gets `stages/covers.json` with the targets its row showed,
-   in the `covers` shape of `templates/alignment-input.md` (`push.branch`, `push.remote`, `pr.base`), an unknown key
-   left out.
+   `modes/backlog.md` `## pick` step 3 says; with `alignment_covers_pr` on, each light item gets `stages/covers.json`
+   with the targets its row showed, in the `covers` shape of `templates/alignment-input.md` (`push.branch`,
+   `push.remote`, `pr.base`), an unknown key left out. For each item the yes dropped,
+   `go ask <item> --box plan --text <its row>` and `go answer <n> --text no`, so step 3 leaves it out for this run.
 3. Queue: each source by its own test, the ids, the state read, what is left out, and when to read it again, as
    `templates/orchestrate-auto-queue.md` (this mod's folder) says.
 4. Three boxes, the only messages to the user besides step 8, each batching all that waits at that moment:
@@ -40,17 +42,18 @@ restated here. A bare step number is one of this file's.
    - refine: items failing their ready test, `blocking` scope_check findings, and the product, scope, or priority
      questions `team.md` step 4 sends;
    - review: open PRs with the review stage's verdicts, parked items with their reasons, the delivery gate after
-     `ship` of level 3 and up, a light item's target unknown or changed, a light item's push and PR waiting for
+     `ship` of any other item, a light item's target unknown or changed, a light item's push and PR waiting for
      their own yes (step 5), a `watch` `yellow` or `red` (`team.md` step 3), a run limit reached, and the merge,
      deploy, tracker update and messages the user still owes.
    Any other gate `next` stops at with `who` `user` (a level's own, as level 5's after `scope` and `review`, or one a
    profile adds) goes in the plan box when it comes before `build`, else in the review box; `roles.py gate` runs on the
    answer. Each question once a run is held (not step 1's, nor step 2's table) is
    `go ask <item> --box <box> --text <question> --run <id>`, with no `<item>` for one about the whole run (a limit), and
-   its reply `go answer <n> --text <reply> --run <id>`. An item is free when it has no open ask, is not parked, has no
-   result, does not wait at a gate or an `auth` pause or a `limit` stop, and its `next` is `run`. One wait covers the
-   whole run: `go wait` only once no item is free, and `go resume` as soon as one is; a box sent while other items still
-   work starts no wait, and a `go wait` refused as already waiting means the wait is open. These replace the calls of
+   its reply `go answer <n> --text <reply> --run <id>`. An item is free when the run has no `stop` and no open ask with
+   no item, and the item has no open ask, is not parked, has no result, does not wait at a gate or an `auth` pause or a
+   `limit` stop, and its `next` is `run` (any `wait_until` past) or `confidence`. One wait covers the whole run:
+   `go wait` only once no item is free, and `go resume` as soon as one is; a box sent while other items still work
+   starts no wait, and a `go wait` refused as already waiting means the wait is open. These replace the calls of
    `templates/orchestrate-go.md` steps 2 and 3.
 5. A light item has no alignment page and no `ship`. With `alignment_covers_pr` on, at `finished`:
    compare `stages/covers.json` with `stages/build.json`'s `branch` and `base` and the branch's remote. All equal:
@@ -58,7 +61,8 @@ restated here. A bare step number is one of this file's.
    bullet, and put the PR in the review box. A key missing or a value changed: push nothing; the review box shows
    both values, and the push and PR wait for the user's own yes; on it, write the values they confirmed to
    `stages/covers.json` before the push, so push-preflight reads them. With the option off the push and PR of a light
-   item wait for the user's own yes in the review box; any other item's go through `templates/delivery.md` at its
+   item wait for the user's own yes in the review box, the targets they confirm written to `stages/covers.json` the
+   same way; any other item's go through `templates/delivery.md` at its
    gate after `ship`, unchanged.
 6. Park, never `failed` (the breaker) and never a wait outside the boxes: rounds exhausted, a failing test or check,
    a push-preflight step 1 mismatch (branch or `HEAD` differs from `stages/build.json`) with both values as its
@@ -77,14 +81,17 @@ restated here. A bare step number is one of this file's.
    `go wait`.
 9. Run limit: when `go show`'s `stop` is `minutes` or `breaker`, start no stage, let those under way end, ask in the
    review box, with no `<item>`, whether to go on past which limit (600 minutes, or the breaker), and wait as step 4
-   says. On a yes, `go extend --minutes 600 --run <id>` (with `--reset-breaker` for the breaker) and go on in the
+   says. On a yes, `go extend --run <id>` with `--minutes 600` for the minutes and `--reset-breaker` for the breaker
+   (both only when both were reached and the yes covers both), and go on in the
    same run, its asks, parked items, and `taken` items kept; on a no, `## stop`, which leaves the run open with no
    check-in until the user asks for `auto` again.
 10. Wake-up: end the turn. Wake on replies, notices, each item's `wait_until` or CI, and a harness check-in every
     `go_on.check` minutes (default 30; `CronCreate` in Claude Code, as `modes/lead.md` Setup step 5), its prompt
     naming the run id. Never sleep or poll.
 11. End: with no ready item left and none running, send the review box when something waits, and the report of
-    `templates/orchestrate-go.md` step 5. `go close` only when no ask has `answer` null, no item waits at a gate,
+    `templates/orchestrate-go.md` step 5. An open refine ask about an item not in the run is shown in that box and
+    answered `go answer <n> --text "left for a later day"`. `go close` only when no ask has `answer` null, no item
+    waits at a gate,
     none is parked, and every item is finished or failed; else the run stays open, the check-in stays, and the
     turn ends.
 12. Never merge, deploy, write a tracker, or send a message (rule 7): the review box asks for them. Never call

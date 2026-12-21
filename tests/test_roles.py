@@ -3438,8 +3438,8 @@ def test_go_extend_adds_minutes_to_the_limit_in_force_and_can_reset_the_breaker(
     shown = out(go(team, "show", "--run", RUN, at=601))
     assert shown["stop"] == "minutes"
     found = out(go(team, "extend", "--minutes", "600", "--reset-breaker", "--run", RUN, at=601))
-    assert (found["run"]["max_minutes"], found["run"]["failures_in_row"], found["stop"]) == (1200, 0, None)
-    assert out(go(team, "show", "--run", RUN, at=1201))["stop"] == "minutes"
+    assert (found["run"]["max_minutes"], found["run"]["failures_in_row"], found["stop"]) == (1201, 0, None)
+    assert out(go(team, "show", "--run", RUN, at=1202))["stop"] == "minutes"  # 601 worked, then 600 more
     with_limits(settings, team, max_minutes=60)
     out(go(team, "open", "D-1", at=1))
     other = out(go(team, "show"))["runs"][1]["id"]
@@ -3537,7 +3537,7 @@ def test_help_names_go_profile_try_brief_dir_and_the_stale_page():
              "  go overlap ITEM --run ID", "{item, build, parallel, waits_on", "[--max-minutes N]",
              "  go add ITEM --run ID", "  go result ITEM parked --reason TEXT --run ID", "  go unpark ITEM --run ID",
              "  go ask [ITEM] --box plan|refine|review --text TEXT --run ID", "  go answer N --text TEXT --run ID",
-             "  go extend --minutes N --run ID [--reset-breaker]",
+             "  go extend [--minutes N] [--reset-breaker] --run ID",
              "  status ITEM [--read-only]", "and status --read-only")
     assert [part for part in parts if part not in text] == []
     flat = " ".join(text.split())
@@ -4566,6 +4566,28 @@ def test_run_id_names_the_checkout_so_two_repositories_never_share_an_id(tmp_pat
     assert ids == [out(run("run-id", "T-001", "--repo", str(folder)))["id"] for folder in (first, second, spaced)]
     refused(run("run-id", "T-001", "--repo", str(tmp_path / "none")), f"roles: {tmp_path / 'none'} is not a folder")
     refused(run("run-id", "_x", "--repo", str(first)), "roles: '_x' is not an item id")
+
+
+def test_run_id_gives_a_linked_worktree_and_a_subfolder_the_main_checkouts_id(tmp_path):
+    main, linked = tmp_path / "shop", tmp_path / "trees" / "feat-x"
+    (main / "src").mkdir(parents=True)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "init", "-q", str(main)], check=True)
+    subprocess.run([*git, "-C", str(main), "commit", "-q", "--allow-empty", "-m", "start"], check=True)
+    subprocess.run([*git, "-C", str(main), "worktree", "add", "-q", "-b", "feat-x", str(linked)], check=True)
+    ids = {out(run("run-id", "T-004", "--repo", str(folder)))["id"] for folder in (main, main / "src", linked)}
+    assert len(ids) == 1 and ids.pop().startswith("shop-")
+
+
+def test_go_extend_needs_minutes_or_the_breaker_and_counts_from_the_minutes_worked(settings, team):
+    out(team("start", "A-1", "--level", 1))
+    out(go(team, "open", "A-1", "--max-minutes", 60))
+    refused(go(team, "extend", "--run", RUN), "roles: go extend needs --minutes N, --reset-breaker, or both")
+    out(go(team, "extend", "--reset-breaker", "--run", RUN))
+    assert json.loads(run_file(team).read_text(encoding="utf-8"))["max_minutes"] == 60
+    out(go(team, "extend", "--minutes", 30, "--run", RUN, at=90))
+    shown = out(go(team, "show", "--run", RUN, at=90))
+    assert shown["limit"]["max_minutes"] == 120 and shown["stop"] is None
 
 
 def test_go_overlap_reads_touches_and_compares_the_normal_form(settings, team):
