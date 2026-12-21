@@ -39,22 +39,24 @@ restated here. A bare step number is one of this file's.
 4. Three boxes, the only messages to the user besides step 8, each batching all that waits at that moment:
    - plan: the day table, runs to identify (step 1), new items with their rows, and alignment pages as
      `modes/orchestrate.md` step 3 writes them;
-   - refine: items failing their ready test, `blocking` scope_check findings, and the product, scope, or priority
-     questions `team.md` step 4 sends;
+   - refine: items failing their ready test, `blocking` scope_check findings, the product, scope, or priority
+     questions `team.md` step 4 sends, and each refine stage's ask (`templates/refine.md` steps 1 and 3), level 5's gate
+     after `refine`, when the profile keeps it, in the same entry;
    - review: open PRs with the review stage's verdicts, parked items with their reasons, the delivery gate after
      `ship` of any other item, a light item's target unknown or changed, a light item's push and PR waiting for
      their own yes (step 5), a `watch` `yellow` or `red` (`team.md` step 3), a run limit reached, and the merge,
      deploy, tracker update and messages the user still owes.
-   Any other gate `next` stops at with `who` `user` (a level's own, as level 5's after `scope` and `review`, or one a
-   profile adds) goes in the plan box when it comes before `build`, else in the review box; `roles.py gate` runs on the
-   answer. Each question once a run is held (not step 1's, nor step 2's table) is
+   Any other gate `next` stops at with `who` `user` (a level's own, as level 5's after `review`, or one a profile adds)
+   goes in the plan box when it comes before `build`, else in the review box; `roles.py gate` runs on the answer. Each
+   question once a run is held (not step 1's, nor step 2's table) is
    `go ask <item> --box <box> --text <question> --run <id>`, with no `<item>` for one about the whole run (a limit), and
    its reply `go answer <n> --text <reply> --run <id>`. An item is free when the run has no `stop` and no open ask with
-   no item, and the item has no open ask, is not parked, has no result, does not wait at a gate or an `auth` pause or a
-   `limit` stop, and its `next` is `run` (any `wait_until` past) or `confidence`. One wait covers the whole run:
-   `go wait` only once no item is free, and `go resume` as soon as one is; a box sent while other items still work
-   starts no wait, and a `go wait` refused as already waiting means the wait is open. These replace the calls of
-   `templates/orchestrate-go.md` steps 2 and 3.
+   no item, and the item has no open ask, is not parked, has no result, does not wait at a gate with `who` `user` or an
+   `auth` pause or a `limit` stop, and its `next` is `run` (any `wait_until` past), `confidence`, or a gate whose `who`
+   is a role, passed or asked as `templates/refine.md` says. One wait covers the whole run: `go wait` only once no item
+   is free, and `go resume` as soon as one is; a box sent while other items still work starts no wait, and a `go wait`
+   refused as already waiting means the wait is open. These replace the calls of `templates/orchestrate-go.md` steps 2
+   and 3.
 5. A light item has no alignment page and no `ship`. With `alignment_covers_pr` on, at `finished`:
    compare `stages/covers.json` with `stages/build.json`'s `branch` and `base` and the branch's remote. All equal:
    run `templates/delivery.md`'s `push` and `pr` bullets as if `covers` listed exactly those two, with no `review`
@@ -90,9 +92,9 @@ restated here. A bare step number is one of this file's.
     naming the run id. Never sleep or poll.
 11. End: with no ready item left and none running, send the review box when something waits, and the report of
     `templates/orchestrate-go.md` step 5. `go close` only when no ask has `answer` null, no item waits at a gate, none
-    is parked, and every item is finished or failed; an open refine ask about an item not in the run does not count, and
-    is answered `go answer <n> --text "left for a later day"` only just before that `go close`, never while the run
-    stays open. Else the run stays open, the check-in stays, and the turn ends.
+    is parked, and every item is finished, failed, or dropped; an open refine ask about an item not in the run does not
+    count, and is answered `go answer <n> --text "left for a later day"` only just before that `go close`, never while
+    the run stays open. Else the run stays open, the check-in stays, and the turn ends.
 12. Never merge, deploy, write a tracker, or send a message (rule 7): the review box asks for them. Never call
     `go-on`.
 

@@ -6,6 +6,8 @@ What `team.md` step 3 gives each `--var` of a role's `vars`.
   earlier stages, by path; `rules` the repository's rule files, or `none`; `diff` and `workdir` come from
   `stages/build.json`; `signals` is the plan role's `signals`, else what the request or the user names (unknown:
   ask at the gate after `ship`).
+- At `plan-review`, the `plan_reviewer`'s `plan` and `request_source` are what `templates/plan-review.md` says, never
+  the rule above; write that file before its brief.
 - At the stage named `review`, the `reviewer` role's `request_source` is only the request and the scope stage's
   reply, by path, never `stages/decisions.md`, `stages/notes.md`, or a plan reply; at level 1, which has no scope
   stage, the request alone. `context_reviewer` gets the same `request_source`.

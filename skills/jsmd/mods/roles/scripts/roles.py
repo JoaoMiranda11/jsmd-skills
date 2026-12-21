@@ -11,7 +11,9 @@ The map (roles.json, version 1):
             is not "user"; display is the plain name a user sees; model and effort are a string or null (null
             falls back to dispatch.<class> in the settings); prompt is a file path relative to the map's folder;
             returns is the non-empty list of fields the role replies with, each ^[a-z][a-z0-9_]*$; writes is what
-            it may write, one line each with no comma (empty: read only). No list holds an entry twice
+            it may write, one line each with no comma (empty: read only). No list holds an entry twice. A role
+            named refine returns exactly readiness, checks, needs, constraints, verdict, and not_checked
+            (scope_check may be listed too)
   levels    "1".."5": {stages: [{stage, roles, text_only?, panel?}], gates: [{after, who}], review_rounds,
             after_last_round}. Every level has one stage named build that names one role, the worker, and after
             it a stage named review, whose roles do not include the worker. text_only, when present, is the
@@ -37,21 +39,23 @@ every key is optional:
                        alignment gate and the one after ship stay); delivery (only the one after ship). A gate
                        whose who is a role always stays
   review_rounds        0 to 5, and after_last_round, ask-user or stop: in place of the map's, at every level
-  plan_review          false: every stage named plan-review goes, and its gates move to the stage before it, one
-                       gate after that stage at most (who user kept when either was). A gate passed after
-                       plan-review counts as passed for the gate moved from it
+  plan_review          false: every stage named plan-review goes, and its gates move to the stage before it; a
+                       moved gate that stage already has (the same who) is kept once, and gates that differ in
+                       who all stay. A gate passed after plan-review counts as passed for the gate moved from it
   alignment_covers_pr  true or false, in place of the map's option; true is refused with stops delivery, which
                        leaves no alignment gate
   parallel             true or false (true when left out), and max_parallel, 1 to 10 (3 when left out)
 The map with a profile applied must pass every rule of check. check and profile list check the map and every
 profile, naming each (profiles.<name>: ...); profile pick checks every profile too but, instead of refusing,
 leaves the broken ones out and names them; every other command checks the map and only the profile it uses (its
---profile, or the item's), so a broken profile blocks only the items and calls that use it.
+--profile, or the item's), so a broken profile blocks only the items and calls that use it; next and status of a
+dropped item read neither.
 
 Commands (all but check print JSON; errors go to stderr with exit 1; nothing is guessed):
   check [--map PATH]   list every error in the map and its profiles, one per line, or print "ok: <n> roles,
                        levels 1-5, map <path>" (then ", profiles <names>" when there are any). Every other
-                       command runs the same check first and refuses a map with errors
+                       command (but next and status of a dropped item) runs the same check first and refuses a
+                       map with errors
   run-id ID --repo DIR print {"id"}: the id a repository's TODO item runs under in roles.py: the main checkout's
                        folder name (each character an item id may not hold made '-'), '-', the first 8 hex digits
                        of the SHA-256 of its resolved path, '-', and ID. DIR may be any folder of the repository or
@@ -95,8 +99,9 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
 
 An item's pipeline (each of these takes [--dir PATH] [--map PATH] [--profile NAME]; all but status, align, reply,
 and confidence print what next prints, and all but start, status, and reply --check refuse an item with no
-pipeline, saying to run start). The item runs with the profile its state records, read from the settings at every call: one the settings no longer
-have is refused, and so is a --profile that is not the state's (but on start and relevel):
+pipeline, saying to run start). The item runs with the profile its state records, read from the settings at every
+call: one the settings no longer have is refused, and so is a --profile that is not the state's (but on start and
+relevel, and but next and status of a dropped item, which read neither the map nor the profile):
   start ITEM --level N [--text-only] [--profile NAME]
                        create the item's state, with the profile to run with (default when left out); refused
                        when it has one (use next, or relevel)
@@ -114,12 +119,19 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        is recorded for these situate and plan n (plan_n null when no plan reply is saved; both,
                        situate_n null when the latest situate reply cannot be read, which the check then names)
                        {"action": "stopped", class, stage, role, at}: a failure class holds the item (role only for
-                       schema) until resume; it comes before every other action
+                       schema) until resume; it comes before every other action but dropped
+                       {"action": "dropped", item, level, at, note, file}: the user closed the item without
+                       delivering it; it comes before every other action, no map or profile is read for it, and
+                       every command that changes the state refuses it
                        {"action": "finished"}
                        A run also has wait_until, a time, while a limit failure of that stage waits.
-                       Each also has item, level, ignored (done stages the level no longer has), and file. The
+                       Each but dropped also has item, level, ignored (done stages the level no longer has), and
+                       file. The
                        first stage not done runs, after any gate waiting behind a stage before it; once rounds
-                       is past review_rounds + extra_rounds, with review not done, the rounds are exhausted
+                       is past review_rounds + extra_rounds, with review not done, the rounds are exhausted.
+                       Once build was ever done (the log says so: a failed review or a reopen of build keeps it),
+                       a stage before build that the item never ran while a later stage before build is done
+                       (one the map gained since, or one a relevel added) is not run, and its gates are not asked
   done ITEM STAGE [--n N] [--fail [--kind K [--role R] [--wait S]]] [--note TEXT]
                        record that STAGE, the one next says to run, has run. --n: the n of that next; refused
                        when another session recorded something since. --fail, only for review: one more failed
@@ -156,12 +168,18 @@ have is refused, and so is a --profile that is not the state's (but on start and
   reply ITEM STAGE ROLE --check --level N [--text-only] < reply.json
                        the same checks of the reply with no pipeline (a go-on reviewer's): STAGE and ROLE are
                        checked against level N as brief checks them, nothing is locked or saved, and file is null
-  gate ITEM AFTER --by WHO
+  gate ITEM AFTER --by WHO [--who WHO]
                        record that the gate next names, after AFTER, was passed. WHO is its who, or user, who
-                       passes any gate (the entry then keeps the gate's who as by and adds passed_by: user)
+                       passes any gate (the entry then keeps the gate's who as by and adds passed_by: user).
+                       --who: the who of the gate meant, refused when next names another; required of --by user
+                       when the level has more than one gate after AFTER
+  drop ITEM --note TEXT
+                       close the item without delivering it, on the user's word (TEXT, their reason): dropped
+                       records {at, note}, logged; refused once the item is finished
   reopen ITEM STAGE [--note TEXT]
-                       take a done STAGE of the level, every stage after it, and the gates after them out of
-                       done, to run again; not a failed review round. Logged. The strikes of those stages, and a
+                       take a done STAGE of the level, every stage after it (and every stage the level lacks
+                       that another level of the map has after STAGE), and the gates after them out of done, to
+                       run again; not a failed review round. Logged. The strikes of those stages, and a
                        limit wait on one of them, go; a stop stays until resume
   resume ITEM [--note TEXT]
                        clear the hold next reports as stopped, and the strikes of its stage; the stage runs again
@@ -206,12 +224,14 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        now, else nothing is written) records each clear and logs "cleared <id> by user", then
                        checks again: what it leaves held is refused, with the clears kept
 --note is one non-blank line of at most 300 characters. reopen, and done --fail, take out of done every stage after
-the one reopened in the level's order as the map has it, stages the profile drops included, with their gates.
-Every pipeline command but start and status --read-only forgets a recorded alignment page (sets it to null, writes
-the state, and logs "alignment page forgotten: the profile changed", or "...: the gate is gone") when the profile's
-content no longer has the hash the page recorded, or when the item's level, with the profile as it reads now, has
-no alignment gate that still waits or was passed after the page was written: covers never outlive the gate they
-were given at; status --read-only only leaves the page out of what it prints.
+the one reopened in the level's order as the map has it, stages the profile drops included, with their gates, and
+every stage the level lacks that another level of the map has after it.
+Every pipeline command but start and status --read-only (and next and status of a dropped item, which read no
+map) forgets a recorded alignment page (sets it to null, writes the state, and logs
+"alignment page forgotten: the profile changed", or "...: the gate is gone") when the profile's content no longer
+has the hash the page recorded, or when the item's level, with the profile as it reads now, has no alignment gate
+that still waits or was passed after the page was written: covers never outlive the gate they were given at;
+status --read-only only leaves the page out of what it prints.
 
 Go runs: what /jsmd orchestrate go runs, several open at once (one per chat), each kept in
 <state_dir>/go/<id>.json, written as pipeline.json is; a go.json left there by an older version is one of them.
@@ -224,12 +244,12 @@ but open, show and overlap prints what go show --run prints:
   go add ITEM --run ID put one more item in the run; refused when the item is in an open run
   go wait --run ID     the run waits on the user from now; refused while a wait is open
   go resume --run ID   the wait on the user ends now
-  go result ITEM ok|failed --run ID
-                       how an item of the run ended: failed adds one to failures_in_row, ok sets it to 0; either
-                       drops the item from parked
+  go result ITEM ok|failed|dropped --run ID
+                       how an item of the run ended: failed adds one to failures_in_row, ok sets it to 0, dropped
+                       (the user closed it undelivered) leaves it as it is; each drops the item from parked
   go result ITEM parked --reason TEXT --run ID
-                       set the item aside: parked[ITEM] is the reason (a second park replaces it), its result is
-                       dropped, and failures_in_row is left as it is
+                       set the item aside: parked[ITEM] is the reason (a second park replaces it), any result it
+                       had is removed, and failures_in_row is left as it is
   go unpark ITEM --run ID
                        put a parked item back to work: only its parked entry goes, no result is set, and its claim
                        in builds stays; refused when the item is not parked
@@ -261,7 +281,7 @@ but open, show and overlap prints what go show --run prints:
                        many build at once (max_parallel) is left to the caller
   go show [--run ID]   with no --run, {"runs": [...]}: every open run, oldest first, each as --run prints it;
                        with --run, {"id", "run": {items, profile, opened_at, waits: [{start, end (null while
-                       open)}], failures_in_row, results: {item: ok|failed}, asks: [{n, item, box, text,
+                       open)}], failures_in_row, results: {item: ok|failed|dropped}, asks: [{n, item, box, text,
                        asked_at, answer, answered_at}], parked: {item: reason}, max_minutes (only when open gave
                        it), builds (only once overlap recorded one): {item: {dir, request, at}}}, "minutes_worked"
                        (whole minutes from opened_at to now, less every wait, an open one counted to now),
@@ -281,9 +301,10 @@ existed reads as approved at the item's level with the default profile), profile
 profile's name; a state written before profiles, without the key, reads as null), confidence (null, or {at,
 situate_n, plan_n, inferred} once confidence passed), and cleared ({id, situate_n, by, at, note?} for each
 answer the user cleared), hold (null, or {stage, class: schema|limit|auth, at, role (schema only), until (limit
-only, while it waits)}), and strikes ({"schema:<stage>:<role>" or "limit:<stage>": failures in a row}); a state
-written before these reads them as null, [], null and {}. <folder> is --dir (an existing
-folder, its mode left alone), else
+only, while it waits)}), strikes ({"schema:<stage>:<role>" or "limit:<stage>": failures in a row}), and dropped
+(null, or {at, note} once drop closed the item; written only once set, so a roles.py older than drop still reads
+every item but a dropped one); a state written before these reads them as null, [], null, {} and null.
+<folder> is --dir (an existing folder, its mode left alone), else
 <state_dir>/items/<id>-<8 hex of its sha256>, made 0700, with every character of the id outside [A-Za-z0-9._-]
 written as -. state_dir is mods.roles.settings.state_dir, else $XDG_STATE_HOME/jsmd/roles when that is absolute,
 else ~/.local/state/jsmd/roles. The file is written whole (0600, a temp file renamed over it) under a lock. A state
@@ -309,7 +330,14 @@ stays as typed. Write a literal brace as {{ or }}. The shipped prompts take:
 The situate role answers ask, state, people, and unknown as lists of {id, text, label}, label one of verified,
 inferred, or unknown; a verified answer adds quote and path (relative to the repository), and one backed by a link
 adds link. The plan role's rests_on lists {step, ids}: the situate answer ids each step depends on ([] for none).
-reply refuses a situate or plan reply that breaks these.
+The refine role's checks hold sense, motivation, fit, ambiguity, and blockers once each, {check, result: ok|problem,
+evidence}; needs are {kind: decision|fact|prerequisite|fit, what, evidence, owner, recommendation}; constraints are
+{what, evidence}; every evidence starts with cited: or ran: and says what; not_checked is a list, and no other
+field is taken; it holds a verdict, pass or fail. Each check that finds a problem
+has a need at least, and there are needs only when one does. Its readiness is ready with no needs, else
+not-fit when a need is fit, else blocked when one is a prerequisite, else ask; its verdict is pass exactly when it
+is ready.
+reply refuses a situate, plan, or refine reply that breaks these.
 """
 
 import argparse
@@ -341,6 +369,8 @@ LEVELS = tuple(str(n) for n in range(1, 6))
 TOP_KEYS = {"version", "classes", "options", "roles", "levels"}
 OPTIONS = {"alignment_covers_pr": False}  # each known option and its value when the map leaves it out
 ROLE_KEYS = {"display", "model", "effort", "prompt", "returns", "writes"}
+# fields a role's reply rule needs: a map whose role of that id lacks one would brief a reply reply refuses
+REQUIRED_RETURNS = {"refine": ("readiness", "checks", "needs", "constraints", "verdict", "not_checked")}
 LEVEL_KEYS = {"stages", "gates", "review_rounds", "after_last_round"}
 STAGE_KEYS = {"stage", "roles", "text_only", "panel"}
 GATE_KEYS = {"after", "who"}
@@ -540,6 +570,11 @@ def check_role(rid: str, role, base: Path) -> list[str]:
             errors.append(f"{at}.{key}: must be a non-empty string or null")
     errors += check_list(f"{at}.returns", role.get("returns"), "field names", FIELD.fullmatch,
                          f"is not a field name ^{FIELD.pattern}$", empty_ok=False)
+    if rid in REQUIRED_RETURNS and isinstance(role.get("returns"), list) and (
+            {entry for entry in role["returns"] if isinstance(entry, str)} - {SCOPE_CHECK}
+            != set(REQUIRED_RETURNS[rid])):
+        errors.append(f"{at}.returns: must be exactly {', '.join(REQUIRED_RETURNS[rid])}, the fields reply takes "
+                      f"from {rid}")
     errors += check_list(f"{at}.writes", role.get("writes"), "what the role may write (empty: read only)",
                          lambda entry: is_text(entry) and "," not in entry and len(entry.splitlines()) == 1,
                          "must be one non-blank line with no comma", empty_ok=True)
@@ -1073,9 +1108,9 @@ def command_brief(args) -> dict:
 STATE_FILE = "pipeline.json"
 LOCK_FILE = ".pipeline.lock"
 STATE_KEYS = {"version", "item", "level", "text_only", "rounds", "extra_rounds", "seq", "done", "gates", "log",
-              "sent_back", "alignment", "profile", "confidence", "cleared", "hold", "strikes"}
+              "sent_back", "alignment", "profile", "confidence", "cleared", "hold", "strikes", "dropped"}
 # keys a state written before them lacks, and what that state reads as (a copy of it: no two states share a list)
-LATER_KEYS = {"profile": None, "confidence": None, "cleared": [], "hold": None, "strikes": {}}
+LATER_KEYS = {"profile": None, "confidence": None, "cleared": [], "hold": None, "strikes": {}, "dropped": None}
 ENTRY_KEYS = {"done": ({"stage", "at"}, {"note"}), "gates": ({"after", "by", "at"}, {"passed_by"}),
               "log": ({"at", "what"}, set())}
 NOTE_MAX = 300
@@ -1219,7 +1254,8 @@ def state_problems(state, item: str) -> list[str]:
         errors.append(f"profile {shown(named)} is neither null nor a profile name")
     return (errors + sent_back_problems(state["sent_back"]) + alignment_problems(state["alignment"])
             + confidence_problems(state.get("confidence")) + cleared_problems(state.get("cleared", []))
-            + hold_problems(state.get("hold")) + strikes_problems(state.get("strikes", {})))
+            + hold_problems(state.get("hold")) + strikes_problems(state.get("strikes", {}))
+            + dropped_problems(state.get("dropped")))
 
 
 def is_moment(value) -> bool:
@@ -1246,6 +1282,19 @@ def hold_problems(value) -> list[str]:
         errors.append("hold.role is needed with class schema, and only with it")
     if "until" in value and value["class"] != "limit":
         errors.append("hold.until is only for class limit")
+    return errors
+
+
+def dropped_problems(value) -> list[str]:
+    """What is wrong with dropped: null, or {at, note}, note one non-blank line of at most NOTE_MAX characters."""
+    if value is None:
+        return []
+    if not isinstance(value, dict) or set(value) != {"at", "note"}:
+        return ["dropped is neither null nor an object with at and note"]
+    errors = [] if is_moment(value["at"]) else [
+        f"dropped.at {shown(value['at'])} is not a time as 2026-01-31T09:00:00Z"]
+    if problem := text_problem(value["note"], NOTE_MAX):
+        errors.append(f"dropped.note {problem}")
     return errors
 
 
@@ -1348,7 +1397,8 @@ def write_state(folder: Path, state: dict, name: str = STATE_FILE) -> None:
     handle, temp = tempfile.mkstemp(prefix=f".{Path(name).stem}.", suffix=".tmp", dir=folder)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            stream.write(json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+            kept = {key: value for key, value in state.items() if key != "dropped" or value is not None}
+            stream.write(json.dumps(kept, indent=2, ensure_ascii=False) + "\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.chmod(temp, 0o600)
@@ -1390,6 +1440,12 @@ def passed_gates(state: dict, names: list[str], full: list[str]) -> dict[tuple[s
     return found
 
 
+def dropped_step(state: dict, folder: Path) -> dict:
+    """What next prints for a dropped item: no map or profile is read for it."""
+    return {"action": "dropped", "item": state["item"], "level": state["level"], "at": state["dropped"]["at"],
+            "note": state["dropped"]["note"], "file": str(folder / STATE_FILE)}
+
+
 def next_step(data: dict, raw: dict, base: Path, state: dict, folder: Path, profile: dict) -> dict:
     """What the item does now, from the map as it is with the item's profile applied (data), the map without it
     (raw), and that profile: run a stage, pass a gate, ask past the last review round, or nothing left. base is
@@ -1399,15 +1455,23 @@ def next_step(data: dict, raw: dict, base: Path, state: dict, folder: Path, prof
     stages = entry["stages"]
     names = stage_names(entry)
     done = {item["stage"] for item in state["done"]}
+    built = any(line["what"] == "done build" or line["what"].startswith("done build: ") for line in state["log"])
+    if built:  # once built, a stage before build that a later one ran past (one the map gained since)
+        before = names[:names.index("build")]
+        done |= {name for index, name in enumerate(before) if any(later in done for later in before[index + 1:])}
     passed = passed_gates(state, names, full_names(raw, level))
     head = {"item": state["item"], "level": level}
     rounds = {"review_rounds": entry["review_rounds"], "extra_rounds": state["extra_rounds"]}
     tail = {"ignored": [item["stage"] for item in state["done"] if item["stage"] not in names],
             "file": str(folder / STATE_FILE)}
+    ran = {item["stage"] for item in state["done"]}
     waiting = [gate for name in names for gate in entry["gates"]
-               if gate["after"] == name and (gate["after"], gate["who"]) not in passed]
+               if gate["after"] == name and (gate["after"], gate["who"]) not in passed
+               and (name in ran or name not in done)]
     aligning = alignment_gate(entry)
     chosen = stage_models(entry, profile)
+    if state["dropped"] is not None:  # a dropped item does nothing more
+        return dropped_step(state, folder)
     hold = state["hold"]  # a stop comes before every other action, the confidence check included
     if hold is not None and "until" not in hold:
         return {"action": "stopped", **head, "class": hold["class"], "stage": hold["stage"],
@@ -1469,6 +1533,8 @@ def expected(step: dict) -> str:
     if step["action"] == "rounds-exhausted":
         return (f"{step['item']} is past its last review round ({step['rounds']} failed, review_rounds "
                 f"{step['review_rounds']}, extra_rounds {step['extra_rounds']}); relevel --more-rounds gives more")
+    if step["action"] == "dropped":
+        return f"{step['item']} was dropped at {step['at']}: {step['note']}"
     return f"{step['item']} is finished"
 
 
@@ -1534,6 +1600,9 @@ def changing(args, switching: bool = False):
         state = read_state(folder, args.item)
         if state is None:
             raise no_pipeline(args.item)
+        if state["dropped"] is not None:
+            raise Refused(f"roles: {args.item} was dropped at {state['dropped']['at']} ({state['dropped']['note']}); "
+                          f"a dropped item stays closed: take it up again as a new item")
         data, profile = item_profile(args, raw, profiles, state, path.parent, switching)
         if not switching and forget_stale_alignment(data, raw, state, profile):
             write_state(folder, state)
@@ -1565,11 +1634,16 @@ def drop_stale_alignment(data: dict, raw: dict, state: dict) -> None:
         state["alignment"] = None
 
 
-def reopen_from(state: dict, full: list[str], stage: str) -> None:
+def reopen_from(state: dict, full: list[str], stage: str, raw: dict) -> None:
     """Take out of done the stage and every stage after it in the level's order as the map has it (full: stages a
-    profile drops included), and the gates passed after them. Their strikes, and a limit wait on one of them, go;
-    a stop stays until resume."""
+    profile drops included), and every stage the level lacks that some level of the map (raw) has after it (one done
+    at another level, as refine before a relevel), and the gates passed after them. Their strikes, and a limit wait
+    on one of them, go; a stop stays until resume."""
     dropped = set(full[full.index(stage):])
+    for entry in raw["levels"].values():
+        names = stage_names(entry)
+        if stage in names:
+            dropped |= {name for name in names[names.index(stage):] if name not in full}
     state["done"] = [entry for entry in state["done"] if entry["stage"] not in dropped]
     state["gates"] = [entry for entry in state["gates"] if entry["after"] not in dropped]
     forget_holds(state, dropped)
@@ -1606,7 +1680,7 @@ def command_start(args) -> dict:
         state = {"version": 1, "item": args.item, "level": args.level, "text_only": args.text_only, "rounds": 0,
                  "extra_rounds": 0, "seq": 0, "done": [], "gates": [], "log": [], "sent_back": {}, "alignment": None,
                  "profile": profile_name(args.profile), "confidence": None, "cleared": [], "hold": None,
-                 "strikes": {}}
+                 "strikes": {}, "dropped": None}
         log(state, f"started at level {args.level}" + (", text-only" if args.text_only else "")
             + (f", profile {state['profile']}" if state["profile"] else ""))
         write_state(folder, state)
@@ -1619,21 +1693,38 @@ def item_next(args, raw: dict, path: Path, profiles: dict) -> dict:
     state = read_state(folder, args.item)
     if state is None:
         raise no_pipeline(args.item)
+    if state["dropped"] is not None:
+        return dropped_step(state, folder)
     data, profile, state = reading(args, raw, path, profiles, folder, state)
     return next_step(data, raw, path.parent, state, folder, profile)
 
 
 def command_next(args) -> dict:
+    if (step := dropped_read(args)) is not None:
+        return step["next"]
     raw, path, profiles = read_map(args.map)
     return item_next(args, raw, path, profiles)
 
 
+def dropped_read(args) -> dict | None:
+    """What status prints for a dropped item, read before the map, which a dropped item never needs; else None."""
+    folder = item_folder(args.item, args.dir, create=False)
+    state = read_state(folder, args.item) if (folder / STATE_FILE).is_file() else None
+    if state is None or state["dropped"] is None:
+        return None
+    return {**state, "started": True, "file": str(folder / STATE_FILE), "next": dropped_step(state, folder)}
+
+
 def command_status(args) -> dict:
+    if (found := dropped_read(args)) is not None:
+        return found
     raw, path, profiles = read_map(args.map)
     folder = item_folder(args.item, args.dir, create=False)
     state = read_state(folder, args.item)
     if state is None:
         return {"item": args.item, "started": False, "file": str(folder / STATE_FILE)}
+    if state["dropped"] is not None:
+        return {**state, "started": True, "file": str(folder / STATE_FILE), "next": dropped_step(state, folder)}
     if args.read_only:
         data, profile = item_profile(args, raw, profiles, state, path.parent)
         state = copy.deepcopy(state)
@@ -1705,7 +1796,7 @@ def failed_for(args, data: dict, raw: dict, state: dict, step: dict, note: str |
         if names.index(stage) < names.index(target):
             raise Refused(f"roles: --kind base-moved goes back to {target}, and {stage} comes before it; run "
                           f"{stage} again")
-        reopen_from(state, full_names(raw, state["level"]), target)
+        reopen_from(state, full_names(raw, state["level"]), target, raw)
         drop_stale_alignment(data, raw, state)
         log(state, f"{stage} failed (class base-moved), back to {target}", note)
 
@@ -1749,13 +1840,13 @@ def command_done(args) -> dict:
         state["seq"] += 1
         full = full_names(raw, state["level"])
         if args.fail and reviewed is not None:
-            reopen_from(state, full, reviewed)
+            reopen_from(state, full, reviewed, raw)
             drop_stale_alignment(data, raw, state)
             state["sent_back"][reviewed] = state["sent_back"].get(reviewed, 0) + 1
             log(state, f"{args.stage} failed", note)
         elif args.fail:
             state["rounds"] += 1
-            reopen_from(state, full, "build")
+            reopen_from(state, full, "build", raw)
             log(state, f"review failed, round {state['rounds']}", note)
         else:
             clear_stage(state, args.stage)
@@ -1769,8 +1860,14 @@ def command_gate(args) -> dict:
     with changing(args) as (data, raw, base, folder, state, profile):
         step = next_step(data, raw, base, state, folder, profile)
         if (step["action"] != "gate" or step["after"] != args.after
-                or (args.by != "user" and step["who"] != args.by)):
-            raise Refused(f"roles: {expected(step)}, not the gate after {args.after} by {args.by}")
+                or (args.by != "user" and step["who"] != args.by)
+                or (args.who is not None and step["who"] != args.who)):
+            meant = f" (who {args.who})" if args.who is not None else ""
+            raise Refused(f"roles: {expected(step)}, not the gate after {args.after}{meant} by {args.by}")
+        whos = [gate["who"] for gate in data["levels"][str(state["level"])]["gates"] if gate["after"] == args.after]
+        if args.by == "user" and args.who is None and len(whos) > 1:
+            raise Refused(f"roles: {len(whos)} gates follow {args.after} at level {state['level']} "
+                          f"({', '.join(whos)}): name the one meant with --who")
         passing = {"after": args.after, "by": step["who"], "at": now()}
         if args.by != step["who"]:
             passing["passed_by"] = args.by
@@ -1788,7 +1885,7 @@ def command_reopen(args) -> dict:
         if args.stage not in names or args.stage not in done:
             raise Refused(f"roles: {args.stage} is not a done stage of level {state['level']}; done there: "
                           f"{', '.join(name for name in names if name in done) or 'none'}")
-        reopen_from(state, full_names(raw, state["level"]), args.stage)
+        reopen_from(state, full_names(raw, state["level"]), args.stage, raw)
         drop_stale_alignment(data, raw, state)
         log(state, f"reopened {args.stage}", note)
         write_state(folder, state)
@@ -1806,6 +1903,19 @@ def command_resume(args) -> dict:
         state["hold"] = None
         forget_holds(state, {hold["stage"]})
         log(state, f"resumed {hold['stage']} (class {hold['class']})", note)
+        write_state(folder, state)
+    return next_step(data, raw, base, state, folder, profile)
+
+
+def command_drop(args) -> dict:
+    if problem := text_problem(args.note, NOTE_MAX):
+        raise Refused(f"roles: --note {problem}")
+    note = args.note
+    with changing(args) as (data, raw, base, folder, state, profile):
+        if next_step(data, raw, base, state, folder, profile)["action"] == "finished":
+            raise Refused(f"roles: {args.item} is finished; there is nothing left to drop")
+        state["dropped"] = {"at": now(), "note": note}
+        log(state, "dropped", note)
         write_state(folder, state)
     return next_step(data, raw, base, state, folder, profile)
 
@@ -2149,7 +2259,8 @@ def reply_problems(role: str, returns: list[str], reply: dict) -> list[str]:
         errors.append("verdict is missing")
     elif VERDICT in returns and reply[VERDICT] not in VERDICTS:
         errors.append(f"verdict must be pass or fail, not {shown(reply[VERDICT])}")
-    return errors + REPLY_RULES.get(role, lambda _: [])(reply)
+    errors += REPLY_RULES.get(role, lambda _: [])(reply)
+    return list(dict.fromkeys(errors))  # a rule may name what the generic check named
 
 
 def reply_file(folder: Path, n: int, stage: str, role: str) -> Path:
@@ -2322,8 +2433,88 @@ def plan_problems(reply: dict) -> list[str]:
     return errors
 
 
+READINESS = ("ready", "ask", "blocked", "not-fit")
+REFINE_CHECKS = ("sense", "motivation", "fit", "ambiguity", "blockers")
+NEED_KINDS = ("decision", "fact", "prerequisite", "fit")
+EVIDENCE = ("cited:", "ran:")
+
+
+def refine_entries(reply: dict, field: str, keys: tuple[str, ...]) -> tuple[list[str], list[dict]]:
+    """What is wrong with one of a refine reply's lists, each entry an object of exactly keys, each value one
+    non-blank line whose evidence starts with cited: or ran:; and the entries that are well formed."""
+    value = reply.get(field)
+    if not isinstance(value, list):
+        return [f"{field} must be a list"], []
+    errors, good = [], []
+    for index, entry in enumerate(value):
+        at = f"{field}.{index}"
+        if not isinstance(entry, dict) or set(entry) != set(keys):
+            errors.append(f"{at} must be an object with {', '.join(keys)}")
+            continue
+        found = [f"{at}.{key} {problem}" for key in keys if (problem := text_problem(entry[key], ENTRY_MAX))]
+        if not found and not any(entry["evidence"].startswith(mark) and entry["evidence"][len(mark):].strip()
+                                 for mark in EVIDENCE):
+            found.append(f"{at}.evidence must start with cited: or ran: and say what after it")
+        errors += found
+        if not found:
+            good.append(entry)
+    return errors, good
+
+
+def refine_problems(reply: dict) -> list[str]:
+    """What is wrong with a refine reply: checks holds each of REFINE_CHECKS once, its result ok or problem; needs
+    and constraints are lists of entries with evidence, each need's kind one of NEED_KINDS; readiness is ready with
+    no needs, else not-fit when a need is fit, else blocked when one is a prerequisite, else ask; and verdict is
+    pass exactly when readiness is ready; a check finds a problem exactly when there are needs; not_checked is a
+    list; and no field is outside the role's returns and scope_check."""
+    known = {"readiness", "checks", "needs", "constraints", VERDICT, "not_checked", SCOPE_CHECK}
+    errors = [f"unknown field {key}" for key in sorted(set(reply) - known)]
+    if not isinstance(reply.get("not_checked"), list):
+        errors.append("not_checked must be a list")
+    else:
+        errors += [f"not_checked[{index}] {problem}" for index, entry in enumerate(reply["not_checked"])
+                   if (problem := text_problem(entry, ENTRY_MAX))]
+    found, checks = refine_entries(reply, "checks", ("check", "result", "evidence"))
+    errors += found
+    names = [entry["check"] for entry in checks]
+    errors += [f"checks: {entry['check']} is not one of {', '.join(REFINE_CHECKS)}" for entry in checks
+               if entry["check"] not in REFINE_CHECKS]
+    errors += [f"checks: {entry['check']} must be ok or problem" for entry in checks
+               if entry["result"] not in ("ok", "problem")]
+    if not errors:
+        errors += [f"checks holds {name} twice" for name in twice(names)]
+        errors += [f"checks has no entry for {name}" for name in REFINE_CHECKS if name not in names]
+    if reply.get(VERDICT) not in VERDICTS:
+        errors.append(f"verdict must be pass or fail, not {shown(reply.get(VERDICT))}")
+    found, needs = refine_entries(reply, "needs", ("kind", "what", "evidence", "owner", "recommendation"))
+    errors += found + [f"needs: {need['kind']} is not one of {', '.join(NEED_KINDS)}" for need in needs
+                       if need["kind"] not in NEED_KINDS]
+    errors += refine_entries(reply, "constraints", ("what", "evidence"))[0]
+    readiness = reply.get("readiness")
+    if readiness not in READINESS:
+        return errors + [f"readiness must be one of {', '.join(READINESS)}, not {shown(readiness)}"]
+    if errors:
+        return errors
+    kinds = {need["kind"] for need in needs}
+    owed = ("ready" if not needs else "not-fit" if "fit" in kinds else "blocked" if "prerequisite" in kinds
+            else "ask")
+    if readiness != owed:
+        errors.append(f"readiness is {readiness}, but its needs make it {owed}")
+    if reply.get(VERDICT) in VERDICTS and (reply[VERDICT] == "pass") != (readiness == "ready"):
+        errors.append(f"verdict is {reply[VERDICT]}, but readiness {readiness} makes it "
+                      f"{'pass' if readiness == 'ready' else 'fail'}")
+    problems = [entry["result"] for entry in checks].count("problem")
+    if needs and not problems:
+        errors.append("needs are listed, but no check found a problem")
+    elif len(needs) < problems:
+        errors.append(f"each check with a problem needs one entry in needs at least: {problems} problems, "
+                      f"{len(needs)} needs")
+    return errors
+
+
 REPLY_RULES["situate"] = situate_problems
 REPLY_RULES["plan"] = plan_problems
+REPLY_RULES["refine"] = refine_problems
 
 
 def labelled(reply: dict) -> bool:
@@ -2615,7 +2806,7 @@ GO_LOCK = ".go.lock"
 RUN_ID = re.compile(r"\d{4}-\d{2}-\d{2}T\d{6}Z(-[1-9][0-9]*)?")
 GO_KEYS = {"items", "profile", "opened_at", "waits", "failures_in_row", "results"}
 GO_LIMITS = {"max_minutes": 240, "breaker": 3}  # go_on.limits in the settings, and their defaults
-RESULTS = ("ok", "failed")
+RESULTS = ("ok", "failed", "dropped")
 BOXES = ("plan", "refine", "review")  # the box of a question a run keeps with go ask
 ASK_KEYS = {"n", "item", "box", "text", "asked_at", "answer", "answered_at"}
 # keys a run written before them lacks, and what that run reads as (a copy of it: no two runs share a list)
@@ -2765,7 +2956,7 @@ def go_problems(record) -> list[str]:
         errors.append(f"failures_in_row {shown(record['failures_in_row'])} is not an integer of 0 or more")
     results = record["results"]
     if not isinstance(results, dict) or not all(item in items and value in RESULTS for item, value in results.items()):
-        errors.append("results is not an object from the run's items to ok or failed")
+        errors.append("results is not an object from the run's items to ok, failed, or dropped")
     builds = record.get("builds", {})
     if not isinstance(builds, dict) or not all(
             item in items and isinstance(claim, dict) and set(claim) == BUILD_KEYS and is_time(claim["at"])
@@ -3083,7 +3274,8 @@ def command_go(args) -> dict:
                     raise Refused("roles: --reason goes only with parked")
                 record["parked"].pop(args.item, None)
                 record["results"][args.item] = args.result
-                record["failures_in_row"] = record["failures_in_row"] + 1 if args.result == "failed" else 0
+                if args.result != "dropped":
+                    record["failures_in_row"] = record["failures_in_row"] + 1 if args.result == "failed" else 0
         write_go(path, record)
         return go_shown(rid, record)
 
@@ -3124,7 +3316,7 @@ def command_run_id(args) -> dict:
 STATE_COMMANDS = {"start": command_start, "next": command_next, "done": command_done, "gate": command_gate,
                   "reopen": command_reopen, "relevel": command_relevel, "status": command_status,
                   "align": command_align, "reply": command_reply, "confidence": command_confidence,
-                  "resume": command_resume}
+                  "resume": command_resume, "drop": command_drop}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -3175,11 +3367,16 @@ def main(argv: list[str] | None = None) -> int:
     gate = commands.add_parser("gate", parents=[item], help="record that the gate next named was passed")
     gate.add_argument("after", metavar="AFTER")
     gate.add_argument("--by", required=True, metavar="WHO")
+    gate.add_argument("--who", metavar="WHO")
     reopen = commands.add_parser("reopen", parents=[item], help="take a done stage, and every stage after it, "
                                                                "out of done")
     reopen.add_argument("stage", metavar="STAGE")
     reopen.add_argument("--note", help=f"one line of at most {NOTE_MAX} characters")
     resume = commands.add_parser("resume", parents=[item], help="clear the stop next reports, to run its stage again")
+    dropping = commands.add_parser("drop", parents=[item], help="close the item, on the user's word, without "
+                                   "delivering it")
+    dropping.add_argument("--note", required=True, help=f"the user's reason: one line of at most {NOTE_MAX} "
+                          f"characters")
     resume.add_argument("--note", help=f"one line of at most {NOTE_MAX} characters")
     relevel = commands.add_parser("relevel", parents=[item], help="change the level, the kind, or the rounds left")
     relevel.add_argument("--level", type=int)

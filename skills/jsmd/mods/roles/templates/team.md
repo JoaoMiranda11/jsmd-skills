@@ -14,9 +14,9 @@ queue: those are `lead`'s.
    effort is your pick: say which in the opening lines.
 3. The item's folder is where its `pipeline.json` is (`file` in every answer); you write only under `stages/` there.
    Find it with `roles.py status <item>`: `started: true` means every state command (`start`, `next`, `done`, `gate`,
-   `reopen`, `relevel`, `status`, `align`, `reply`), `confidence` too, runs with no `--dir`, and so does `resume`.
-   Else, with the taskdocs mod on and a folder for the item (`taskdocs.py where <item>`), those commands take `--dir
-   <that folder>`. `brief` takes the same `--dir`; `check` and `list` never take it.
+   `reopen`, `relevel`, `status`, `align`, `reply`, `drop`), `confidence` too, runs with no `--dir`, and so does
+   `resume`. Else, with the taskdocs mod on and a folder for the item (`taskdocs.py where <item>`), those commands take
+   `--dir <that folder>`. `brief` takes the same `--dir`; `check` and `list` never take it.
 4. You conduct and never do a role's work: you do not read the code, judge a diff, or settle a technical point.
    Each role is a subagent with no access to this conversation.
 
@@ -34,7 +34,7 @@ queue: those are `lead`'s.
    the level and what `status` holds as done (the user may change the level at any time: `roles.py relevel <item>
    --level <n>`); who is in (`roles.py list --level <n>`: each `display` once); the next step. Then go on
    without waiting.
-3. Loop on `roles.py next <item>` until `finished`. On `run`, for each role listed:
+3. Loop on `roles.py next <item>` until `finished` or `dropped`. On `run`, for each role listed:
    - `roles.py brief <role> --level <n> --item <item> --stage <stage> [--text-only]`, with one `--var` for each name
      in the role's `vars` and no other, valued as `templates/role-vars.md` (this mod's folder) says.
    - Start one fresh subagent with that call's `prompt`, `description`, `model`, and `effort`; the roles of one stage
@@ -62,16 +62,18 @@ queue: those are `lead`'s.
      whose base branch moved under the plan, `--kind base-moved`; each with `--note`, none of them a `fail` verdict.
    - `stopped`: tell the user its `class`, its `stage`, and, for `schema`, its `role`, and wait; `roles.py resume
      <item>` only on their word.
-   - `confidence`: `roles.py confidence <item> --repo <repo>`, `<repo>` being the checkout this session runs the
-     item in, the tree `situate` read, not `stages/build.json` (written only at `build`). Its refusal does not stop
-     the run (setup step 2) and is not a failing check: each answer it names goes to the user as step 4's first
-     bullet says; once their answer is in `stages/decisions.md`, `--clear <id> --by user --note <it in one line>`,
-     or `reopen <item> situate` when they say to look again. On a pass, show its `inferred` at the next gate.
+   - `confidence`: `roles.py confidence <item> --repo <repo>`, `<repo>` being the checkout this session runs the item
+     in, the tree `situate` read, not `stages/build.json` (written only at `build`). Its refusal does not stop the run
+     (setup step 2) and is not a failing check: each answer it names goes to the user as step 4's first bullet says, but
+     one settled at refine's stop (`templates/refine.md` step 6); once their answer is in `stages/decisions.md`,
+     `--clear <id> --by user --note <it in one line>`, or `reopen <item> situate` when they say to look again. On a
+     pass, show its `inferred` at the next gate.
    - `gate`: show what the stages since the last gate produced, by path and in at most six lines, and wait. On the
-     user's yes, `roles.py gate <item> <after> --by user`; an ambiguous reply is not a yes: ask again in one line. On
-     a no, write their reason whole to `stages/decisions.md`, then `roles.py reopen <item> <stage> --note <it in one
-     line>` for the stage they want done again. A gate whose `who` is a role passes with `--by <role>` when that
-     role's last reply has `verdict: pass`; otherwise ask the user.
+     user's yes, `roles.py gate <item> <after> --by user --who <its who>`; an ambiguous reply is not a yes: ask again in
+     one line. On a no, write their reason whole to `stages/decisions.md`, then
+     `roles.py reopen <item> <stage> --note <it in one line>` for the stage they want done again. A gate whose `who` is
+     a role passes with `--by <role>` when that role's last reply has `verdict: pass`; otherwise ask the user. Every
+     gate after `refine`: follow `templates/refine.md` (this mod's folder) instead.
    - The gate after `ship` is the delivery: the `ship` role only plans. Each push, pull request, merge, and deploy is
      the user's to do, or yours on their yes to that exact change, made by a subagent that makes only that change and
      returns `{done, receipt}`. Before each push of yours, follow `templates/push-preflight.md` (this mod's folder).
@@ -79,7 +81,10 @@ queue: those are `lead`'s.
 4. What a role leaves open (`questions`, `unknown`, `not_checked`, `not_verified`, `deviations`, `blocked_by`):
    - A product, scope, or priority decision, a production risk, or a cost beyond what was agreed goes to the user
      at once, numbered, each with your recommendation, before `done` for that stage; append each answer, in their
-     words, to `stages/decisions.md`, which holds nothing but what the user decided.
+     words, to `stages/decisions.md`, which holds nothing but what the user decided. At a level with a `refine`
+     stage, a product, scope, or priority decision from `situate` or `scope` is instead held back for refine's stop:
+     append it to `stages/notes.md` as held for refine. Before a `relevel` to a level without `refine`, ask each held
+     one `stages/decisions.md` does not settle, at once as above.
    - Anything else you append to `stages/notes.md` as open, for the next role to settle or the context reviewer to
      check.
    - `scope_check` is not anything else: `reply` prints its findings by class. A `blocking` one goes to the user once
@@ -99,9 +104,9 @@ queue: those are `lead`'s.
 
 ## Stop when
 
-- `<item>`: `next` says `finished`, and you said where the change is (branch, pushed, merged, released, or none of
-  them) and showed the last role's account; or a gate, a question, a `red` watch, exhausted rounds, or a `stopped`
-  item waits for the user; or an error stopped the run, shown as it came.
+- `<item>`: `next` says `dropped`, with the user's reason said; or `next` says `finished`, and you said where the change
+  is (branch, pushed, merged, released, or none of them) and showed the last role's account; or a gate, a question, a
+  `red` watch, exhausted rounds, or a `stopped` item waits for the user; or an error stopped the run, shown as it came.
 
 ## Pitfalls
 
