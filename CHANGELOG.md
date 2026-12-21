@@ -118,6 +118,14 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `go show` lists. `go result <item> parked --reason TEXT` sets an item aside without counting it for the breaker,
   and `go overlap` no longer holds a build on it; `go unpark <item>` puts it back to work. A run file written
   before `asks` and `parked` reads as having none, and no `go` verb writes a record its next read would refuse.
+- `roles` mod: `go ask` takes an item not yet in the run (asked about before `go add`) or none, for a question
+  about the whole run; `go extend --minutes N [--reset-breaker]` goes on past a run's limit in the same run, its
+  asks and parked items kept. `orchestrate auto` uses both, opens no run when nothing is left to run, runs a
+  repository item as `<repository>-<id>` so two repositories' ids never share a state, puts every other user gate
+  in the plan or review box, waits on you only when no item can go on, unparks only a parked item, and reads
+  `roles.py status --read-only` in `status`. `taskdocs.py where --read-only` creates nothing, as `overview` uses it,
+  and the `roles.py check` that `config.py modes` prints names the settings file in use when it is not the usual
+  one.
 - `roles` mod: `/jsmd orchestrate auto` runs the day on its own (`templates/orchestrate-auto.md`). It opens with
   one table of the day's items (class, level, `done when`, and for level 1-2 the branch, remote and base the yes
   covers) and one yes, opens its run with `go open --max-minutes 600`, and pulls ready items from `todo.md` and

@@ -948,12 +948,12 @@ def test_orchestrate_auto_queue_reads_each_source_by_its_own_ready_test():
                  "Leave out an item `scripts/todo.py status` reports `blocked` or `waiting`, and any line under "
                  "`## Waiting`",
                  "leave out an item in another open run `go show` lists",
-                 "an item whose `roles.py status` is `finished`", "each id already in this run's `items`",
+                 "an item whose `roles.py status --read-only` is `finished`", "each id already in this run's `items`",
                  "take each id once across the two files",
                  "An item failing its test goes to the refine box with what it lacks, and is not run.",
                  "Read the queue again each time an item ends or parks.",
-                 "A new ready item after the yes goes to the plan box, batched, with its row; on its own yes "
-                 "`go add <item> --run <id>`", "never under the morning yes"):
+                 "A new ready item after the yes goes to the plan box, batched, with its row and `go ask <item> --box "
+                 "plan`", "on its own yes `go add <item> --run <id>`", "never under the morning yes"):
         assert part in three, part
 
 
@@ -967,7 +967,12 @@ def test_orchestrate_auto_has_three_boxes():
                  "after `ship` of level 3 and up, a level 1-2 target unknown or changed, a run limit reached, and the "
                  "merge, deploy, tracker update and messages the user still owes",
                  "`go ask <item> --box <box> --text <question> --run <id>`",
-                 "`go answer <n> --text <reply> --run <id>`", "sending a box is `go wait` and the reply `go resume`"):
+                 "`go answer <n> --text <reply> --run <id>`", "with no `<item>` for one about the whole run (a limit)",
+                 "One wait covers the whole run: `go wait` only once no item can go on without the user",
+                 "a box sent while other items still work starts no wait",
+                 "a `go wait` refused as already waiting means the wait is open",
+                 "Any other gate `next` stops at with `who` `user`",
+                 "goes in the plan box when it comes before `build`, else in the review box"):
         assert part in four, part
 
 
@@ -989,22 +994,25 @@ def test_orchestrate_auto_parks_and_returns():
         assert part in six, part
     for part in ("`stopped`: `roles.py resume <item>`", "`roles.py relevel <item> --more-rounds <n>`",
                  "`relevel --level`", "`roles.py reopen <item> <stage> --note <why>` with the done stage",
-                 "`reopen` takes only a done stage", "Then `go unpark <item> --run <id>`",
+                 "`reopen` takes only a done stage", "Then, only when `go show` lists the item in `parked`, `go unpark <item> --run <id>`",
+                 "a `stopped` item that was never parked needs only `roles.py resume <item>`",
                  "its build asks `go overlap` again"):
         assert part in seven, part
 
 
 def test_orchestrate_auto_only_auth_interrupts():
     eight = auto_step(8)
-    assert "Only an `auth` pause calls the user outside a box: `go wait`" in eight
+    assert "Only an `auth` pause calls the user outside a box, waiting as step 4 says" in eight
     assert "but a `limit` at `stopped` waits in the review box" in eight
 
 
 def test_orchestrate_auto_handles_its_limit():
     nine = auto_step(9)
     for part in ("when `go show`'s `stop` is `minutes` or `breaker`, start no stage, let those under way end",
-                 "say in the review box which limit (600 minutes, or the breaker), and `go wait`",
-                 "`go close` and a new `auto`, which opens a new run with its own 600"):
+                 "ask in the review box, with no `<item>`, whether to go on past which limit (600 minutes, or the "
+                 "breaker)",
+                 "`go extend --minutes 600 --run <id>` (with `--reset-breaker` for the breaker) and go on in the same "
+                 "run, its asks, parked items, and `taken` items kept"):
         assert part in nine, part
 
 
@@ -1023,7 +1031,7 @@ def test_orchestrate_auto_closes_only_with_nothing_open():
 def test_orchestrate_auto_status_and_stop():
     status, stop = auto_section("status"), auto_section("stop")
     assert "Step 1's run; change nothing." in status
-    for part in ("`roles.py status <item>` for each item", "an open ask, a parked reason, a `wait_until`",
+    for part in ("`roles.py status <item> --read-only` for each item", "an open ask, a parked reason, a `wait_until`",
                  "per box its open asks with their `n`"):
         assert part in status, part
     for part in ("with none held, ask as step 1 says and change nothing",
@@ -1803,8 +1811,8 @@ def test_overview_lists_open_go_on_asks_with_kind_item_and_run():
 def test_overview_lists_roles_asks_and_user_gates_read_only():
     step = overview_wait_step()
     for part in ("`mods/roles/scripts/roles.py go show`", "whose `answer` is null", "box `<run id> · <box>`",
-                 "`roles.py status <item> --read-only`", "`parked`", "`started: false`", "`taskdocs.py where <item>`",
-                 "`--dir <that folder>`", "`who` is `user`", "`gate after <after>`", "box `<run id>`",
+                 "`roles.py status <item> --read-only`", "`parked`", "`started: false`", "`taskdocs.py where <item> --read-only`",
+                 "when its `dir` is not null, ask again with `--dir <that dir>`", "(the run id when null)", "`who` is `user`", "`gate after <after>`", "box `<run id>`",
                  "on that ask's line, not a line of its own", "`waiting` is not an entry", "the roles mod is on"):
         assert part in step, part
     pitfalls = text_of(raw("modes/overview.md"), "## Pitfalls", "Next: none.")
@@ -1855,4 +1863,13 @@ def test_orchestrate_auto_holds_step_1_to_its_own_run_and_asks_in_the_reply():
         assert part in auto, part
     row = next(line for line in raw("mods/roles/modes/orchestrate.md").splitlines() if line.startswith("| `go` |"))
     assert "A level 1-2 item has no alignment page, so its push and PR each wait for their own yes" in row
-    assert "Under `auto`, the yes to the day table covers a level 1-2 item's push and PR" in row
+    assert ("Under `auto` with `alignment_covers_pr` on, the yes to the day table covers a level 1-2 item's push and "
+            "PR to the targets its row showed") in row and "off, each waits for its own yes" in row
+
+
+def test_orchestrate_auto_ids_repository_items_and_opens_no_empty_run():
+    two = auto_step(2)
+    assert "No item left to run (every one left out or sent to refine): open no run" in two
+    three = auto_step(3)
+    assert "a repository `TODO.md` item runs as `<repository folder name>-<its id>` in every `roles.py` call" in three
+    assert "`go ask <item> --box plan` (the item need not be in the run yet)" in three

@@ -255,9 +255,11 @@ def test_call_names_the_map_check_and_a_missing_map_fails_it(script_command, tmp
     assert run_in(script_command, tmp_path, "--file", path, "check").returncode == 0
     line = call_line(run_in(script_command, tmp_path, "--file", path, "modes", "--cwd", tmp_path).stdout)
     assert named_command(line) == "orchestrate"
-    check = re.search(r"once `(python3 .+roles\.py'? check)` passes", line).group(1)
-    result = subprocess.run(shlex.split(check), capture_output=True, encoding="utf-8", cwd=tmp_path,
-                            env={**os.environ, "JSMD_CONFIG": str(path)}, timeout=30)
+    check = re.search(r"once `(JSMD_CONFIG=\S+ python3 .+roles\.py'? check)` passes", line).group(1)
+    # run as printed, without JSMD_CONFIG in the environment: the line itself must name the file --file gave
+    env = {key: value for key, value in os.environ.items() if key != "JSMD_CONFIG"}
+    result = subprocess.run(check, shell=True, capture_output=True, encoding="utf-8", cwd=tmp_path, env=env,
+                            timeout=30)
     assert result.returncode == 1 and f"roles: {absent}: no such file" in result.stderr
     session = run_in(script_command, tmp_path, "--file", path, "session")
     assert session.returncode == 0
@@ -303,9 +305,11 @@ def test_call_check_command_survives_a_skill_path_with_spaces(monkeypatch, capsy
     line = call_line(capsys.readouterr().out)
     command = line.split("once `", 1)[1].split("` passes", 1)[0]
     words = shlex.split(command)
-    assert words[1] == str(mods / "roles" / "scripts" / "roles.py") and words[2:] == ["check"]
-    result = subprocess.run(words, capture_output=True, encoding="utf-8", cwd=tmp_path,
-                            env={**os.environ, "JSMD_CONFIG": str(path)}, timeout=30)
+    assert words[0] == f"JSMD_CONFIG={path.resolve()}"  # not the usual file, so the line names it
+    assert words[2] == str(mods / "roles" / "scripts" / "roles.py") and words[3:] == ["check"]
+    env = {key: value for key, value in os.environ.items() if key != "JSMD_CONFIG"}
+    result = subprocess.run(command, shell=True, capture_output=True, encoding="utf-8", cwd=tmp_path, env=env,
+                            timeout=30)
     assert result.returncode == 0, result.stderr
 
 

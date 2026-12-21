@@ -228,9 +228,15 @@ but open, show and overlap prints what go show --run prints:
   go unpark ITEM --run ID
                        put a parked item back to work: only its parked entry goes, no result is set, and its claim
                        in builds stays; refused when the item is not parked
-  go ask ITEM --box plan|refine|review --text TEXT --run ID
-                       keep a question about ITEM: asks gets {n (one more than the last), item, box, text,
-                       asked_at, answer: null, answered_at: null}; an open question changes neither stop nor waits
+  go ask [ITEM] --box plan|refine|review --text TEXT --run ID
+                       keep a question about ITEM, which need not be in the run yet (an item asked about before go
+                       add), or about the whole run without ITEM: asks gets {n (one more than the last), item (null
+                       without ITEM), box, text, asked_at, answer: null, answered_at: null}; an open question
+                       changes neither stop nor waits
+  go extend --minutes N --run ID [--reset-breaker]
+                       go on past a limit, on the user's word: max_minutes becomes the limit now in force (the
+                       run's own, else go_on.limits.max_minutes) plus N; --reset-breaker sets failures_in_row to 0.
+                       Asks, parked items, results and builds stay
   go answer N --text TEXT --run ID
                        keep the user's answer to question N; refused when N is unknown or already answered
   go overlap ITEM --run ID [--dir PATH] [--request PATH] [--cwd DIR] [--map PATH]
@@ -2768,12 +2774,13 @@ def go_problems(record) -> list[str]:
         asks = []
     for index, ask in enumerate(asks):
         if not (isinstance(ask, dict) and set(ask) == ASK_KEYS and is_int(ask["n"]) and ask["n"] == index + 1
-                and isinstance(ask["item"], str) and ask["item"] in items and ask["box"] in BOXES
+                and (ask["item"] is None or isinstance(ask["item"], str) and ITEM_ID.fullmatch(ask["item"]))
+                and ask["box"] in BOXES
                 and is_text(ask["text"]) and is_time(ask["asked_at"])
                 and (ask["answer"] is None if ask["answered_at"] is None
                      else is_text(ask["answer"]) and is_time(ask["answered_at"]))):
             errors.append(f"asks.{index} is not {{n, item, box, text, asked_at, answer, answered_at}} numbered "
-                          f"{index + 1} from 1, for an item of the run and a box of {', '.join(BOXES[:-1])} or "
+                          f"{index + 1} from 1, for an item id or null and a box of {', '.join(BOXES[:-1])} or "
                           f"{BOXES[-1]}, answered_at a time exactly when answer is set")
     parked = record.get("parked", {})
     if not isinstance(parked, dict) or not all(item in items and is_text(reason) for item, reason in parked.items()):
@@ -3023,8 +3030,15 @@ def command_go(args) -> dict:
             record["waits"][-1]["end"] = now()
         elif args.verb == "add":
             record["items"].append(args.item)
+        elif args.verb == "extend":
+            if args.minutes < 1:
+                raise Refused(f"roles: --minutes must be an integer of 1 or more, not {args.minutes}")
+            record["max_minutes"] = go_shown(rid, record)["limit"]["max_minutes"] + args.minutes
+            if args.reset_breaker:
+                record["failures_in_row"] = 0
         elif args.verb == "ask":
-            run_item(record, args.item)
+            if args.item is not None and not ITEM_ID.fullmatch(args.item):
+                raise Refused(f"roles: {args.item!r} is not an item id")
             if not is_text(args.text):
                 raise Refused("roles: go ask needs --text, a non-blank line")
             record["asks"].append({"n": len(record["asks"]) + 1, "item": args.item, "box": args.box,
@@ -3152,8 +3166,8 @@ def main(argv: list[str] | None = None) -> int:
         "--cwd", default=".", metavar="DIR", help="the folder to match (default: the current one)")
     verbs.add_parser("try", parents=[shared], help="check a candidate profile read on stdin, saving nothing"
                      ).add_argument("name", metavar="NAME")
-    go = commands.add_parser("go", help="open, add, wait, resume, result, unpark, overlap, ask, answer, show, or "
-                             "close: the record of a go run")
+    go = commands.add_parser("go", help="open, add, wait, resume, result, unpark, overlap, ask, answer, extend, show, "
+                             "or close: the record of a go run")
     runs = go.add_subparsers(dest="verb", required=True)
     which = argparse.ArgumentParser(add_help=False)
     which.add_argument("--run", metavar="ID", help="the run's id, as go open printed it")
@@ -3171,10 +3185,15 @@ def main(argv: list[str] | None = None) -> int:
     ending.add_argument("--reason", metavar="TEXT", help="with parked: why the item is set aside")
     runs.add_parser("unpark", parents=[which], help="put a parked item of the run back to work").add_argument(
         "item", metavar="ITEM")
-    question = runs.add_parser("ask", parents=[which], help="keep a question the run asks the user about an item")
-    question.add_argument("item", metavar="ITEM")
+    question = runs.add_parser("ask", parents=[which], help="keep a question the run asks the user about an item, or "
+                               "about the run without ITEM")
+    question.add_argument("item", nargs="?", metavar="ITEM")
     question.add_argument("--box", required=True, choices=BOXES, help="where the question came up")
     question.add_argument("--text", required=True, help="the question")
+    longer = runs.add_parser("extend", parents=[which], help="go on past a limit: max_minutes is the limit in force "
+                             "plus N")
+    longer.add_argument("--minutes", type=int, required=True, metavar="N")
+    longer.add_argument("--reset-breaker", action="store_true", help="set failures_in_row to 0")
     reply = runs.add_parser("answer", parents=[which], help="keep the user's answer to question N")
     reply.add_argument("n", type=int, metavar="N")
     reply.add_argument("--text", required=True, help="the answer")

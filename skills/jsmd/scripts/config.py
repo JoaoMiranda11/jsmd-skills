@@ -637,7 +637,17 @@ def invalid_line(path: Path) -> str:
 LEAD_FILE = SKILL_DIR / "modes" / "lead.md"
 
 
-def call_route(data: dict, loaded: list[dict], cwd: Path) -> dict | None:
+def check_command(roles: Path, path: Path | None) -> str:
+    """The roles.py check the router runs, reading the settings file in use: a file other than the usual one (set
+    by --file or JSMD_CONFIG) is named with JSMD_CONFIG, so the check reads the same role map as this call."""
+    command = f"python3 {shlex.quote(str(roles / 'scripts' / 'roles.py'))} check"
+    usual = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "jsmd" / "config.json"
+    if path is None or path.expanduser().resolve() == usual.resolve():
+        return command
+    return f"JSMD_CONFIG={shlex.quote(str(path.expanduser().resolve()))} {command}"
+
+
+def call_route(data: dict, loaded: list[dict], cwd: Path, path: Path | None = None) -> dict | None:
     """Where a message opening with lead.call goes: the roles mod's orchestrate (auto under lead.call_mode auto)
     when that mod loaded here with its orchestrate mode, after the check its rules ask for; else lead. None when
     lead.call is unset. The role map is not read here: `roles.py check` validates it, and the router runs it."""
@@ -650,7 +660,7 @@ def call_route(data: dict, loaded: list[dict], cwd: Path) -> dict | None:
         if Path(extension["dir"]) == roles and any(row[0] == "orchestrate" for row in extension["rows"]):
             mode = "orchestrate auto" if lead.get("call_mode") == "auto" else "orchestrate"
             return {"call": call, "mode": mode, "file": roles / "modes" / "orchestrate.md",
-                    "check": f"python3 {shlex.quote(str(roles / 'scripts' / 'roles.py'))} check", "reason": None}
+                    "check": check_command(roles, path), "reason": None}
     entry = (data.get("mods") or {}).get("roles")
     reason = None
     if isinstance(entry, dict) and is_active(entry, cwd):
@@ -676,7 +686,7 @@ def command_modes(path: Path, cwd: Path) -> int:
         for problem in problems:
             print(f"jsmd extension skipped: {problem}")
         parts = [modes_text(loaded, cwd)] if loaded else []
-        route = call_route(data or {}, loaded, cwd)
+        route = call_route(data or {}, loaded, cwd, path)
         if route:
             parts.append(call_text(route))
         conduct = conduct_text(data or {}, cwd)
@@ -798,7 +808,7 @@ def session_text(data: dict, path: Path, cwd: Path | None = None) -> str:
     call = data.get("lead", {}).get("call")
     if call:
         try:  # the hook must never fail: on any error the call is announced as lead, as before mods
-            route = call_route(data, active_extensions(data, cwd or Path.cwd())[0], cwd or Path.cwd())
+            route = call_route(data, active_extensions(data, cwd or Path.cwd())[0], cwd or Path.cwd(), path)
         except Exception:
             route = None
         if route and route["mode"] != "lead":

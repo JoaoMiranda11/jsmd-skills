@@ -3405,7 +3405,7 @@ def test_go_ask_and_answer_refuse_and_leave_the_file(team):
     before = run_file(team).read_text(encoding="utf-8")
     for args, error in [
         (("ask", "A-1", "--box", "plan", "--text", " "), "roles: go ask needs --text, a non-blank line"),
-        (("ask", "Z-9", "--box", "plan", "--text", "why?"), "roles: Z-9 is not an item of the run; its items: A-1"),
+        (("ask", "_x", "--box", "plan", "--text", "why?"), "roles: '_x' is not an item id"),
         (("answer", "2", "--text", " "), "roles: go answer needs --text, a non-blank line"),
         (("answer", "3", "--text", "yes"), "roles: no question 3 in the run; its questions: 1, 2"),
         (("answer", "0", "--text", "yes"), "roles: no question 0 in the run; its questions: 1, 2"),
@@ -3419,6 +3419,33 @@ def test_go_ask_and_answer_refuse_and_leave_the_file(team):
     out(go(team, "open", "B-1", at=1))
     refused(go(team, "answer", "1", "--text", "yes", "--run", "2026-01-31T090100Z"),
             "roles: no question 1 in the run; its questions: none")
+
+
+def test_go_ask_takes_an_item_not_yet_in_the_run_and_a_question_about_the_whole_run(team):
+    out(go(team, "open", "A-1"))
+    found = out(go(team, "ask", "Z-9", "--box", "plan", "--text", "add it today?", "--run", RUN, at=1))
+    assert found["run"]["asks"][0]["item"] == "Z-9" and found["run"]["items"] == ["A-1"]
+    found = out(go(team, "ask", "--box", "review", "--text", "600 minutes reached: go on?", "--run", RUN, at=2))
+    assert found["run"]["asks"][1]["item"] is None
+    assert out(go(team, "show", "--run", RUN))["run"]["asks"][1]["item"] is None  # the file reads back
+    out(go(team, "answer", "2", "--text", "yes", "--run", RUN, at=3))
+
+
+def test_go_extend_adds_minutes_to_the_limit_in_force_and_can_reset_the_breaker(settings, team):
+    out(go(team, "open", "A-1", "B-1", "C-1", "--max-minutes", 600))
+    for item in ("A-1", "B-1", "C-1"):
+        out(go(team, "result", item, "failed", "--run", RUN))
+    shown = out(go(team, "show", "--run", RUN, at=601))
+    assert shown["stop"] == "minutes"
+    found = out(go(team, "extend", "--minutes", "600", "--reset-breaker", "--run", RUN, at=601))
+    assert (found["run"]["max_minutes"], found["run"]["failures_in_row"], found["stop"]) == (1200, 0, None)
+    assert out(go(team, "show", "--run", RUN, at=1201))["stop"] == "minutes"
+    with_limits(settings, team, max_minutes=60)
+    out(go(team, "open", "D-1", at=1))
+    other = out(go(team, "show"))["runs"][1]["id"]
+    assert out(go(team, "extend", "--minutes", "30", "--run", other))["run"]["max_minutes"] == 90
+    refused(go(team, "extend", "--minutes", "0", "--run", other),
+            "roles: --minutes must be an integer of 1 or more, not 0")
 
 
 def test_go_close_keeps_the_record_beside_and_frees_its_items(team):
@@ -3467,7 +3494,7 @@ def question(n, **more):
     ({"asks": [question(True)]}, "asks.0 is not"),
     ({"asks": [question(1, box="ship")]}, "asks.0 is not"),
     ({"asks": [question(1, text=" ")]}, "asks.0 is not"),
-    ({"asks": [question(1, item="Z-9")]}, "asks.0 is not"),
+    ({"asks": [question(1, item="_bad id")]}, "asks.0 is not"),
     ({"asks": [question(1, answer=" ", answered_at=minute(1))]}, "asks.0 is not"),
     ({"asks": [question(1, answer="yes")]}, "asks.0 is not"),
     ({"asks": [question(1, answered_at=minute(1))]}, "asks.0 is not"),
@@ -3509,7 +3536,8 @@ def test_help_names_go_profile_try_brief_dir_and_the_stale_page():
              "alignment page forgotten: the profile changed", "deepest", "linked git worktree",
              "  go overlap ITEM --run ID", "{item, build, parallel, waits_on", "[--max-minutes N]",
              "  go add ITEM --run ID", "  go result ITEM parked --reason TEXT --run ID", "  go unpark ITEM --run ID",
-             "  go ask ITEM --box plan|refine|review --text TEXT --run ID", "  go answer N --text TEXT --run ID",
+             "  go ask [ITEM] --box plan|refine|review --text TEXT --run ID", "  go answer N --text TEXT --run ID",
+             "  go extend --minutes N --run ID [--reset-breaker]",
              "  status ITEM [--read-only]", "and status --read-only")
     assert [part for part in parts if part not in text] == []
     flat = " ".join(text.split())
@@ -3547,7 +3575,7 @@ def test_list_show_and_try_mark_only_the_alignment_gate(settings, team):
 def test_help_of_profile_and_go_names_every_verb():
     profile = " ".join((run("profile", "--help").stdout + run("--help").stdout).split())
     assert "list, show, pick, or try the profiles" in profile
-    assert "open, add, wait, resume, result, unpark, overlap, ask, answer, show, or close" in profile
+    assert "open, add, wait, resume, result, unpark, overlap, ask, answer, extend, show, or close" in profile
 
 
 # confidence: situate labels each answer, roles.py checks each quote, and the build waits on what is still open

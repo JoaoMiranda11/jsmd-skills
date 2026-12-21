@@ -1358,8 +1358,10 @@ def test_call_fixtures_route_the_call(out, fixture, mode, check):
         return
     command = line.split("once `", 1)[1].split("` passes", 1)[0]
     assert command.endswith("roles.py check")
-    result = subprocess.run(shlex.split(command), capture_output=True, text=True, cwd=repo,
-                            env={**os.environ, "JSMD_CONFIG": env["JSMD_CONFIG"]})
+    # the line names the fixture's settings file itself, so it runs as printed, with no JSMD_CONFIG around it
+    assert shlex.split(command)[0] == f"JSMD_CONFIG={Path(env['JSMD_CONFIG']).resolve()}"
+    bare = {key: value for key, value in os.environ.items() if key != "JSMD_CONFIG"}
+    result = subprocess.run(command, shell=True, capture_output=True, text=True, cwd=repo, env=bare)
     assert result.returncode == check, result.stderr
     if check:
         assert "no such file" in result.stderr

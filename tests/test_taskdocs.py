@@ -50,6 +50,16 @@ def test_where_gives_an_older_folder_its_evidence_and_drafts(td):
     assert json.loads(td("where", "ABC-99").stdout)["dir"] is None and not list(td.root.glob("*/ABC-99*"))
 
 
+def test_where_read_only_creates_nothing(td):
+    """overview reads an item with --read-only: a read must leave the folder as it found it."""
+    made = json.loads(td("init", "ABC-12", "--title", "One").stdout)
+    for name in ("evidence", "drafts"):
+        Path(made[name]).rmdir()
+    found = json.loads(td("where", "ABC-12", "--read-only").stdout)
+    assert found["dir"] == made["dir"]
+    assert not Path(found["evidence"]).exists() and not Path(found["drafts"]).exists()
+
+
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a folder the user cannot write to")
 def test_where_still_answers_for_a_folder_it_cannot_write_to(td):
     made = json.loads(td("init", "ABC-12", "--title", "One").stdout)
