@@ -1265,7 +1265,7 @@ def test_tickets_leaves_carry_model_effort_and_check():
     tickets = raw("modes/tickets.md")
     step4 = text_of(tickets, "4. Draft numbered tickets", "5. Write acceptance criteria")
     assert "fill `Model:` and `Effort:` as `dispatch.<class>` names them" in step4
-    assert "the cheapest the leaf test supports" in step4 and "any other ticket writes `none`" in step4
+    assert "the cheapest the leaf test supports" in step4 and "Any other ticket writes `none`" in step4
     step9 = text_of(tickets, "9. Show the numbered list", "10. After approval")
     assert "indented as a tree" in step9
     assert "List each leaf missing `Model:`, `Effort:`, or `Check:` as incomplete" in step9
