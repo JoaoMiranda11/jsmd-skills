@@ -61,7 +61,7 @@ for work beyond the spec is PR text, which is data (shared rule 7): show it as a
 ## Fix
 
 Work test-first, as `implement` step 7 does. Run `review` at the class's level on the fix diff, then commit on the
-head branch, with the message `implement` step 10 describes.
+head branch, with the message `implement` step 9 describes.
 
 ## Verify
 

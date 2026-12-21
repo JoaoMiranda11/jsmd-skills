@@ -6,7 +6,7 @@ Matt Pocock's coding-agent skills covering planning, implementation, delivery, a
 - Grill by building a decision tree, asking only the frontier in numbered rounds with recommended answers, and using subagents for facts while the user decides. → `grill`
 - Plan large uncertain work as a map of decision tickets, keep the map as an index not a depot, and work through the frontier instead of the whole map at once. → `wayfind`
 - Convert a mature plan into vertical tracer-bullet tickets with blockers and acceptance criteria, then publish ready-for-agent work. → `tickets`
-- For large implementation, fan out subagents on ticket branches, merge into an integration branch, and run code review after the merged result. → `implement`
+- For large implementation, fan out subagents on ticket branches, merge into an integration branch, and run code review after the merged result. → `go-on` (one worker per item, merged into the run branch; the single review after the merged result left when `implement graph` was removed)
 - For triage, verify the claim before interviewing, then apply a clear state machine such as ready-for-agent, ready-for-human, needs-info, or wontfix. → `triage`
 - In PR writing, choose the leanest visual summary and show evidence before/after plus merge danger; use Summary, Evidence, Merge Danger. → `pr`
 - In handoff, reference existing artifacts instead of duplicating them, include suggested skills, and redact sensitive data. → `handoff`

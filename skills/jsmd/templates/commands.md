@@ -10,7 +10,7 @@
 | | `/jsmd brief <id>` | One screen on a task: ask, state, decisions, open questions, people | itself |
 | | `/jsmd estimate <item>` | Likely and safe dates (p50, p85) from the team's history | itself |
 | | `/jsmd triage` | A category and state for each issue or PR that came from outside | asks |
-| **Build** | `/jsmd implement` · `implement revise <PR>` · `implement graph` | Commits for one ticket, rigor sized to risk; `revise` answers a PR's comments and failing checks; `graph` builds a ticket graph in parallel | asks |
+| **Build** | `/jsmd implement` · `implement revise <PR>` | Commits for one ticket, rigor sized to risk; `revise` answers a PR's comments and failing checks | asks |
 | | `/jsmd investigate` | The cause of a failure, reproduced before any fix | itself |
 | | `/jsmd review [1-5]` · `review panel` · `review security` · `review post` | Findings on a diff at a rigor level; `panel` adds role reviewers and refuters; `post` puts it on someone else's PR | itself |
 | | `/jsmd pr` | The PR body; an unreviewed branch is marked as such | itself |

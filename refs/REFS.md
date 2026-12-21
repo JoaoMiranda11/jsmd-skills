@@ -8,9 +8,9 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 
 | Reference | Licence | Fed | Note |
 |---|---|---|---|
-| mattpocock/skills | MIT | grill, wayfind, spec, tickets, implement, review, pr, retro, handoff, triage, teach, explain, write, lead (dispatch with pointers, from `chief-of-staff`) | [note](notes/mattpocock-skills.md) |
+| mattpocock/skills | MIT | grill, wayfind, spec, tickets, go-on (fan-out merged into the run branch), review, pr, retro, handoff, triage, teach, explain, write, lead (dispatch with pointers, from `chief-of-staff`) | [note](notes/mattpocock-skills.md) |
 | llama-agents | MIT | shared rule 5, implement, investigate | [note](notes/llama-agents.md) |
-| langgraph | MIT | shared rule 5, implement (graph) | [note](notes/langgraph.md) |
+| langgraph | MIT | shared rule 5 (three resume ideas left with `implement graph`; see the note) | [note](notes/langgraph.md) |
 | ai-memory | MIT | memory, `aimem.py` (optional backend over its MCP tools) | [note](notes/ai-memory.md) |
 | rtk | Apache-2.0; `engine/`, `proxy/` BUSL-1.1 (idea only) | quiet, `quiet_run.py` | [note](notes/rtk.md) |
 | langextract | Apache-2.0 | cite, `find_quote.py` | [note](notes/langextract.md) |
@@ -58,7 +58,7 @@ audit of transitive dependencies. "Idea only" means no code or text from that pr
 | adhd (UditAkhourii) | MIT | brainstorm (all ideas before any judgement; a radical option drops a premise) | [survey](research/brainstorm-skills.md) |
 | Claude-Code-Workflow | MIT | brainstorm (a second pass on one axis) | [survey](research/brainstorm-skills.md) |
 | General Morphological Analysis (Ritchey) | paper; licence not read (idea only) | brainstorm (bundles of compatible values across independent axes) | [survey](research/brainstorm-skills.md) |
-| pstack | MIT | grill (most uncertain slice first as a spike; harness and a run of the current checks before the work), review (proof by rerun in the panel; the safety line at levels 4–5), investigate (premise check, repeatable repro, legitimate state), retro (a check seen failing; rule enforcers; the round summary), compact, memory (canonical summary: closed status set, tried-and-failed line, lesson filter), roles prompts plan_reviewer and reviewer, go-on brief | [note](notes/pstack.md) |
+| pstack | MIT | grill (most uncertain slice first as a spike; harness and a run of the current checks before the work), review (proof by rerun in the panel; the safety line at levels 4–5), investigate (premise check, repeatable repro, legitimate state), retro (a check seen failing; rule enforcers; the round summary), compact, memory (canonical summary: closed status set, tried-and-failed line, lesson filter), roles prompts plan_reviewer and reviewer, go-on brief, go-on report and orchestrate go (outside audit of a run's trail), number-check template (from pr, watch, review Cost), go-on (move to a costlier model only on the user's ask or after two failed runs), implement (the same rule) | [note](notes/pstack.md) |
 | OWASP API Security Top 10 (2023), PCI DSS v4.0 | standards, cited by id only | review (tags in the security-review checklist) | none |
 
 The `guide`, `investigate` and `review` modes also draw on two long onboarding guides for production systems

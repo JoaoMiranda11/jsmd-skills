@@ -70,6 +70,43 @@ def test_skill_files_list_names_the_new_templates():
     files = text("SKILL.md")
     assert "review levels" in files and "default branch)" in files and "implement revise," in files
     assert "round summary" in files
+    assert "go-on level check" in files
+    assert "number check," in files
+    assert "run report and its audit" in files
+
+
+def test_number_check_template_asks_the_claim_first_and_ends_in_one_verdict():
+    body = raw("templates/number-check.md")
+    headings = re.findall(r"^## (.+)$", body, re.MULTILINE)
+    assert headings[:3] == ["Claim", "From runs", "Verdict"]
+    for verdict in ("faster", "slower", "no measurable difference", "inconclusive"):
+        assert f"`{verdict}`" in body, verdict
+    flat = text("templates/number-check.md")
+    for phrase in ("paired difference", "resolution", "range of the paired differences",
+                   "At least 5 runs of each side, alternated A B A B ..., giving at least 5 pairs",
+                   "the changed side minus the other side", "which direction is better",
+                   "Take the first rule that applies", "Otherwise, `inconclusive`",
+                   "overlapping ranges do not decide the verdict", "ranges overlap",
+                   "the same window does not replace alternation"):
+        assert phrase in flat, phrase
+    assert body.index("Take the first rule that applies") > body.index("## Verdict")
+    assert re.search(r"ranges overlap.*verdict: `faster`", flat)
+
+
+def test_pr_watch_and_review_cost_point_at_number_check():
+    for mode in ("pr", "watch"):
+        assert "`templates/number-check.md`" in raw(f"modes/{mode}.md"), mode
+    cost = [l for l in raw("templates/review-levels.md").splitlines() if l.strip().startswith("| Cost |")]
+    assert len(cost) == 1
+    question, high = cost[0].split("|")[2:4]
+    assert "`templates/number-check.md`" in question and "number-check" not in high
+    assert "§ Axes" in text("modes/review.md")
+    watch = text("modes/watch.md")
+    for phrase in ("read each source once now", "green: carry on to the next planned round",
+                   "yellow: name the source that is not green", "red: read `modes/comms.md`",
+                   "No number, no colour", "is not comparable"):
+        assert phrase in watch, phrase
+    assert "five alternated pairs" in watch
 
 
 @pytest.mark.parametrize("mode", ["validate", "support", "minutes"])
@@ -176,19 +213,6 @@ def test_implement_accepts_a_ticket_or_plan_file_and_waits_once():
 
 def text_of(body, start, end):
     return " ".join(body[body.index(start):body.index(end)].split())
-
-
-def test_implement_graph_names_and_creates_the_integration_branch_first():
-    implement = raw("modes/implement.md")
-    graph = text_of(implement, "8. For `implement graph`", "10. Write the commit")
-    assert graph.index("--title \"<graph> integration\"") < graph.index("Run one worker per frontier ticket")
-    assert "`config.py branch --name implement/<graph>/run`" in graph
-    assert "git worktree add -b <name> <worktree> <base-sha>" in graph and "`git branch <name> <base-sha>`" in graph
-    assert "Claim each ticket as in step 7 before its worker starts." in graph
-    assert "`worktree: null`" in graph and "never start a worker without a path" in graph
-    assert "Each worker merges the integration branch tip before reporting so the merge fast-forwards." in graph
-    assert "`git rev-parse <integration>` must equal the tip you recorded, else stop and ask" in graph
-    assert "on the integration branch named above" in graph
 
 
 def test_implement_makes_no_second_worktree_inside_a_linked_one():
@@ -300,9 +324,8 @@ def test_comms_step_4_takes_a_one_off_circle_and_says_the_guard_refuses_it():
     assert "the send guard and `comms.py approved` still refuse it" in step4
 
 
-def test_security_review_alone_and_mixed_ticket_types_have_a_rule():
+def test_security_review_alone_has_a_rule():
     assert "run alone, a defect gives its failure scenario" in text("modes/review.md")
-    assert "When the tickets' types differ, it exits 1, or it prints `branch: null`" in text("modes/implement.md")
 
 
 SPEC_ORDER = ["Problem", "Decisions", "Open questions", "Risks", "Contract", "Seams", "Out of scope", "Rollout"]
@@ -371,7 +394,7 @@ def test_implement_step_5_points_to_the_ticket_and_adds_no_wait():
 
 def test_implement_compares_its_work_with_touches_before_review():
     implement = raw("modes/implement.md")
-    step7_mode = text_of(implement, "7. For a single ticket", "8. For `implement graph`")
+    step7_mode = text_of(implement, "7. For a single ticket", "8. For `implement revise <PR>`")
     assert "`templates/implement-reference.md` § Touches comparison" in step7_mode
     step7 = step7_mode + " " + text("templates/implement-reference.md").split("## Touches comparison")[1]
     assert step7.index("compare your work with the ticket's `Touches`") < step7.index("Run `review`")
@@ -381,10 +404,6 @@ def test_implement_compares_its_work_with_touches_before_review():
     assert "one line per file touched but not listed and per file listed but not touched" in step7
     assert "never waiting on it" in step7 and "With no `Touches` or no ticket, skip it and say so." in " ".join(step7.split())
     assert "besides the line per unrelated finding (shared rule 11)" in " ".join(step7.split())
-    graph = text_of(implement, "8. For `implement graph`", "10. Write the commit")
-    assert graph.index("compare as in step 7 the integration branch") < graph.index("Review once, at the end")
-    assert "Do not review mid-run" in graph
-    assert "A ticket without `Touches` is left out of the union, and its files are not reported as unlisted." in graph
     step4 = text_of(implement, "4. Let the type", "5. Restate")
     assert "`spike`: no production code and no PR." in step4 and "Its empty diff is no `Touches` deviation." in step4
 
@@ -400,12 +419,12 @@ def test_implement_push_checks_live_in_the_default_branch_template():
 
 def test_implement_folds_the_worker_report_and_skipped_test_rules():
     implement = text("modes/implement.md")
-    assert "11. A worker reports done with the test command and its output, never with a marker string." in implement
-    assert "12. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run." in implement
+    assert "10. A worker reports done with the test command and its output, never with a marker string." in implement
+    assert "11. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run." in implement
 
 
 def test_implement_runs_typecheck_and_lint_apart_from_the_suite_once_at_the_end():
-    step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. For `implement graph`")
+    step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. For `implement revise <PR>`")
     assert "Run typecheck and lint; once at the end, run the full relevant suite." in step7
 
 def test_todo_add_writes_a_missing_next_id_marker_as_the_first_line():
@@ -435,6 +454,9 @@ def test_implement_branch_fallbacks_live_in_the_default_branch_template():
     assert "for a `go-on` worker it is the `base` its brief names" in base
 
 
+IMPLEMENT_GRAPH_REDIRECT = ("Asked to run a ticket graph: say in one line that `/jsmd go-on start` on the tickets "
+                            "folder runs it; stop.")
+
 GO_ON_PREAMBLE = """Inside a `go-on` worker, the brief sets the class, model, effort, worktree, branch, and base; it is the `brief` step 3
 asks, and the run's start met the rest of step 3. Skip the waits of steps 1 to 3 and the branch naming of step 6,
 claim nothing in step 7, and write nothing to a tracker or backlog: put what only the user can do in the report.
@@ -443,11 +465,14 @@ Run `review` alone, with no second agent and no install: the run's own check and
 """
 
 
-def test_implement_revise_is_a_step_beside_graph_that_a_go_on_worker_never_runs():
+def test_implement_revise_is_step_8_that_a_go_on_worker_never_runs():
     implement = raw("modes/implement.md")
     assert not (SKILL / "modes" / "revise.md").exists()
-    revise = text_of(implement, "9. For `implement revise <PR>`", "10. Write the commit")
-    assert implement.index("8. For `implement graph`") < implement.index("9. For `implement revise <PR>`")
+    revise = text_of(implement, "8. For `implement revise <PR>`", "9. Write the commit")
+    assert "For `implement graph`:" not in implement and "integration branch" not in implement
+    assert implement.index(IMPLEMENT_GRAPH_REDIRECT) < implement.index(GO_ON_PREAMBLE) < implement.index("1. Classify")
+    assert re.findall(r"^(\d+)\. ", implement.split("## Steps")[1].split("## Stop when")[0], re.MULTILINE) == [
+        str(n) for n in range(1, 12)]
     assert "follow `templates/implement-revise.md`" in revise
     assert "Never inside a `go-on` worker: report `needs-user` instead." in revise
     assert GO_ON_PREAMBLE in implement
@@ -455,6 +480,15 @@ def test_implement_revise_is_a_step_beside_graph_that_a_go_on_worker_never_runs(
     assert ("For `revise`: every listed item has a verdict, each fix is verified or reported not fixed with its "
             "output, replies are drafted, and the push is done or declined.") in stop
     assert "revise" not in raw("modes/go-on.md") and "revise" not in raw("templates/go-on-brief.md")
+
+
+def test_a_ticket_graph_routes_to_go_on():
+    tickets = raw("modes/tickets.md").rstrip().splitlines()[-1]
+    assert tickets == ("Next: `implement` for one ticket; `go-on start` on the tickets folder "
+                       "(`go_on.py plan --tickets <dir>`) for the graph.")
+    router = (SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    assert "ticket graph" not in next(line for line in router if line.startswith("| `implement` |"))
+    assert "`go_on.py plan --tickets`" in next(line for line in router if line.startswith("| `go-on` |"))
 
 
 REVISE_SECTIONS = ["Scope", "Resolve the PR", "Spec", "Class", "Collect", "Triage", "Fix", "Verify", "Drafts", "Push"]
@@ -493,7 +527,7 @@ def test_implement_revise_template_triages_drafts_and_writes_only_after_the_push
                    "no action"):
         assert phrase in triage, phrase
     assert "test-first" in section["Fix"] and "Run `review` at the class's level" in section["Fix"]
-    assert "`implement` step 10" in section["Fix"]
+    assert "`implement` step 9" in section["Fix"]
     assert "with its output" in section["Verify"] and "shared rule 4" in section["Verify"]
     drafts = section["Drafts"]
     assert "one reply per listed thread, review body and conversation comment; none for a check" in drafts
@@ -918,7 +952,8 @@ def test_go_on_start_rewrites_a_check_that_passes_before_the_work_never_one_that
     assert re.search(r"rewritten check[^;]*except one from a ticket, which runs only in step 5", review)
     step1 = start.split(" 2. ")[0]
     assert re.search(r"ticket's command first runs in step 5, after step 4's yes", step1)
-    assert step1.index("carry each condition") < step1.index("first runs in step 5")
+    assert "each condition is noted in step 5 and gates the dispatch" in step1
+    assert step1.index("gates the dispatch") < step1.index("first runs in step 5")
 
 
 def test_go_on_done_asks_for_the_commit_before_it_runs_check():
@@ -928,11 +963,13 @@ def test_go_on_done_asks_for_the_commit_before_it_runs_check():
 
 def test_go_on_loop_step_2_tells_a_roles_reply_is_json_and_verdict_is_called_once():
     step2 = text("modes/go-on.md").split("2. Handle worker `STATUS` lines")[1].split(" 3. `go_on.py next")[0]
-    roles = step2[step2.index("`roles` mod"):]
-    assert "JSON" in roles and roles.index("JSON") < roles.index("`VERDICT`") and "not a `VERDICT`" in roles
-    for line in ("`verdict` is called once", "`mods/roles/rules.md`"):
-        assert line in step2, line
+    assert "Record a reviewer's reply as `templates/go-on-review.md` says, the `roles` mod's JSON reply included" in step2
     assert "Record a reviewer's `VERDICT` reply" not in step2
+    review = text("templates/go-on-review.md")
+    roles = review[review.index("With the `roles` mod on"):]
+    assert roles.index("JSON") < roles.index("`VERDICT`") and "not a `VERDICT`" in roles
+    for line in ("`verdict` is called once", "`mods/roles/rules.md`"):
+        assert line in roles, line
 
 
 def test_grill_compares_routes_and_recommends_one_before_the_baseline():
@@ -1097,3 +1134,289 @@ def test_the_router_prints_the_command_table_for_a_typed_bare_jsmd_or_help():
     assert "`$jsmd`" in router and "`/jsmd support <id>`" in router
     assert "Loading the skill yourself with no argument prints nothing" in router
     assert "command table" in router.split("## Files")[1]
+
+
+def test_go_on_level_check_template_runs_one_cheap_read_only_check_and_routes_drift_by_rule_11():
+    template = text("templates/go-on-level-check.md")
+    for phrase in ("1 + the highest dependency level among its `after` items", "`plan.json`",
+                   "not the `roles` mod's risk level", "The highest dependency level is never checked",
+                   "checked or noted as merging nothing", "one fresh read-only subagent (`Agent`)",
+                   "`dispatch.trivial`", "the cheapest the harness offers", '"on track"|"drift"',
+                   "rerun once", "No second checker", "`ask` without `--item` whether to widen or change the scope",
+                   "`ask --kind confirmation`", "`note` it on no item", "Change nothing",
+                   "merged nothing at <tip per repo>", "while no checker is out and no ask is open on it",
+                   "dependency level <n> check started", "checked by the user at <tip per repo>",
+                   "that note counts as checked", "The base is the latest tip noted for that repository",
+                   "Do not send the final report while one is out", "level-check lost <n>",
+                   "means the checker was lost", "ask the same checker again with `SendMessage`",
+                   "after a new started note", "like a `checked by the user` note (§ Reply)"):
+        assert phrase in template, phrase
+    assert [n for n, line in enumerate(raw("templates/go-on-level-check.md").splitlines(), 1) if len(line) > 120] == []
+
+
+def test_go_on_checks_each_dependency_level_before_the_next():
+    body = raw("modes/go-on.md")
+    three = text_of(body, "3. `go_on.py next <run>`", "4. `go_on.py next <run>` again")
+    five = text_of(body, "5. Take `ready` in order", "6. Fill")
+    start5 = text_of(body, "5. Then run each ticket check", "6. With a final check")
+    assert ("Once the lowest unchecked dependency level is closed, with no checker out and no ask open on it, and "
+            "`next` does not say `stopped`, check it once as `templates/go-on-level-check.md` says") in three
+    assert ("drop what `templates/go-on-level-check.md` § Gate holds back, and `dispatch <run> <id>` up to `slots` "
+            "of the rest") in five
+    assert "create the run branches and `note` each one's tip" in start5
+    assert "each blocker condition on its item as `condition: <line>`" in start5
+    assert "A scope finding (rule 11) that blocks an item or a dependency level" in text("templates/go-on-terms.md")
+    assert "a level checker's JSON as `templates/go-on-level-check.md` says" in " ".join(body.split())
+    assert "A lost level checker: `templates/go-on-level-check.md` § Checker." in " ".join(body.split())
+    assert "every lower level" not in text("modes/go-on.md")
+    loop = body.split("## Loop")[1].split("## status")[0]
+    for n in range(1, 7):
+        assert re.search(rf"^{n}\. ", loop, re.M), n
+    changelog = " ".join((SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split())
+    assert "dependency level" in changelog
+
+
+def test_the_audit_reads_go_on_files_where_go_on_py_writes_them():
+    audit = " ".join(raw("templates/go-on-report.md").split("\n## Audit\n")[1].split())
+    layout = (SKILL / "scripts" / "go_on.py").read_text(encoding="utf-8").split('"""')[1]
+    assert "`notes.md` in the run's `dir`" in audit and "briefs/notes.md" not in audit
+    for path in ("receipts/<attempt>.json", "receipts/final.json", "mutations/<attempt>.json"):
+        assert f"`{path}`" in audit, path
+        folder, name = path.split("/")
+        entry = re.search(rf"^  {folder}/ .*?(?=^  \S|\Z)", layout, re.MULTILINE | re.DOTALL)
+        assert entry and name in entry.group(0), path
+    assert re.search(r"^  notes.md +the run notes", layout, re.MULTILINE)
+    assert "the `verdict` events in `events.jsonl`" in audit and "  events.jsonl" in layout
+    reviews = audit.split("REVIEWS:")[1].split("TRANSCRIPT:")[0]
+    assert "`reviews/<attempt>.md` when it exists" in reviews and "VERDICT" not in reviews
+    assert "RULES: <paths of the project's rule files, or `none`>" in audit
+    assert "read under the rule files RULES names" in audit
+
+
+def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
+    report = text("templates/go-on-report.md")
+    audit = " ".join(raw("templates/go-on-report.md").split("\n## Audit\n")[1].split())
+    assert "`transcript: unavailable: <reason>`" in report.split("## Audit")[0]
+    for part in (
+            "Run it once for each report you send, right before sending it: in `go-on`, Loop step 4's `finished` "
+            "branch and `stop`'s report (a `budget`, `breaker`, or `stopped` stop sends `stop`'s report); in "
+            "`orchestrate go`, step 5's report, before any `go close`. A resumed run is audited again at its next "
+            "report, over its whole trail.",
+            "The auditor is new: not you, and not a worker or reviewer of this run.",
+            "never a fork",
+            "Before starting it, check that it can read the five inputs and can write nothing: a subagent type with "
+            "no edit or write tool (in Claude Code, `Explore`) whose brief forbids any mutating command, or a "
+            "sandbox mounted read-only (Codex `--sandbox read-only`). When the harness offers neither, start no "
+            "auditor; the audit failed, reason no read-only auditor.",
+            "When the harness offers another model, use it",
+            "another provider only when the project's rules on sending code allow it",
+            "never one guessed by name or date",
+            "write `unavailable: <reason>`",
+            "An action a note or report claims (a push, a pull request, a merge, a check, a `done`) with no receipt, "
+            "delivery entry, or transcript line for it is weak evidence.",
+            "With TRANSCRIPT unavailable, put in `weak_evidence` every note and REPORT claim that no receipt or review "
+            "backs, with the evidence `transcript unavailable`.",
+            "A reply outside that shape is rerun once.",
+            "A second reply outside it, or an audit that cannot run, ends the report with `Audit failed (<reason>): "
+            "this report was not reviewed and is incomplete.` in place of a closing block: never `no flags`, and "
+            "never reviewed by a model that did not review it.",
+            "When TRANSCRIPT was unavailable, the line `transcript: unavailable: <reason>` goes right above the "
+            "closing block.",
+            "`Attention (reviewed by <model>)` followed by every entry as given, grouped by list, when any list has "
+            "one; `no flags` when all three are empty",
+            "Drop no entry and settle no risky choice for the user.",
+            "The reply changes no run state: no `fail`, `reopen`, `merged`, `dispatch`, `go result`, `go close`, "
+            "merge, or push comes from it, and a flagged item stays as the run left it.",
+            "`<model>` is the model that ran it, so a same-model audit names your own model.",
+            "TRANSCRIPT: <the path of your own session's transcript that the harness gives you"):
+        assert part in audit, part
+    for part in ("`receipts/<attempt>.json`", "`receipts/final.json`", "notes.md`", "decisions.md`", "`pipeline.json`",
+                 "build.json`", "delivery.json`", "-findings.md`", "-review-panel.md`", "`events.jsonl`",
+                 "NOTES", "RECEIPTS", "REVIEWS", "TRANSCRIPT", "`weak_evidence`", "`said_not_seen`",
+                 "`risky_choice`"):
+        assert part in audit, part
+    assert "newest" not in report
+    assert "the closing block from `## Audit`" in report
+    go = text("modes/go-on.md")
+    finished = go.split("- `finished`:")[1].split("- `budget`, `breaker`, `stopped`:")[0]
+    stop = go.split("## stop")[1].split("## Stop when")[0]
+    for part in (finished, stop):
+        assert "`templates/go-on-report.md` § Audit" in part
+    assert "(see `stop`)" in go.split("- `budget`, `breaker`, `stopped`:")[1]
+    steps = " ".join(raw("mods/roles/templates/orchestrate-go.md").split("## Steps")[1].split())
+    five = steps.split("5. ")[1].split("6. ")[0]
+    assert "Run this skill's `templates/go-on-report.md` § Audit" in five
+    assert five.index("draft the report") < five.index("§ Audit") < five.index("then send it")
+    assert "ending with that section's closing block or failure line" in five
+    for rel in ("mods/roles/templates/orchestrate-go.md", "mods/roles/modes/orchestrate.md"):
+        assert "weak_evidence" not in text(rel), rel
+
+
+def test_tickets_split_to_leaves_by_the_leaf_test():
+    step3 = text_of(raw("modes/tickets.md"), "3. Test each proposed ticket", "4. Draft numbered tickets")
+    assert "one session builds it, one `Check:` command decides it, and no design choice is left" in step3
+    assert "at most 3 paths in `Touches`" in step3 and "into children until each passes" in step3
+    assert "A change whose tickets all pass the leaf test stays a flat list." in step3
+    assert "lists each child under `Blocked by`, and each child names it in `Parent:`" in step3
+    assert "with its own `Check:`" in step3
+    # a parent with nothing of its own to commit is no ticket: its children are top-level, grouped under a heading
+    assert "nothing of its own to commit is no ticket" in step3
+    assert "its children write `Parent: none` and show grouped under a heading in step 9's list" in step3
+
+
+def test_tickets_leaves_carry_model_effort_and_check():
+    tickets = raw("modes/tickets.md")
+    step4 = text_of(tickets, "4. Draft numbered tickets", "5. Write acceptance criteria")
+    assert "fill `Model:` and `Effort:` as `dispatch.<class>` names them" in step4
+    assert "the cheapest the leaf test supports" in step4 and "Any other ticket writes `none`" in step4
+    step9 = text_of(tickets, "9. Show the numbered list", "10. After approval")
+    assert "indented as a tree" in step9
+    assert "List each leaf missing `Model:`, `Effort:`, or `Check:` as incomplete" in step9
+    assert "If the list is long for the size of the change, say so and propose merging tickets." in step9
+
+
+def test_tickets_tree_runs_bottom_up_in_go_on():
+    tickets = raw("modes/tickets.md")
+    step7 = text_of(tickets, "7. Add blocking edges", "8. Order the list")
+    assert "between leaves too" in step7
+    step11 = text_of(tickets, "11. Treat a ticket as ready", "## Stop when")
+    assert "A tree runs with `go-on start` on the tickets folder" in step11
+    assert ("leaves whose blockers are merged run in parallel once the level below them is checked "
+            "(`templates/go-on-level-check.md` § Gate), and each parent after its children") in step11
+
+
+def test_go_on_shows_a_ticket_suggestion_and_moves_up_only_for_a_reason():
+    go_on = raw("modes/go-on.md")
+    step2 = text_of(go_on, "2. Draft one row per item", "3. Always have one fresh")
+    assert "A ticket's `suggestions` entry is shown beside them in step 4's table" in step2
+    assert "enters the row only when the user picks it" in step2
+    setup3 = text_of(go_on, "3. Read `scripts/config.py get go_on`", "4. End the turn")
+    assert "the attempt's model and effort" in setup3 and "`dispatch --model`" in setup3
+    assert "a retry as `templates/go-on-terms.md` § Retries says" in text_of(go_on, "5. Take `ready` in order", "6. Fill")
+    loop5 = " ".join(raw("templates/go-on-terms.md").split("## Retries")[1].split("## What reaches")[0].split())
+    assert "Move a retry to a costlier model with `dispatch --model --effort` only when the user asks" in loop5
+    assert "after two failed attempts on the row's model" in loop5
+    assert "name which reason in `--change`; with neither, keep the row's" in loop5
+    terms = text("templates/go-on-terms.md")
+    assert "propose `attempts` 3" in terms and "a ticket's suggested model below its `dispatch.<class>` entry" in terms
+    report = text("templates/go-on-report.md")
+    assert "the model it ran on (its last brief's `MODEL` line" in report
+    assert "and an offer to rerun it on a costlier one" in report
+    rules = text("mods/roles/rules.md")
+    model = rules[rules.index("**Model and effort.**"):rules.index("**Worker briefs stay as they are.**")]
+    assert "A ticket's `suggestions` entry is shown beside them; the user picks." in model
+
+
+def test_implement_shows_the_ticket_suggestion_and_moves_up_only_for_a_reason():
+    step2 = text_of(raw("modes/implement.md"), "2. Ask", "3. Check")
+    assert "Show the ticket's `Model:` and `Effort:` beside it, when it has them; they never replace it on their own." in step2
+    assert "Recommend a costlier model only when the user asks, or after two runs on the chosen model failed" in step2
+    assert "say which reason applied" in step2 and "With neither, keep the chosen one." in step2
+    assert "The user's answer wins over the setting." in step2
+
+
+def test_pstack_row_names_the_escalation_rule():
+    row = next(line for line in (REPO / "refs" / "REFS.md").read_text(encoding="utf-8").splitlines()
+               if line.startswith("| pstack |"))
+    assert "go-on (move to a costlier model" in row and "implement (the same rule)" in row
+
+
+def test_a_drift_never_writes_on_track_and_a_blocking_one_is_checked_on_the_answer():
+    after = " ".join(raw("templates/go-on-level-check.md").split("## After")[1].split())
+    assert after.count("on track at") == 1  # only the `on track` reply writes it
+    assert 'With no `blocking` entry: `note <run> --text "dependency level <n> drift noted at <tip per repo>"`' in after
+    assert ("With one: no result note while its ask is open; on the user's answer, `note <run> --text "
+            '"dependency level <n> checked by the user at <tip per repo>"`') in after
+    head = " ".join(raw("templates/go-on-level-check.md").split("\n\n")[1].split())
+    assert head.startswith("Used by `modes/go-on.md` `start` step 5, Loop steps 2 to 5, and `resume` step 2.")
+
+
+def test_the_go_on_audit_gets_each_item_state():
+    notes = " ".join(raw("templates/go-on-report.md").split("NOTES:")[1].split("RECEIPTS:")[0].split())
+    assert notes.startswith("<go-on: the `items` of `go_on.py status <run>`, each with its `state` and `notes`")
+
+
+def test_tickets_fills_model_and_effort_without_dispatch_as_lead_does():
+    step4 = " ".join(raw("modes/tickets.md").split("4. Draft")[1].split("5. Write")[0].split())
+    assert ("without `dispatch`, a model id and an effort level you recommend, and offer to fill `dispatch`"
+            in step4)
+
+
+def test_go_on_gate_holds_a_deploy_condition_and_a_held_item_takes_no_slot():
+    gate = " ".join(raw("templates/go-on-level-check.md").split("## Gate")[1].split("## Checker")[0].split())
+    assert "Loop step 5 drops a `ready` item, before counting `slots`" in gate
+    assert "has a checker out, or has an open `blocking` or off-shape ask (§ Reply, § After)" in gate
+    assert "A `related` confirmation holds no dispatch, only the run's end." in gate
+    assert "until the user says it is met: then the `condition met` note" in gate
+    assert "with no `condition met: <line>` note for that same line" in gate
+    assert "Before its first dispatch, test each such line with a read-only command" in gate
+    assert 'note <run> --item <id> --text "condition met: <line>"' in gate
+    # not met: one ask, never a silent wait, never a second ask after "wait"
+    assert "with no `condition wait: <line>` note: `ask --item <id>` once" in gate
+    assert "when its blocker is an item of this run, that the run never deploys it" in gate
+    assert 'on wait, `note <run> --item <id> --text "condition wait: <line>"`, ask no more on it' in gate
+    assert "test it again at each check-in" in gate and "on skip, `skip <run> <id>`" in gate
+    assert "A dropped item takes no slot" in gate
+
+
+def test_go_on_stop_waits_for_a_level_checker_before_push_or_report():
+    body = raw("modes/go-on.md")
+    four = " ".join(text_of(body, "4. `go_on.py next <run>` again", "5. Take `ready`").split())
+    wait = "On `stop`, once no level checker is out:"
+    assert wait in four and four.index(wait) < four.index("push each run branch")
+    assert "a level's ask is open" not in four  # `next` already holds final and finished on open asks
+    stop = " ".join(body.split("## stop")[1].split("## Stop when")[0].split())
+    assert "starting no level checker; wait for one that is out, unless the user will not wait" in stop
+    assert stop.index("wait for one that is out") < stop.index("send the report")
+
+
+def test_the_audit_reads_the_drafted_report():
+    audit = " ".join(raw("templates/go-on-report.md").split("\n## Audit\n")[1].split())
+    assert ("Draft the report first, without its closing block (in `go-on`, items 1 to 6): the auditor reads that "
+            "draft as REPORT") in audit
+    assert "REPORT: <the drafted report without its closing block: go-on, items 1 to 6; orchestrate go, step 5's report>" in audit
+    assert "Check each note, and each claim of REPORT" in audit and "four inputs" not in audit
+    assert "every note and REPORT claim that no receipt or review backs" in audit
+    assert "a note or REPORT claim the trail does not back" in audit and "a check a note or REPORT says was run" in audit
+    go = " ".join(raw("mods/roles/templates/orchestrate-go.md").split())
+    assert go.index("draft the report: per item") < go.index("§ Audit over the run's items and that draft")
+
+
+def test_go_on_names_its_worktrees_when_worktree_use_is_never():
+    terms = " ".join(raw("templates/go-on-terms.md").split())
+    assert "with `git.worktree.use` set to `never`, say that the run still makes worktrees: one per repo on `go-on/<run>/run`" in terms
+    assert "for `subagent` workers, or where `lead`'s settings put it for `session` workers" in terms
+    step4 = " ".join(text_of(raw("modes/go-on.md"), "4. Show in one message", "5. Then run each").split())
+    assert "the integrated check, and worktrees: `templates/go-on-terms.md` § Plan terms" in step4
+    schema = (SKILL / "config.schema.json").read_text(encoding="utf-8")
+    assert "`go-on` still makes worktrees (its run branch's and its workers')" in schema
+
+
+def test_an_answered_level_ask_is_noted_at_once_and_never_read_as_a_lost_checker():
+    loop1 = " ".join(text_of(raw("modes/go-on.md"), "1. Record what a reply brings first", "2. Handle worker").split())
+    assert ("a dependency level's ask: `answer`, then its note as `templates/go-on-level-check.md` § Reply and § After "
+            "say, in the same step") in loop1
+    level = " ".join(raw("templates/go-on-level-check.md").split())
+    assert "no result note, and no ask on that level, open or answered (§ Reply, § After), means the checker was lost" in level
+    assert "An answered ask on a level with no result note yet: write that note now, before anything else." in level
+
+
+def test_a_related_confirmation_left_open_is_asked_again_when_it_holds_the_end():
+    after = " ".join(raw("templates/go-on-level-check.md").split("## After")[1].split())
+    assert ("`next` holds the final check while it is open: once it is all that is left, ask it again, saying that "
+            "the run's end waits on it") in after
+
+
+def test_the_rerun_offer_names_a_path_go_on_py_allows():
+    report = " ".join(raw("templates/go-on-report.md").split())
+    assert ("an offer to rerun it on a costlier one in a new `go-on start` holding only that item (`dispatch` refuses "
+            "a `failed` item)") in report
+    retries = " ".join(raw("templates/go-on-terms.md").split("## Retries")[1].split("## What")[0].split())
+    assert "after two failed attempts on the row's model (so only with `attempts` 3 or more, § Plan terms)" in retries
+
+
+def test_tickets_rates_a_class_before_reading_dispatch_and_go_on_notes_tips_in_one_shape():
+    step4 = " ".join(raw("modes/tickets.md").split("4. Draft")[1].split("5. Write")[0].split())
+    assert "as `dispatch.<class>` names them, the class rated as `implement` step 1 rates it" in step4
+    start5 = " ".join(text_of(raw("modes/go-on.md"), "5. Then run each ticket check", "6. With a final check").split())
+    assert "`note` each one's tip (`run branch <repo> at <sha>`)" in start5

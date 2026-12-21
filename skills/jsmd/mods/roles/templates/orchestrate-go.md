@@ -30,12 +30,13 @@ ones. A bare step number is one of this file's.
    <item> --run <id> --cwd <repo>` (its `--dir`; `--request <path>` if not `stages/request.md`): on `build: true`
    start it, and on `parallel: false` start no other build until it ends; on `build: false` show its `line` as it is,
    go on with the other items, and ask again once a build is done or an item ends.
-5. A stage failed with `--kind`, and an item `next` reports `stopped`, go by the table below; one that stops on
-   another failure (rounds exhausted, a failing test or check) gets `go result <item> failed`; one that reaches the
-   delivery, `go result <item> ok`. Read `go show` after each: a `stop` ends the run, saying why. When `stop` is
-   set or no item can go on without the user, send the report: per item, where its change is (branch, pull
-   request, or none), what it waits on, and the stages run. A run whose items are all finished or failed ends with
-   `go close`; after a `stop`, ask whether to close it, and `go close` on the user's word.
+5. A stage failed with `--kind`, and an item `next` reports `stopped`, go by the table below; one that stops on another
+   failure (rounds exhausted, a failing test or check) gets `go result <item> failed`; one that reaches the delivery,
+   `go result <item> ok`. Read `go show` after each: a `stop` ends the run, saying why. When `stop` is set or no item
+   can go on without the user, draft the report: per item, where its change is (branch, pull request, or none), what it
+   waits on, and the stages run. Run this skill's `templates/go-on-report.md` § Audit over the run's items and that
+   draft, then send it, ending with that section's closing block or failure line. A run whose items are all finished or
+   failed ends with `go close`; after a `stop`, ask whether to close it, and `go close` on the user's word.
 
    | Class | Here | The user |
    |---|---|---|

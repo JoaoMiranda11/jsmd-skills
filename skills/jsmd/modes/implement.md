@@ -4,6 +4,8 @@ Produces commits that satisfy a ticket's criteria, with rigor sized to the chang
 
 ## Steps
 
+Asked to run a ticket graph: say in one line that `/jsmd go-on start` on the tickets folder runs it; stop.
+
 Inside a `go-on` worker, the brief sets the class, model, effort, worktree, branch, and base; it is the `brief` step 3
 asks, and the run's start met the rest of step 3. Skip the waits of steps 1 to 3 and the branch naming of step 6,
 claim nothing in step 7, and write nothing to a tracker or backlog: put what only the user can do in the report.
@@ -21,6 +23,9 @@ Run `review` alone, with no second agent and no install: the run's own check and
 2. Ask how to run it, every time.
    - Recommend the entry for the class from `scripts/config.py get dispatch.<class>`: model, effort, and notes
      such as harness flags. A spike takes the next class up; `critical` stays `critical`.
+   - Show the ticket's `Model:` and `Effort:` beside it, when it has them; they never replace it on their own.
+   - Recommend a costlier model only when the user asks, or after two runs on the chosen model failed the ticket's
+     `Check:`; say which reason applied. With neither, keep the chosen one.
    - Without that setting, recommend in words ("the strongest model, high effort") and offer to fill `dispatch`.
    - The user's answer wins over the setting. Switching this session's model is the user's to do.
    - Show class, type, axes, and this recommendation in one message, and wait once; the user may raise the class,
@@ -60,38 +65,13 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - Run `review` at the class's level on the diff, then commit.
    - When a step needs something only the user can do and the repo has a backlog (`scripts/config.py backlog`
      shows a file as `ours`), record it with the `need` steps of `modes/backlog.md`.
-8. For `implement graph`:
-   - Compute the frontier from the blocking edges: tickets whose blockers are all merged, and deployed where an
-     edge says so. Run the edge's check; one you cannot run keeps the ticket out of the frontier.
-   - Classify each frontier ticket (step 1). Ask once for the whole frontier, one line per ticket with its class
-     and the recommended model and effort (step 2). Start each worker with the answer when the harness allows it.
-   - Before the first worker, name the integration branch with `scripts/config.py branch --type <the tickets' type>
-     --title "<graph> integration"`, `<graph>` being the spec folder's name. When the tickets' types differ, it
-     exits 1, or it prints `branch: null`, name it `implement/<graph>/run` and run `config.py branch --name
-     implement/<graph>/run` for its worktree path. When that exits 1 too, or prints `base: null`, take the base as
-     `templates/default-branch.md` § Default branch resolves it. Record the base sha, create the branch (`git
-     worktree add -b <name> <worktree> <base-sha>` when `worktree` is a path, else `git branch <name> <base-sha>`),
-     and record its tip.
-   - Run one worker per frontier ticket in its own git worktree, at the path `config.py branch` prints.
-     Claim each ticket as in step 7 before its worker starts.
-     When it prints `worktree: null`, or there are no `git` settings, say the path of each worker's worktree and
-     wait, or run the tickets one at a time; never start a worker without a path.
-   - Pass pointers to the worker: spec path, ticket path, notes. Do not paste summaries.
-   - Each worker merges the integration branch tip before reporting so the merge fast-forwards.
-     Merge their results into it one at a time; before each merge, `git rev-parse <integration>` must equal the tip
-     you recorded, else stop and ask; record the new tip.
-   - Recompute the frontier after each merge and each deploy an edge waits on.
-   - Then compare as in step 7 the integration branch, from its recorded base sha, to the tickets' `Touches` union.
-     A ticket without `Touches` is left out of the union, and its files are not reported as unlisted.
-   - Review once, at the end, on the integration branch named above, at the highest class among the tickets. Do
-     not review mid-run; it flags unbuilt tickets as failures and loops.
-9. For `implement revise <PR>`: follow `templates/implement-revise.md`. Never inside a `go-on` worker: report
+8. For `implement revise <PR>`: follow `templates/implement-revise.md`. Never inside a `go-on` worker: report
    `needs-user` instead.
-10. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
-    Without it, use a conventional summary.
-    - Add decision trailers when useful: `Constraint:`, `Rejected:`, `Not-tested:`.
-11. A worker reports done with the test command and its output, never with a marker string.
-12. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run.
+9. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
+   Without it, use a conventional summary.
+   - Add decision trailers when useful: `Constraint:`, `Rejected:`, `Not-tested:`.
+10. A worker reports done with the test command and its output, never with a marker string.
+11. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run.
 
 ## Stop when
 

@@ -51,6 +51,18 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   no longer runs it, and `conduct.start` takes `support` instead of `help` (`config.py check` names the new mode, and
   `config.py set conduct.start` can fix the old value). The settings key `help`, which feeds `support queue`, keeps
   its name. An extension or mod mode named `support` now clashes with the built-in mode and is skipped: rename it.
+- `go-on` compares each finished dependency level (items at the same `after` depth) with the goal and the items'
+  criteria through one cheap read-only subagent before starting the next level; a blocking drift reaches you as a
+  scope finding (a related one as a confirmation), and the last level is left to the final check.
+- Before the report of a `go-on` run (finished or stopped), a fresh read-only subagent, on another model when the
+  harness offers one, checks the run's notes against its receipts, reviews, and transcript. The report ends with
+  `Attention (reviewed by <model>)` and its flags, or `no flags`, and says the audit failed and the report is
+  incomplete when it could not run.
+- `roles` mod: `orchestrate go` runs the same audit before its step 5 report, over each item's notes, stage
+  replies, findings, and delivery.
+- New `templates/number-check.md`: a performance number gets a claim, answers from runs (alternated pairs, error
+  count, physical limit), and one verdict (`faster`, `slower`, `no measurable difference`, `inconclusive`) before
+  anyone acts on it; `pr` (Evidence), `watch` and the Cost axis of `review` point at it.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.
@@ -59,6 +71,24 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   read-only subagent run `pr` step 1 against the page's base, or `pr`'s own when the page covers only the push.
   A conflict, a sequence-number clash, a diverged remote branch, a merged PR that already does the item, or an
   open question pushes nothing until the user's word. `pr`'s later steps stay out.
+- `implement graph` is removed: run a ticket graph with `go-on start` on the tickets folder (`go_on.py plan
+  --tickets <dir>`). Typing `implement graph` no longer runs a graph; `implement` points to `go-on`.
+- `tickets` splits a spec into a tree down to leaves a smaller model can build alone (one session, one `Check:`,
+  no design choice left), each with a suggested `Model:` and `Effort:`; the ticket template gains `Parent:`,
+  `Model:`, and `Effort:`. `go-on start` on the tickets folder runs leaves in parallel and each parent after its
+  children, and shows a ticket's suggestion (the new `suggestions` of `go_on.py plan --tickets`) beside the row's
+  model; it moves a retry to a costlier model (the new `go_on.py dispatch --model/--effort`, which needs
+  `--change`) only on the user's ask or after two failed attempts, naming which. `implement` shows the suggestion
+  and follows the same rule.
+- `go-on` holds a ticket whose blocker reads `deployed to <env>` until each such line is confirmed by a read-only
+  command, as `implement graph` did; when none confirms it, you are asked once (met, wait, skip, or stop), and a
+  wait is tested again at each check-in without asking again. A ready item behind a held one no longer waits for
+  its slot, and a `related` drift confirmation holds no dispatch; when it is all that holds the run's end, you are
+  asked it again and told so. No dependency level is checked twice, whether your answer on it is open or given,
+  and none is checked after a stop; neither the end of a run nor `stop` sends the report, pushes, or opens a PR
+  while a level check is out. The report offers a failed item's rerun as a new `go-on start` holding only it. The
+  audit, in `go-on` and `orchestrate go`, also reads the drafted report and flags its unbacked claims. With
+  `git.worktree.use` `never`, the plan names the worktrees `go-on` still makes.
 
 ## 0.12.0 (2026-12-18)
 

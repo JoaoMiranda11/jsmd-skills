@@ -656,7 +656,7 @@
       "additionalProperties": false,
       "properties": {
         "use": {
-          "description": "always: every branch gets its own worktree. parallel: only when agents run side by side (`implement graph`). never: work in the current checkout and ask before any parallel run.",
+          "description": "always: every branch gets its own worktree. parallel: only when agents run side by side (`go-on` workers). never: work in the current checkout and ask before any parallel run; `go-on` still makes worktrees (its run branch's and its workers'), named in its plan for the user's yes.",
           "enum": ["always", "parallel", "never"]
         },
         "dir": {

@@ -11,7 +11,8 @@ A run lives in <dir>/<run>/ (default dir: ${XDG_STATE_HOME:-~/.local/state}/jsmd
   receipts/      <attempt>.json and <attempt>.log written by `check` (final.json and final.log for the final
                  check), and <attempt>.running, the lock that lets one check of an attempt run at a time
   mutations/     <attempt>.json written by `mutate`
-  briefs/        <attempt>.md written by `dispatch`; notes.md, the run notes, is the manager's
+  briefs/        <attempt>.md written by `dispatch`
+  notes.md       the run notes, the manager's to write
 
 Plan file given to `start` (JSON):
   {"goal": "one line",
@@ -40,7 +41,8 @@ and exits 1):
                                          Both commits are null outside git; a retry after a failed or rejected
                                          attempt needs --change
   dispatch RUN ITEM [--from REF] [--base REF | --fresh] [--change TEXT] [--worktree DIR | --no-worktree]
-           [--setup CMD] [--notes FILE]  claim (--from defaults to the tip of go-on/RUN/run, or keeps the work of
+           [--setup CMD] [--notes FILE] [--model M] [--effort E]
+                                         claim (--from defaults to the tip of go-on/RUN/run, or keeps the work of
                                          a rejected attempt), add the attempt's work tree and branch, run the
                                          setup, and write its brief, in one call; it does not attach or start
                                          the worker. See Dispatch
@@ -105,12 +107,12 @@ and exits 1):
 
 Tickets: `plan` reads each *.md file of DIR (no subfolders, no hidden files) in name order, in the shape of
 templates/ticket.md, and prints {items, missing_check, checks_to_confirm, skipped, unresolved_blockers,
-blocker_conditions, ignored}. Only lines at the left edge outside ``` fences count. A ticket is a file with a `# `
-heading and a `Status:` line; any other .md file goes to ignored with the reason. id is the file stem with each run
-of characters an id may not hold turned into '-' (accents dropped, ends trimmed); two files with one id, or the id
-final, are refused. title is the heading less a leading `Ticket <NN>:`. Only `Status: todo` (any case, spaces
-folded) makes an item; any other status, or a second `Status:` line, is skipped with the reason. check is the text
-of the one `Check:` line, less one pair of backticks around the whole of it; no such line, two of them, an empty
+blocker_conditions, ignored, suggestions}. Only lines at the left edge outside ``` fences count. A ticket is a file
+with a `# ` heading and a `Status:` line; any other .md file goes to ignored with the reason. id is the file stem
+with each run of characters an id may not hold turned into '-' (accents dropped, ends trimmed); two files with one
+id, or the id final, are refused. title is the heading less a leading `Ticket <NN>:`. Only `Status: todo` (any case,
+spaces folded) makes an item; any other status, or a second `Status:` line, is skipped with the reason. check is the
+text of the one `Check:` line, less one pair of backticks around the whole of it; no such line, two of them, an empty
 one, or the template's <placeholder> give null and list the id in missing_check (the item stays, so `after` does not
 dangle). Every check taken from a ticket is listed in checks_to_confirm as {id, file}: a command nobody in the run
 wrote, for the user to see before anything runs it. A bullet (`- ` or `* `) under `## Blocked by` is a blocker. It
@@ -123,7 +125,9 @@ unresolved_blockers as {blocker, reason}: it names no ticket (or does not start 
 itself, a ticket not done, or an item left out by --only, or it is other prose whose first word looks like a ticket
 (a number, #NN, or an id) but is not the `deployed to` form (`2 weeks of soak`), so the user is asked. Items hold id,
 title, check, and after only: dir, judge, class, model, and effort are for the manager to add; no check is taken
-from prose.
+from prose. suggestions maps an item's id to {model, effort} from its one `Model:` and `Effort:` line each (none,
+empty, a <placeholder>, or two lines give null; an item with both null is left out): for the manager to show
+beside the row's model and effort, never a row value.
 
 Checks: when the item's dir is in a git work tree, the attached work tree must still be one of the same repository,
 with no uncommitted changes to tracked files, and its HEAD must descend from the attempt's start commit;
@@ -149,19 +153,21 @@ worktree add -b <branch> <path> <start>`. <path> is --worktree, else git.worktre
 item's dir when git.worktree.use is not never, else ../{repo}-worktrees/{branch}; both from the main checkout,
 {branch} with '/' as '-'. --setup, else the plan's worktree_setup, runs at the top of the new work tree, killed with
 its process group after 600 seconds. The brief is templates/go-on-brief.md filled into briefs/<attempt>.md: class,
-model, and effort from the plan row; NOTES holds --change, then, after a rejection, "Fix every finding in <file>" of
-the last rejected attempt when its work is in the new tree (the start commit descends from it, or the item is outside
-git), else that the attempt was rejected, its work is not in this tree, and where its findings are, then the run notes
-(--notes FILE, else notes.md in the run's dir); KEPT is there when --from or --base was given or work was kept. It
-prints attempt, item, base, start, branch, worktree, setup (the command run, or null), brief, fill (the <slots> left
-for the manager), description (`implementer: <item>`, the worker's name), and kept. If the work tree, the setup, or
-the brief fails, or a SIGTERM or Ctrl-C comes, it kills the process group of the setup or of `git worktree add` (its
-hooks too), removes the work tree git lists at the path and then the folder (from the moment the add started; one it
-cannot remove is named under kept:), deletes the branch unless it holds a commit, releases the attempt (no attempt or
-breaker point spent) dated at the failure, or at the run's last event if one was written meanwhile, and prints
-"failed: ..." and exits 1 (143 on SIGTERM); if that release fails too, it says the attempt may still be reserved and
-prints, shell-quoted, the release command to run. --no-worktree adds no work tree and, for an item in git, puts `git
-switch -c <branch> <start>` and the setup in the brief. Outside git: no work tree, no branch, no setup.
+model, and effort from the plan row, model and effort from --model and --effort when given (this attempt only, the
+row stays; refused before the claim when empty or without --change, which says why); NOTES holds --change, then, after a
+rejection, "Fix every finding in <file>" of the last rejected attempt when its work is in the new tree (the start
+commit descends from it, or the item is outside git), else that the attempt was rejected, its work is not in this
+tree, and where its findings are, then the run notes (--notes FILE, else notes.md in the run's dir); KEPT is there
+when --from or --base was given or work was kept. It prints attempt, item, base, start, branch, worktree, setup (the
+command run, or null), brief, fill (the <slots> left for the manager), description (`implementer: <item>`, the
+worker's name), and kept. If the work tree, the setup, or the brief fails, or a SIGTERM or Ctrl-C comes, it kills the
+process group of the setup or of `git worktree add` (its hooks too), removes the work tree git lists at the path and
+then the folder (from the moment the add started; one it cannot remove is named under kept:), deletes the branch
+unless it holds a commit, releases the attempt (no attempt or breaker point spent) dated at the failure, or at the
+run's last event if one was written meanwhile, and prints "failed: ..." and exits 1 (143 on SIGTERM); if that release
+fails too, it says the attempt may still be reserved and prints, shell-quoted, the release command to run.
+--no-worktree adds no work tree and, for an item in git, puts `git switch -c <branch> <start>` and the setup in the
+brief. Outside git: no work tree, no branch, no setup.
 
 Mutation: `mutate` reads sha and cwd from the attempt's passing receipt and base from its claim, and lists
 `git diff --name-status --no-renames -z base sha`. Tests (a tests/ or test/ folder, test_*.py, conftest.py, *_test.py,
@@ -1751,6 +1757,11 @@ def dispatch_steps(run: Run, plan: dict, args, now: datetime, clock: bool, guard
         raise Refused(f"--worktree needs an item in git; {home} is not")
     if args.fresh and (args.start is not None or args.base is not None):
         raise Refused(f"--fresh starts from the tip of {run_branch(run.name)}: drop --from and --base")
+    moved = {key: getattr(args, key) for key in ("model", "effort") if getattr(args, key) is not None}
+    if any(not is_text(value) for value in moved.values()):
+        raise Refused("--model and --effort must not be empty")
+    if moved and not is_text(args.change):
+        raise Refused("--model and --effort change the attempt's model: pass --change saying why")
     if in_git:
         if commit_of(home, f"refs/heads/{run_branch(run.name)}") is None:
             raise Refused(f"no branch {run_branch(run.name)} in the repository at {home}: create the run branch "
@@ -1827,7 +1838,7 @@ def dispatch_steps(run: Run, plan: dict, args, now: datetime, clock: bool, guard
                   "worktree": str(path) if path else str(home) if not in_git else "the one your session opened",
                   "notes": "\n".join(part for part in parts if part) or "none",
                   "reply": None if session else "the lead, in your final message",
-                  **{key: item.get(key) or "none" for key in ("class", "model", "effort")}}
+                  **{key: item.get(key) or "none" for key in ("class", "model", "effort")}, **moved}
         only = {"a session worker in git": session and in_git,
                 "a session worker with a setup": session and in_git and setup is not None,
                 "a retry that keeps work": args.start is not None or args.base is not None or kept is not None}
@@ -1933,7 +1944,24 @@ def read_ticket(text: str) -> dict | str:
         elif inside and line[:2] in ("- ", "* ") and line[2:].strip():
             blockers.append(line[2:].strip())
     checks = [line[6:].strip() for line in lines if line.startswith("Check:")]
-    return {"number": number, "title": title, "status": status, "check": checks, "blockers": blockers}
+    models = [line[6:].strip() for line in lines if line.startswith("Model:")]
+    efforts = [line[7:].strip() for line in lines if line.startswith("Effort:")]
+    return {"number": number, "title": title, "status": status, "check": checks, "blockers": blockers,
+            "model": models, "effort": efforts}
+
+
+def suggested(lines: list[str]) -> str | None:
+    """The one value a ticket's `Model:` or `Effort:` lines hold, or None (none, empty, a <placeholder>, or two)."""
+    if len(lines) != 1:
+        return None
+    text = lines[0]
+    return None if not text or text.lower() == "none" or re.fullmatch(r"<[^<>]*>", text) else text
+
+
+def ticket_suggestion(ticket: dict) -> dict | None:
+    """{model, effort} a ticket suggests for its leaf, a missing one null; None when it suggests neither."""
+    found = {key: suggested(ticket.get(key, [])) for key in ("model", "effort")}
+    return found if any(found.values()) else None
 
 
 def ticket_command(checks: list[str]) -> str | None:
@@ -1987,7 +2015,7 @@ def draft_plan(folder: Path, only: list[str] | None) -> dict:
         keep = {t["id"] for t in tickets if t["id"] in only or t["stem"] in only}
     state = {t["id"]: " ".join(t["status"][0].lower().split()) if len(t["status"]) == 1 else None for t in tickets}
     todo = {t["id"] for t in tickets if state[t["id"]] == "todo"}
-    items, missing, confirm, skipped, unresolved, conditions = [], [], [], [], {}, {}
+    items, missing, confirm, skipped, unresolved, conditions, suggestions = [], [], [], [], {}, {}, {}
     for one in (t for t in tickets if t["id"] in keep):
         iid = one["id"]
         if iid not in todo:
@@ -2035,8 +2063,11 @@ def draft_plan(folder: Path, only: list[str] | None) -> dict:
         else:
             confirm.append({"id": iid, "file": one["file"]})
         items.append({"id": iid, "title": one["title"], "check": check, "after": after})
+        if ticket_suggestion(one) is not None:
+            suggestions[iid] = ticket_suggestion(one)
     return {"items": items, "missing_check": missing, "checks_to_confirm": confirm, "skipped": skipped,
-            "unresolved_blockers": unresolved, "blocker_conditions": conditions, "ignored": ignored}
+            "unresolved_blockers": unresolved, "blocker_conditions": conditions, "ignored": ignored,
+            "suggestions": suggestions}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2077,6 +2108,8 @@ def main(argv: list[str] | None = None) -> int:
                                                     "worktree_setup")
     sub.add_argument("--notes", type=Path, metavar="FILE",
                      help="the run notes for NOTES in the brief (default: notes.md in the run's dir, if any)")
+    sub.add_argument("--model", help="the model for this attempt's brief instead of the row's (needs --change)")
+    sub.add_argument("--effort", help="the effort for this attempt's brief instead of the row's (needs --change)")
     sub = commands.add_parser("attach", help="record the worker of an attempt")
     sub.add_argument("run")
     sub.add_argument("attempt")
