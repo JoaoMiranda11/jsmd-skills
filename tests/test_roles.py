@@ -1,4 +1,5 @@
 import datetime
+import hashlib
 import html
 import importlib.util
 import io
@@ -1404,7 +1405,7 @@ def test_more_rounds_past_20_in_all_is_refused(team):
 def test_every_done_is_logged_with_its_note(team):
     walk(team, "ABC-12", ("start", "--level", 1), ("done", "build", "--note", "parser added"),
          ("done", "review", "--fail", "--note", "no test for empty input"))
-    assert [line["what"] for line in state_of(team)["log"] if not line["what"].startswith("reply n ")][1:] == [
+    assert [line["what"] for line in state_of(team)["log"] if not line["what"].startswith("reply {")][1:] == [
         "done build: parser added", "review failed, round 1: no test for empty input"]
 
 
@@ -1452,9 +1453,11 @@ def saved_reply(team, item: str, n: int, stage: str, role: str, reply: dict) -> 
     state_file = Path(out(team("status", item))["file"])
     folder = state_file.parent / "stages"
     folder.mkdir(exist_ok=True)
-    (folder / f"{n}-{stage}-{role}.json").write_text(json.dumps(reply), encoding="utf-8")
+    path = folder / f"{n}-{stage}-{role}.json"
+    path.write_text(json.dumps(reply), encoding="utf-8")
+    entry = {"n": n, "role": role, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "stage": stage}
     state = json.loads(state_file.read_text(encoding="utf-8"))
-    state["log"].append({"at": "2026-01-01T00:00:00Z", "what": f"reply n {n} by {role} at {stage}"})
+    state["log"].append({"at": "2026-01-01T00:00:00Z", "what": "reply " + json.dumps(entry, sort_keys=True)})
     state_file.write_text(json.dumps(state), encoding="utf-8")
 
 
@@ -4972,7 +4975,53 @@ def test_a_role_gate_reads_no_reply_file_that_reply_did_not_log(team, copy):
 def test_reply_logs_who_replied_at_which_n_and_stage(team):
     step = at_refine(team)
     saved(reply(team, "ABC-12", "refine", "refine", refined(), "--n", step["n"]))
-    assert state_of(team)["log"][-1]["what"] == f"reply n {step['n']} by refine at refine"
+    what = state_of(team)["log"][-1]["what"]
+    path = Path(out(team("status", "ABC-12"))["file"]).parent / "stages" / f"{step['n']}-refine-refine.json"
+    assert json.loads(what.removeprefix("reply ")) == {
+        "n": step["n"], "role": "refine", "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "stage": "refine"}
+
+
+def test_a_role_gate_refuses_a_reply_file_written_over_after_reply_saved_it(team):
+    step = at_refine(team)
+    saved(reply(team, "ABC-12", "refine", "refine", refined("ask", [needing("decision")], "ambiguity"),
+                "--n", step["n"]))
+    path = Path(out(team("status", "ABC-12"))["file"]).parent / "stages" / f"{step['n']}-refine-refine.json"
+    path.write_text(json.dumps(refined()), encoding="utf-8")
+    walk(team, "ABC-12", ("done", "refine"))
+    refused(team("gate", "ABC-12", "refine", "--by", "refine"),
+            f"and it has a file reply did not save at n {step['n']}; the user decides")
+
+
+def test_a_role_gate_refuses_when_another_roles_reply_took_the_same_file_name(team, copy):
+    def clash(data):
+        data["roles"]["qa-reviewer"] = dict(data["roles"]["reviewer"])
+        data["levels"]["3"]["stages"].insert(0, {"stage": "plan-qa", "roles": ["reviewer"]})
+        data["levels"]["3"]["gates"].insert(0, {"after": "plan-qa", "who": "reviewer"})
+        data["levels"]["2"]["stages"].insert(0, {"stage": "plan", "roles": ["qa-reviewer"]})
+    path = copy(clash)
+    step = out(team("start", "ABC-12", "--level", 3, "--map", path))
+    saved(reply(team, "ABC-12", "plan-qa", "reviewer", review_reply("fail"), "--n", step["n"], "--map", path))
+    walk(team, "ABC-12", ("relevel", "--level", 2, "--map", path))
+    saved(reply(team, "ABC-12", "plan", "qa-reviewer", review_reply("pass"), "--n", step["n"], "--map", path))
+    walk(team, "ABC-12", ("relevel", "--level", 3, "--map", path), ("done", "plan-qa", "--map", path))
+    refused(team("gate", "ABC-12", "plan-qa", "--by", "reviewer", "--map", path),
+            f"and it has a file reply did not save at n {step['n']}; the user decides")
+
+
+def test_a_role_gate_reads_a_logged_reply_whose_stage_name_holds_a_newline(team, copy):
+    def odd(data):
+        level = data["levels"]["3"]
+        level["stages"][0]["roles"].append("reviewer")
+        level["stages"].insert(1, {"stage": "planning\nqa", "roles": ["reviewer"]})
+        level["gates"].insert(0, {"after": "planning\nqa", "who": "reviewer"})
+    path = copy(odd)
+    step = out(team("start", "ABC-12", "--level", 3, "--map", path))
+    saved(reply(team, "ABC-12", "scope", "reviewer", review_reply("pass"), "--n", step["n"], "--map", path))
+    step = out(team("done", "ABC-12", "scope", "--map", path))
+    saved(reply(team, "ABC-12", "planning\nqa", "reviewer", review_reply("fail"), "--n", step["n"], "--map", path))
+    walk(team, "ABC-12", ("done", "planning\nqa", "--map", path))
+    refused(team("gate", "ABC-12", "planning\nqa", "--by", "reviewer", "--map", path),
+            f"and it has verdict fail at n {step['n']}")
 
 
 def test_an_item_built_before_the_map_gained_refine_does_not_run_it(team, copy):
