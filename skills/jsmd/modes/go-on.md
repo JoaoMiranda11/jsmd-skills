@@ -14,6 +14,7 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
      `<run>-<id>-<n>` in `{worktree}`, the name `go-on <run> <attempt>`. Its worktree: `git -C <dir> worktree list`.
 4. End the turn after dispatch. Use replies, notices, and a harness check-in every `go_on.check` minutes (default 30)
    to wake up. Run long checks in the background. Wait without sleeping or polling.
+5. Read `templates/go-on-terms.md` § What reaches the user before any message to the user.
 
 ## start
 
@@ -64,8 +65,7 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    Record a reviewer's reply as `templates/go-on-review.md` says; with the `roles` mod on, the reply is the role's
    JSON, not a `VERDICT` line, and `verdict` is called once (`mods/roles/rules.md`, `go-on` reviewers). Record a
    level checker's JSON as `templates/go-on-level-check.md` § Reply says. Close ended session workers with
-   `lead.close`. A finished background `mutate` (a file in the run's `dir`) hands the attempt
-   to step 3's reviewer.
+   `lead.close`. A finished background `mutate` (a file in the run's `dir`) hands the attempt to step 3's reviewer.
 3. `go_on.py next <run>`. Each `judging` attempt with no reviewer out: mutate and review it as
    `templates/go-on-review.md` says. For each `merge` entry in turn, merge its sha with `git merge --no-ff` on the run
    branch, then `merged <run> <id>`. On conflict, `git merge --abort`, `ask` without `--item` naming the item, and
@@ -87,10 +87,6 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    recover a missing sha from worker commits. A missing step that the plan or an `answer` settles goes, with its
    done-when, into the spec, then into `--change`; else `ask`.
 6. Fill the brief's `fill` slots, open the worker on it, `attach <run> <attempt> --worker <name> --worktree <path>`.
-
-## What reaches the user
-
-Read `templates/go-on-terms.md` § What reaches the user before any message to the user.
 
 ## status
 
