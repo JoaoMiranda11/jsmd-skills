@@ -15,3 +15,6 @@ What `team.md` step 3 gives each `--var` of a role's `vars`.
 - On a yes to widen the scope at `review` (`team.md` step 4), also append the user's answer, in their words, to
   `stages/scope-widened.md`; while that file exists, it is in the `request_source` of both `reviewer` and
   `context_reviewer`.
+- When the user adds, changes, or drops an acceptance criterion at a gate, write the whole list as it now stands to
+  `stages/criteria.md`, the changed ones in their words; while that file exists, it is in the `request_source` of
+  both `reviewer` and `context_reviewer`, and its list replaces the request's criteria.

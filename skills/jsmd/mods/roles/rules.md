@@ -17,16 +17,17 @@ were off.
 - **Worker briefs stay as they are.** A `go-on` worker keeps the brief and the description `dispatch` writes, and
   a `lead` session the brief of `lead start` step 5: the map gives them their model and effort only. A role's
   prompt is for an agent nobody answers, which neither of them is.
-- **`go-on` reviewers.** In Loop step 3, start one reviewer for each role `list` prints for the level's `review`
-  stage: the `text_only` roles when every file the attempt's diff changes is `.md` or `.rst`, else `roles`, and
-  start them together. Each one is fresh and read-only. Send it what `templates/go-on-review.md` gives a reviewer,
-  without that template's reply lines, then the `prompt` of `roles.py brief <role> --level <n> --item <item id>
-  --stage review [--text-only] --var diff=<base>..<sha> --var ...`, and start it with that call's `description`,
-  `model`, and `effort`. `reviewer`'s and `context_reviewer`'s `request_source` is the item's pointers from the
-  run's plan; other roles keep what they got. `context_reviewer`'s `context` is `context/<item id>.md` in the run's
-  `dir` and the run's `notes.md`: right before you start the attempt's reviewers, write that file from `go_on.py
-  status <run>`, with the item's `notes` and each `answered` entry whose `item` is its id; write it again before
-  any later start, so an answer or a note given meanwhile is in it.
+- **`go-on` reviewers.** In Loop step 3, start one reviewer for each role `list` prints for the level's `review` stage:
+  the `text_only` roles when every file the attempt's diff changes is `.md` or `.rst`, else `roles`, and start them
+  together. Each one is fresh and read-only. Send it what `templates/go-on-review.md` gives a reviewer, without that
+  template's reply lines, then the `prompt` of `roles.py brief <role> --level <n> --item <item id> --stage review
+  [--text-only] --var diff=<base>..<sha> --var ...`, and start it with that call's `description`, `model`, and `effort`.
+  `reviewer`'s and `context_reviewer`'s `request_source` is `request/<item id>.md` in the run's `dir`: write it once,
+  before the item's first reviewer starts, from its row in `plan.json` and the ticket or spec path the row or `notes.md`
+  names, and never leave it empty; other roles keep what they got. `context_reviewer`'s `context` is
+  `context/<item id>.md` in the run's `dir` and the run's `notes.md`: right before you start the attempt's reviewers,
+  write that file from `go_on.py status <run>`, with the item's `notes` and each `answered` entry whose `item` is its
+  id; write it again before any later start, so an answer or a note given meanwhile is in it.
   - It replies in the role's JSON only. Its `verdict` is `pass` or `fail`; `--sha` is the `<sha>` you gave in `diff`.
   - Pipe each reply to `roles.py reply <item id> review <role> --check --level <n> [--text-only]`. A reply it
     refuses does not count toward the verdict: start that reviewer again once. On a second refusal, `ask --item

@@ -41,10 +41,11 @@ queue: those are `lead`'s.
      start together. Pipe each reply, as it came, to `roles.py reply <item> <stage> <role> --n <n>` (`<n>` from `next`,
      the same `--dir` as `done`), which saves it to `stages/<n>-<stage>-<role>.json`. A reply it refuses with `nothing
      was saved` is a reply that is not the JSON `brief` asked for: `roles.py done <item> <stage> --n <n> --fail --kind
-     schema --role <role> --note <why>`, then start that role again as `next` says; a `stopped` waits until step 4
-     asked about any saved `blocking` finding; with none saved for the stage, it goes to the user at once. A refusal
-     saying another session recorded it: run `next` again. With a reply saved for this `<n>`, do not start that role
-     again.
+     schema --role <role> --note <why>`, then start that role again as `next` says. Record a role's second refusal,
+     which stops the stage, only once every other role of the stage has replied and its reply is piped; a `stopped`
+     waits until step 4 asked about any saved `blocking` finding; with none saved for the stage, it goes to the user at
+     once. A refusal saying another session recorded it: run `next` again. With a reply saved for this `<n>`, do not
+     start that role again.
    - `plan-review`: follow `templates/plan-review.md` (this mod's folder).
    - `build`: follow `templates/build.md` (this mod's folder).
    - Then `roles.py done <item> <stage> --n <n>`, with `--note` in one line. A refusal that says another session
@@ -81,15 +82,16 @@ queue: those are `lead`'s.
      words, to `stages/decisions.md`, which holds nothing but what the user decided.
    - Anything else you append to `stages/notes.md` as open, for the next role to settle or the context reviewer to
      check.
-   - `scope_check` is not anything else: `reply` prints its findings by class. A `blocking` one goes to the user
-     once every role of the stage has a saved reply or a second refusal, before `done`, naming the item and each
-     finding's `what` and `where`, and asking whether to widen the scope; append the answer, in their words, to
-     `stages/decisions.md`. On a yes, start that stage's roles again, though their replies are saved: the new ones
-     replace them, and a reply from a role started before the yes is not piped. On a no, record `done` (with
-     `--fail` when a review verdict is `fail`) and the item goes on inside its scope; when a role's reply was refused
-     twice, step 3's `stopped` holds the stage instead, since `done review` needs a saved reply from every role.
-     Only from the reply that `done` keeps, append each `related` finding to `stages/notes.md` as open and keep each
-     `unrelated` one as one line for the final account; a yes drops those taken from the replaced reply.
+   - `scope_check` is not anything else: `reply` prints its findings by class. A `blocking` one goes to the user once
+     every role of the stage has a saved reply or a second refusal, before `done`, naming the item and each finding's
+     `what` and `where`, and asking whether to widen the scope; append the answer, in their words, to
+     `stages/decisions.md`. On a yes, `roles.py resume <item>` first when the stage is `stopped`; rename each reply
+     saved for that stage and `<n>` to `stages/<n>-<stage>-<role>.replaced.json`, so neither `done` nor a resume counts
+     it; then start that stage's roles again. A reply from a role started before the yes is not piped. On a no, record
+     `done` (with `--fail` when a review verdict is `fail`) and the item goes on inside its scope; when a role's reply
+     was refused twice, step 3's `stopped` holds the stage instead, since `done review` needs a saved reply from every
+     role. Only from the reply that `done` keeps, append each `related` finding to `stages/notes.md` as open and keep
+     each `unrelated` one as one line for the final account; a yes drops those taken from the replaced reply.
 5. Writes to a tracker, chat, or mail are made as `modes/lead.md` "Reactive" step 6 says. The map's gates are the
    stops: add none and skip none; shared rule 7 still holds on top of them.
 6. A request that is not about the item (the day, the queue, another item) gets one line pointing to `lead`, and

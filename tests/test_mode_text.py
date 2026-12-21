@@ -677,8 +677,12 @@ def test_team_saves_each_reply_through_roles_reply_and_takes_scope_check_finding
                  "`scope_check` is not anything else",
                  "asking whether to widen the scope",
                  "goes to the user once every role of the stage has a saved reply or a second refusal, before `done`",
-                 "On a yes, start that stage's roles again, though their replies are saved: the new ones replace them,",
-                 "a reply from a role started before the yes is not piped",
+                 "On a yes, `roles.py resume <item>` first when the stage is `stopped`; rename each reply saved for that "
+                 "stage and `<n>` to `stages/<n>-<stage>-<role>.replaced.json`, so neither `done` nor a resume counts it; "
+                 "then start that stage's roles again.",
+                 "Record a role's second refusal, which stops the stage, only once every other role of the stage has "
+                 "replied and its reply is piped",
+                 "A reply from a role started before the yes is not piped",
                  "On a no, record `done` (with `--fail` when a review verdict is `fail`) and the item goes on inside "
                  "its scope;",
                  "when a role's reply was refused twice, step 3's `stopped` holds the stage instead",
@@ -705,8 +709,9 @@ def test_go_on_reviewers_check_each_reply_and_take_a_blocking_finding_to_the_use
                  "an open panel question still waits, and the gate after `review` still holds a pass",
                  "`text_only` roles when every file the attempt's diff changes is `.md` or `.rst`, else `roles`, and "
                  "start them together",
-                 "`reviewer`'s and `context_reviewer`'s `request_source` is the item's pointers from the run's plan; "
-                 "other roles keep what they got.",
+                 "`reviewer`'s and `context_reviewer`'s `request_source` is `request/<item id>.md` in the run's `dir`: "
+                 "write it once, before the item's first reviewer starts, from its row in `plan.json` and the ticket or "
+                 "spec path the row or `notes.md` names, and never leave it empty; other roles keep what they got.",
                  "`context_reviewer`'s `context` is `context/<item id>.md` in the run's `dir` and the run's "
                  "`notes.md`",
                  "the item's `notes` and each `answered` entry whose `item` is its id",
@@ -1537,3 +1542,13 @@ def test_review_panel_runs_a_context_reviewer_only_with_an_item():
     assert ("the review stage running a reviewer with no context and one with the plan, decisions, and notes,"
             in readme)
     assert "reviewers in roles, one given the item's context" in text("templates/review-levels.md")
+
+
+def test_a_criterion_changed_at_a_gate_reaches_both_reviewers():
+    role_vars = text("mods/roles/templates/role-vars.md")
+    assert ("When the user adds, changes, or drops an acceptance criterion at a gate, write the whole list as it now "
+            "stands to `stages/criteria.md`") in role_vars
+    assert "its list replaces the request's criteria" in role_vars
+    for prompt in ("reviewer", "context_reviewer"):
+        body = text(f"mods/roles/prompts/{prompt}.md")
+        assert "acceptance criteria (`stages/criteria.md` instead when your sources list it)" in body, prompt

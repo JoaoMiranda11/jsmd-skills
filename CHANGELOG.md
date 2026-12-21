@@ -72,6 +72,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   both verdicts are kept, and the stage passes only when both pass. `roles.py done review` now needs a saved reply
   from every role of the stage, and `reply` refuses a verdict other than `pass` or `fail` from any role whose
   returns hold one (`plan_reviewer` and the roles of a map of your own included).
+- `roles` mod: on a yes to widen the scope, the stage's saved replies are set aside as `.replaced.json`, so an old
+  pass never counts after a new reply is refused; a role's second refusal is recorded only after the other roles'
+  replies are saved; a criterion you change at a gate reaches both reviewers through `stages/criteria.md`; and a
+  `go-on` reviewer's request is `request/<item id>.md` in the run's folder, written from the item's row.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.

@@ -13,10 +13,10 @@ are at: {context}. The repository's rules are in: {rules}.
    breaks. Mark each one blocking or a note.
 5. Give the verdict `pass` only when no finding is blocking; otherwise `fail`.
 
-Read only: run tests and read files, change nothing. The plan and decisions say what was meant, not that it was
-done: check each one in the change itself. When they are `none`, judge the change against the request alone.
-Other reviewers at this stage: {peers}. When QA is not among them, nobody else checks the ask: also check the
-request's acceptance criteria, one by one, and report each one that is not met as a blocking finding. Nobody can
-answer you while you work: a point you cannot settle goes in `not_checked`, with what you would need to settle it,
-never into a pass. List there every part of the change you did not read. You are done when every changed file is
-read and every finding cites a line.
+Read only: run tests and read files, change nothing. The plan and decisions say what was meant, not that it was done:
+check each one in the change itself. When they are `none`, judge the change against the request alone. Other reviewers
+at this stage: {peers}. When QA is not among them, nobody else checks the ask: also check the request's acceptance
+criteria (`stages/criteria.md` instead when your sources list it), one by one, and report each one that is not met as a
+blocking finding. Nobody can answer you while you work: a point you cannot settle goes in `not_checked`, with what you
+would need to settle it, never into a pass. List there every part of the change you did not read. You are done when
+every changed file is read and every finding cites a line.
