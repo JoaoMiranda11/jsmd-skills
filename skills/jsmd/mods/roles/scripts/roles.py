@@ -171,8 +171,9 @@ relevel, and but next and status of a dropped item, which read neither the map n
   gate ITEM AFTER --by WHO [--who WHO]
                        record that the gate next names, after AFTER, was passed. WHO is its who, or user, who
                        passes any gate (the entry then keeps the gate's who as by and adds passed_by: user). A
-                       role passes its gate only when its latest saved reply (highest n, at any stage of the
-                       map) has verdict pass. --who: the who of the gate meant, refused when next names another;
+                       role passes its gate only when its latest saved reply has verdict pass: the highest n
+                       among the stages the role runs at any level of the map, and every reply at that n when
+                       two stages share it. --who: the who of the gate meant, refused when next names another;
                        required of --by user when the level has more than one gate after AFTER
   drop ITEM --note TEXT
                        close the item without delivering it, on the user's word (TEXT, their reason): dropped
@@ -625,6 +626,21 @@ def alignment_gate(entry: dict) -> tuple[str, str] | None:
     return (before[-1]["after"], before[-1]["who"]) if before else None
 
 
+def reply_name_clashes(levels: dict) -> list[str]:
+    """Two stage and role pairs, at any levels, whose replies would be saved under one name, <n>-<stage>-<role>.json;
+    a malformed level, stage, or role is left to check_level."""
+    names: dict[str, set] = {}
+    for level in levels.values():
+        stages = level.get("stages") if isinstance(level, dict) else None
+        for stage in stages if isinstance(stages, list) else []:
+            if isinstance(stage, dict) and isinstance(stage.get("stage"), str) and isinstance(stage.get("roles"), list):
+                for role in stage["roles"]:
+                    if isinstance(role, str):
+                        names.setdefault(f"{stage['stage']}-{role}", set()).add((stage["stage"], role))
+    return [f"levels: {' and '.join(f'stage {stage} with role {role}' for stage, role in sorted(pairs))} would save "
+            f"their replies under one name, <n>-{name}.json" for name, pairs in sorted(names.items()) if len(pairs) > 1]
+
+
 def check_level(name: str, level, roles: dict) -> list[str]:
     at = f"levels.{name}"
     if not isinstance(level, dict):
@@ -732,6 +748,7 @@ def problems(data, base: Path) -> list[str]:
     for name in LEVELS:
         if name in levels:
             errors += check_level(name, levels[name], roles)
+    errors += reply_name_clashes(levels)
     classes = data.get("classes")
     if not isinstance(classes, dict):
         return errors + ["classes: must be an object with trivial, standard, and critical"]
@@ -1870,12 +1887,16 @@ def command_gate(args) -> dict:
             raise Refused(f"roles: {len(whos)} gates follow {args.after} at level {state['level']} "
                           f"({', '.join(whos)}): name the one meant with --who")
         if args.by != "user":
-            stages = {stage["stage"] for level in raw["levels"].values() for stage in level["stages"]}
-            found = [saved for stage in sorted(stages)
+            stages = sorted({stage["stage"] for level in raw["levels"].values() for stage in level["stages"]
+                             if args.by in stage["roles"]})
+            found = [(saved[0], stage, saved[1]) for stage in stages
                      if (saved := latest_reply(folder, stage, args.by)) is not None]
-            saved = max(found, key=lambda pair: pair[0]) if found else None
-            if saved is None or saved[1].get(VERDICT) != "pass":
-                held = "no saved reply" if saved is None else f"verdict {shown(saved[1].get(VERDICT))} at n {saved[0]}"
+            top = max((n for n, _, _ in found), default=None)
+            latest = [(stage, reply) for n, stage, reply in found if n == top]
+            if not latest or any(reply.get(VERDICT) != "pass" for _, reply in latest):
+                held = " and ".join(f"verdict {shown(reply.get(VERDICT))} at n {top}"
+                                    + (f" at {stage}" if len(latest) > 1 else "")
+                                    for stage, reply in latest) or "no saved reply"
                 raise Refused(f"roles: the gate after {args.after} passes by {args.by} only when its latest reply has "
                               f"verdict pass, and it has {held}; the user decides (--by user)")
         passing = {"after": args.after, "by": step["who"], "at": now()}

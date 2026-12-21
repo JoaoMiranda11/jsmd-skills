@@ -1562,7 +1562,7 @@ def test_team_md_walk_of_level_5_runs_every_stage_once_per_round_and_never_repea
             if step["alignment"]:
                 pages += 1
                 aligned(team, "ABC-12", PAGE)
-            step = out(team("gate", "ABC-12", step["after"], "--by", "user"))
+            step = out(team("gate", "ABC-12", step["after"], "--by", "user", "--who", step["who"]))
     assert step["action"] == "finished", step
     stages = [stage for stage, _ in ran]
     assert stages == (["situate", "scope", "refine", "plan", "plan-review", "plan", "plan-review"]
@@ -3665,7 +3665,7 @@ def to_check(team, situate=None, plan=None, item="ABC-12", level=4, *args):
     step = out(team("start", item, "--level", level, *args))
     for _ in range(20):
         if step["action"] == "gate" and not step["alignment"]:
-            step = out(team("gate", item, step["after"], "--by", "user", *args))
+            step = out(team("gate", item, step["after"], "--by", "user", "--who", step["who"], *args))
             continue
         if step["action"] != "run" or step["stage"] == "build":
             return step
@@ -5086,12 +5086,45 @@ def test_a_user_pass_names_which_of_two_gates_after_one_stage_it_means(team):
     assert [gate["by"] for gate in state_of(team)["gates"]] == ["refine"], "a repeated pass passes nothing more"
 
 
-def test_a_role_gate_reads_the_roles_latest_reply_at_any_stage_of_the_map(team, copy):
-    path = copy(set_in("levels", "1", "gates", value=[{"after": "build", "who": "dev"}]))
-    walk(team, "ABC-12", ("start", "--level", 1, "--map", path), ("done", "build", "--map", path))
-    saved_reply(team, "ABC-12", 1, "build", "dev", {"verdict": "pass"})
-    saved_reply(team, "ABC-12", 2, "refine", "dev", {"verdict": "fail"})
-    refused(team("gate", "ABC-12", "build", "--by", "dev", "--map", path), "and it has verdict fail at n 2")
+def reviewer_at_scope_and_situate(data):
+    """The map with reviewer also in level 3's scope and level 4's situate, each with a gate by reviewer after it."""
+    data["levels"]["3"]["stages"][0]["roles"].append("reviewer")
+    data["levels"]["3"]["gates"].append({"after": "scope", "who": "reviewer"})
+    data["levels"]["4"]["stages"][0]["roles"].append("reviewer")
+    data["levels"]["4"]["gates"].append({"after": "situate", "who": "reviewer"})
+
+
+def test_a_role_gate_reads_the_roles_latest_reply_at_a_stage_another_level_runs(team, copy):
+    path = copy(reviewer_at_scope_and_situate)
+    walk(team, "ABC-12", ("start", "--level", 4, "--map", path))
+    saved_reply(team, "ABC-12", 1, "situate", "reviewer", {"verdict": "fail"})
+    walk(team, "ABC-12", ("done", "situate", "--map", path), ("gate", "situate", "--by", "user", "--map", path))
+    saved_reply(team, "ABC-12", 2, "scope", "reviewer", {"verdict": "pass"})
+    saved_reply(team, "ABC-12", 3, "plan-qa", "reviewer", {"verdict": "pass"})
+    walk(team, "ABC-12", ("relevel", "--level", 3, "--map", path), ("done", "scope", "--map", path))
+    saved_reply(team, "ABC-12", 3, "situate", "reviewer", {"verdict": "fail"})
+    refused(team("gate", "ABC-12", "scope", "--by", "reviewer", "--map", path), "and it has verdict fail at n 3")
+
+
+def test_a_role_gate_with_two_stages_tied_at_the_highest_n_needs_every_reply_to_pass(team, copy):
+    path = copy(reviewer_at_scope_and_situate)
+    walk(team, "ABC-12", ("start", "--level", 3, "--map", path))
+    saved_reply(team, "ABC-12", 1, "scope", "reviewer", {"verdict": "pass"})
+    walk(team, "ABC-12", ("relevel", "--level", 4, "--map", path))
+    saved_reply(team, "ABC-12", 1, "situate", "reviewer", {"verdict": "fail"})
+    walk(team, "ABC-12", ("done", "situate", "--map", path))
+    refused(team("gate", "ABC-12", "situate", "--by", "reviewer", "--map", path),
+            "and it has verdict pass at n 1 at scope and verdict fail at n 1 at situate; the user decides")
+
+
+def test_a_map_whose_replies_would_share_a_file_name_is_refused(roles, copy):
+    def clash(data):
+        data["roles"]["qa-reviewer"] = dict(data["roles"]["reviewer"])
+        data["levels"]["3"]["stages"][1]["roles"].append("qa-reviewer")
+        data["levels"]["4"]["stages"].insert(3, {"stage": "plan-qa", "roles": ["reviewer"]})
+    refused(roles("check", "--map", copy(clash)),
+            "roles: levels: stage plan with role qa-reviewer and stage plan-qa with role reviewer would save their "
+            "replies under one name, <n>-plan-qa-reviewer.json")
 
 
 def test_a_refine_reply_refuses_a_not_checked_entry_that_is_not_one_short_line(team):

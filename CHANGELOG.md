@@ -13,9 +13,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   criteria moves from after `scope` to after `refine`). The product questions `situate` and `scope` leave open wait for
   that stop, so you are asked once, and the plan and its reviewer get the refiner's constraints.
   `roles.py gate --by <role>` now needs that role's latest reply to pass, and `roles.py drop` and `go result dropped`
-  close an item you decide not to do (an older `roles.py` refuses only that item's state). Where two gates follow one
-  stage, `gate --by user` names the one it passes with `--who`. An item already built does not run a stage before
-  `build` that comes ahead of a stage it already ran, such as `refine` for an item started before this version.
+  close an item you decide not to do (an older `roles.py` refuses that item's state and every go run while one open run
+  holds a `dropped` result: close those runs with this version before going back). Where two gates follow one stage,
+  `gate --by user` names the one it passes with `--who`. An item already built does not run a stage before `build` that
+  comes ahead of a stage it already ran, such as `refine` for an item started before this version.
 
 ## 0.13.0 (2026-12-21)
 
