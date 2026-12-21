@@ -11,8 +11,8 @@ when each of its items is done and merged (or done outside git), failed, skipped
 
 The highest dependency level is never checked: the final check and the report cover it, so a one-level run runs zero
 checks. A closed dependency level that merged nothing starts no checker: `note <run> --text "dependency level <n>
-merged nothing at <tip per repo>"`. Loop step 5 treats it as checked, so the wording there is "checked or noted as
-merging nothing".
+merged nothing at <tip per repo>"`. Loop step 5 treats it as checked, like a `checked by the user` note (§ Reply), so
+the wording there is "checked or noted as merging nothing".
 
 ## Checker
 
@@ -21,7 +21,7 @@ start one fresh read-only subagent (`Agent`), never a fork and never a worker, i
 background, with the description `level-check: <run> <level>`. First `note <run> --text "dependency level <n> check
 started"`: after a resume, a live agent with that description means a checker is out; start no second one. A started
 note with no live agent and no result note means the checker was lost with the old session: `note <run> --text
-"level-check lost <n>"`, then start one again (still one at a time), or `ask` the user.
+"level-check lost <n>"`, then start one again (still one at a time) after a new started note, or `ask` the user.
 Use `dispatch.trivial`'s model and effort (`scripts/config.py get dispatch.trivial`), else the cheapest the harness
 offers; when the tool refuses the model, use your own and say so. Do not send the final report while one is out.
 
@@ -53,8 +53,7 @@ run branch's tip now. Classes are rule 11's: `blocking` when the goal cannot be 
 A reply outside the shape is rerun once: ask the same checker again with `SendMessage`, not a new agent. Off shape
 again: `ask` the user without `--item`, naming the dependency level, and dispatch nothing of a higher one until
 answered. On the answer (go on, or stop the run), `note <run> --text "dependency level <n> checked by the user at
-<tip per repo>"`: that note counts as checked. No second checker, no
-review loop.
+<tip per repo>"`: that note counts as checked. No second checker, no review loop.
 
 ## After
 

@@ -70,8 +70,7 @@ def test_skill_files_list_names_the_new_templates():
     files = text("SKILL.md")
     assert "review levels" in files and "default branch)" in files and "implement revise," in files
     assert "round summary" in files
-
-
+    assert "go-on level check" in files
     assert "number check," in files
 
 
@@ -105,9 +104,6 @@ def test_pr_watch_and_review_cost_point_at_number_check():
                    "No number, no colour", "is not comparable"):
         assert phrase in watch, phrase
     assert "five alternated pairs" in watch
-
-
-    assert "go-on level check" in files
 
 
 @pytest.mark.parametrize("mode", ["validate", "support", "minutes"])
@@ -1149,7 +1145,8 @@ def test_go_on_level_check_template_runs_one_cheap_read_only_check_and_routes_dr
                    "dependency level <n> check started", "checked by the user at <tip per repo>",
                    "that note counts as checked", "The base is the latest tip noted for that repository",
                    "Do not send the final report while one is out", "level-check lost <n>",
-                   "means the checker was lost", "ask the same checker again with `SendMessage`"):
+                   "means the checker was lost", "ask the same checker again with `SendMessage`",
+                   "after a new started note", "like a `checked by the user` note (§ Reply)"):
         assert phrase in template, phrase
     assert [n for n, line in enumerate(raw("templates/go-on-level-check.md").splitlines(), 1) if len(line) > 120] == []
 
@@ -1158,17 +1155,18 @@ def test_go_on_checks_each_dependency_level_before_the_next():
     body = raw("modes/go-on.md")
     three = text_of(body, "3. `go_on.py next <run>`", "4. `go_on.py next <run>` again")
     five = text_of(body, "5. For up to `slots`", "6. Fill")
-    start5 = text_of(body, "5. Write the plan to the system temp dir", "6. With a final check")
+    start5 = text_of(body, "5. Then run each ticket check", "6. With a final check")
     assert ("Once the lowest unchecked dependency level is closed and no checker for it is out, check it once as "
             "`templates/go-on-level-check.md` says") in three
     assert ("only once every lower dependency level is checked or noted as merging nothing and no blocking drift "
             "ask is open") in five
     assert "create the run branches and `note` each one's tip" in start5
     assert "A scope finding (rule 11) that blocks an item or a dependency level" in text("templates/go-on-terms.md")
-    assert "a level checker's JSON as `templates/go-on-level-check.md` § Reply says" in " ".join(body.split())
-    assert "A `check started` note with no live checker: the checker is lost" in " ".join(body.split())
+    assert "a level checker's JSON as `templates/go-on-level-check.md` says" in " ".join(body.split())
+    assert ("A `check started` note with no live checker and no result note: the checker is lost"
+            in " ".join(body.split()))
     assert "every lower level" not in text("modes/go-on.md")
-    loop = body.split("## Loop")[1].split("## What reaches")[0]
+    loop = body.split("## Loop")[1].split("## status")[0]
     for n in range(1, 7):
         assert re.search(rf"^{n}\. ", loop, re.M), n
     changelog = " ".join((SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split())

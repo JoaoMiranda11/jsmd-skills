@@ -64,7 +64,7 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
      citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.
    Record a reviewer's reply as `templates/go-on-review.md` says; with the `roles` mod on, the reply is the role's
    JSON, not a `VERDICT` line, and `verdict` is called once (`mods/roles/rules.md`, `go-on` reviewers). Record a
-   level checker's JSON as `templates/go-on-level-check.md` § Reply says. Close ended session workers with
+   level checker's JSON as `templates/go-on-level-check.md` says. Close ended session workers with
    `lead.close`. A finished background `mutate` (a file in the run's `dir`) hands the attempt to step 3's reviewer.
 3. `go_on.py next <run>`. Each `judging` attempt with no reviewer out: mutate and review it as
    `templates/go-on-review.md` says. For each `merge` entry in turn, merge its sha with `git merge --no-ff` on the run
@@ -99,8 +99,9 @@ a subagent runs `git worktree remove <path>` (no `--force`), then `git branch -D
 1. After a crash, a compaction, or in a new session: `go_on.py list`, then `status <run>`; cite `answered`.
 2. Each `running` attempt with no worker: find one with that brief first (rule 5) and attach it, or `release --reason
    "lost before attach"`. Ask attached workers for STATUS; if unreachable, `release --reason "worker lost"`; after
-   step 3, Loop step 5 for their last commits, if any. A `check started` note with no live checker: the checker is lost
-   (`templates/go-on-level-check.md` § Checker). Take `judging` attempts to Loop step 3 and reset the check-in.
+   step 3, Loop step 5 for their last commits, if any. A `check started` note with no live checker and no result
+   note: the checker is lost (`templates/go-on-level-check.md` § Checker). Take `judging` attempts to Loop step 3
+   and reset the check-in.
 3. `go_on.py resume <run> --ack [--minutes N]` only on the user's yes (N: the minutes they chose). Then run the loop.
 
 ## stop
