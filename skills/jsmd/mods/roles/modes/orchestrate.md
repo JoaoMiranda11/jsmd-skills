@@ -34,11 +34,11 @@ which every other command, `brief` included, reads by itself. `parallel` and `ma
    that mode's step 4 tags, one table of the day's items in order, each with its class and level, and waiting for
    one confirmation of the order and the drops. Then take the items in that order, each as steps 2 to 4. With an
    item: steps 2 to 4 for it.
-2. Run the item as `team.md` `<item>` says; when it starts, `/jsmd todo start` for it, as `lead start` step 6 does.
-   When an item waits for the user (a gate, a question, exhausted rounds), say so with its id and ask, in the same
-   message, whether to wait or to go on with the next item; go on unasked only when it waits on something outside
-   the chat (a release, a review by someone else). Every question and every yes names its item: a reply that could
-   be for two items is asked again in one line.
+2. Run the item as `templates/team.md` `<item>` says; when it starts, `/jsmd todo start` for it, as `lead start` step 6
+   does. When an item waits for the user (a gate, a question, exhausted rounds), say so with its id and ask, in the same
+   message, whether to wait or to go on with the next item; go on unasked only when it waits on something outside the
+   chat (a release, a review by someone else). Every question and every yes names its item: a reply that could be for
+   two items is asked again in one line.
 3. At a gate that `next` reports with `alignment: true`, before asking:
    - `roles.py align <item>`, with the JSON object `templates/alignment-input.md` (this mod's folder) describes on
      stdin, filled as it says.
@@ -46,7 +46,7 @@ which every other command, `brief` included, reads by itself. `parallel` and `ma
      `covers` lines `align` printed. Wait.
    - Only a yes to the page passes the gate: a reply that says yes, approves, or says to go ahead, about this item
      and nothing else. A reply that changes something is not one: write the change to `stages/decisions.md`, write the
-     page again, and ask again. A no is `team.md`'s.
+     page again, and ask again. A no is `templates/team.md`'s.
 4. At the gate after `ship`, follow `templates/delivery.md` (this mod's folder).
 5. Read-only checks may be scheduled while an item waits (a pull request, a pipeline, a thread, the signals after
    a release): each writes what it found to the item's `stages/` and never sends, posts, or changes anything.
@@ -72,7 +72,7 @@ script each time; this file holds no copy. `## Profile` does not run for `who`: 
 ## Stop when
 
 - The day: every item is `finished` or waits on the user or on something outside, each one's state said in a line.
-- One item: as `team.md` says. `end`: the day file is written and the checks are deleted.
+- One item: as `templates/team.md` says. `end`: the day file is written and the checks are deleted.
 - `go`: the report is sent. `config`: the profile is written and `roles.py check` passes, the old value is back,
   or the user stopped.
 - `who`: the table is printed.
