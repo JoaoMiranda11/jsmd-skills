@@ -218,9 +218,9 @@ another path instead. A name in a mode file, such as
 
 - `modes/<mode>.md`: one file per mode. Read only the one you run.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, card, settings,
-  brainstorm, todo, day, week, command table, lead ledger and report line, backlog, brief, security-review
-  checklist, review levels, review report, review panel, go-on plan review, go-on terms, go-on level check, worker
-  brief, review recipe, run report, implement revise, implement reference, round summary, number check, and default
+  brainstorm, todo, day, week, command table, lead ledger and report line, backlog, brief, security-review checklist,
+  review levels, review report, review panel, go-on plan review, go-on terms, go-on level check, worker brief, review
+  recipe, run report and its audit, implement revise, implement reference, round summary, number check, and default
   branch) and `agents/investigator.md`, the subagent `investigate` and `support` hand checks to.
 - `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
 - `scripts/todo.py`: records todo events, moves an item or sets its next step in `todo.md` under a lock (a done

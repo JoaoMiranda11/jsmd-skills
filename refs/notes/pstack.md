@@ -25,9 +25,9 @@ unattended runs. Most of its practices were already in jsmd; the ideas under Tak
   `skills/figure-it-out/SKILL.md:27` → `grill` step 2 (the most uncertain slice as a spike)
 - Each thread of a status brief carries exactly one tag from a closed set; one without a tag is not done.
   `skills/recall/SKILL.md:35` → `templates/summary.md` § Statuses, used by `compact`, `memory` and `retro`
-- One fresh reader, on another model when there is one, checks a run's notes against what happened before the report
-  is sent. `skills/show-me-your-work/` (directory only; the file and line were not read) → `templates/go-on-report.md`
-  § Audit, `go-on`, `orchestrate go`
+- One fresh reader, on another model when there is one, checks a run's notes against what happened before the
+  report is sent. `skills/show-me-your-work/SKILL.md:67` → `templates/go-on-report.md` § Audit, `go-on`,
+  `orchestrate go`
 - A performance number is checked from alternated runs before anyone acts on it or reports it, and ends in one verdict.
   `skills/benchmark-checklist/` → `templates/number-check.md`
 

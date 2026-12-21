@@ -1176,7 +1176,7 @@ def test_go_on_checks_each_dependency_level_before_the_next():
 def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
     report = text("templates/go-on-report.md")
     audit = " ".join(raw("templates/go-on-report.md").split("\n## Audit\n")[1].split())
-    assert "`transcript: unavailable: <reason>`" in report.split("## Audit Run")[0]
+    assert "`transcript: unavailable: <reason>`" in report.split("## Audit")[0]
     for part in (
             "Run it once for each report you send, right before sending it: in `go-on`, Loop step 4's `finished` "
             "branch and `stop`'s report (a `budget`, `breaker`, or `stopped` stop sends `stop`'s report); in "
@@ -1206,7 +1206,9 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
             "one; `no flags` when all three are empty",
             "Drop no entry and settle no risky choice for the user.",
             "The reply changes no run state: no `fail`, `reopen`, `merged`, `dispatch`, `go result`, `go close`, "
-            "merge, or push comes from it, and a flagged item stays as the run left it."):
+            "merge, or push comes from it, and a flagged item stays as the run left it.",
+            "`<model>` is the model that ran it, so a same-model audit names your own model.",
+            "TRANSCRIPT: <the path of your own session's transcript that the harness gives you"):
         assert part in audit, part
     for part in ("`receipts/<attempt>.json`", "`final.json`", "notes.md`", "decisions.md`", "`pipeline.json`",
                  "build.json`", "delivery.json`", "-findings.md`", "-review-panel.md`", "`VERDICT`",
