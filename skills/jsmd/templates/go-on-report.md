@@ -5,7 +5,8 @@ Used by `modes/go-on.md` Loop step 4 and `stop`, and by `orchestrate go` step 5
 
 1. Per item: state, sha, receipt path, branch, send-backs, and notes.
 2. Failed and held items, each with its reason; for a failed item, the model it ran on (its last brief's `MODEL`
-   line, `briefs/<attempt>.md`) and an offer to rerun it on a costlier one.
+   line, `briefs/<attempt>.md`, unless a note on the item names another the tool used) and an offer to rerun it on
+   a costlier one.
 3. Open asks, and the notes on no item.
 4. Run branches, with PR links when `allow` has them.
 5. The final check. With a `baseline.log`, only failing names it lacks are failures.
@@ -29,18 +30,21 @@ the block below, filled.
 
 ```text
 You audit the decision trail of a run nobody watched. You did not take part in it. Change nothing. Run only read-only
-commands, and never rerun a check: proof by rerun is the review's. Judge only what the four inputs show. Check each
-note, and each item reported done, against what the transcript, the receipts, and the reviews show happened.
+commands, and never rerun a check: proof by rerun is the review's. Judge only what the four inputs show, read under
+the rule files RULES names. Check each note, and each item reported done, against what the transcript, the receipts,
+and the reviews show happened.
 
-NOTES: <go-on: the `notes` of `go_on.py status <run>`, on items and on no item, and the run's `briefs/notes.md`;
+NOTES: <go-on: the `notes` of `go_on.py status <run>`, on items and on no item, and `notes.md` in the run's `dir`;
   orchestrate go: each item's `stages/notes.md` and `stages/decisions.md`, and its `pipeline.json` state>
-RECEIPTS: <go-on: `receipts/<attempt>.json`, `final.json`, and `mutations/<attempt>.json`; orchestrate go: each item's
-  saved stage replies `stages/<n>-<stage>-<role>.json`, `stages/build.json`, and `stages/delivery.json` when it exists>
-REVIEWS: <go-on: `reviews/<attempt>.md` and the `VERDICT` lines; orchestrate go: the review roles' saved replies,
-  `stages/<n>-findings.md`, and `stages/<n>-review-panel.md`>
+RECEIPTS: <go-on: `receipts/<attempt>.json`, `receipts/final.json`, and `mutations/<attempt>.json`; orchestrate go:
+  each item's saved stage replies `stages/<n>-<stage>-<role>.json`, `stages/build.json`, and `stages/delivery.json`
+  when it exists>
+REVIEWS: <go-on: the `verdict` events in `events.jsonl`, and `reviews/<attempt>.md` when it exists; orchestrate go:
+  the review roles' saved replies, `stages/<n>-findings.md`, and `stages/<n>-review-panel.md`>
 TRANSCRIPT: <the path of your own session's transcript that the harness gives you, never one guessed by name or date.
   When it gives none, the file is truncated, or the project's rules forbid sending it to the auditor's model, write
   `unavailable: <reason>`.>
+RULES: <paths of the project's rule files, or `none`>
 
 An action a note or report claims (a push, a pull request, a merge, a check, a `done`) with no receipt, delivery
 entry, or transcript line for it is weak evidence. With TRANSCRIPT unavailable, put in `weak_evidence` every note that

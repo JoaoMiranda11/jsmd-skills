@@ -10,9 +10,9 @@ computed from `plan.json` in the run's `dir`. It is not the `roles` mod's risk l
 when each of its items is done and merged (or done outside git), failed, skipped, or held.
 
 The highest dependency level is never checked: the final check and the report cover it, so a one-level run runs zero
-checks. A closed dependency level that merged nothing starts no checker: `note <run> --text "dependency level <n>
-merged nothing at <tip per repo>"`. Loop step 5 treats it as checked, like a `checked by the user` note (§ Reply), so
-the wording there is "checked or noted as merging nothing".
+checks. A closed dependency level that merged nothing and holds no item done outside git starts no checker: `note <run>
+--text "dependency level <n> merged nothing at <tip per repo>"`. Loop step 5 treats it as checked, like a `checked by
+the user` note (§ Reply), so the wording there is "checked or noted as merging nothing".
 
 ## Checker
 
@@ -20,8 +20,9 @@ Once per closed dependency level, before any item of a higher one is dispatched 
 start one fresh read-only subagent (`Agent`), never a fork and never a worker, in both `go_on.workers` modes, in the
 background, with the description `level-check: <run> <level>`. First `note <run> --text "dependency level <n> check
 started"`: after a resume, a live agent with that description means a checker is out; start no second one. A started
-note with no live agent and no result note means the checker was lost with the old session: `note <run> --text
-"level-check lost <n>"`, then start one again (still one at a time) after a new started note, or `ask` the user.
+note with no live agent, no result note, and no open ask on that level (§ Reply, § After) means the checker was lost
+with the old session: `note <run> --text "level-check lost <n>"`, then start one again (still one at a time) after a new
+started note, or `ask` the user.
 Use `dispatch.trivial`'s model and effort (`scripts/config.py get dispatch.trivial`), else the cheapest the harness
 offers; when the tool refuses the model, use your own and say so. Do not send the final report while one is out.
 
@@ -29,7 +30,7 @@ Send pointers only, in this block, filled:
 
 ```text
 You compare finished work with its goal. You did not build it. Change nothing: no code, tickets, backlog, or ticked
-criteria. Run only read-only commands. Read what POINTERS names and the diff; no further.
+criteria. Run only read-only commands. Read what ITEMS, POINTERS, and RULES name, and the diff; no further.
 
 GOAL: <the run's goal from `next`>
 ITEMS: <per item of the level: id, title, check, and its spec or ticket path when the row came from one;

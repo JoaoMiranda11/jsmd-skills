@@ -451,8 +451,8 @@ def test_implement_branch_fallbacks_live_in_the_default_branch_template():
     assert "for a `go-on` worker it is the `base` its brief names" in base
 
 
-IMPLEMENT_GRAPH_REDIRECT = ("`implement` no longer runs a ticket graph: run `go-on start` on the tickets folder "
-                            "(`go_on.py plan --tickets <dir>`).")
+IMPLEMENT_GRAPH_REDIRECT = ("`implement` runs no ticket graph: say in one line that `/jsmd go-on start` on the tickets "
+                            "folder runs it; stop.")
 
 GO_ON_PREAMBLE = """Inside a `go-on` worker, the brief sets the class, model, effort, worktree, branch, and base; it is the `brief` step 3
 asks, and the run's start met the rest of step 3. Skip the waits of steps 1 to 3 and the branch naming of step 6,
@@ -1160,14 +1160,29 @@ def test_go_on_checks_each_dependency_level_before_the_next():
     assert "create the run branches and `note` each one's tip" in start5
     assert "A scope finding (rule 11) that blocks an item or a dependency level" in text("templates/go-on-terms.md")
     assert "a level checker's JSON as `templates/go-on-level-check.md` says" in " ".join(body.split())
-    assert ("A `check started` note with no live checker and no result note: the checker is lost"
-            in " ".join(body.split()))
+    assert ("A `check started` note with no live checker, no result note, and no open ask on its level: the checker "
+            "is lost" in " ".join(body.split()))
     assert "every lower level" not in text("modes/go-on.md")
     loop = body.split("## Loop")[1].split("## status")[0]
     for n in range(1, 7):
         assert re.search(rf"^{n}\. ", loop, re.M), n
     changelog = " ".join((SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split())
-    assert "dependency level" in changelog.split("## 0.")[0]
+    assert "dependency level" in changelog
+
+
+def test_the_audit_reads_go_on_files_where_go_on_py_writes_them():
+    audit = " ".join(raw("templates/go-on-report.md").split("\n## Audit\n")[1].split())
+    layout = (SKILL / "scripts" / "go_on.py").read_text(encoding="utf-8").split('"""')[1]
+    assert "`notes.md` in the run's `dir`" in audit and "briefs/notes.md" not in audit
+    for path in ("receipts/<attempt>.json", "receipts/final.json", "mutations/<attempt>.json"):
+        assert f"`{path}`" in audit, path
+        folder, name = path.split("/")
+        assert f"  {folder}/" in layout and (name.startswith("<") or name in layout), path
+    assert "the `verdict` events in `events.jsonl`" in audit and "  events.jsonl" in layout
+    reviews = audit.split("REVIEWS:")[1].split("TRANSCRIPT:")[0]
+    assert "`reviews/<attempt>.md` when it exists" in reviews and "VERDICT" not in reviews
+    assert "RULES: <paths of the project's rule files, or `none`>" in audit
+    assert "read under the rule files RULES names" in audit
 
 
 def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
@@ -1207,8 +1222,8 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
             "`<model>` is the model that ran it, so a same-model audit names your own model.",
             "TRANSCRIPT: <the path of your own session's transcript that the harness gives you"):
         assert part in audit, part
-    for part in ("`receipts/<attempt>.json`", "`final.json`", "notes.md`", "decisions.md`", "`pipeline.json`",
-                 "build.json`", "delivery.json`", "-findings.md`", "-review-panel.md`", "`VERDICT`",
+    for part in ("`receipts/<attempt>.json`", "`receipts/final.json`", "notes.md`", "decisions.md`", "`pipeline.json`",
+                 "build.json`", "delivery.json`", "-findings.md`", "-review-panel.md`", "`events.jsonl`",
                  "NOTES", "RECEIPTS", "REVIEWS", "TRANSCRIPT", "`weak_evidence`", "`said_not_seen`",
                  "`risky_choice`"):
         assert part in audit, part

@@ -2325,6 +2325,10 @@ def test_dispatch_claims_adds_the_worktree_at_the_run_branch_tip_and_writes_the_
 
 def test_dispatch_model_and_effort_override_the_row_in_the_brief(go, tmp_path):
     repo = dispatch_world(go, tmp_path, item("T1", **{"class": "trivial", "model": "small-model", "effort": "low"}))
+    trees = worktree_count(repo)
+    code, _, err = go("dispatch", "r1", "T1", "--model", "big-model")
+    assert code == 1 and err.startswith("refused:") and "pass --change saying why" in err
+    assert worktree_count(repo) == trees and go.states() == {"T1": "ready"}
     first = go("dispatch", "r1", "T1")[1]
     assert "MODEL: small-model · EFFORT: low" in brief_of(tmp_path)
     go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", first["worktree"])
@@ -2337,14 +2341,15 @@ def test_dispatch_model_and_effort_override_the_row_in_the_brief(go, tmp_path):
         code, _, err = go("dispatch", "r1", "T1", flag, " ", "--change", "x", "--fresh")
         assert code == 1 and err.startswith("refused:") and "must not be empty" in err, flag
         assert worktree_count(repo) == trees and go.states() == {"T1": "ready"}
-    code, out, err = go("dispatch", "r1", "T1", "--fresh", "--change", "two failed attempts on small-model",
+    code, out, err = go("dispatch", "r1", "T1", "--fresh", "--change", "the user asked for big-model",
                         "--model", "big-model", "--effort", "high")
     assert code == 0, err
     text = brief_of(tmp_path, "T1@2")
-    assert "MODEL: big-model · EFFORT: high" in text and "two failed attempts on small-model" in text
+    assert "MODEL: big-model · EFFORT: high" in text and "the user asked for big-model" in text
     row = next(row for row in go("status", "r1")[1]["items"] if row["id"] == "T1")
     saved = json.loads((tmp_path / "state" / "r1" / "plan.json").read_text(encoding="utf-8"))
-    assert saved["items"][0]["model"] == "small-model" and row["state"] == "running"
+    assert saved["items"][0]["model"] == "small-model" and saved["items"][0]["effort"] == "low"
+    assert row["state"] == "running"
 
 
 def test_dispatch_places_the_worktree_where_the_git_settings_say(go, tmp_path, monkeypatch):

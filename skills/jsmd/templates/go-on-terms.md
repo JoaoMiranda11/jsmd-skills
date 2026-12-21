@@ -19,7 +19,7 @@ Show each in the message of `start` step 4.
 
 For a `dispatch` in `modes/go-on.md` Loop step 5 that is not the item's first attempt.
 
-- Name what the retry changes with `--change` (receipt failure, model, or brief).
+- Name what a retry changes with `--change` (receipt failure, model, or brief).
 - A rejection spends no attempt: `dispatch` keeps its work (`--fresh` drops it) and the retry fixes every finding.
 - To keep a failed attempt's work: `--from <last sha> --base <previous base>` from `next`; recover a missing sha from
   worker commits.

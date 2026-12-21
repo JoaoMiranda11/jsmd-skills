@@ -24,13 +24,13 @@ A source read over time that cannot be run again alternately (a past deploy, a `
 
 Give exactly one of `faster`, `slower`, `no measurable difference`, `inconclusive`. Take the first rule that applies.
 
-1. A validity condition fails: a From-runs item unanswered, fewer than 5 alternated pairs or no alternation possible, errors not accounted for, the work outside the measured region, or the end-to-end slice disagreeing with the measured region. The verdict is `inconclusive`; name the missing evidence.
+1. A validity condition fails: a From-runs item unanswered, the two sides not tuned the same way (settings, data, warm-up, or machine differ), fewer than 5 alternated pairs or no alternation possible, errors not accounted for, the work outside the measured region, or the end-to-end slice disagreeing with the measured region. The verdict is `inconclusive`; name the missing evidence.
 2. Every paired difference is better by more than the resolution: `faster`. Every one is worse by more than the resolution: `slower`.
 3. The whole range of the paired differences lies within the resolution: `no measurable difference`.
 4. Otherwise, `inconclusive`: the pairs split both ways beyond the resolution, or most beat the resolution and some do not. Name the runs to add.
 
-The medians and the per-side ranges never decide the verdict alone, and overlapping ranges do not decide the verdict: only the paired differences do. The verdict line quotes the per-side medians and the median paired difference.
+The medians and the per-side ranges never decide the verdict alone, and overlapping ranges do not decide the verdict: only the paired differences do. The verdict line quotes the per-side medians and the median paired difference, when there are pairs.
 
 Example: lower time is better; five pairs, each 8 to 14 ms faster on the new side, the resolution 3 ms, the per-side ranges 100-130 ms and 90-120 ms. The ranges overlap, yet every pair is better by more than the resolution: rule 2, verdict: `faster`.
 
-On `inconclusive`, do not act on or report the number: report the verdict and what is missing.
+On `inconclusive`, do not act on the comparison or report it as a difference: report the verdict and what is missing. The readings themselves can still be shown as observations, as a `watch` round shows each source against its thresholds.

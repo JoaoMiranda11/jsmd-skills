@@ -9,8 +9,8 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
    Start `go-on/<run>/<id>-<n>` at its tip. Merge to the run branch without confirmation. Ask to merge elsewhere.
 3. Read `scripts/config.py get go_on`; missing keys take the defaults named below. Workers, by `go_on.workers`:
    - `subagent` (default): use `Agent` with `run_in_background: true`, the attempt's model and effort (the row's, or
-     what `dispatch --model`/`--effort` gave a retry; say so when the tool refuses one), and `dispatch`'s
-     `description`. Its final message is its report. Use `SendMessage` to reach it.
+     what `dispatch --model`/`--effort` gave a retry; when the tool refuses one, `note` on the item what ran), and
+     `dispatch`'s `description`. Its final message is its report. Use `SendMessage` to reach it.
    - `session`: `dispatch --no-worktree`, then `modes/lead.md` Setup steps 3 and 4 with the `lead` settings, the id
      `<run>-<id>-<n>` in `{worktree}`, the name `go-on <run> <attempt>`. Its worktree: `git -C <dir> worktree list`.
 4. End the turn after dispatch. Use replies, notices, and a harness check-in every `go_on.check` minutes (default 30)
@@ -98,10 +98,10 @@ a subagent runs `git worktree remove <path>` (no `--force`), then `git branch -D
 
 1. After a crash, a compaction, or in a new session: `go_on.py list`, then `status <run>`; cite `answered`.
 2. Each `running` attempt with no worker: find one with that brief first (rule 5) and attach it, or `release --reason
-   "lost before attach"`. Ask attached workers for STATUS; if unreachable, `release --reason "worker lost"`; after
-   step 3, Loop step 5 for their last commits, if any. A `check started` note with no live checker and no result
-   note: the checker is lost (`templates/go-on-level-check.md` § Checker). Take `judging` attempts to Loop step 3
-   and reset the check-in.
+   "lost before attach"`. Ask attached workers for STATUS; if unreachable, `release --reason "worker lost"`; after step
+   3, Loop step 5 for their last commits, if any. A `check started` note with no live checker, no result note, and no
+   open ask on its level: the checker is lost (`templates/go-on-level-check.md` § Checker). Take `judging` attempts to
+   Loop step 3 and reset the check-in.
 3. `go_on.py resume <run> --ack [--minutes N]` only on the user's yes (N: the minutes they chose). Then run the loop.
 
 ## stop
