@@ -1319,8 +1319,8 @@ def test_commands_shows_the_roles_rows_inside_run_without_me_and_not_taskdocs(ru
     rows = table_of(commands(run_script, tmp_path, {"mods": {"roles": {}}}).stdout)
     modes = [mode_of(row) for row in rows]
     group = {mode_of(row): row[0] for row in rows}
-    assert group["orchestrate"] == group["team"] == "Run without me"
-    assert modes.index("team") == modes.index("orchestrate") + 1 and "taskdocs" not in modes
+    assert group["orchestrate"] == "Run without me"
+    assert "team" not in modes and "taskdocs" not in modes
 
 
 def test_commands_reads_an_extensions_verbs_from_its_file_and_lists_it_under_your_modes(run_script, tmp_path):
@@ -1362,7 +1362,7 @@ def test_commands_and_modes_list_the_same_mod_and_extension_modes(run_script, tm
     listed = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
     in_modes = set(re.findall(r"^\| `([a-z-]+)` \|", listed, re.M))
     shown = {mode_of(row) for row in table_of(commands(run_script, tmp_path, data).stdout)}
-    assert in_modes == {"orchestrate", "team", "taskdocs", "deploy"} and in_modes <= shown
+    assert in_modes == {"orchestrate", "taskdocs", "deploy"} and in_modes <= shown
 
 
 def test_commands_applies_conduct_start_and_offer_to_the_starts_column(run_script, tmp_path):

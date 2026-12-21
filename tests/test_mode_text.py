@@ -680,7 +680,8 @@ def test_team_saves_each_reply_through_roles_reply_and_takes_scope_check_finding
                  "On a yes, start that stage's roles again, though their replies are saved: the new ones replace them,",
                  "a reply from a role started before the yes is not piped",
                  "On a no, record `done` (with `--fail` when a review verdict is `fail`) and the item goes on inside "
-                 "its scope.",
+                 "its scope;",
+                 "when a role's reply was refused twice, step 3's `stopped` holds the stage instead",
                  "Only from the reply that `done` keeps",
                  "a yes drops those taken from the replaced reply",
                  "with the reply saved by `reply`"):

@@ -164,8 +164,7 @@ Name a mode, or describe the task and let the agent pick one:
 | | `/jsmd review [1-5]` · `review panel` · `review security` · `review post` | Findings on a diff at a rigor level; `panel` adds role reviewers and refuters; `post` puts it on someone else's PR | itself |
 | | `/jsmd pr` | The PR body; an unreviewed branch is marked as such | itself |
 | | `/jsmd lean` · `lean always` | Every code change is the smallest one that solves the task | asks |
-| **Run without me** | `/jsmd orchestrate` · `<item>` · `go <item> ...` · `end` · `config` | Items taken to delivery by role agents, from one item to the whole day (mod `roles`) | you |
-| | `/jsmd team <item>` · `team who` | One item through the stages its risk level asks for, one role agent per stage (mod `roles`) | you |
+| **Run without me** | `/jsmd orchestrate` · `<item>` · `go <item> ...` · `end` · `config` · `who [level]` | Items taken to delivery by role agents, from one item to the whole day; `who` prints the role map (mod `roles`) | you |
 | | `/jsmd go-on start` · `status` · `resume` · `stop` | A fixed list or a ticket graph, each task proven by a check | you |
 | | `/jsmd lead start` · `status` · `end` | The day as agent sessions you can open and work in; the lead relays | you |
 | **Deliver** | `/jsmd watch start` · `round` · `status` · `close <slug>` | A rollout watched in rounds against agreed thresholds; never rolls back | you |
