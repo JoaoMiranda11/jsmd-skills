@@ -1212,8 +1212,8 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
             "write `unavailable: <reason>`",
             "An action a note or report claims (a push, a pull request, a merge, a check, a `done`) with no receipt, "
             "delivery entry, or transcript line for it is weak evidence.",
-            "With TRANSCRIPT unavailable, put in `weak_evidence` every note that no receipt or review backs, with "
-            "the evidence `transcript unavailable`.",
+            "With TRANSCRIPT unavailable, put in `weak_evidence` every note and REPORT claim that no receipt or review "
+            "backs, with the evidence `transcript unavailable`.",
             "A reply outside that shape is rerun once.",
             "A second reply outside it, or an audit that cannot run, ends the report with `Audit failed (<reason>): "
             "this report was not reviewed and is incomplete.` in place of a closing block: never `no flags`, and "
@@ -1243,8 +1243,8 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
     assert "(see `stop`)" in go.split("- `budget`, `breaker`, `stopped`:")[1]
     steps = " ".join(raw("mods/roles/templates/orchestrate-go.md").split("## Steps")[1].split())
     five = steps.split("5. ")[1].split("6. ")[0]
-    assert "run this skill's `templates/go-on-report.md` § Audit" in five
-    assert five.index("§ Audit") < five.index("send the report")
+    assert "Run this skill's `templates/go-on-report.md` § Audit" in five
+    assert five.index("draft the report") < five.index("§ Audit") < five.index("then send it")
     assert "ending with that section's closing block or failure line" in five
     for rel in ("mods/roles/templates/orchestrate-go.md", "mods/roles/modes/orchestrate.md"):
         assert "weak_evidence" not in text(rel), rel
@@ -1342,28 +1342,47 @@ def test_tickets_fills_model_and_effort_without_dispatch_as_lead_does():
 def test_go_on_gate_holds_a_deploy_condition_and_a_held_item_takes_no_slot():
     gate = " ".join(raw("templates/go-on-level-check.md").split("## Gate")[1].split("## Checker")[0].split())
     assert "Loop step 5 drops a `ready` item, before counting `slots`" in gate
-    assert "has a checker out or an open ask (§ Reply, § After)" in gate
-    assert "The item has a `condition:` note (`start` step 5) with no `condition met` note" in gate
-    assert "Before its first dispatch, confirm the condition holds now with a read-only command" in gate
-    assert "else `ask --item <id>`" in gate and 'condition met: <line>' in gate
+    assert "has a checker out, or has an open `blocking` or off-shape ask (§ Reply, § After)" in gate
+    assert "A `related` confirmation holds nothing." in gate
+    assert "with no `condition met: <line>` note for that same line" in gate
+    assert "Before its first dispatch, test each such line with a read-only command" in gate
+    assert 'note <run> --item <id> --text "condition met: <line>"' in gate
+    # not met: one ask, never a silent wait, never a second ask after "wait"
+    assert "with no `condition wait: <line>` note: `ask --item <id>` once" in gate
+    assert "when its blocker is an item of this run, that the run never deploys it" in gate
+    assert 'on wait, `note <run> --item <id> --text "condition wait: <line>"`, ask no more on it' in gate
+    assert "test it again at each check-in" in gate and "on skip, `skip <run> <id>`" in gate
     assert "A dropped item takes no slot" in gate
 
 
 def test_go_on_stop_waits_for_a_level_checker_before_push_or_report():
-    four = " ".join(text_of(raw("modes/go-on.md"), "4. `go_on.py next <run>` again", "5. Take `ready`").split())
-    wait = "On `stop`, while a level checker is out or a level's ask is open, only handle replies; then:"
+    body = raw("modes/go-on.md")
+    four = " ".join(text_of(body, "4. `go_on.py next <run>` again", "5. Take `ready`").split())
+    wait = "On `stop`, once no level checker is out:"
     assert wait in four and four.index(wait) < four.index("push each run branch")
+    assert "a level's ask is open" not in four  # `next` already holds final and finished on open asks
+    stop = " ".join(body.split("## stop")[1].split("## Stop when")[0].split())
+    assert "starting no level checker; wait for one that is out, unless the user will not wait" in stop
+    assert stop.index("wait for one that is out") < stop.index("send the report")
 
 
 def test_the_audit_reads_the_drafted_report():
     audit = " ".join(raw("templates/go-on-report.md").split("\n## Audit\n")[1].split())
-    assert "Draft the report's items 1 to 6 first: the auditor reads that draft as REPORT" in audit
-    assert "REPORT: <the drafted report, items 1 to 6, without the closing block>" in audit
+    assert ("Draft the report first, without its closing block (in `go-on`, items 1 to 6): the auditor reads that "
+            "draft as REPORT") in audit
+    assert "REPORT: <the drafted report without its closing block: go-on, items 1 to 6; orchestrate go, step 5's report>" in audit
     assert "Check each note, and each claim of REPORT" in audit and "four inputs" not in audit
+    assert "every note and REPORT claim that no receipt or review backs" in audit
+    assert "a note or REPORT claim the trail does not back" in audit and "a check a note or REPORT says was run" in audit
+    go = " ".join(raw("mods/roles/templates/orchestrate-go.md").split())
+    assert go.index("draft the report: per item") < go.index("§ Audit over the run's items and that draft")
 
 
 def test_go_on_names_its_worktrees_when_worktree_use_is_never():
     terms = " ".join(raw("templates/go-on-terms.md").split())
-    assert "with `git.worktree.use` set to `never`, say that each worker still gets a worktree" in terms
+    assert "with `git.worktree.use` set to `never`, say that the run still makes worktrees: one per repo on `go-on/<run>/run`" in terms
+    assert "for `subagent` workers, or where `lead`'s settings put it for `session` workers" in terms
+    step4 = " ".join(text_of(raw("modes/go-on.md"), "4. Show in one message", "5. Then run each").split())
+    assert "the integrated check, and worktrees: `templates/go-on-terms.md` § Plan terms" in step4
     schema = (SKILL / "config.schema.json").read_text(encoding="utf-8")
-    assert "`go-on` workers still get worktrees under the default folder" in schema
+    assert "`go-on` still makes worktrees (its run branch's and its workers')" in schema

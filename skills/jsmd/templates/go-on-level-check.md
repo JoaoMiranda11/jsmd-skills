@@ -18,11 +18,16 @@ user` note (§ Reply).
 ## Gate
 
 Loop step 5 drops a `ready` item, before counting `slots`, while either holds:
-- A lower dependency level is not checked or noted as merging nothing, or has a checker out or an open ask (§ Reply,
-  § After).
-- The item has a `condition:` note (`start` step 5) with no `condition met` note. Before its first dispatch, confirm
-  the condition holds now with a read-only command that shows it (a deploy's status, an environment's version), else
-  `ask --item <id>`. Met: `note <run> --item <id> --text "condition met: <line>"`. Not met: look again at each check-in.
+- A lower dependency level is not checked or noted as merging nothing, has a checker out, or has an open `blocking`
+  or off-shape ask (§ Reply, § After). A `related` confirmation holds nothing.
+- The item has a `condition: <line>` note (`start` step 5) with no `condition met: <line>` note for that same line.
+  Before its first dispatch, test each such line with a read-only command that shows it (a deploy's status, an
+  environment's version). Met: `note <run> --item <id> --text "condition met: <line>"`.
+- Not met, or no command shows it, with no `condition wait: <line>` note: `ask --item <id>` once, naming the line,
+  and, when its blocker is an item of this run, that the run never deploys it: met now, wait, skip, or stop. On met,
+  the `condition met` note; on wait, `note <run> --item <id> --text "condition wait: <line>"`, ask no more on it, and
+  test it again at each check-in (with no command, until the user says it is met); on skip, `skip <run> <id>`; on
+  stop, `modes/go-on.md` § stop.
 
 A dropped item takes no slot: a `ready` item behind it that § Gate lets through still goes out.
 

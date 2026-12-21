@@ -80,11 +80,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   model; it moves a retry to a costlier model (the new `go_on.py dispatch --model/--effort`, which needs
   `--change`) only on the user's ask or after two failed attempts, naming which. `implement` shows the suggestion
   and follows the same rule.
-- `go-on` holds a ticket whose blocker reads `deployed to <env>` until the deploy is confirmed (by a read-only
-  command, else your answer), as `implement graph` did. A ready item behind a held one no longer waits for its slot.
-  No dependency level is checked twice while your answer on it is open, and the run neither pushes nor opens its PR
-  while a level check or its question is open. The report's audit also reads the drafted report. With
-  `git.worktree.use` `never`, the plan says that `go-on` workers still get worktrees, and where.
+- `go-on` holds a ticket whose blocker reads `deployed to <env>` until each such line is confirmed by a read-only
+  command, as `implement graph` did; when none confirms it, you are asked once (met, wait, skip, or stop), and a
+  wait is tested again at each check-in without asking again. A ready item behind a held one no longer waits for
+  its slot, and a `related` drift confirmation holds no level. No dependency level is checked twice while your
+  answer on it is open, and neither the end of a run nor `stop` sends the report, pushes, or opens a PR while a
+  level check is out. The audit, in `go-on` and `orchestrate go`, also reads the drafted report and flags its
+  unbacked claims. With `git.worktree.use` `never`, the plan names the worktrees `go-on` still makes.
 
 ## 0.12.0 (2026-12-18)
 

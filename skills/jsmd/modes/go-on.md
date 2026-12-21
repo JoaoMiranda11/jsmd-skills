@@ -41,7 +41,7 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
    the flaws left, each with your recommendation; `allow`; the limits; the final check; `worktree_setup` (what a new
    worktree must run before its check: an install), if any. Wait. One confirmation covers it, except a ticket check
    step 5 rewrites.
-   - `allow`, the limits, and the integrated check: `templates/go-on-terms.md` § Plan terms says what each holds.
+   - `allow`, the limits, the integrated check, and worktrees: `templates/go-on-terms.md` § Plan terms says each.
 5. Then run each ticket check in its `dir`. One that passes before the work: rewrite it, run it again (it must
    fail), and get the user's yes on the new command before going on; no yes: the user gives a check or the item
    leaves. Write the plan, with those checks, to the system temp dir; `go_on.py start <run> --plan <file>`
@@ -77,8 +77,7 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    the run branch, then `merged`. Once the lowest unchecked dependency level is closed, with no checker out and no
    ask open on it, check it once as `templates/go-on-level-check.md` says.
 4. `go_on.py next <run>` again. A worker listed `overdue`: one request for its STATUS line; still silent at the next
-   check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`, while a level checker is out
-   or a level's ask is open, only handle replies; then:
+   check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`, once no level checker is out:
    - `final`: `check <run> --final --cwd <the agreed directory>` (on `go-on/<run>/run` only when an item is in git).
    - `finished`: no item failed or held, and the final check passed, absent, or failing only what `baseline.log`
      fails: push each run branch and open its PR, if `allow` has them. Send the report (`templates/go-on-report.md`
@@ -107,8 +106,9 @@ a subagent runs `git worktree remove <path>` (no `--force`), then `git branch -D
 ## stop
 
 `go_on.py stop <run>`, ask running workers for final reports, check what reports done, and run Loop step 3 for each
-judging attempt (`release` it if the user will not wait for a reviewer). `release` any still running, close workers,
-keep worktrees, delete the check-in, and send the report (`templates/go-on-report.md` § Audit first).
+judging attempt (`release` it if the user will not wait for a reviewer), starting no level checker; wait for one that is
+out, unless the user will not wait (`note` that). `release` any still running, close workers, keep worktrees, delete the
+check-in, and send the report (`templates/go-on-report.md` § Audit first).
 
 ## Stop when
 

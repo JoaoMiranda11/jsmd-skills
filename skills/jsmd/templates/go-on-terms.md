@@ -14,8 +14,9 @@ Show each in the message of `start` step 4.
 - Agree the integrated check and its directory: any directory when every item is outside git; when some item is in
   git, a worktree on `go-on/<run>/run` of an item's repo whose HEAD holds that repo's merged items. The check may
   `cd` into others. Ask for one that runs every stage even when one fails (as `make -k` does), not one that stops.
-- Worktrees: with `git.worktree.use` set to `never`, say that each worker still gets a worktree, and the folder
-  `go_on.py dispatch` puts it in (the default one); the confirmation of `start` step 4 covers it.
+- Worktrees: with `git.worktree.use` set to `never`, say that the run still makes worktrees: one per repo on
+  `go-on/<run>/run`, and per attempt one in the folder `go_on.py dispatch` uses (the default one) for `subagent`
+  workers, or where `lead`'s settings put it for `session` workers. The confirmation of `start` step 4 covers it.
 
 ## Retries
 
