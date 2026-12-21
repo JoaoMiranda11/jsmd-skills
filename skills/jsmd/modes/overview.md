@@ -41,7 +41,7 @@ open `go-on` and `roles` runs. Read-only.
      again with `--dir <that dir>`. When `next.action` is `gate` and its `who` is `user`, or its `after` is `refine`
      and, in the folder of its `file`, the highest-`<n>` `stages/<n>-refine-refine.json` has a `readiness` other
      than `ready`, `stages/notes.md` holds back for refine something `stages/decisions.md` does not settle, or
-     `build` is done and `stages/decisions.md` holds no answer to reopening `plan`, one entry: the item,
+     `plan` and `build` are done and `stages/decisions.md` holds no answer to reopening `plan`, one entry: the item,
      `gate after <after>` (plus `(alignment)` when `alignment` is true), box `<run id>`; when it is `stopped` with
      `class` `auth` or `limit`, one entry: the item, `<class> pause at <stage>`, box `<run id>`. Each item in the
      run's `parked` is one entry: the item, `parked: <its reason>`, box `<run id> · review`. An item with an open ask

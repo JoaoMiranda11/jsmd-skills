@@ -32,7 +32,7 @@ is recorded `done` as every stage is, with the `readiness` as its `--note`. Read
 4. A reply that is not `ready` after a reopen goes to the user as step 3 says; never reopen refine on your own.
 5. The gate with `who` `user` (level 5's, unless the profile's `stops` took it out): the user's yes to the criteria in
    step 3's ask passes it (`gate <item> refine --by user --who user`); else show the criteria of the scope reply and
-   refine's reply, and pass it only on their yes to the criteria. A no or a change goes as step 3's bullets say, the
-   answer in `stages/decisions.md` first.
+   refine's reply, with step 3's warning when `build` is done, and pass it only on their yes to the criteria. A no
+   or a change goes as step 3's bullets say, the answer in `stages/decisions.md` first.
 6. At `confidence` (`team.md` step 3), for each id the check holds now whose answer the user gave at this stop, in
    `stages/decisions.md`: `--clear <id> --by user --note <the answer>`, without asking it again.
