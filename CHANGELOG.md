@@ -6,6 +6,17 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+## 0.13.0 (2026-12-21)
+
+The modes now hand off to each other where the flow analysis found gaps: every `Next:` line names a mode that
+picks the work up, `validate` runs before the merge, and `/jsmd` alone prints the command table (`help` is now
+`support`). `go-on` checks each finished level against the goal, audits its report with a fresh reviewer, and
+holds a ticket until its deploy condition is confirmed; `tickets` splits work down to leaves a smaller model can
+build, and a new number check guards performance claims. In the `roles` mod, `team` folds into `orchestrate`,
+every review runs a reviewer with the plan beside the one with no context, `/jsmd orchestrate auto` runs the day
+on its own, calling you only in three batched boxes, a call name opens `orchestrate`, and `overview` lists what
+waits on you in open runs.
+
 - `validate` run before the merge now ends with `Next:` the merge, then `watch`, and leaves the item open until
   the merge lands; `watch close` then marks it done, and `watch` sends on to `validate` only when the requester
   has not accepted yet, or to `retro` for a hard item already accepted.
