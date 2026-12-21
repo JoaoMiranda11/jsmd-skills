@@ -6,7 +6,8 @@ is recorded `done` as every stage is, with the `readiness` as its `--note`. Read
 `who`: `refine`, steps 1 to 4; `user`, step 5.
 
 1. When `plan` is done (an item started before the stage existed): `roles.py reopen <item> plan` first, so the plan
-   runs again after this gate and takes refine's constraints; the gate stays where it is.
+   runs again after this gate and takes refine's constraints; the gate stays where it is. When `build` is done too,
+   ask the user first, saying the reopen takes the build out of done; on a no, skip the reopen.
 2. With `readiness` `ready` and nothing held back that `stages/decisions.md` does not settle: write
    `stages/constraints.md` whole, each constraint's `what` and `evidence` and nothing else (empty when there are
    none), then `roles.py gate <item> refine --by refine`.
