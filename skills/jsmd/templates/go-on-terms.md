@@ -28,8 +28,9 @@ For a `dispatch` in `modes/go-on.md` Loop step 5 that is not the item's first at
   worker commits.
 - A missing step that the plan or an `answer` settles goes, with its done-when, into the spec, then into `--change`;
   else `ask`.
-- Move a retry to a costlier model with `dispatch --model --effort` only when the user asks or after two failed
-  attempts on the row's model, and name which reason in `--change`; with neither, keep the row's.
+- Move a retry to a costlier model with `dispatch --model --effort` only when the user asks or after two failed attempts
+  on the row's model (so only with `attempts` 3 or more, § Plan terms), and name which reason in `--change`; with
+  neither, keep the row's.
 
 ## What reaches the user
 

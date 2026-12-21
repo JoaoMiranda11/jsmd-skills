@@ -21,9 +21,9 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
 4. Draft numbered tickets using templates/ticket.md.
    - Fill `## Touches`: one `[NEW|MODIFY|DELETE] <path>: <reason>` line per file, a symbol id only when the path is
      ambiguous or shared. A replaced template without the field follows the router's rule for replaced templates.
-   - On each leaf, fill `Model:` and `Effort:` as `dispatch.<class>` names them (`scripts/config.py get dispatch`),
-     the cheapest the leaf test supports; without `dispatch`, a model id and an effort level you recommend, and
-     offer to fill `dispatch`. Any other ticket writes `none`.
+   - On each leaf, fill `Model:` and `Effort:` as `dispatch.<class>` names them, the class rated as `implement` step 1
+     rates it (`scripts/config.py get dispatch`), the cheapest the leaf test supports; without `dispatch`, a model id
+     and an effort level you recommend, and offer to fill `dispatch`. Any other ticket writes `none`.
 5. Write acceptance criteria as reproducible observations:
    - Starting state, actor, action, visible result.
    - Include an invalid input or boundary when it changes the verdict.
@@ -57,8 +57,8 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
 11. Treat a ticket as ready only when every blocker is merged, every edge that names a deploy has its check
     passing, and its criteria are written.
     - List order does not decide what can start.
-    - A tree runs with `go-on start` on the tickets folder: leaves whose blockers are merged run in parallel, and
-      each parent after its children.
+    - A tree runs with `go-on start` on the tickets folder: leaves whose blockers are merged run in parallel once the
+      level below them is checked (`templates/go-on-level-check.md` § Gate), and each parent after its children.
 
 ## Stop when
 

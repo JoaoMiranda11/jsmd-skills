@@ -42,14 +42,13 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
    worktree must run before its check: an install), if any. Wait. One confirmation covers it, except a ticket check
    step 5 rewrites.
    - `allow`, the limits, the integrated check, and worktrees: `templates/go-on-terms.md` § Plan terms says each.
-5. Then run each ticket check in its `dir`. One that passes before the work: rewrite it, run it again (it must
-   fail), and get the user's yes on the new command before going on; no yes: the user gives a check or the item
-   leaves. Write the plan, with those checks, to the system temp dir; `go_on.py start <run> --plan <file>`
-   (`<run>`: a slug of the goal); `ask` and `answer` each question the user answered, a rewritten check included
-   (`status` lists them); create the run branches and `note` each one's tip, and each blocker condition on its item
-   as `condition: <line>`. Write `notes.md` in the run's `dir`
-   once: what every worker must know that no profile holds (which guide, where not to write; the tickets dir, when
-   the rows came from one).
+5. Then run each ticket check in its `dir`. One that passes before the work: rewrite it, run it again (it must fail),
+   and get the user's yes on the new command before going on; no yes: the user gives a check or the item leaves. Write
+   the plan, with those checks, to the system temp dir; `go_on.py start <run> --plan <file>` (`<run>`: a slug of the
+   goal); `ask` and `answer` each question the user answered, a rewritten check included (`status` lists them); create
+   the run branches and `note` each one's tip (`run branch <repo> at <sha>`), and each blocker condition on its item as
+   `condition: <line>`. Write `notes.md` in the run's `dir` once: what every worker must know that no profile holds
+   (which guide, where not to write; the tickets dir, when the rows came from one).
 6. With a final check, run it on the base in the agreed directory before any claim. Red: `ask` to fix it first or
    accept it as the baseline, naming what fails, and claim nothing until answered; accepted, save its output as
    `baseline.log` in the run's `dir`. Then run the loop.
@@ -59,15 +58,16 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
 Run on every event: a report, an idle notice, a check-in, or a reply. A task added mid-run goes in a new run. `note` a
 decision no plan or answer holds (how you read an unclear step, a deviation you accept) before a worker acts on it.
 1. Record what a reply brings first: an answer with `answer`, then to the worker (and `seen`) or the next brief; a yes
-   to resume with `resume --ack`, then the check-in again; a confirmation's answer with `answer` on its ask.
+   to resume with `resume --ack`, then the check-in again; a confirmation's answer with `answer` on its ask; a
+   dependency level's ask: `answer`, then its note as `templates/go-on-level-check.md` § Reply and § After say, in the
+   same step.
 2. Handle worker `STATUS` lines (`modes/lead.md`, Report shape):
    - `done`: request a commit for outstanding work first, then `check <run> <attempt>`; `--untracked-ok` for caches
      or builds.
    - `working`: `seen <run> <attempt>`. `failed`: `fail <run> <attempt> --reason <the worker's words>`.
    - `blocked` or `needs-user`: answer from the plan, the item's pointers, or a decision the user gave in this run,
      citing it. Otherwise `ask --item <id> --text <question>` and leave the attempt open.
-   Record a reviewer's reply as `templates/go-on-review.md` says; with the `roles` mod on, the reply is the role's
-   JSON, not a `VERDICT` line, and `verdict` is called once (`mods/roles/rules.md`, `go-on` reviewers). Record a
+   Record a reviewer's reply as `templates/go-on-review.md` says, the `roles` mod's JSON reply included. Record a
    level checker's JSON as `templates/go-on-level-check.md` says. Close ended session workers with
    `lead.close`. A finished background `mutate` (a file in the run's `dir`) hands the attempt to step 3's reviewer.
 3. `go_on.py next <run>`. Each `judging` attempt with no reviewer out: mutate and review it as
@@ -75,7 +75,7 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    branch, then `merged <run> <id>`. On conflict, `git merge --abort`, `ask` without `--item` naming the item, and
    pause merges in that repo. Brief a worker with the item, conflict, and check, or let the user resolve it; check on
    the run branch, then `merged`. Once the lowest unchecked dependency level is closed, with no checker out and no
-   ask open on it, check it once as `templates/go-on-level-check.md` says.
+   ask open on it, and `next` does not say `stopped`, check it once as `templates/go-on-level-check.md` says.
 4. `go_on.py next <run>` again. A worker listed `overdue`: one request for its STATUS line; still silent at the next
    check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`, once no level checker is out:
    - `final`: `check <run> --final --cwd <the agreed directory>` (on `go-on/<run>/run` only when an item is in git).

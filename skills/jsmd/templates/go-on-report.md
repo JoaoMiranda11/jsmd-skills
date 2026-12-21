@@ -6,7 +6,7 @@ Used by `modes/go-on.md` Loop step 4 and `stop`, and by `orchestrate go` step 5
 1. Per item: state, sha, receipt path, branch, send-backs, and notes.
 2. Failed and held items, each with its reason; for a failed item, the model it ran on (its last brief's `MODEL`
    line, `briefs/<attempt>.md`, unless a note on the item names another the tool used) and an offer to rerun it on
-   a costlier one.
+   a costlier one in a new `go-on start` holding only that item (`dispatch` refuses a `failed` item).
 3. Open asks, and the notes on no item.
 4. Run branches, with PR links when `allow` has them.
 5. The final check. With a `baseline.log`, only failing names it lacks are failures.

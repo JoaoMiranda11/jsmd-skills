@@ -963,11 +963,13 @@ def test_go_on_done_asks_for_the_commit_before_it_runs_check():
 
 def test_go_on_loop_step_2_tells_a_roles_reply_is_json_and_verdict_is_called_once():
     step2 = text("modes/go-on.md").split("2. Handle worker `STATUS` lines")[1].split(" 3. `go_on.py next")[0]
-    roles = step2[step2.index("`roles` mod"):]
-    assert "JSON" in roles and roles.index("JSON") < roles.index("`VERDICT`") and "not a `VERDICT`" in roles
-    for line in ("`verdict` is called once", "`mods/roles/rules.md`"):
-        assert line in step2, line
+    assert "Record a reviewer's reply as `templates/go-on-review.md` says, the `roles` mod's JSON reply included" in step2
     assert "Record a reviewer's `VERDICT` reply" not in step2
+    review = text("templates/go-on-review.md")
+    roles = review[review.index("With the `roles` mod on"):]
+    assert roles.index("JSON") < roles.index("`VERDICT`") and "not a `VERDICT`" in roles
+    for line in ("`verdict` is called once", "`mods/roles/rules.md`"):
+        assert line in roles, line
 
 
 def test_grill_compares_routes_and_recommends_one_before_the_baseline():
@@ -1157,8 +1159,8 @@ def test_go_on_checks_each_dependency_level_before_the_next():
     three = text_of(body, "3. `go_on.py next <run>`", "4. `go_on.py next <run>` again")
     five = text_of(body, "5. Take `ready` in order", "6. Fill")
     start5 = text_of(body, "5. Then run each ticket check", "6. With a final check")
-    assert ("Once the lowest unchecked dependency level is closed, with no checker out and no ask open on it, check "
-            "it once as `templates/go-on-level-check.md` says") in three
+    assert ("Once the lowest unchecked dependency level is closed, with no checker out and no ask open on it, and "
+            "`next` does not say `stopped`, check it once as `templates/go-on-level-check.md` says") in three
     assert ("drop what `templates/go-on-level-check.md` § Gate holds back, and `dispatch <run> <id>` up to `slots` "
             "of the rest") in five
     assert "create the run branches and `note` each one's tip" in start5
@@ -1279,7 +1281,8 @@ def test_tickets_tree_runs_bottom_up_in_go_on():
     assert "between leaves too" in step7
     step11 = text_of(tickets, "11. Treat a ticket as ready", "## Stop when")
     assert "A tree runs with `go-on start` on the tickets folder" in step11
-    assert "leaves whose blockers are merged run in parallel, and each parent after its children" in step11
+    assert ("leaves whose blockers are merged run in parallel once the level below them is checked "
+            "(`templates/go-on-level-check.md` § Gate), and each parent after its children") in step11
 
 
 def test_go_on_shows_a_ticket_suggestion_and_moves_up_only_for_a_reason():
@@ -1343,7 +1346,8 @@ def test_go_on_gate_holds_a_deploy_condition_and_a_held_item_takes_no_slot():
     gate = " ".join(raw("templates/go-on-level-check.md").split("## Gate")[1].split("## Checker")[0].split())
     assert "Loop step 5 drops a `ready` item, before counting `slots`" in gate
     assert "has a checker out, or has an open `blocking` or off-shape ask (§ Reply, § After)" in gate
-    assert "A `related` confirmation holds nothing." in gate
+    assert "A `related` confirmation holds no dispatch, only the run's end." in gate
+    assert "until the user says it is met: then the `condition met` note" in gate
     assert "with no `condition met: <line>` note for that same line" in gate
     assert "Before its first dispatch, test each such line with a read-only command" in gate
     assert 'note <run> --item <id> --text "condition met: <line>"' in gate
@@ -1386,3 +1390,33 @@ def test_go_on_names_its_worktrees_when_worktree_use_is_never():
     assert "the integrated check, and worktrees: `templates/go-on-terms.md` § Plan terms" in step4
     schema = (SKILL / "config.schema.json").read_text(encoding="utf-8")
     assert "`go-on` still makes worktrees (its run branch's and its workers')" in schema
+
+
+def test_an_answered_level_ask_is_noted_at_once_and_never_read_as_a_lost_checker():
+    loop1 = " ".join(text_of(raw("modes/go-on.md"), "1. Record what a reply brings first", "2. Handle worker").split())
+    assert ("a dependency level's ask: `answer`, then its note as `templates/go-on-level-check.md` § Reply and § After "
+            "say, in the same step") in loop1
+    level = " ".join(raw("templates/go-on-level-check.md").split())
+    assert "no result note, and no ask on that level, open or answered (§ Reply, § After), means the checker was lost" in level
+    assert "An answered ask on a level with no result note yet: write that note now, before anything else." in level
+
+
+def test_a_related_confirmation_left_open_is_asked_again_when_it_holds_the_end():
+    after = " ".join(raw("templates/go-on-level-check.md").split("## After")[1].split())
+    assert ("`next` holds the final check while it is open: once it is all that is left, ask it again, saying that "
+            "the run's end waits on it") in after
+
+
+def test_the_rerun_offer_names_a_path_go_on_py_allows():
+    report = " ".join(raw("templates/go-on-report.md").split())
+    assert ("an offer to rerun it on a costlier one in a new `go-on start` holding only that item (`dispatch` refuses "
+            "a `failed` item)") in report
+    retries = " ".join(raw("templates/go-on-terms.md").split("## Retries")[1].split("## What")[0].split())
+    assert "after two failed attempts on the row's model (so only with `attempts` 3 or more, § Plan terms)" in retries
+
+
+def test_tickets_rates_a_class_before_reading_dispatch_and_go_on_notes_tips_in_one_shape():
+    step4 = " ".join(raw("modes/tickets.md").split("4. Draft")[1].split("5. Write")[0].split())
+    assert "as `dispatch.<class>` names them, the class rated as `implement` step 1 rates it" in step4
+    start5 = " ".join(text_of(raw("modes/go-on.md"), "5. Then run each ticket check", "6. With a final check").split())
+    assert "`note` each one's tip (`run branch <repo> at <sha>`)" in start5
