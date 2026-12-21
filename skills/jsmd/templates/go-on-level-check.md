@@ -1,7 +1,7 @@
 # go-on: dependency level check
 
-Used by `modes/go-on.md` Loop steps 2, 3, and 5, and `resume` step 2. When a dependency level closes, one cheap
-read-only subagent compares what was done with the goal and the items' criteria, before anything of the next
+Used by `modes/go-on.md` `start` step 5, Loop steps 2 to 5, and `resume` step 2. When a dependency level closes, one
+cheap read-only subagent compares what was done with the goal and the items' criteria, before anything of the next
 dependency level starts.
 
 ## Levels
@@ -12,18 +12,29 @@ when each of its items is done and merged (or done outside git), failed, skipped
 
 The highest dependency level is never checked: the final check and the report cover it, so a one-level run runs zero
 checks. A closed dependency level that merged nothing and holds no item done outside git starts no checker: `note <run>
---text "dependency level <n> merged nothing at <tip per repo>"`. Loop step 5 treats it as checked, like a `checked by
-the user` note (§ Reply), so the wording there is "checked or noted as merging nothing".
+--text "dependency level <n> merged nothing at <tip per repo>"`. § Gate treats it as checked, like a `checked by the
+user` note (§ Reply).
+
+## Gate
+
+Loop step 5 drops a `ready` item, before counting `slots`, while either holds:
+- A lower dependency level is not checked or noted as merging nothing, or has a checker out or an open ask (§ Reply,
+  § After).
+- The item has a `condition:` note (`start` step 5) with no `condition met` note. Before its first dispatch, confirm
+  the condition holds now with a read-only command that shows it (a deploy's status, an environment's version), else
+  `ask --item <id>`. Met: `note <run> --item <id> --text "condition met: <line>"`. Not met: look again at each check-in.
+
+A dropped item takes no slot: a `ready` item behind it that § Gate lets through still goes out.
 
 ## Checker
 
-Once per closed dependency level, before any item of a higher one is dispatched and while no checker for it is out,
-start one fresh read-only subagent (`Agent`), never a fork and never a worker, in both `go_on.workers` modes, in the
-background, with the description `level-check: <run> <level>`. First `note <run> --text "dependency level <n> check
-started"`: after a resume, a live agent with that description means a checker is out; start no second one. A started
-note with no live agent, no result note, and no open ask on that level (§ Reply, § After) means the checker was lost
-with the old session: `note <run> --text "level-check lost <n>"`, then start one again (still one at a time) after a new
-started note, or `ask` the user.
+Once per closed dependency level, before any item of a higher one is dispatched, while no checker is out and no ask is
+open on it (§ Reply, § After), start one fresh read-only subagent (`Agent`), never a fork and never a worker, in both
+`go_on.workers` modes, in the background, with the description `level-check: <run> <level>`. First `note <run> --text
+"dependency level <n> check started"`: after a resume, a live agent with that description means a checker is out; start
+no second one. A started note with no live agent, no result note, and no open ask on that level (§ Reply, § After) means
+the checker was lost with the old session: `note <run> --text "level-check lost <n>"`, then start one again (still one
+at a time) after a new started note, or `ask` the user.
 Use `dispatch.trivial`'s model and effort (`scripts/config.py get dispatch.trivial`), else the cheapest the harness
 offers; when the tool refuses the model, use your own and say so. Do not send the final report while one is out.
 

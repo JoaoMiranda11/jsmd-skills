@@ -22,8 +22,8 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
 1. Take the list (the conversation, a checklist file, ticket ids, `scripts/config.py backlog`). Refuse a goal with no
    end ("improve performance"); name `grill` or `tickets` in one line. For a tickets folder, draft the rows with
    `go_on.py plan --tickets <dir>`; ask the user a check per `missing_check` id and about each `unresolved_blockers`
-   line. Show each `checks_to_confirm` check and `blocker_conditions` line with its ticket file, and carry each
-   condition into its row or check; a ticket's command first runs in step 5, after step 4's yes.
+   line. Show each `checks_to_confirm` check and `blocker_conditions` line with its ticket file; each condition is
+   noted in step 5 and gates the dispatch. A ticket's command first runs in step 5, after step 4's yes.
 2. Draft one row per item: id (a branch-safe slug), title, dir, after, check, judge, class, model, effort.
    - `check`: a shell command, run in the worker's worktree, that fails while the item is not done and on skipped
      tests. Run one you or the user wrote in `dir` now; rewrite one that passes; a check from a ticket, or your
@@ -46,7 +46,8 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
    fail), and get the user's yes on the new command before going on; no yes: the user gives a check or the item
    leaves. Write the plan, with those checks, to the system temp dir; `go_on.py start <run> --plan <file>`
    (`<run>`: a slug of the goal); `ask` and `answer` each question the user answered, a rewritten check included
-   (`status` lists them); create the run branches and `note` each one's tip. Write `notes.md` in the run's `dir`
+   (`status` lists them); create the run branches and `note` each one's tip, and each blocker condition on its item
+   as `condition: <line>`. Write `notes.md` in the run's `dir`
    once: what every worker must know that no profile holds (which guide, where not to write; the tickets dir, when
    the rows came from one).
 6. With a final check, run it on the base in the agreed directory before any claim. Red: `ask` to fix it first or
@@ -73,19 +74,19 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    `templates/go-on-review.md` says. For each `merge` entry in turn, merge its sha with `git merge --no-ff` on the run
    branch, then `merged <run> <id>`. On conflict, `git merge --abort`, `ask` without `--item` naming the item, and
    pause merges in that repo. Brief a worker with the item, conflict, and check, or let the user resolve it; check on
-   the run branch, then `merged`. Once the lowest unchecked dependency level is closed and no checker for it is out,
-   check it once as `templates/go-on-level-check.md` says.
+   the run branch, then `merged`. Once the lowest unchecked dependency level is closed, with no checker out and no
+   ask open on it, check it once as `templates/go-on-level-check.md` says.
 4. `go_on.py next <run>` again. A worker listed `overdue`: one request for its STATUS line; still silent at the next
-   check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`:
+   check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`, while a level checker is out
+   or a level's ask is open, only handle replies; then:
    - `final`: `check <run> --final --cwd <the agreed directory>` (on `go-on/<run>/run` only when an item is in git).
    - `finished`: no item failed or held, and the final check passed, absent, or failing only what `baseline.log`
      fails: push each run branch and open its PR, if `allow` has them. Send the report (`templates/go-on-report.md`
      § Audit first; a final check with new failures as a question), delete the check-in, Stop.
    - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict, send
      the report (see `stop`) so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
-5. For up to `slots` of `ready`, in order, only once every lower dependency level is checked or noted as merging
-   nothing and no blocking drift ask is open: `dispatch <run> <id>`, a retry as `templates/go-on-terms.md` § Retries
-   says.
+5. Take `ready` in order, drop what `templates/go-on-level-check.md` § Gate holds back, and `dispatch <run> <id>` up
+   to `slots` of the rest, a retry as `templates/go-on-terms.md` § Retries says.
 6. Fill the brief's `fill` slots, open the worker on it, `attach <run> <attempt> --worker <name> --worktree <path>`.
 
 ## status
@@ -99,9 +100,8 @@ a subagent runs `git worktree remove <path>` (no `--force`), then `git branch -D
 1. After a crash, a compaction, or in a new session: `go_on.py list`, then `status <run>`; cite `answered`.
 2. Each `running` attempt with no worker: find one with that brief first (rule 5) and attach it, or `release --reason
    "lost before attach"`. Ask attached workers for STATUS; if unreachable, `release --reason "worker lost"`; after step
-   3, Loop step 5 for their last commits, if any. A `check started` note with no live checker, no result note, and no
-   open ask on its level: the checker is lost (`templates/go-on-level-check.md` § Checker). Take `judging` attempts to
-   Loop step 3 and reset the check-in.
+   3, Loop step 5 for their last commits, if any. A lost level checker: `templates/go-on-level-check.md` § Checker.
+   Take `judging` attempts to Loop step 3 and reset the check-in.
 3. `go_on.py resume <run> --ack [--minutes N]` only on the user's yes (N: the minutes they chose). Then run the loop.
 
 ## stop

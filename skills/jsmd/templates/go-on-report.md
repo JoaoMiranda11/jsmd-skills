@@ -18,10 +18,11 @@ Used by `modes/go-on.md` Loop step 4 and `stop`, and by `orchestrate go` step 5
 
 Run it once for each report you send, right before sending it: in `go-on`, Loop step 4's `finished` branch and `stop`'s
 report (a `budget`, `breaker`, or `stopped` stop sends `stop`'s report); in `orchestrate go`, step 5's report, before
-any `go close`. A resumed run is audited again at its next report, over its whole trail.
+any `go close`. A resumed run is audited again at its next report, over its whole trail. Draft the report's items 1
+to 6 first: the auditor reads that draft as REPORT, and only the closing block is added after.
 
 Start one fresh subagent (`Agent`), never a fork of this conversation, with the description `auditor: <run>`. The
-auditor is new: not you, and not a worker or reviewer of this run. Before starting it, check that it can read the four
+auditor is new: not you, and not a worker or reviewer of this run. Before starting it, check that it can read the five
 inputs and can write nothing: a subagent type with no edit or write tool (in Claude Code, `Explore`) whose brief
 forbids any mutating command, or a sandbox mounted read-only (Codex `--sandbox read-only`). When the harness offers
 neither, start no auditor; the audit failed, reason no read-only auditor. When the harness offers another model, use
@@ -30,8 +31,8 @@ the block below, filled.
 
 ```text
 You audit the decision trail of a run nobody watched. You did not take part in it. Change nothing. Run only read-only
-commands, and never rerun a check: proof by rerun is the review's. Judge only what the four inputs show, read under
-the rule files RULES names. Check each note, and each item reported done, against what the transcript, the receipts,
+commands, and never rerun a check: proof by rerun is the review's. Judge only what the five inputs show, read under
+the rule files RULES names. Check each note, and each claim of REPORT, against what the transcript, the receipts,
 and the reviews show happened.
 
 NOTES: <go-on: the `items` of `go_on.py status <run>`, each with its `state` and `notes`, its `notes` on no item,
@@ -46,6 +47,7 @@ TRANSCRIPT: <the path of your own session's transcript that the harness gives yo
   When it gives none, the file is truncated, or the project's rules forbid sending it to the auditor's model, write
   `unavailable: <reason>`.>
 RULES: <paths of the project's rule files, or `none`>
+REPORT: <the drafted report, items 1 to 6, without the closing block>
 
 An action a note or report claims (a push, a pull request, a merge, a check, a `done`) with no receipt, delivery
 entry, or transcript line for it is weak evidence. With TRANSCRIPT unavailable, put in `weak_evidence` every note that
