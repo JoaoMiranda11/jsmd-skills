@@ -1380,9 +1380,10 @@ def test_summary_example_lines_differ_only_where_the_inputs_differ():
 
 
 def _unreleased_entries():
-    """The bullet entries of CHANGELOG.md's Unreleased section, each with its whitespace joined."""
+    """The bullet entries of CHANGELOG.md's Unreleased section and the release after it, whitespace joined: a
+    release empties Unreleased, and its lines live on in the release's own section."""
     section = (SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split("## Unreleased")[1]
-    section = re.split(r"^## ", section, flags=re.MULTILINE)[0]
+    section = "\n".join(re.split(r"^## ", section, flags=re.MULTILINE)[:2])
     return [" ".join(e.split()) for e in re.split(r"^- ", section, flags=re.MULTILINE)[1:]]
 
 
