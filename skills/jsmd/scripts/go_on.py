@@ -153,7 +153,7 @@ item's dir when git.worktree.use is not never, else ../{repo}-worktrees/{branch}
 {branch} with '/' as '-'. --setup, else the plan's worktree_setup, runs at the top of the new work tree, killed with
 its process group after 600 seconds. The brief is templates/go-on-brief.md filled into briefs/<attempt>.md: class,
 model, and effort from the plan row, model and effort from --model and --effort when given (this attempt only, the
-row stays; refused before the claim without --change, which says why); NOTES holds --change, then, after a
+row stays; refused before the claim when empty or without --change, which says why); NOTES holds --change, then, after a
 rejection, "Fix every finding in <file>" of the last rejected attempt when its work is in the new tree (the start
 commit descends from it, or the item is outside git), else that the attempt was rejected, its work is not in this
 tree, and where its findings are, then the run notes (--notes FILE, else notes.md in the run's dir); KEPT is there
@@ -167,6 +167,7 @@ run's last event if one was written meanwhile, and prints "failed: ..." and exit
 fails too, it says the attempt may still be reserved and prints, shell-quoted, the release command to run.
 --no-worktree adds no work tree and, for an item in git, puts `git switch -c <branch> <start>` and the setup in the
 brief. Outside git: no work tree, no branch, no setup.
+
 Mutation: `mutate` reads sha and cwd from the attempt's passing receipt and base from its claim, and lists
 `git diff --name-status --no-renames -z base sha`. Tests (a tests/ or test/ folder, test_*.py, conftest.py, *_test.py,
 *_test.go, *_spec.rb, *.spec|test.ts|tsx|js|jsx|mjs|cjs, and the folders __tests__, spec, e2e, testdata,

@@ -1276,7 +1276,8 @@ def test_go_on_shows_a_ticket_suggestion_and_moves_up_only_for_a_reason():
     terms = text("templates/go-on-terms.md")
     assert "propose `attempts` 3" in terms and "a ticket's suggested model below its `dispatch.<class>` entry" in terms
     report = text("templates/go-on-report.md")
-    assert "the model it ran on and an offer to rerun it on a costlier one" in report
+    assert "the model it ran on (its last brief's `MODEL` line" in report
+    assert "and an offer to rerun it on a costlier one" in report
     rules = text("mods/roles/rules.md")
     model = rules[rules.index("**Model and effort.**"):rules.index("**Worker briefs stay as they are.**")]
     assert "A ticket's `suggestions` entry is shown beside them; the user picks." in model

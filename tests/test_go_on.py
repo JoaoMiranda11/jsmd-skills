@@ -2333,6 +2333,10 @@ def test_dispatch_model_and_effort_override_the_row_in_the_brief(go, tmp_path):
     code, _, err = go("dispatch", "r1", "T1", "--model", "big-model", "--fresh")
     assert code == 1 and err.startswith("refused:") and "--change" in err
     assert worktree_count(repo) == trees and go.states() == {"T1": "ready"}
+    for flag in ("--model", "--effort"):
+        code, _, err = go("dispatch", "r1", "T1", flag, " ", "--change", "x", "--fresh")
+        assert code == 1 and err.startswith("refused:") and "must not be empty" in err, flag
+        assert worktree_count(repo) == trees and go.states() == {"T1": "ready"}
     code, out, err = go("dispatch", "r1", "T1", "--fresh", "--change", "two failed attempts on small-model",
                         "--model", "big-model", "--effort", "high")
     assert code == 0, err
