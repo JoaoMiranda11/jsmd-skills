@@ -171,7 +171,71 @@ def test_an_item_waits_for_its_dependency_then_becomes_ready(go, plain):
     assert go.states() == {"T1": "running", "T2": "waiting"}
     code, out, _ = go("check", "r1", "T1@1", "--cwd", plain)
     assert code == 0 and out["item_state"] == "done" and out["sha"] is None
+    assert go.states() == {"T1": "done", "T2": "waiting"}
+    go("note", "r1", "--text", "dependency level 0 on track at abc123")
     assert go.states() == {"T1": "done", "T2": "ready"}
+
+
+def done_plain(go, plain, iid, m=0):
+    go("claim", "r1", iid, m=m)
+    go("attach", "r1", f"{iid}@1", "--worker", f"w-{iid}@1", m=m)
+    assert go("check", "r1", f"{iid}@1", "--cwd", plain, m=m)[1]["item_state"] == "done"
+
+
+def test_an_item_waits_until_every_lower_dependency_level_has_its_check_note(go, plain):
+    go.start(plan(item("T1"), item("T2", after=["T1"]), item("T3", after=["T2"]), item("T4")))
+    done_plain(go, plain, "T1")
+    out = go("status", "r1")[1]
+    rows = {r["id"]: r for r in out["items"]}
+    assert rows["T2"]["state"] == "waiting" and "dependency level 0" in rows["T2"]["reason"]
+    assert out["ready"] == ["T4"]
+    assert "T2 is waiting" in go("claim", "r1", "T2")[2] and "dependency level 0" in go("claim", "r1", "T2")[2]
+    go("note", "r1", "--item", "T1", "--text", "dependency level 0 on track at abc123")
+    assert go.states()["T2"] == "waiting", "a note on an item is not the level's note"
+    go("note", "r1", "--text", "dependency level 0 check started")
+    assert go.states()["T2"] == "waiting", "a started checker is not a result"
+    go("note", "r1", "--text", "dependency level 0 drift noted at abc123")
+    assert go.states()["T2"] == "ready"
+    done_plain(go, plain, "T2")
+    assert go.states()["T3"] == "waiting"
+    go("note", "r1", "--text", "dependency level 1 merged nothing at abc123")
+    assert go.states()["T3"] == "ready"
+
+
+@pytest.mark.parametrize("result", ["on track", "drift noted", "checked by the user", "merged nothing"])
+def test_each_level_result_note_opens_the_next_level(go, plain, result):
+    go.start(plan(item("T1"), item("T2", after=["T1"])))
+    done_plain(go, plain, "T1")
+    go("note", "r1", "--text", f"dependency level 0 {result} at abc123")
+    assert go.states()["T2"] == "ready"
+
+
+def test_a_level_needs_every_lower_level_checked_not_only_the_one_below(go, plain):
+    go.start(plan(item("T1"), item("T2", after=["T1"]), item("T3", after=["T2"])))
+    done_plain(go, plain, "T1")
+    go("note", "r1", "--text", "dependency level 1 on track at abc123")
+    assert go.states()["T2"] == "waiting"
+    go("note", "r1", "--text", "dependency level 0 on track at abc123")
+    done_plain(go, plain, "T2")
+    assert go.states()["T3"] == "ready"
+
+
+def test_a_blocking_level_ask_holds_every_item_until_answered(go, plain):
+    go.start(plan(item("T1"), item("T2", after=["T1"]), item("T3")))
+    done_plain(go, plain, "T1")
+    assert "--level needs an ask without --item" in go("ask", "r1", "--item", "T3", "--level", "0",
+                                                         "--text", "widen?")[2]
+    assert "no dependency level 7" in go("ask", "r1", "--level", "7", "--text", "widen?")[2]
+    assert go("ask", "r1", "--level", "0", "--text", "level 0 drifts from the goal: widen the scope?")[1]["q"] == "Q1"
+    out = go("next", "r1")[1]
+    rows = {r["id"]: r for r in go("status", "r1")[1]["items"]}
+    assert out["ready"] == [] and out["pause"] == "waiting_user"
+    assert rows["T3"]["state"] == "waiting" and "Q1" in rows["T3"]["reason"]
+    assert "T3 is waiting" in go("claim", "r1", "T3")[2]
+    go("answer", "r1", "Q1", "--text", "go on")
+    assert go.states() == {"T1": "done", "T2": "waiting", "T3": "ready"}
+    go("note", "r1", "--text", "dependency level 0 checked by the user at abc123")
+    assert go.states() == {"T1": "done", "T2": "ready", "T3": "ready"}
 
 
 def test_claim_refusals(go):
@@ -1218,6 +1282,8 @@ def test_dependents_wait_until_a_done_item_is_merged(go, repo, tmp_path):
     assert "T2 is waiting, not done" in go("merged", "r1", "T2")[2]
     git(repo, "branch", "-f", "go-on/r1/run", "go-on/r1/T1-1")
     assert go("merged", "r1", "T1")[0] == 0
+    assert go.states() == {"T1": "done", "T2": "waiting"}
+    go("note", "r1", "--text", "dependency level 0 on track at abc123")
     assert go.states() == {"T1": "done", "T2": "ready"}
 
 
@@ -2853,6 +2919,8 @@ def test_a_ticket_tree_runs_leaves_together_and_the_parent_after_them(go, tmp_pa
     assert go.states()["01-parent"] == "waiting"  # one child done is not enough
     go("attach", "r1", "03-right@1", "--worker", "w-right")
     go("check", "r1", "03-right@1", "--cwd", plain)
+    assert go.states()["01-parent"] == "waiting"  # the leaves' level is not checked yet
+    go("note", "r1", "--text", "dependency level 0 on track at abc123")
     assert go.states()["01-parent"] == "ready"
 
 

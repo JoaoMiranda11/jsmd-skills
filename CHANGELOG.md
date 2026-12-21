@@ -17,6 +17,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   with this version before going back). Where two gates follow one stage, `gate --by user` names the one it passes with
   `--who`. An item already built does not run a stage before `build` that comes ahead of a stage it already ran, such as
   `refine` for an item started before this version.
+- `go-on`: `go_on.py` now holds the dependency level gate itself. An item stays `waiting` while a lower level has no
+  result note, and `ask --level <n>`, for a blocking drift or an off-shape check, holds every item until you answer it.
+  `claim` and `dispatch` refuse a held item.
 
 ## 0.13.0 (2026-12-21)
 

@@ -1458,9 +1458,9 @@ def test_go_on_level_check_template_runs_one_cheap_read_only_check_and_routes_dr
     template = text("templates/go-on-level-check.md")
     for phrase in ("1 + the highest dependency level among its `after` items", "`plan.json`",
                    "not the `roles` mod's risk level", "The highest dependency level is never checked",
-                   "checked or noted as merging nothing", "one fresh read-only subagent (`Agent`)",
+                   "`checked by the user`, or `merged nothing`", "one fresh read-only subagent (`Agent`)",
                    "`dispatch.trivial`", "the cheapest the harness offers", '"on track"|"drift"',
-                   "rerun once", "No second checker", "`ask` without `--item` whether to widen or change the scope",
+                   "rerun once", "No second checker", "`ask --level <n>` whether to widen or change the scope",
                    "`ask --kind confirmation`", "`note` it on no item", "Change nothing",
                    "merged nothing at <tip per repo>", "while no checker is out and no ask is open on it",
                    "dependency level <n> check started", "checked by the user at <tip per repo>",
@@ -1663,7 +1663,11 @@ def test_tickets_fills_model_and_effort_without_dispatch_as_lead_does():
 def test_go_on_gate_holds_a_deploy_condition_and_a_held_item_takes_no_slot():
     gate = " ".join(raw("templates/go-on-level-check.md").split("## Gate")[1].split("## Checker")[0].split())
     assert "Loop step 5 drops a `ready` item, before counting `slots`" in gate
-    assert "has a checker out, or has an open `blocking` or off-shape ask (§ Reply, § After)" in gate
+    assert ("`go_on.py` holds an item `waiting`, out of `ready`, while a lower dependency level has no result note on "
+            "no item") in gate
+    assert "holds every item while an `ask --level` is open" in gate
+    reply = " ".join(raw("templates/go-on-level-check.md").split("## Reply")[1].split("## After")[0].split())
+    assert "again: `ask --level <n>` the user, naming the dependency level" in reply
     assert "A `related` confirmation holds no dispatch, only the run's end." in gate
     assert "until the user says it is met: then the `condition met` note" in gate
     assert "with no `condition met: <line>` note for that same line" in gate

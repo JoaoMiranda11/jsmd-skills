@@ -17,9 +17,12 @@ user` note (§ Reply).
 
 ## Gate
 
-Loop step 5 drops a `ready` item, before counting `slots`, while either holds:
-- A lower dependency level is not checked or noted as merging nothing, has a checker out, or has an open `blocking`
-  or off-shape ask (§ Reply, § After). A `related` confirmation holds no dispatch, only the run's end.
+`go_on.py` holds an item `waiting`, out of `ready`, while a lower dependency level has no result note on no item (`on
+track`, `drift noted`, `checked by the user`, or `merged nothing`, each as `dependency level <n> <result> at ...`), and
+holds every item while an `ask --level` is open: write those notes and asks exactly as this file words them. A
+`related` confirmation holds no dispatch, only the run's end.
+
+Loop step 5 drops a `ready` item, before counting `slots`, while it holds:
 - The item has a `condition: <line>` note (`start` step 5) with no `condition met: <line>` note for that same line.
   Before its first dispatch, test each such line with a read-only command that shows it (a deploy's status, an
   environment's version). Met: `note <run> --item <id> --text "condition met: <line>"`.
@@ -69,7 +72,7 @@ run branch's tip now. Classes are rule 11's: `blocking` when the goal cannot be 
 ## Reply
 
 A reply outside the shape is rerun once: ask the same checker again with `SendMessage`, not a new agent. Off shape
-again: `ask` the user without `--item`, naming the dependency level, and dispatch nothing of a higher one until
+again: `ask --level <n>` the user, naming the dependency level, and dispatch nothing of a higher one until
 answered. On the answer (go on, or stop the run), `note <run> --text "dependency level <n> checked by the user at
 <tip per repo>"`: that note counts as checked. No second checker, no review loop. An answered ask on a level with no
 result note yet: write that note now, before anything else.
@@ -78,7 +81,7 @@ result note yet: write that note now, before anything else.
 
 - `on track`: `note <run> --text "dependency level <n> on track at <tip per repo>"`, nothing to the user, go on.
 - `drift`, by rule 11:
-  - `blocking`: `ask` without `--item` whether to widen or change the scope, and dispatch nothing of a higher
+  - `blocking`: `ask --level <n>` whether to widen or change the scope, and dispatch nothing of a higher
     dependency level until answered.
   - `related`: search the tracker, draft the ticket or link the duplicate, send it as `ask --kind confirmation`,
     create it only on yes, and carry on. `next` holds the final check while it is open: once it is all that is left,
