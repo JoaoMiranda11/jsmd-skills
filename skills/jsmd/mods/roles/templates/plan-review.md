@@ -1,6 +1,6 @@
 # The `plan-review` stage
 
-`team` step 3 runs this before it records `plan-review` done.
+`team.md` step 3 runs this before it records `plan-review` done.
 
 Its `plan` is `stages/<n>-plan.md`, which you write with only the `steps`, `files`, and `checks` of the plan
 role's reply; its `request_source` is the request, the `scope` reply, and `stages/decisions.md`, never the plan

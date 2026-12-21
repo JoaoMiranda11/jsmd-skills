@@ -165,11 +165,9 @@ def test_the_command_groups_are_the_nine_labels_in_order():
     assert config.command_groups() == GROUP_LABELS
 
 
-def test_every_roles_row_sits_in_run_without_me_with_team_after_orchestrate():
+def test_the_roles_row_sits_in_run_without_me_and_team_has_none():
     rows, _ = command_rows(COMMANDS.read_text(encoding="utf-8"))
-    assert rows["orchestrate"][0] == rows["team"][0] == "Run without me"
-    modes = list(rows)
-    assert modes.index("team") == modes.index("orchestrate") + 1
+    assert rows["orchestrate"][0] == "Run without me" and "team" not in rows
 
 
 def table_block(path):

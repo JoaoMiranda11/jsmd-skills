@@ -13,17 +13,17 @@ ones. A bare step number is one of this file's.
    run calls the user only as steps 2 and 3 say, each such message with `go wait`, its answer with `go resume`.
 2. Phase one, up to the alignment: `roles.py start` each item and run it as `modes/orchestrate.md` step 2 does, until
    `next` reports the gate marked `alignment: true`; write its page (`modes/orchestrate.md` step 3). An item with no
-   such gate goes straight to phase two. A question `modes/team.md` step 4 sends at once, or a gate the profile keeps
-   before the alignment, holds only its item, before `done` for that stage; an `auth` pause or a `limit` stop, once
-   `done ... --fail --kind` recorded it as `modes/team.md` says, holds only its item too. When every item has its page
-   or holds, send one message: each page's path, its two sentences and its `covers`, then the held questions, gates, and
-   stops, numbered per item. An item goes on as soon as it has its own answer; a change is handled as
+   such gate goes straight to phase two. A question `templates/team.md` step 4 sends at once, or a gate the profile
+   keeps before the alignment, holds only its item, before `done` for that stage; an `auth` pause or a `limit` stop,
+   once `done ... --fail --kind` recorded it as `templates/team.md` says, holds only its item too. When every item has
+   its page or holds, send one message: each page's path, its two sentences and its `covers`, then the held questions,
+   gates, and stops, numbered per item. An item goes on as soon as it has its own answer; a change is handled as
    `modes/orchestrate.md` step 3 says, and that page waits again alone.
 3. Phase two, to the delivery: run each item with its yes, or with no alignment gate, through every stage, passing a
    gate the profile's `stops` leave to the user only on their word, and its `watch` and `close` once the user passes the
    gate after `ship`. Call the user, with every item waiting at that moment in one message, only for a gate the profile
-   keeps, a question `modes/team.md` step 4 sends, exhausted rounds, a watch `modes/team.md` takes to the user, a
-   failing test or check, an `auth` pause or a `limit` stop, or `modes/orchestrate.md` step 4's delivery. Everything
+   keeps, a question `templates/team.md` step 4 sends, exhausted rounds, a watch `templates/team.md` takes to the user,
+   a failing test or check, an `auth` pause or a `limit` stop, or `modes/orchestrate.md` step 4's delivery. Everything
    else goes on.
 4. Run `max_parallel` items at once when `parallel` is true and `git.worktree.use` is not `never`, each in its own
    worktree; else one by one. Before each `build`, while fewer builds run than that cap, run `roles.py go overlap

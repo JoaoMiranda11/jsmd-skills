@@ -122,6 +122,10 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        named <x>-review: <x> and everything after it go back, as reopen <x> does, sent_back.<x>
                        grows by one, and rounds stay as they are. Logged either way. A plain done clears the
                        stage's strikes and any hold on it.
+                       done review, but for a --kind failure, is refused unless every role the stage runs saved a
+                       reply at this n (through reply); without --fail, also unless each of them whose returns hold
+                       verdict says pass. Each role and what it holds is named. A saved file that is not one JSON
+                       object is refused, naming it
                        --fail --kind K, on any stage: the stage failed for a failure class, not a verdict; it
                        spends no review round, sends no stage back, and leaves seq (next keeps the same n):
                          schema      the reply of --role R (a role the stage runs) was not the JSON asked for:
@@ -141,7 +145,8 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        line, as "roles: <ROLE>: <problem>; nothing was saved": no scope_check, or one that is not
                        {"in_scope": true|false, "findings": [{"what", "class": blocking|related|unrelated,
                        "where"}]}, what and where one non-blank line of at most 400 characters each, in_scope false
-                       exactly when a finding is blocking; then what REPLY_RULES[ROLE] finds. Prints {"file",
+                       exactly when a finding is blocking; then, for a role whose returns hold verdict, a verdict
+                       that is missing or not pass or fail; then what REPLY_RULES[ROLE] finds. Prints {"file",
                        "in_scope", "blocking", "related", "unrelated"}, each class a list of {what, where}
   reply ITEM STAGE ROLE --check --level N [--text-only] < reply.json
                        the same checks of the reply with no pipeline (a go-on reviewer's): STAGE and ROLE are
@@ -263,7 +268,9 @@ stays as typed. Write a literal brace as {{ or }}. The shipped prompts take:
                                          message), never the text itself
                        {rules}           the paths of the repository's rule files, or none
   dev                  {workdir}         the worktree, on the item's own branch, where the role works and commits
-  reviewer, qa, ship   {diff}            how to see the change: a commit range, a branch, or a diff file's path
+  reviewer, qa, ship,  {diff}            how to see the change: a commit range, a branch, or a diff file's path
+  context_reviewer
+  context_reviewer     {context}         the paths of the item's plan, decisions, and notes, or none
   watch                {signals}         where to look after release: dashboards, log queries, alert names
   plan_reviewer        {plan}            the path of the plan to break, never its author's reasoning
 The situate role answers ask, state, people, and unknown as lists of {id, text, label}, label one of verified,
@@ -1665,6 +1672,22 @@ def failed_for(args, data: dict, raw: dict, state: dict, step: dict, note: str |
         log(state, f"{stage} failed (class base-moved), back to {target}", note)
 
 
+def review_replies(data: dict, folder: Path, step: dict, failed: bool) -> None:
+    """Refuse done review unless every role the stage runs saved a reply at its n, and, without --fail, unless
+    each of them whose returns hold verdict says pass."""
+    roles = [row["role"] for row in step["roles"]]
+    paths = {role: reply_file(folder, step["n"], "review", role) for role in roles}
+    saved = {role: read_reply(path) for role, path in paths.items() if path.is_file()}
+    missing = [role for role in roles if role not in saved]
+    if missing:
+        raise Refused(f"roles: done review needs a saved reply from: {', '.join(missing)}; pipe each through reply "
+                      f"first")
+    wrong = [f"{role}: {shown(saved[role]['verdict']) if 'verdict' in saved[role] else 'no verdict'}"
+             for role in roles if VERDICT in data["roles"][role]["returns"] and saved[role].get(VERDICT) != "pass"]
+    if wrong and not failed:
+        raise Refused(f"roles: done review without --fail needs verdict pass from every reviewer; {'; '.join(wrong)}")
+
+
 def command_done(args) -> dict:
     note = one_line(args.note)
     kind_args(args)
@@ -1679,6 +1702,8 @@ def command_done(args) -> dict:
             failed_for(args, data, raw, state, step, note)
             write_state(folder, state)
             return next_step(data, raw, base, state, folder, profile)
+        if args.stage == "review":
+            review_replies(data, folder, step, args.fail)
         reviewed = reviewed_stage(args.stage)
         if args.fail and args.stage != "review" and reviewed is None:
             raise Refused(f"roles: --fail is only for the stage named review or a stage named <stage>-review, not "
@@ -2033,6 +2058,8 @@ def command_align(args) -> dict:
 
 # A role's reply: checked for scope_check, and for any rule REPLY_RULES holds for its role, then saved.
 
+VERDICT = "verdict"
+VERDICTS = ("pass", "fail")
 REPLY_RULES: dict = {}  # role id -> a function from the parsed reply to the list of what is wrong with it
 FINDING_KEYS = ("what", "class", "where")
 
@@ -2076,9 +2103,14 @@ def scope_check_problems(value) -> list[str]:
     return errors
 
 
-def reply_problems(role: str, reply: dict) -> list[str]:
-    """What keeps the reply from being saved: its scope_check, then the rule REPLY_RULES holds for the role."""
+def reply_problems(role: str, returns: list[str], reply: dict) -> list[str]:
+    """What keeps the reply from being saved: its scope_check, then, when the role's returns hold verdict, a verdict
+    that is not pass or fail, then the rule REPLY_RULES holds for the role."""
     errors = ["scope_check is missing"] if SCOPE_CHECK not in reply else scope_check_problems(reply[SCOPE_CHECK])
+    if VERDICT in returns and VERDICT not in reply:
+        errors.append("verdict is missing")
+    elif VERDICT in returns and reply[VERDICT] not in VERDICTS:
+        errors.append(f"verdict must be pass or fail, not {shown(reply[VERDICT])}")
     return errors + REPLY_RULES.get(role, lambda _: [])(reply)
 
 
@@ -2095,22 +2127,27 @@ def latest_reply(folder: Path, stage: str, role: str) -> tuple[int, dict] | None
     if not found:
         return None
     n, path = max(found)
+    return n, read_reply(path)
+
+
+def read_reply(path: Path) -> dict:
+    """A saved reply; one that is not one JSON object is refused, naming the file."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=no_duplicates)
     except (OSError, UnicodeDecodeError, ValueError, RecursionError) as error:
         raise Refused(f"roles: {path} is not one JSON object ({error})")
     if not isinstance(data, dict):
         raise Refused(f"roles: {path} is not one JSON object")
-    return n, data
+    return data
 
 
-def checked_reply(raw: bytes, role: str) -> tuple[dict, str]:
+def checked_reply(raw: bytes, role: str, returns: list[str]) -> tuple[dict, str]:
     """The parsed reply and its text, once every rule passes; else each problem on its own line, as refused."""
     try:
         data = stdin_object(raw, "reply")
     except Refused as refusal:
         raise Refused(f"roles: {role}: {str(refusal).removeprefix('roles: ')}; nothing was saved")
-    errors = reply_problems(role, data)
+    errors = reply_problems(role, returns, data)
     if errors:
         raise Refused("\n".join(f"roles: {role}: {error}; nothing was saved" for error in errors))
     return data, raw.decode("utf-8")
@@ -2143,7 +2180,7 @@ def command_reply(args) -> dict:
         data, path, profiles = read_map(args.map)
         data, _ = use_profile(data, profiles, args.profile, path.parent)
         stage_of(data, args.level, args.role, args.stage, args.text_only)
-        reply, _ = checked_reply(raw, args.role)
+        reply, _ = checked_reply(raw, args.role, data["roles"][args.role]["returns"])
         return reply_summary(None, reply)
     with changing(args) as (data, raw_map, base, folder, state, profile):
         if args.n != state["seq"] + 1:
@@ -2156,7 +2193,7 @@ def command_reply(args) -> dict:
         if args.role not in running:
             raise Refused(f"roles: stage {args.stage} of {args.item} does not run {args.role}; it runs: "
                           f"{', '.join(running)}")
-        reply, text = checked_reply(raw, args.role)
+        reply, text = checked_reply(raw, args.role, data["roles"][args.role]["returns"])
         target = reply_file(folder, args.n, args.stage, args.role)
         make_folder(target.parent, "the item's stages folder")
         write_pair(target.parent, {target.name: text})

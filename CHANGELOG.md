@@ -63,14 +63,27 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - New `templates/number-check.md`: a performance number gets a claim, answers from runs (alternated pairs, error
   count, physical limit), and one verdict (`faster`, `slower`, `no measurable difference`, `inconclusive`) before
   anyone acts on it; `pr` (Evidence), `watch` and the Cost axis of `review` point at it.
+- `roles` mod: `team` is no longer a command; `/jsmd orchestrate <item>` runs one item and `/jsmd orchestrate who
+  [level]` replaces `team who`; `/jsmd team` answers with the new command and starts nothing. The `default` profile
+  with `alignment_covers_pr` off keeps each push and pull request on its own yes, as `team` did, but writes the
+  alignment page at a level's alignment gate (none at levels 1-2): `team`'s gate with no page is gone.
+- `roles` mod: the `review` stage, at every level, and the review panel run a reviewer given the item's plan,
+  decisions, and notes beside the fresh one, which gets only the request, the criteria, the change, and the rules;
+  both verdicts are kept, and the stage passes only when both pass. `roles.py done review` now needs a saved reply
+  from every role of the stage, and `reply` refuses a verdict other than `pass` or `fail` from any role whose
+  returns hold one (`plan_reviewer` and the roles of a map of your own included).
+- `roles` mod: on a yes to widen the scope, the stage's saved replies are set aside as `.replaced.json`, so an old
+  pass never counts after a new reply is refused; a role's second refusal is recorded only after the other roles'
+  replies are saved; a criterion you change at a gate reaches both reviewers through `stages/criteria.md`; and a
+  `go-on` reviewer's request is `request/<item id>.md` in the run's folder, written from the item's row.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.
-- `roles` mod: before a push at the gate after `ship`, `team` and the push an alignment page covers
-  (`alignment_covers_pr`) check that the item's worktree is on the recorded branch and commit, then have a
-  read-only subagent run `pr` step 1 against the page's base, or `pr`'s own when the page covers only the push.
-  A conflict, a sequence-number clash, a diverged remote branch, a merged PR that already does the item, or an
-  open question pushes nothing until the user's word. `pr`'s later steps stay out.
+- `roles` mod: before a push at the gate after `ship` (the per-item steps of `orchestrate`) and the push an
+  alignment page covers (`alignment_covers_pr`), `orchestrate` checks that the item's worktree is on the recorded
+  branch and commit, then has a read-only subagent run `pr` step 1 against the page's base, or `pr`'s own when the
+  page covers only the push. A conflict, a sequence-number clash, a diverged remote branch, a merged PR that
+  already does the item, or an open question pushes nothing until the user's word. `pr`'s later steps stay out.
 - `implement graph` is removed: run a ticket graph with `go-on start` on the tickets folder (`go_on.py plan
   --tickets <dir>`). Typing `implement graph` no longer runs a graph; `implement` points to `go-on`.
 - `tickets` splits a spec into a tree down to leaves a smaller model can build alone (one session, one `Check:`,

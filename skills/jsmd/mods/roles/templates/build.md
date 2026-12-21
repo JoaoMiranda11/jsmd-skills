@@ -1,6 +1,6 @@
 # The `build` stage
 
-`team` step 3 runs this for each `build` round.
+`team.md` step 3 runs this for each `build` round.
 
 One worktree and branch for the item, kept across rounds. With `git` set (`config.py git --cwd
 <repo>`), the branch and its base are the ones `config.py branch --cwd <repo> --type <type> --id <item>

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "jsmd"
+TEAM_MD = "mods/roles/templates/team.md"
 MODE_FILES = sorted(SKILL.glob("modes/*.md"))
 POINTER = re.compile(r"`templates/([a-z0-9-]+\.md)`\s*§\s*([^\n]+(?:\n[^\n]+)?)")
 
@@ -572,7 +573,7 @@ def test_orchestrate_delivery_lives_in_the_roles_template():
 
 def test_a_push_at_the_gate_after_ship_runs_the_pr_pre_flight_first():
     pointer = "follow `templates/push-preflight.md` (this mod's folder)."
-    gate = text("mods/roles/modes/team.md").split("- The gate after `ship` is the delivery")[1].split("4. ")[0]
+    gate = text(TEAM_MD).split("- The gate after `ship` is the delivery")[1].split("4. ")[0]
     assert "Before each push of yours, " + pointer in gate
     push = text("mods/roles/templates/delivery.md").split("- `push`,")[1].split("- `pr`,")[0]
     assert "and then `templates/push-preflight.md` (this mod's folder) lets it go;" in push
@@ -596,7 +597,7 @@ def test_a_push_at_the_gate_after_ship_runs_the_pr_pre_flight_first():
 
 
 def test_team_build_and_review_live_in_the_roles_templates():
-    team = text("mods/roles/modes/team.md")
+    team = text(TEAM_MD)
     assert "- `build`: follow `templates/build.md` (this mod's folder)." in team
     assert "- `review`: follow `templates/review-round.md` (this mod's folder)." in team
     assert "One worktree and branch for the item" not in team and "described `panel: <item>`" not in team
@@ -608,12 +609,51 @@ def test_team_build_and_review_live_in_the_roles_templates():
     review = text("mods/roles/templates/review-round.md")
     for line in ("Add `--fail` when any role's `verdict` is `fail`",
                  "the next `build` gets that file in `request_source`",
-                 "a question it leaves is the user's (`team` step 4)"):
+                 "a question it leaves is the user's (`team.md` step 4)"):
         assert line in review
 
 
+def test_team_role_variables_live_in_the_roles_template():
+    team = text(TEAM_MD)
+    assert ("with one `--var` for each name in the role's `vars` and no other, valued as `templates/role-vars.md` "
+            "(this mod's folder) says.") in team
+    moved = "`request_source` is the request, `stages/decisions.md`, and `stages/notes.md`"
+    assert moved not in team
+    variables = text("mods/roles/templates/role-vars.md")
+    for line in (moved + ", plus the `stages/` replies of earlier stages, by path;",
+                 "`rules` the repository's rule files, or `none`;",
+                 "`diff` and `workdir` come from `stages/build.json`;",
+                 "`signals` is the plan role's `signals`, else what the request or the user names (unknown: ask at "
+                 "the gate after `ship`)."):
+        assert line in variables, line
+
+
+FRESH_INPUTS = ("- At the stage named `review`, the `reviewer` role's `request_source` is only the request and the "
+                "scope stage's reply, by path, never `stages/decisions.md`, `stages/notes.md`, or a plan reply; at "
+                "level 1, which has no scope stage, the request alone. `context_reviewer` gets the same `request_source`.")
+CONTEXT_INPUTS = ("- `context`, which only `context_reviewer` takes, is the latest plan reply, `stages/decisions.md`, "
+                  "and `stages/notes.md`, by path, each only when it exists, else `none`; never the dev's reply or an "
+                  "earlier stage's findings.")
+WIDENED = ("On a yes to widen the scope at `review` (`team.md` step 4), also append the user's answer, in their words, "
+           "to `stages/scope-widened.md`; while that file exists, it is in the `request_source` of both `reviewer` "
+           "and `context_reviewer`.")
+
+
+def test_team_gives_the_fresh_reviewer_no_context_and_the_context_reviewer_the_plan_decisions_and_notes():
+    variables = text("mods/roles/templates/role-vars.md")
+    assert "`request_source` is the request, `stages/decisions.md`, and `stages/notes.md`" in variables
+    for line in (FRESH_INPUTS, CONTEXT_INPUTS, WIDENED):
+        assert line in variables, line
+    review = text("mods/roles/templates/review-round.md")
+    for line in ("That file opens with one line per role of the stage, `<role>: <verdict>`, before what failed.",
+                 "What the user is shown lists each reviewer's `verdict` next to its role; the stage passes only "
+                 "when every verdict is `pass` (`done` refuses otherwise).",
+                 "the panel subagent also gets the `context_reviewer`'s `context` as its CONTEXT"):
+        assert line in review, line
+
+
 def test_team_plan_review_lives_in_the_roles_template():
-    team = text("mods/roles/modes/team.md")
+    team = text(TEAM_MD)
     assert "- `plan-review`: follow `templates/plan-review.md` (this mod's folder)." in team
     assert "`stages/<n>-plan.md`" not in team
     plan_review = text("mods/roles/templates/plan-review.md")
@@ -627,7 +667,7 @@ def test_team_plan_review_lives_in_the_roles_template():
 
 
 def test_team_saves_each_reply_through_roles_reply_and_takes_scope_check_findings_to_the_user():
-    team = text("mods/roles/modes/team.md")
+    team = text(TEAM_MD)
     for line in ("except a refusal from `reply` that is step 3's case",
                  "(`start`, `next`, `done`, `gate`, `reopen`, `relevel`, `status`, `align`, `reply`)",
                  "Pipe each reply, as it came, to `roles.py reply <item> <stage> <role> --n <n>`",
@@ -637,10 +677,15 @@ def test_team_saves_each_reply_through_roles_reply_and_takes_scope_check_finding
                  "`scope_check` is not anything else",
                  "asking whether to widen the scope",
                  "goes to the user once every role of the stage has a saved reply or a second refusal, before `done`",
-                 "On a yes, start that stage's roles again, though their replies are saved: the new ones replace them,",
-                 "a reply from a role started before the yes is not piped",
+                 "On a yes, `roles.py resume <item>` first when the stage is `stopped`; rename each reply saved for that "
+                 "stage and `<n>` to `stages/<n>-<stage>-<role>.replaced.json`, so neither `done` nor a resume counts it; "
+                 "then start that stage's roles again.",
+                 "Record a role's second refusal, which stops the stage, only once every other role of the stage has "
+                 "replied and its reply is piped",
+                 "A reply from a role started before the yes is not piped",
                  "On a no, record `done` (with `--fail` when a review verdict is `fail`) and the item goes on inside "
-                 "its scope.",
+                 "its scope;",
+                 "when a role's reply was refused twice, step 3's `stopped` holds the stage instead",
                  "Only from the reply that `done` keeps",
                  "a yes drops those taken from the replaced reply",
                  "with the reply saved by `reply`"):
@@ -661,12 +706,23 @@ def test_go_on_reviewers_check_each_reply_and_take_a_blocking_finding_to_the_use
                  "`release <run> <attempt> --reason <the refusal>`, which spends no review round",
                  "`scope_check`", "whether to widen the scope", "`note --item <id> --text <their words>`",
                  "On a yes, record no verdict from those replies",
-                 "an open panel question still waits, and the gate after `review` still holds a pass"):
+                 "an open panel question still waits, and the gate after `review` still holds a pass",
+                 "`text_only` roles when every file the attempt's diff changes is `.md` or `.rst`, else `roles`, and "
+                 "start them together",
+                 "`reviewer`'s and `context_reviewer`'s `request_source` is `request/<item id>.md` in the run's `dir`: "
+                 "write it once, before the item's first reviewer starts, from its row in `plan.json` and the ticket or "
+                 "spec path the row or `notes.md` names, and never leave it empty; other roles keep what they got.",
+                 "`context_reviewer`'s `context` is `context/<item id>.md` in the run's `dir` and the run's "
+                 "`notes.md`",
+                 "the item's `notes` and each `answered` entry whose `item` is its id",
+                 "write it again before any later start",
+                 "Write to the one findings file, first one line per reviewer, `<role>: <verdict>`, then every entry",
+                 "gets that context file and the run's `notes.md` as its CONTEXT"):
         assert line in rules, line
 
 
 def test_team_runs_the_confidence_check_and_takes_its_refusal_to_the_user():
-    team = text("mods/roles/modes/team.md")
+    team = text(TEAM_MD)
     for line in ("`reply`), `confidence` too, runs with no `--dir`",
                  "`roles.py confidence <item> --repo <repo>`", "not `stages/build.json`",
                  "is not a failing check", "setup step 2", "`--clear <id> --by user",
@@ -675,7 +731,7 @@ def test_team_runs_the_confidence_check_and_takes_its_refusal_to_the_user():
 
 
 def test_team_sends_each_failure_through_a_class_and_waits_on_a_stopped_item():
-    team = text("mods/roles/modes/team.md")
+    team = text(TEAM_MD)
     for line in ("runs with no `--dir`, and so does `resume`",
                  "`roles.py done <item> <stage> --n <n> --fail --kind schema --role <role> --note <why>`",
                  "With a reply saved for this `<n>`, do not start that role again",
@@ -696,16 +752,42 @@ def test_orchestrate_puts_its_handling_of_a_stopped_item_in_the_differences_tabl
     orchestrate = raw("mods/roles/modes/orchestrate.md")
     table = orchestrate.split("## Differences")[1].split("## Profile")[0]
     row = next(line for line in table.splitlines() if "`stopped`" in line)
-    assert row.startswith("| `team` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on their "
-                          "word |")
+    assert row.startswith("| `team.md` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on "
+                          "their word |")
     assert "a `schema` stop is `go result <item> failed` at once, with no wait and no resume" in row
     assert "only a `limit` stop or an `auth` pause waits for the user" in row
+
+
+def test_orchestrate_differences_name_team_md_and_the_default_profile_without_overclaiming():
+    orchestrate = raw("mods/roles/modes/orchestrate.md")
+    table = orchestrate.split("## Differences")[1].split("## Profile")[0]
+    assert "as `team <item>`" not in table and "| `team` |" not in table
+    covers = next(line for line in table.splitlines() if "`alignment_covers_pr`" in line)
+    assert "the `default` profile" in covers
+    page = next(line for line in table.splitlines() if "`alignment: true`" in line)
+    assert "with no page is gone" in page and "(1-2 in the shipped map" in page
+    assert "`team`" not in orchestrate
+
+
+def test_readme_skill_md_and_the_unreleased_changelog_name_no_team_command():
+    root = SKILL.parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    for gone in ("/jsmd team", "team who", "as `team` does"):
+        assert gone not in readme, gone
+    assert "`/jsmd orchestrate who [level]` prints who is on the team" in " ".join(readme.split())
+    assert "`team`" not in raw("SKILL.md")
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    unreleased = " ".join(changelog.split("## 0.12.0")[0].split())
+    assert "`team` and the push" not in unreleased
+    assert ("`team` is no longer a command; `/jsmd orchestrate <item>` runs one item and `/jsmd orchestrate who "
+            "[level]` replaces `team who`") in unreleased
+    assert "`team`'s gate with no page is gone" in unreleased
 
 
 def test_orchestrate_phase_one_holds_an_auth_or_limit_item_only_once_done_recorded_it():
     go = " ".join(raw("mods/roles/templates/orchestrate-go.md").split())
     two = go.split("## Steps")[1].split("2. ")[1].split("3. ")[0]
-    assert ("an `auth` pause or a `limit` stop, once `done ... --fail --kind` recorded it as `modes/team.md` says, holds "
+    assert ("an `auth` pause or a `limit` stop, once `done ... --fail --kind` recorded it as `templates/team.md` says, holds "
             "only its item") in two
 
 
@@ -732,6 +814,28 @@ def test_orchestrate_routes_each_failure_class_by_its_table():
     assert "a stage failed twice" not in five
     assert "an item `next` reports `stopped`, go by the table below" in five
     assert "`go result <item> failed`; one that reaches the delivery, `go result <item> ok`" in five
+
+
+def test_who_lives_in_orchestrate_not_team():
+    orchestrate = text("mods/roles/modes/orchestrate.md")
+    for line in ("## who [level]", "`roles.py list [--level <n>]`", "/jsmd orchestrate who [level]",
+                 "`who`: the table is printed.", "with `--profile <name>`, pass it to `list`"):
+        assert line in orchestrate, line
+    team = text(TEAM_MD)
+    assert "## who" not in team and "team who" not in team
+
+
+def test_team_is_a_roles_template_not_a_mode():
+    rows = re.findall(r"^\| `([a-z][a-z-]*)` \|", raw("mods/roles/modes.md"), re.MULTILINE)
+    assert rows == ["orchestrate"]
+    assert not (SKILL / "mods/roles/modes" / "team.md").exists()
+    assert len(raw("mods/roles/templates/team.md").splitlines()) <= 120
+    assert ("`/jsmd team <item>` or `/jsmd team who [level]` gets one line naming `/jsmd orchestrate <item>` or "
+            "`/jsmd orchestrate who [level]`, and nothing starts.") in text("mods/roles/rules.md")
+    assert "`templates/team.md` (this mod's folder)" in text("mods/roles/modes/orchestrate.md")
+    stale = [str(path.relative_to(SKILL)) for path in SKILL.glob("mods/**/*") if path.is_file()
+             and path.suffix in (".md", ".json", ".py") and "modes/team.md" in path.read_text(encoding="utf-8")]
+    assert stale == []
 
 
 @pytest.mark.parametrize("rel", ["mods/roles/modes/orchestrate.md", "mods/roles/templates/orchestrate-go.md",
@@ -1420,3 +1524,31 @@ def test_tickets_rates_a_class_before_reading_dispatch_and_go_on_notes_tips_in_o
     assert "as `dispatch.<class>` names them, the class rated as `implement` step 1 rates it" in step4
     start5 = " ".join(text_of(raw("modes/go-on.md"), "5. Then run each ticket check", "6. With a final check").split())
     assert "`note` each one's tip (`run branch <repo> at <sha>`)" in start5
+
+
+def test_review_panel_runs_a_context_reviewer_only_with_an_item():
+    panel = text("templates/review-panel.md")
+    for part in ("| `context` | Does the change do what the plan and the decisions say? |",
+                 "else all six", "`no item: context reviewer not run`", "(a ticket link alone is no item)",
+                 "Only `context` gets a CONTEXT line; the other roles get none.",
+                 "CONTEXT: <paths of the item's plan, decisions, and notes; only for the `context` role>",
+                 "each finding also tagged `fresh`, `context`, or `both`, by which kind of role raised it",
+                 "each started fresh, one of them also given the item's context"):
+        assert part in panel, part
+    assert "else all five" not in panel and "each with fresh context" not in panel
+    assert "product, and one with the item's context)" in text("SKILL.md")
+    readme = text("../../README.md")
+    assert "and with an item one more reviewer with its context; refuters attack each finding" in readme
+    assert ("the review stage running a reviewer with no context and one with the plan, decisions, and notes,"
+            in readme)
+    assert "reviewers in roles, one given the item's context" in text("templates/review-levels.md")
+
+
+def test_a_criterion_changed_at_a_gate_reaches_both_reviewers():
+    role_vars = text("mods/roles/templates/role-vars.md")
+    assert ("When the user adds, changes, or drops an acceptance criterion at a gate, write the whole list as it now "
+            "stands to `stages/criteria.md`") in role_vars
+    assert "its list replaces the request's criteria" in role_vars
+    for prompt in ("reviewer", "context_reviewer"):
+        body = text(f"mods/roles/prompts/{prompt}.md")
+        assert "acceptance criteria (`stages/criteria.md` instead when your sources list it)" in body, prompt

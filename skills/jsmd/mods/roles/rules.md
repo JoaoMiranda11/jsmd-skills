@@ -3,6 +3,8 @@ While the roles mod is on, a mode that picks who does a piece of work takes it f
 and prompt. Run `roles.py check` once per session before the first use; on an error, show it and work as if the mod
 were off.
 
+- **`team`.** It is no longer a mode: `/jsmd team <item>` or `/jsmd team who [level]` gets one line naming
+  `/jsmd orchestrate <item>` or `/jsmd orchestrate who [level]`, and nothing starts.
 - **Level.** Rate the class as `modes/implement.md` step 1 does, then `roles.py list --class <class>` gives the
   level and its stages; a `critical` item with two or more axes high is `roles.py list --level 5`. Wherever a mode
   shows the class, show the level beside it. In a `go-on` run, record each row's level right after `start` with
@@ -15,11 +17,17 @@ were off.
 - **Worker briefs stay as they are.** A `go-on` worker keeps the brief and the description `dispatch` writes, and
   a `lead` session the brief of `lead start` step 5: the map gives them their model and effort only. A role's
   prompt is for an agent nobody answers, which neither of them is.
-- **`go-on` reviewers.** In Loop step 3, start one reviewer for each role `list` prints for the level's `review`
-  stage: the `text_only` roles when every file the attempt's diff changes is `.md` or `.rst`, else `roles`. Each one
-  is fresh and read-only. Send it what `templates/go-on-review.md` gives a reviewer, without that template's reply
-  lines, then the `prompt` of `roles.py brief <role> --level <n> --item <item id> --stage review [--text-only]
-  --var diff=<base>..<sha> --var ...`, and start it with that call's `description`, `model`, and `effort`.
+- **`go-on` reviewers.** In Loop step 3, start one reviewer for each role `list` prints for the level's `review` stage:
+  the `text_only` roles when every file the attempt's diff changes is `.md` or `.rst`, else `roles`, and start them
+  together. Each one is fresh and read-only. Send it what `templates/go-on-review.md` gives a reviewer, without that
+  template's reply lines, then the `prompt` of `roles.py brief <role> --level <n> --item <item id> --stage review
+  [--text-only] --var diff=<base>..<sha> --var ...`, and start it with that call's `description`, `model`, and `effort`.
+  `reviewer`'s and `context_reviewer`'s `request_source` is `request/<item id>.md` in the run's `dir`: write it once,
+  before the item's first reviewer starts, from its row in `plan.json` and the ticket or spec path the row or `notes.md`
+  names, and never leave it empty; other roles keep what they got. `context_reviewer`'s `context` is
+  `context/<item id>.md` in the run's `dir` and the run's `notes.md`: right before you start the attempt's reviewers,
+  write that file from `go_on.py status <run>`, with the item's `notes` and each `answered` entry whose `item` is its
+  id; write it again before any later start, so an answer or a note given meanwhile is in it.
   - It replies in the role's JSON only. Its `verdict` is `pass` or `fail`; `--sha` is the `<sha>` you gave in `diff`.
   - Pipe each reply to `roles.py reply <item id> review <role> --check --level <n> [--text-only]`. A reply it
     refuses does not count toward the verdict: start that reviewer again once. On a second refusal, `ask --item
@@ -36,14 +44,16 @@ were off.
     not recorded. On a no, the verdict follows the bullets below as if nothing had been asked: an open panel
     question still waits, and the gate after `review` still holds a pass. `related` and `unrelated` findings get
     one line each in the run's report.
-  - Write to the one findings file every entry of the fields that say what failed (`findings` and
-    `criteria_failed` in the shipped map), each line starting with its role.
+  - Write to the one findings file, first one line per reviewer, `<role>: <verdict>`, then every entry of the
+    fields that say what failed (`findings` and `criteria_failed` in the shipped map), each line starting with its
+    role.
   - Record one verdict, and only once every reviewer of the attempt has replied (start a lost one again): `--fail`
     when any of them fails, `--by` the roles joined with `+`.
 - **Panel.** For a `review` stage with `panel: true`, before the verdict a fresh subagent, never you, runs
-  `templates/review-panel.md` on the same `<base>..<sha>`, with the description `panel: <item id>`. The findings it
-  keeps join the findings file under `panel`; a `critical` or `high` one fails the verdict. A question it leaves for
-  the user is asked with `ask --item <id>` while the attempt is still `judging`, and the verdict waits for the answer.
+  `templates/review-panel.md` on the same `<base>..<sha>`, with the description `panel: <item id>`, and it gets
+  that context file and the run's `notes.md` as its CONTEXT. The findings it keeps join the findings file under
+  `panel`; a `critical` or `high` one fails the verdict. A question it leaves for the user is asked with `ask --item
+  <id>` while the attempt is still `judging`, and the verdict waits for the answer.
 - **Gates.** `go-on` runs a level's `build` and `review` stages. A gate after `review` whose `who` is `user` holds
   the verdict, since a passed item merges with no further stop: when every reviewer passed, record nothing yet and
   ask with `ask --kind confirmation --item <id>`, showing the attempt and the reviewers' verdicts. Record `verdict

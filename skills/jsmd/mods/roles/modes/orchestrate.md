@@ -1,23 +1,24 @@
 # orchestrate
 
-Opens the day and takes each item to delivery in this one chat, with the role agents of `team`, coming back to the
+Opens the day and takes each item to delivery in this one chat, with the role map's agents, coming back to the
 user only for decisions. Run as `/jsmd orchestrate` (the day), `/jsmd orchestrate <item>` (one item),
 `/jsmd orchestrate go <item> ...` (a list, run through with no stop but the needed ones), `/jsmd orchestrate end`
-(close the day), or `/jsmd orchestrate config` (create or change a profile). `--profile <name>` picks one.
+(close the day), `/jsmd orchestrate config` (create or change a profile), or `/jsmd orchestrate who [level]` (who
+is on the team). `--profile <name>` picks one.
 
-It is `modes/routine.md` for the day, as `modes/lead.md` `start` uses it, and `team.md` (this folder) for each item.
-Read them from disk at the start of every run and follow them, but for the differences below; nothing else of
-theirs is restated or changed here.
+It is `modes/routine.md` for the day, as `modes/lead.md` `start` uses it, and `templates/team.md` (this mod's folder)
+for each item. Read them from disk at the start of every run and follow them, but for the differences below; nothing
+else of theirs is restated or changed here.
 
 ## Differences
 
 | From | There | Here |
 |---|---|---|
-| `lead` | One agent session per task, opened with `lead.open` and followed through a ledger | No session and no ledger: each item runs in this chat as `team <item>` |
-| `team` | At a gate, what the stages since the last gate produced is shown by path, in six lines | At the gate `next` marks `alignment: true`, an alignment page is written first (step 3) |
-| `team` | Each push and pull request waits for its own yes | With `alignment_covers_pr` on as `roles.py list` shows it, the yes to the page covers the ones it lists (step 4) |
-| `team` | A request about the day or the queue gets one line pointing to `lead` | It is answered here, from `todo.md` and each item's `status` |
-| `team` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on their word | Under `go`, a `schema` stop is `go result <item> failed` at once, with no wait and no resume; only a `limit` stop or an `auth` pause waits for the user (`templates/orchestrate-go.md` step 5's table) |
+| `lead` | One agent session per task, opened with `lead.open` and followed through a ledger | No session and no ledger: each item runs in this chat as `templates/team.md` `<item>` says |
+| `team.md` | At a gate, what the stages since the last gate produced is shown by path, in six lines | At the gate `next` marks `alignment: true`, an alignment page is written first (step 3), whatever the profile; a level with no alignment gate (1-2 in the shipped map, or a profile whose stops drop it) has no page. The old team command's gate with no page is gone |
+| `team.md` | Each push and pull request waits for its own yes | The same with `alignment_covers_pr` off, as in the `default` profile; with it on, as `roles.py list` shows it, the yes to the page covers the ones it lists (step 4) |
+| `team.md` | A request about the day or the queue gets one line pointing to `lead` | It is answered here, from `todo.md` and each item's `status` |
+| `team.md` | A `stopped` item waits for the user, and `roles.py resume <item>` runs on their word | Under `go`, a `schema` stop is `go result <item> failed` at once, with no wait and no resume; only a `limit` stop or an `auth` pause waits for the user (`templates/orchestrate-go.md` step 5's table) |
 
 ## Profile
 
@@ -33,11 +34,11 @@ which every other command, `brief` included, reads by itself. `parallel` and `ma
    that mode's step 4 tags, one table of the day's items in order, each with its class and level, and waiting for
    one confirmation of the order and the drops. Then take the items in that order, each as steps 2 to 4. With an
    item: steps 2 to 4 for it.
-2. Run the item as `team.md` `<item>` says; when it starts, `/jsmd todo start` for it, as `lead start` step 6 does.
-   When an item waits for the user (a gate, a question, exhausted rounds), say so with its id and ask, in the same
-   message, whether to wait or to go on with the next item; go on unasked only when it waits on something outside
-   the chat (a release, a review by someone else). Every question and every yes names its item: a reply that could
-   be for two items is asked again in one line.
+2. Run the item as `templates/team.md` `<item>` says; when it starts, `/jsmd todo start` for it, as `lead start` step 6
+   does. When an item waits for the user (a gate, a question, exhausted rounds), say so with its id and ask, in the same
+   message, whether to wait or to go on with the next item; go on unasked only when it waits on something outside the
+   chat (a release, a review by someone else). Every question and every yes names its item: a reply that could be for
+   two items is asked again in one line.
 3. At a gate that `next` reports with `alignment: true`, before asking:
    - `roles.py align <item>`, with the JSON object `templates/alignment-input.md` (this mod's folder) describes on
      stdin, filled as it says.
@@ -45,7 +46,7 @@ which every other command, `brief` included, reads by itself. `parallel` and `ma
      `covers` lines `align` printed. Wait.
    - Only a yes to the page passes the gate: a reply that says yes, approves, or says to go ahead, about this item
      and nothing else. A reply that changes something is not one: write the change to `stages/decisions.md`, write the
-     page again, and ask again. A no is `team.md`'s.
+     page again, and ask again. A no is `templates/team.md`'s.
 4. At the gate after `ship`, follow `templates/delivery.md` (this mod's folder).
 5. Read-only checks may be scheduled while an item waits (a pull request, a pipeline, a thread, the signals after
    a release): each writes what it found to the item's `stages/` and never sends, posts, or changes anything.
@@ -60,16 +61,26 @@ Follow `templates/orchestrate-go.md` (this mod's folder).
 
 Follow `templates/orchestrate-config.md` (this mod's folder).
 
+## who [level]
+
+`roles.py list [--level <n>]`, printed as one table per level: stage, plain name (`display`), role, model · effort
+(with `source` when it is `dispatch`), then one line each for the review lenses (the `review` stage's roles, its
+text-only roles, the panel), the gates, and the review rounds with what follows the last one. Read it from the
+script each time; this file holds no copy. `## Profile` does not run for `who`: with `--profile <name>`, pass it to
+`list` and name the profile above the tables; without it, print the map as it is.
+
 ## Stop when
 
 - The day: every item is `finished` or waits on the user or on something outside, each one's state said in a line.
-- One item: as `team.md` says. `end`: the day file is written and the checks are deleted.
+- One item: as `templates/team.md` says. `end`: the day file is written and the checks are deleted.
 - `go`: the report is sent. `config`: the profile is written and `roles.py check` passes, the old value is back,
   or the user stopped.
+- `who`: the table is printed.
 
 ## Pitfalls
 
-- A second copy of `lead`, `routine`, or `team` kept here drifts: this file changes only when a row of the table does.
+- A second copy of `lead`, `routine`, or `team.md` kept here drifts: this file changes only when a row of the table
+  does.
 - The page is for the user to understand before saying yes, not a record: what happened is in `pipeline.json`.
 
 Next: none.
