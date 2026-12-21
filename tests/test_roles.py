@@ -875,6 +875,7 @@ def save_review_replies(team, args, env):
     if args[:1] != ["done"] or len(args) < 3 or args[2] != "review" or "--kind" in args:
         return
     options = [part for index, arg in enumerate(args) if arg in ITEM_OPTIONS for part in args[index:index + 2]]
+    options += [arg for arg in args if isinstance(arg, str) and arg.split("=", 1)[0] in ITEM_OPTIONS and "=" in arg]
     run_env = {**team.env, **(env or {})}
     step = subprocess.run([sys.executable, str(SCRIPT), "next", args[1], *options], capture_output=True,
                           encoding="utf-8", env=run_env, timeout=20)
@@ -887,9 +888,10 @@ def save_review_replies(team, args, env):
     for row in step["roles"]:
         data = json.dumps({"findings": [], "verdict": verdict, "not_checked": [],
                            "scope_check": {"in_scope": True, "findings": []}})
-        subprocess.run([sys.executable, str(SCRIPT), "reply", args[1], "review", row["role"], "--n", str(step["n"]),
-                        *options], input=data, capture_output=True, encoding="utf-8", env=run_env, timeout=20,
-                       check=True)
+        saved = subprocess.run([sys.executable, str(SCRIPT), "reply", args[1], "review", row["role"], "--n",
+                                str(step["n"]), *options], input=data, capture_output=True, encoding="utf-8",
+                               env=run_env, timeout=20)
+        assert saved.returncode == 0, f"reply {row['role']} refused: {saved.stderr}"
 
 
 def state_of(team, item="ABC-12"):
@@ -1060,7 +1062,7 @@ def at_review(team, item="ABC-12"):
                 ("gate", "plan-review", "--by", "user"), ("done", "build"))
 
 
-def save_reply(team, step, role, data, item="ABC-12"):
+def save_reply(step, role, data):
     """Write a reply straight to the item's stages folder, past reply's own checks, as a saved one would be."""
     path = Path(step["file"]).parent / "stages" / f"{step['n']}-review-{role}.json"
     path.parent.mkdir(exist_ok=True)
@@ -1070,7 +1072,7 @@ def save_reply(team, step, role, data, item="ABC-12"):
 def test_done_review_needs_a_saved_reply_from_every_reviewer(team):
     step = at_review(team)
     for role in ("reviewer", "qa"):
-        save_reply(team, step, role, review_reply())
+        save_reply(step, role, review_reply())
     refused(team("done", "ABC-12", "review", replies=False),
             "roles: done review needs a saved reply from: context_reviewer; pipe each through reply first")
     refused(team("done", "ABC-12", "review", "--fail", replies=False), "a saved reply from: context_reviewer")
@@ -1081,9 +1083,9 @@ def test_done_review_needs_a_saved_reply_from_every_reviewer(team):
                                          ({"verdict": "PASS"}, "PASS")])
 def test_done_review_without_fail_needs_a_pass_from_every_reviewer(team, held, shown):
     step = at_review(team)
-    save_reply(team, step, "reviewer", review_reply())
-    save_reply(team, step, "context_reviewer", review_reply(**held) if held["verdict"] else review_reply(None))
-    save_reply(team, step, "qa", review_reply())
+    save_reply(step, "reviewer", review_reply())
+    save_reply(step, "context_reviewer", review_reply(**held) if held["verdict"] else review_reply(None))
+    save_reply(step, "qa", review_reply())
     refused(team("done", "ABC-12", "review", replies=False),
             f"roles: done review without --fail needs verdict pass from every reviewer; context_reviewer: {shown}")
 
@@ -1091,15 +1093,16 @@ def test_done_review_without_fail_needs_a_pass_from_every_reviewer(team, held, s
 def test_done_review_passes_when_every_reviewer_passes(team):
     step = at_review(team)
     for role in ("reviewer", "context_reviewer", "qa"):
-        save_reply(team, step, role, review_reply())
+        save_reply(step, role, review_reply())
     assert out(team("done", "ABC-12", "review", replies=False))["stage"] == "ship"
 
 
-def test_done_review_fail_takes_a_fail_from_either_reviewer(team):
+@pytest.mark.parametrize("failing", ["reviewer", "context_reviewer", "qa"])
+def test_done_review_fail_takes_a_fail_from_any_reviewer(team, failing):
     step = at_review(team)
-    save_reply(team, step, "reviewer", review_reply())
-    save_reply(team, step, "context_reviewer", review_reply("fail"))
-    save_reply(team, step, "qa", review_reply())
+    for role in ("reviewer", "context_reviewer", "qa"):
+        save_reply(step, role, review_reply("fail" if role == failing else "pass"))
+    refused(team("done", "ABC-12", "review", replies=False), f"needs verdict pass from every reviewer; {failing}: fail")
     found = out(team("done", "ABC-12", "review", "--fail", replies=False))
     assert (found["stage"], found["round"]) == ("build", 2)
 
@@ -1107,7 +1110,7 @@ def test_done_review_fail_takes_a_fail_from_either_reviewer(team):
 def test_done_review_refuses_a_saved_reply_that_is_not_one_json_object(team):
     step = at_review(team)
     for role in ("reviewer", "context_reviewer", "qa"):
-        save_reply(team, step, role, review_reply())
+        save_reply(step, role, review_reply())
     path = Path(step["file"]).parent / "stages" / f"{step['n']}-review-qa.json"
     path.write_text("[1]", encoding="utf-8")
     refused(team("done", "ABC-12", "review", replies=False), f"roles: {path} is not one JSON object")
@@ -1116,9 +1119,9 @@ def test_done_review_refuses_a_saved_reply_that_is_not_one_json_object(team):
 def test_done_review_counts_only_the_replies_of_this_round(team):
     step = at_review(team)
     for role in ("reviewer", "context_reviewer", "qa"):
-        save_reply(team, step, role, review_reply("fail"))
-    found = out(team("done", "ABC-12", "review", "--fail", replies=False))
-    found = out(team("done", "ABC-12", "build"))
+        save_reply(step, role, review_reply("fail"))
+    assert out(team("done", "ABC-12", "review", "--fail", replies=False))["stage"] == "build"
+    out(team("done", "ABC-12", "build"))
     refused(team("done", "ABC-12", "review", replies=False), "a saved reply from: reviewer, context_reviewer, qa")
 
 

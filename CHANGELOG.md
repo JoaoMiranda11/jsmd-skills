@@ -69,7 +69,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   alignment page at a level's alignment gate (none at levels 1-2): `team`'s gate with no page is gone.
 - `roles` mod: the `review` stage, at every level, and the review panel run a reviewer given the item's plan,
   decisions, and notes beside the fresh one, which gets only the request, the criteria, the change, and the rules;
-  both verdicts are kept, and the stage passes only when both pass.
+  both verdicts are kept, and the stage passes only when both pass. `roles.py done review` now needs a saved reply
+  from every role of the stage, and `reply` refuses a verdict other than `pass` or `fail` from any role whose
+  returns hold one (`plan_reviewer` and the roles of a map of your own included).
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.
