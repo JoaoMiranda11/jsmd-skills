@@ -116,10 +116,6 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   answer on it is open, and neither the end of a run nor `stop` sends the report, pushes, or opens a PR while a
   level check is out. The audit, in `go-on` and `orchestrate go`, also reads the drafted report and flags its
   unbacked claims. With `git.worktree.use` `never`, the plan names the worktrees `go-on` still makes.
-- `roles` mod: a go run's record keeps `asks` and `parked`; a run file written before them reads as having none,
-  and no `roles.py go` verb writes a record its next read would refuse.
-- `roles` mod: `roles.py go open --max-minutes N` gives a run its own limit over `go_on.limits.max_minutes`, and
-  `go show` prints `limit` with its value and where it came from. A go run's record keeps `asks` and `parked`; a
 - `roles` mod: `roles.py go add <item> --run ID` puts an item in an open run. `go open --max-minutes N` gives a
   run its own limit over `go_on.limits.max_minutes`, and `go show` prints `limit` with its value and where it came
   from. `go ask <item> --box plan|refine|review --text` and `go answer N --text` keep numbered questions, which
