@@ -40,7 +40,7 @@ restated here. A bare step number is one of this file's.
    - plan: the day table, runs to identify (step 1), new items with their rows, and alignment pages as
      `modes/orchestrate.md` step 3 writes them;
    - refine: items failing their ready test, `blocking` scope_check findings, the product, scope, or priority
-     questions `team.md` step 4 sends, and each refine stage's ask (`templates/refine.md` step 3), level 5's gate
+     questions `team.md` step 4 sends, and each refine stage's ask (`templates/refine.md` steps 1 and 3), level 5's gate
      after `refine`, when the profile keeps it, in the same entry;
    - review: open PRs with the review stage's verdicts, parked items with their reasons, the delivery gate after
      `ship` of any other item, a light item's target unknown or changed, a light item's push and PR waiting for

@@ -7,13 +7,15 @@ is recorded `done` as every stage is, with the `readiness` as its `--note`. Read
 
 1. When `plan` is done (an item started before the stage existed): `roles.py reopen <item> plan` first, so the plan
    runs again after this gate and takes refine's constraints; the gate stays where it is. When `build` is done too,
-   ask the user first, saying the reopen takes the build out of done; on a no, skip the reopen.
+   ask the user first (within step 3's ask when it follows), saying the reopen takes the build out of done; append
+   the answer to `stages/decisions.md`, and skip the reopen on a no, or when that file already holds a no to it.
 2. With `readiness` `ready` and nothing held back that `stages/decisions.md` does not settle: write
    `stages/constraints.md` whole, each constraint's `what` and `evidence` and nothing else (empty when there are
    none), then `roles.py gate <item> refine --by refine`.
 3. Else ask the user once, numbered, each entry with your recommendation: the readiness and why in one line, then
    each of refine's `needs`, then each situate `unknown` and scope question held back that `stages/decisions.md`
-   does not settle and no need already names; when step 5's gate follows, its question too. Under `orchestrate
+   does not settle and no need already names; when step 5's gate follows, its question too. When `build` is done,
+   say that each reopen below takes the build out of done, so it runs again. Under `orchestrate
    auto` this is the refine box. Append each answer, in the user's words, to `stages/decisions.md`, then, by what
    it says:
    - a criterion changes: `roles.py reopen <item> scope`; a fact is wrong or missing, or the user says to look

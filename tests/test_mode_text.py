@@ -972,8 +972,8 @@ def test_orchestrate_auto_has_three_boxes():
     for part in ("Three boxes, the only messages to the user besides step 8",
                  "plan: the day table, runs to identify (step 1), new items with their rows, and alignment pages",
                  "refine: items failing their ready test, `blocking` scope_check findings, the product, scope, or "
-                 "priority questions `team.md` step 4 sends, and each refine stage's ask (`templates/refine.md` step "
-                 "3), level 5's gate after `refine`, when the profile keeps it, in the same entry",
+                 "priority questions `team.md` step 4 sends, and each refine stage's ask (`templates/refine.md` steps "
+                 "1 and 3), level 5's gate after `refine`, when the profile keeps it, in the same entry",
                  "review: open PRs with the review stage's verdicts, parked items with their reasons, the delivery gate "
                  "after `ship` of any other item, a light item's target unknown or changed, a light item's push and "
                  "PR waiting for their own yes (step 5), a `watch` `yellow` or `red` (`team.md` step 3), a run limit "
