@@ -7,7 +7,7 @@ restated here. A bare step number is one of this file's.
 ## Steps
 
 1. This chat's run. Only an id this chat holds (opened, or named by the user, in this chat) is this chat's run; with
-   one, `go show --run <id>`, `go resume` when `waiting` (under `auto` only), and its items go on with `next`. With
+   one, `go show --run <id>`, and under `auto` only, `go resume` when `waiting` and its items go on with `next`. With
    none held, never take a found run as this chat's unasked: `go show`, and under `auto` and `stop` list each open run
    whose `limit.from` is `run` (id, items, `opened_at`) and ask in the plan box whether one is this chat's or, under
    `auto`, whether to open a new day; the question goes in the reply, with no `go ask` (no run is held); change

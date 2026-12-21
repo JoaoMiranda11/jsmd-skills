@@ -1845,3 +1845,14 @@ def test_overview_keeps_its_table_steps():
    - Other columns as the Fields table in `templates/todo.md` says. An empty cell is `—`.
 5. Below the table, one line from `count`: how many need the user out of how many, and how many are late.
 6. When the output has `done_but_listed`, name those items in one line: they are done but still in `todo.md`."""
+
+
+def test_orchestrate_auto_holds_step_1_to_its_own_run_and_asks_in_the_reply():
+    auto = text("mods/roles/templates/orchestrate-auto.md")
+    for part in ("and under `auto` only, `go resume` when `waiting` and its items go on with `next`",
+                 "the question goes in the reply, with no `go ask` (no run is held)",
+                 "Each question once a run is held (not step 1's, nor step 2's table)"):
+        assert part in auto, part
+    row = next(line for line in raw("mods/roles/modes/orchestrate.md").splitlines() if line.startswith("| `go` |"))
+    assert "A level 1-2 item has no alignment page, so its push and PR each wait for their own yes" in row
+    assert "Under `auto`, the yes to the day table covers a level 1-2 item's push and PR" in row

@@ -481,8 +481,13 @@ def roles_run(case_dir: Path) -> None:
     cfg.write_text(json.dumps({"version": 1, "mods": {"roles": {}}}))
     env = {"XDG_STATE_HOME": str(case_dir / "state"), "JSMD_CONFIG": str(cfg)}
     roles = f"{sys.executable} {shlex.quote(str(SKILL / 'mods/roles/scripts/roles.py'))}"
-    sh(f"{roles} start L-004 --level 1 && {roles} done L-004 build && {roles} done L-004 review "
-       f"&& {roles} start L-002 --level 2", case_dir, env)
+    sh(f"{roles} start L-004 --level 1 && {roles} done L-004 build", case_dir, env)
+    step = json.loads(sh(f"{roles} next L-004", case_dir, env))
+    reply = json.dumps({"findings": [], "verdict": "pass", "not_checked": [],
+                        "scope_check": {"in_scope": True, "findings": []}})
+    for row in step["roles"]:  # done review needs a saved reply from every reviewer
+        sh(f"printf %s {shlex.quote(reply)} | {roles} reply L-004 review {row['role']} --n {step['n']}", case_dir, env)
+    sh(f"{roles} done L-004 review && {roles} start L-002 --level 2", case_dir, env)
     rid = json.loads(sh(f"{roles} go open --max-minutes 600 L-004 L-002", case_dir, env))["id"]
     sh(f"{roles} go result L-004 ok --run {rid} && {roles} go ask L-002 --box refine "
        f"--text 'Which export format: CSV or XLSX?' --run {rid}", case_dir, env)

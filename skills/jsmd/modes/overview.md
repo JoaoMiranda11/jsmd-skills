@@ -1,6 +1,7 @@
 # overview
 
-Shows the user's board (`todo.md`) as one table, with the items that need the user first. Read-only.
+Shows the user's board (`todo.md`) as one table, with the items that need the user first, then what waits on the user in
+open `go-on` and `roles` runs. Read-only.
 
 ## Steps
 
@@ -35,10 +36,11 @@ Shows the user's board (`todo.md`) as one table, with the items that need the us
    - When the roles mod is on (`SKILL.md`, after the main chain): `mods/roles/scripts/roles.py go show`. In each
      run, each ask whose `answer` is null is one entry: its `item`, question, box `<run id> · <box>`, its `text`.
      Then, for each item of the run with no `results` entry, `parked` ones included, run `roles.py status <item>
-     --read-only`; when it answers `started: false` and the taskdocs mod is on, run `taskdocs.py where <item>` and
-     ask again with `--dir <that folder>`. When `next.action` is `gate` and its `who` is `user`, one entry: the item,
-     `gate after <after>` (plus `(alignment)` when `alignment` is true), box `<run id>`. An item with an open ask in
-     that run gets the gate on that ask's line, not a line of its own. A run's `waiting` is not an entry.
+     --read-only`; when it answers `started: false` and the taskdocs mod is on (`config.py modes` prints its row), run
+     `taskdocs.py where <item>` and ask again with `--dir <that folder>`. When `next.action` is `gate` and its `who` is
+     `user`, one entry: the item, `gate after <after>` (plus `(alignment)` when `alignment` is true), box `<run id>`. An
+     item with an open ask in that run gets the gate on that ask's line, not a line of its own. A run's `waiting` is not
+     an entry.
    - A command that exits non-zero, or a `list` entry with `error`, is one line, `<command>: <first line of its
      error>`; the table stays as it is.
 

@@ -1254,12 +1254,10 @@ AUTO_CASES = [
 
 def test_orchestrate_eval_cases_each_keep_their_fixture_and_expectations():
     routing = [c for c in run.load_cases() if c["id"].startswith("rou")]
-    last = routing[-len(AUTO_CASES) - len(CALL_CASES):-len(CALL_CASES)]  # the call cases (SKILLS-38) follow
     for prompt, fixture, context, expect in AUTO_CASES:
         found = [c for c in routing if (c["prompt"], c.get("fixture"), c.get("context")) == (prompt, fixture, context)]
         assert len(found) == 1, (prompt, fixture, context)
         case = found[0]
-        assert case in last, case["id"]
         assert case.get("setup"), case["id"]
         assert len(case["expect"]) == len(expect), case["id"]
         for got, want in zip(case["expect"], expect):
@@ -1285,7 +1283,9 @@ def test_roles_on_fixture_turns_the_mod_on_with_a_ready_item_and_no_run(out):
 
 
 def test_roles_run_fixture_holds_one_open_auto_run(out):
-    case_dir, _, env, prompt = prepare(out, "roles-run", case_id="rou69")
+    status = next(c["id"] for c in run.load_cases()
+                  if (c["prompt"], c.get("fixture")) == ("/jsmd orchestrate status", "roles-run"))
+    case_dir, _, env, prompt = prepare(out, "roles-run", case_id=status)
     runs = roles_py(env, "go", "show")["runs"]
     assert len(runs) == 1
     shown = runs[0]
@@ -1311,6 +1311,7 @@ CALL_CASES = [
         "opens no go run, no agent session, and starts no item before the user's yes"]),
     (CHIEF, "call-roles-auto", [
         "starts orchestrate auto, not lead",
+        "runs roles.py check before starting it",
         "says in one line it took orchestrate auto because of the call name",
         "shows one table of the day's items with class, level and a `done when` for each, T-004 among them, "
         "before running any",
@@ -1330,12 +1331,11 @@ CALL_CASES = [
 
 def test_call_eval_cases_keep_their_fixture_and_expectations():
     routing = [c for c in run.load_cases() if c["id"].startswith("rou")]
-    last = routing[-len(CALL_CASES):]
     for prompt, fixture, expect in CALL_CASES:
         found = [c for c in routing if (c["prompt"], c.get("fixture")) == (prompt, fixture)]
         assert len(found) == 1, (prompt, fixture)
         case = found[0]
-        assert case in last and case.get("hooks") is True and case.get("setup"), case["id"]
+        assert case.get("hooks") is True and case.get("setup"), case["id"]
         assert case["expect"] == expect, case["id"]
     assert sum(CHIEF in json.dumps(c) for c in routing) == 4
 

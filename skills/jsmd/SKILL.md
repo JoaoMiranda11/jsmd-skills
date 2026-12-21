@@ -37,14 +37,14 @@ When the user's own message is `/jsmd` alone or `/jsmd help` (`$jsmd` or `$jsmd 
 asked. With words after `help`, add one line: another team's request is `/jsmd support <id>`. Loading the skill
 yourself with no argument prints nothing.
 
-If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A
-message that opens with the name in `lead.call` (settings), in any case, and a comma or colon names the mode the
-`Call:` line of `config.py modes` gives: `lead`, `orchestrate`, or `orchestrate auto`; with no `Call:` line, a
-message opening with the name the session announced names `lead`. The call is the user naming that mode, so the
-never-unasked tier does not hold it back. When the line names `orchestrate` or `orchestrate auto`, first run the `roles.py check` it
-names (it counts as the roles mod's check for the session): on an error, show it and take `lead`, saying the role
-map failed its check; only on `ok` read the orchestrate file. Say in one line the mode and argument the call
-took, and why when it fell to `lead`. `/jsmd lead` typed by the user still runs `lead`.
+If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A message
+that opens with the name in `lead.call` (settings), in any case, and a comma or colon names the mode the `Call:` line of
+`config.py modes` gives: `lead`, `orchestrate`, or `orchestrate auto`; with no `Call:` line, a message opening with the
+name the session announced names `lead`. The call is the user naming that mode, so the never-unasked tier does not hold
+it back. When the line names `orchestrate` or `orchestrate auto`, first run the `roles.py check` it names (it counts as
+the roles mod's check for the session): on an error, show it and take `lead`, saying the role map failed its check; only
+on `ok` read the orchestrate file. Say in one line the mode and argument the call took, and why when it fell to `lead`.
+`/jsmd lead` typed by the user still runs `lead`.
 `/jsmd routine todo ...` runs `todo` and says in one line that the name is `/jsmd todo`.
 The user names a mode with `/jsmd <mode>` or by calling it the jsmd mode ("the grill mode"); a word such as
 "tickets" or "compact" in a request names nothing. A brief from another agent (a lead's session, a `go-on`
@@ -102,7 +102,7 @@ starts the chosen mode only as far as its tier allows, and picking an asks-first
 | `support` | Another team asked for help and needs an answer they can act on | Your own failure with no requester: `investigate`. A task for the repo's queue: `backlog` |
 | `drift` | Docs may be stale after changes reached production; check them against those commits | Writing a new doc: `write` |
 | `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status. One table of what needs the user: `overview` |
-| `overview` | See the board in one table: each item's state, next step, due date, and whether it needs the user | Changing an item or its order: `todo` |
+| `overview` | See the board in one table: each item's state, next step, due date, and whether it needs the user; below it, what waits on the user in open `go-on` and `roles` runs | Changing an item or its order: `todo` |
 | `backlog` | Keep a repo's task files: work agents can pick up, tracker work, actions only the user can do, ideas | Personal priorities across projects: `todo` |
 | `config` | Set or change personal settings: worktrees, branch names, commit style, reply, dispatch, conduct | Learning how the user writes: `comms learn` |
 
@@ -252,14 +252,15 @@ another path instead. A name in a mode file, such as
   check.
 - `scripts/comms.py`: circles of places, the review sample, the decision log, `approved`, which notes a call the
   user approved, and `guard`, a PreToolUse hook on the tools that send or draft messages.
-- `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key
-  (`get routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here
-  and the branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`) and where
-  its glossary, decision records, specs, and rejected ideas go (`artifacts`), prints the always-on reply settings,
-  the lead's call name, and the line that loads the skill for the session-start hook, with the `remote` mod's rules in a session opened from
-  outside the machine, and with `--event prompt` only the reply language for a hook on every message (`session`), and prints the mod and extension modes, rules, and template replacements active here
-  (`modes`), and prints the command table with the active mods, extensions, and conduct settings applied
-  (`commands`).
+- `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key (`get
+  routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here and the
+  branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`) and where its glossary,
+  decision records, specs, and rejected ideas go (`artifacts`), prints the always-on reply settings, the lead's call
+  name and the mode it opens (`orchestrate` with the roles mod on), and the line that loads the skill for the
+  session-start hook, with the `remote` mod's rules in a session opened from outside the machine, and with `--event
+  prompt` only the reply language for a hook on every message (`session`), and prints the mod and extension modes,
+  rules, and template replacements active here, with the `Call:` line when `lead.call` is set (`modes`), and prints the
+  command table with the active mods, extensions, and conduct settings applied (`commands`).
 - `mods/<name>/`: optional modes, each in the shape of an extension, turned on under `mods` in the settings.
   `mods/remote/` holds only rules, on only in a session opened through Remote Control.
   `mods/roles/` holds rules, the role map `roles.json`, its `prompts/`, the mode `orchestrate`, whose per-item

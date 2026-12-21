@@ -141,7 +141,7 @@ Name a mode, or describe the task and let the agent pick one:
 /jsmd drift          docs that this week's production changes may have made stale, with proposed edits
 /jsmd todo           priorities as a table: ID, priority, epic, name, description, next action, complexity, due, %
 /jsmd todo wait L-003 qa   the ball is with QA; todo.py counts working days and proposes when to nudge
-/jsmd overview       the board in one table: ID, state, next step, due, and ✓ where it needs you, those first
+/jsmd overview       the board in one table, those that need you first, and what waits on you in open runs
 /jsmd backlog        this repo's work: what only I can do, what agents can pick up, tracker work, ideas
 /jsmd backlog add <text>   files it as ready work, tracker work, an action for me, or an idea
 /jsmd compact        what this chat must keep so the same work continues after a compaction
