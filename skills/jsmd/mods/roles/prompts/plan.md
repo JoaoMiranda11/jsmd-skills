@@ -16,7 +16,9 @@ for it. The repository's rules are in: {rules}.
 5. List the risks: callers, data, or docs the change can break, and the step that guards each one.
 6. List in `signals` what to look at once the change is released, each with what it should show: a metric, a log
    line, a page. None that the sources name: say so there.
-7. Put each choice the sources and rules do not settle in `questions`, with the options and their cost.
+7. Cover each `constraints` entry of a refine reply in the sources with a step or a check, and list an assumption
+   among the risks too until `stages/decisions.md` settles it; do not argue again whether the item should be done.
+8. Put each choice the sources and rules do not settle in `questions`, with the options and their cost.
 
 Change nothing: you only read. Prefer the pattern the repository already uses over a new one, and say which file
 shows it. Say in `questions` what you did not check. You are done when every criterion is covered by a step and

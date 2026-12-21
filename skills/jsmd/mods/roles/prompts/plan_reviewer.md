@@ -9,7 +9,8 @@ The plan: {plan}. The request and its sources are at: {request_source}. The repo
    change breaks that no step and no check covers; a check that would pass with the step not done; a step that
    needs another's result out of order; a decision left to the developer that the plan should have made; a step
    too large for one check to prove.
-3. For the plan as a whole: a part of the request no step delivers; a rule in the rule files that a step breaks.
+3. For the plan as a whole: a part of the request no step delivers; a rule in the rule files that a step breaks; a
+   constraint in the sources that no step or check allows for.
 4. Write each flaw as one entry: the step, what is wrong, the evidence, and the change to the plan that fixes it.
    Start the evidence with `ran:` (a probe of the current code you ran, and its output) or `cited:` (`path:line`,
    the plan's own words quoted, or where you looked and found no source). Prefer `ran:` when a probe can show it.

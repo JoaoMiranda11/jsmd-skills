@@ -662,7 +662,8 @@ def test_team_plan_review_lives_in_the_roles_template():
     plan_review = text("mods/roles/templates/plan-review.md")
     for line in ("Its `plan` is `stages/<n>-plan.md`, which you write with only the `steps`, `files`, and `checks` "
                  "of the plan role's reply",
-                 "never the plan role's reply or `stages/notes.md`",
+                 "never the plan role's reply, the refine reply, or `stages/notes.md`",
+                 "while `status` lists `refine` as done and its gate after `refine` with `by` `refine` as passed",
                  "On a `fail`, write the flaws to `stages/<n>-findings.md`",
                  "`done ... --fail` sends the plan back once, that file in the plan role's `request_source`",
                  "otherwise `done` without `--fail`, and the gate shows the flaws left."):
@@ -672,7 +673,7 @@ def test_team_plan_review_lives_in_the_roles_template():
 def test_team_saves_each_reply_through_roles_reply_and_takes_scope_check_findings_to_the_user():
     team = text(TEAM_MD)
     for line in ("except a refusal from `reply` that is step 3's case",
-                 "(`start`, `next`, `done`, `gate`, `reopen`, `relevel`, `status`, `align`, `reply`)",
+                 "(`start`, `next`, `done`, `gate`, `reopen`, `relevel`, `status`, `align`, `reply`, `drop`)",
                  "Pipe each reply, as it came, to `roles.py reply <item> <stage> <role> --n <n>`",
                  "A reply it refuses with `nothing was saved` is a reply that is not the JSON `brief` asked for",
                  "A refusal saying another session recorded it: run `next` again.",
@@ -726,7 +727,7 @@ def test_go_on_reviewers_check_each_reply_and_take_a_blocking_finding_to_the_use
 
 def test_team_runs_the_confidence_check_and_takes_its_refusal_to_the_user():
     team = text(TEAM_MD)
-    for line in ("`reply`), `confidence` too, runs with no `--dir`",
+    for line in ("`reply`, `drop`), `confidence` too, runs with no `--dir`",
                  "`roles.py confidence <item> --repo <repo>`", "not `stages/build.json`",
                  "is not a failing check", "setup step 2", "`--clear <id> --by user",
                  "`reopen <item> situate`", "show its `inferred` at the next gate"):
@@ -952,7 +953,7 @@ def test_orchestrate_auto_queue_reads_each_source_by_its_own_ready_test():
                  "Leave out an item `scripts/todo.py status` reports `blocked` or `waiting`, and any line under "
                  "`## Waiting`",
                  "leave out an item in another open run `go show` lists",
-                 "an item whose state read is `finished`", "each id already in this run's `items`",
+                 "an item whose state read is `finished` or `dropped`", "each id already in this run's `items`",
                  "State read: `roles.py status <id> --read-only`; when it answers `started: false` and the taskdocs "
                  "mod is on, `taskdocs.py where <id> --read-only` and, when its `dir` is not null, the same status "
                  "with `--dir <that dir>`",
@@ -970,8 +971,9 @@ def test_orchestrate_auto_has_three_boxes():
     four = auto_step(4)
     for part in ("Three boxes, the only messages to the user besides step 8",
                  "plan: the day table, runs to identify (step 1), new items with their rows, and alignment pages",
-                 "refine: items failing their ready test, `blocking` scope_check findings, and the product, scope, or "
-                 "priority questions `team.md` step 4 sends",
+                 "refine: items failing their ready test, `blocking` scope_check findings, the product, scope, or "
+                 "priority questions `team.md` step 4 sends, and each refine stage's ask (`templates/refine.md` step "
+                 "3), level 5's gate after `refine`, when the profile keeps it, in the same entry",
                  "review: open PRs with the review stage's verdicts, parked items with their reasons, the delivery gate "
                  "after `ship` of any other item, a light item's target unknown or changed, a light item's push and "
                  "PR waiting for their own yes (step 5), a `watch` `yellow` or `red` (`team.md` step 3), a run limit "
@@ -979,8 +981,9 @@ def test_orchestrate_auto_has_three_boxes():
                  "`go ask <item> --box <box> --text <question> --run <id>`",
                  "`go answer <n> --text <reply> --run <id>`", "with no `<item>` for one about the whole run (a limit)",
                  "An item is free when the run has no `stop` and no open ask with no item, and the item has no open "
-                 "ask, is not parked, has no result, does not wait at a gate or an `auth` pause or a `limit` stop, and "
-                 "its `next` is `run` (any `wait_until` past) or `confidence`.",
+                 "ask, is not parked, has no result, does not wait at a gate with `who` `user` or an `auth` pause or a "
+                 "`limit` stop, and its `next` is `run` (any `wait_until` past), `confidence`, or a gate whose `who` "
+                 "is a role, passed or asked as `templates/refine.md` says.",
                  "One wait covers the whole run: `go wait` only once no item is free, and `go resume` as soon as one "
                  "is",
                  "a box sent while other items still work starts no wait",
@@ -1043,7 +1046,7 @@ def test_orchestrate_auto_wakes_on_go_on_check_and_never_polls():
 def test_orchestrate_auto_closes_only_with_nothing_open():
     eleven = auto_step(11)
     assert ("`go close` only when no ask has `answer` null, no item waits at a gate, none is parked, and every item "
-            "is finished or failed;") in eleven
+            "is finished, failed, or dropped;") in eleven
     assert "Else the run stays open, the check-in stays, and the turn ends." in eleven
 
 
@@ -1931,3 +1934,16 @@ def test_orchestrate_auto_closes_past_refine_asks_and_overview_lists_pauses():
     overview = text("modes/overview.md")
     assert ("when it is `stopped` with `class` `auth` or `limit`, one entry: the item, `<class> pause at <stage>`, box "
             "`<run id>`") in overview
+
+
+def test_team_sends_every_gate_after_refine_to_its_template():
+    team = " ".join(text("mods/roles/templates/team.md").split())
+    assert "Every gate after `refine`: follow `templates/refine.md` (this mod's folder) instead." in team
+    assert "is instead held back for refine's stop: append it to `stages/notes.md` as held for refine." in team
+    refine = " ".join(text("mods/roles/templates/refine.md").split())
+    for part in ("runs this at every gate `next` names after `refine`, a resumed item's too",
+                 "then `roles.py gate <item> refine --by refine`", "Else ask the user once, numbered",
+                 "never reopen refine on your own", "unless the profile's `stops` took it out",
+                 "Never drop an item without the user's word, whatever the readiness.",
+                 "`roles.py reopen <item> plan` first, so the plan runs again after this gate"):
+        assert part in refine, part

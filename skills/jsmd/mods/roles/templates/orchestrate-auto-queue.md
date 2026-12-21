@@ -18,9 +18,9 @@ one of that file's.
   repository file.
 - State read: `roles.py status <id> --read-only`; when it answers `started: false` and the taskdocs mod is on,
   `taskdocs.py where <id> --read-only` and, when its `dir` is not null, the same status with `--dir <that dir>`.
-- In both: leave out an item in another open run `go show` lists, an item whose state read is `finished`, and each id
-  already in this run's `items`; take each id once across the two files; say each one left out in one line. An item
-  failing its test goes to the refine box with what it lacks, and is not run.
+- In both: leave out an item in another open run `go show` lists, an item whose state read is `finished` or `dropped`,
+  and each id already in this run's `items`; take each id once across the two files; say each one left out in one line.
+  An item failing its test goes to the refine box with what it lacks, and is not run.
 - Before any `go ask` about a queue item, read the run's asks about it in the same box: one open, ask nothing more;
   one answered no, leave the item out for this run. A refine ask answered is no bar to the plan box once the item
   passes its test.

@@ -6,6 +6,16 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- `orchestrate`: levels 4 and 5 run a `refine` stage between `scope` and `plan`. A refiner checks, with cited evidence,
+  that the item makes sense, serves its stated motivation, fits the project, leaves nothing ambiguous that would change
+  the plan, and has what planning needs; it answers `ready`, `ask`, `blocked` or `not-fit`, and the item stops for you
+  only when it is not ready or a question `situate` or `scope` left open needs your answer (level 5's yes to the
+  criteria moves from after `scope` to after `refine`). The product questions `situate` and `scope` leave open wait for
+  that stop, so you are asked once, and the plan and its reviewer get the refiner's constraints.
+  `roles.py gate --by <role>` now needs that role's latest reply to pass, and `roles.py drop` and `go result dropped`
+  close an item you decide not to do. An item already built does not run a stage before `build` that comes ahead of a
+  stage it already ran, such as `refine` for an item started before this version.
+
 ## 0.13.0 (2026-12-21)
 
 The modes now hand off to each other where the flow analysis found gaps: every `Next:` line names a mode that

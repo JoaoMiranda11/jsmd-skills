@@ -83,7 +83,7 @@ def refused(result, text):
 def test_check_passes_on_the_shipped_map(roles):
     result = roles("check")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == f"ok: 11 roles, levels 1-5, map {MOD / 'roles.json'}"
+    assert result.stdout.strip() == f"ok: 12 roles, levels 1-5, map {MOD / 'roles.json'}"
 
 
 def test_check_fails_on_a_role_with_no_prompt_file(roles, copy):
@@ -157,7 +157,7 @@ BROKEN = {
                                "levels.3.stages.review.text_only: no role auditor"),
     "text_only_not_subset": (set_in("levels", "3", "stages", 4, "text_only", value=["dev"]),
                              "levels.3.stages.review.text_only: dev is not in the stage's roles"),
-    "panel_not_boolean": (set_in("levels", "5", "stages", 5, "panel", value="yes"),
+    "panel_not_boolean": (set_in("levels", "5", "stages", 6, "panel", value="yes"),
                           "levels.5.stages.review.panel: must be true or false"),
     "gate_unknown_who": (set_in("levels", "3", "gates", 0, "who", value="boss"),
                          "levels.3.gates.0.who: must be user or a role id, not boss"),
@@ -248,10 +248,11 @@ def test_check_lists_every_error_not_only_the_first(roles, copy):
 def test_list_level_1_and_level_4_follow_the_map(roles):
     one, four = out(roles("list", "--level", 1)), out(roles("list", "--level", 4))
     assert [s["stage"] for s in one["stages"]] == ["build", "review"]
-    assert [s["stage"] for s in four["stages"]] == ["situate", "scope", "plan", "plan-review", "build", "review",
-                                                    "ship", "watch", "close"]
+    assert [s["stage"] for s in four["stages"]] == ["situate", "scope", "refine", "plan", "plan-review", "build",
+                                                    "review", "ship", "watch", "close"]
     assert (one["review_rounds"], four["review_rounds"]) == (1, 3)
-    assert one["gates"] == [] and four["gates"] == [{"after": "plan-review", "who": "user", "alignment": True},
+    assert one["gates"] == [] and four["gates"] == [{"after": "refine", "who": "refine", "alignment": False},
+                                                   {"after": "plan-review", "who": "user", "alignment": True},
                                                    {"after": "ship", "who": "user", "alignment": False}]
 
 
@@ -281,7 +282,7 @@ def test_list_without_text_only_keeps_every_role_and_shows_text_only(roles):
 
 
 def test_list_a_stage_without_text_only_runs_every_role_for_text_only_items(roles):
-    review = out(roles("list", "--level", 5, "--text-only"))["stages"][5]
+    review = out(roles("list", "--level", 5, "--text-only"))["stages"][6]
     assert [r["role"] for r in review["roles"]] == ["reviewer", "context_reviewer", "qa"] and review["panel"] is True
 
 
@@ -1016,7 +1017,8 @@ def test_more_rounds_never_takes_rounds_below_0(team):
 
 def test_more_rounds_count_from_where_the_item_stands_after_a_level_was_lowered(team):
     walk(team, "ABC-12", ("start", "--level", 5), ("done", "situate"), ("done", "scope"),
-         ("gate", "scope", "--by", "user"), ("done", "plan"), ("done", "plan-review"),
+         ("done", "refine"), ("gate", "refine", "--by", "user"), ("gate", "refine", "--by", "user"),
+         ("done", "plan"), ("done", "plan-review"),
          ("gate", "plan-review", "--by", "user"))
     for _ in range(3):
         walk(team, "ABC-12", ("done", "build"), ("done", "review", "--fail"))
@@ -1172,6 +1174,8 @@ def test_relevel_from_3_to_4_keeps_what_is_done_and_runs_the_new_first_stage(tea
     found = out(team("relevel", "ABC-12", "--level", 4))
     assert (found["level"], found["stage"]) == (4, "situate")
     found = out(team("done", "ABC-12", "situate"))
+    assert found["stage"] == "refine", "refine is new at level 4"
+    found = walk(team, "ABC-12", ("done", "refine"), ("gate", "refine", "--by", "user"))
     assert found["stage"] == "build"
     assert "level 3 to 4" in [line["what"] for line in state_of(team)["log"]]
 
@@ -1361,7 +1365,8 @@ def test_next_at_build_asks_for_workdir(team):
 
 
 def test_next_at_watch_asks_for_signals(team):
-    found = walk(team, "ABC-12", ("start", "--level", 4), ("done", "situate"), ("done", "scope"), ("done", "plan"),
+    found = walk(team, "ABC-12", ("start", "--level", 4), ("done", "situate"), ("done", "scope"),
+                 ("done", "refine"), ("gate", "refine", "--by", "user"), ("done", "plan"),
                  ("done", "plan-review"), ("gate", "plan-review", "--by", "user"), ("done", "build"),
                  ("done", "review"), ("done", "ship"), ("gate", "ship", "--by", "user"))
     assert found["stage"] == "watch" and "signals" in found["roles"][0]["vars"]
@@ -1442,12 +1447,32 @@ def test_the_user_passes_a_gate_whose_who_is_a_role(team, copy):
         "after": "build", "by": "reviewer", "passed_by": "user"}
 
 
+def saved_reply(team, item: str, n: int, stage: str, role: str, reply: dict) -> None:
+    """A role's reply written where reply saves it, as a test's stand-in for a subagent's."""
+    folder = Path(out(team("status", item))["file"]).parent / "stages"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{n}-{stage}-{role}.json").write_text(json.dumps(reply), encoding="utf-8")
+
+
 def test_a_role_gate_passed_by_its_role_has_no_passed_by(team, copy):
-    path = copy(set_in("levels", "1", "gates", value=[{"after": "build", "who": "reviewer"}]))
-    walk(team, "ABC-12", ("start", "--level", 1, "--map", path), ("done", "build", "--map", path),
-         ("gate", "build", "--by", "reviewer", "--map", path))
+    path = copy(set_in("levels", "1", "gates", value=[{"after": "build", "who": "dev"}]))
+    walk(team, "ABC-12", ("start", "--level", 1, "--map", path), ("done", "build", "--map", path))
+    saved_reply(team, "ABC-12", 1, "build", "dev", {"verdict": "pass"})
+    walk(team, "ABC-12", ("gate", "build", "--by", "dev", "--map", path))
     assert "passed_by" not in state_of(team)["gates"][0]
-    refused(team("gate", "ABC-12", "build", "--by", "dev", "--map", path), "not the gate after build by dev")
+
+
+def test_a_role_gate_waits_for_the_user_unless_the_roles_latest_reply_passes(team, copy):
+    path = copy(set_in("levels", "1", "gates", value=[{"after": "build", "who": "dev"}]))
+    walk(team, "ABC-12", ("start", "--level", 1, "--map", path), ("done", "build", "--map", path))
+    refused(team("gate", "ABC-12", "build", "--by", "dev", "--map", path),
+            "roles: the gate after build passes by dev only when its latest reply has verdict pass, and it has no "
+            "saved reply; the user decides (--by user)")
+    saved_reply(team, "ABC-12", 1, "build", "dev", {"verdict": "fail"})
+    refused(team("gate", "ABC-12", "build", "--by", "dev", "--map", path), "and it has verdict fail at n 1")
+    refused(team("gate", "ABC-12", "build", "--by", "reviewer", "--map", path), "not the gate after build by reviewer")
+    walk(team, "ABC-12", ("gate", "build", "--by", "user", "--map", path))
+    assert state_of(team)["gates"][0]["passed_by"] == "user"
 
 
 def test_relevel_text_only_on_a_code_item_keeps_only_the_text_only_reviewers(team):
@@ -1540,10 +1565,11 @@ def test_team_md_walk_of_level_5_runs_every_stage_once_per_round_and_never_repea
             step = out(team("gate", "ABC-12", step["after"], "--by", "user"))
     assert step["action"] == "finished", step
     stages = [stage for stage, _ in ran]
-    assert stages == (["situate", "scope", "plan", "plan-review", "plan", "plan-review"] + ["build", "review"] * 6
-                      + ["ship", "watch", "close"])
-    assert [n for _, n in ran] == list(range(1, 22))
-    assert gates == [("scope", False), ("plan-review", True), ("review", False), ("ship", False)] and pages == 1
+    assert stages == (["situate", "scope", "refine", "plan", "plan-review", "plan", "plan-review"]
+                      + ["build", "review"] * 6 + ["ship", "watch", "close"])
+    assert [n for _, n in ran] == list(range(1, 23))
+    assert gates == [("refine", False), ("refine", False), ("plan-review", True), ("review", False),
+                     ("ship", False)] and pages == 1
     state = state_of(team)
     assert state["sent_back"] == {"plan": 1} and state["alignment"]["covers"] == {}
     assert said_no and "reopened build: the user wants the error message changed" in [
@@ -2101,7 +2127,8 @@ FULL_COVERS = {"push": {"branch": "team/ABC-12", "remote": "origin"}, "pr": {"ba
 
 def plan_review_of(team, item="ABC-12", level=3):
     stages = [("done", "situate")] * (level >= 4) + [("done", "scope")]
-    stages += [("gate", "scope", "--by", "user")] * (level == 5) + [("done", "plan")]
+    stages += [("done", "refine")] * (level >= 4) + [("gate", "refine", "--by", "user")] * (level - 3) * (level >= 4)
+    stages += [("done", "plan")]
     return walk(team, item, ("start", "--level", level), *stages)
 
 
@@ -2131,7 +2158,7 @@ def test_a_failed_plan_review_sends_the_plan_back_once_counted(team):
 def test_a_failed_plan_review_keeps_the_gates_before_the_plan(team):
     plan_review_of(team, level=5)
     out(team("done", "ABC-12", "plan-review", "--fail"))
-    assert [g["after"] for g in state_of(team)["gates"]] == ["scope"]
+    assert [g["after"] for g in state_of(team)["gates"]] == ["refine", "refine"]
 
 
 def test_the_users_no_at_the_gate_does_not_count_as_a_plan_sent_back(team):
@@ -2160,19 +2187,21 @@ def test_the_alignment_gate_of_each_level_of_the_shipped_map():
 
 
 def test_only_the_alignment_gate_is_marked_alignment(team):
-    step = walk(team, "ABC-12", ("start", "--level", 5), ("done", "situate"), ("done", "scope"))
-    assert (step["after"], step["alignment"]) == ("scope", False)
-    step = walk(team, "ABC-12", ("gate", "scope", "--by", "user"), ("done", "plan"), ("done", "plan-review"))
+    step = walk(team, "ABC-12", ("start", "--level", 5), ("done", "situate"), ("done", "scope"), ("done", "refine"))
+    assert (step["after"], step["who"], step["alignment"]) == ("refine", "refine", False)
+    step = walk(team, "ABC-12", ("gate", "refine", "--by", "user"))
+    assert (step["after"], step["who"], step["alignment"]) == ("refine", "user", False)
+    step = walk(team, "ABC-12", ("gate", "refine", "--by", "user"), ("done", "plan"), ("done", "plan-review"))
     assert (step["after"], step["alignment"]) == ("plan-review", True)
 
 
-@pytest.mark.parametrize("moment", ["before_any_gate", "at_the_gate_after_scope", "after_the_gate_passed",
+@pytest.mark.parametrize("moment", ["before_any_gate", "at_the_gate_after_refine", "after_the_gate_passed",
                                     "at_the_gate_after_ship"])
 def test_align_is_refused_unless_the_alignment_gate_waits(team, moment):
     if moment == "before_any_gate":
         out(team("start", "ABC-12", "--level", 3))
-    elif moment == "at_the_gate_after_scope":
-        walk(team, "ABC-12", ("start", "--level", 5), ("done", "situate"), ("done", "scope"))
+    elif moment == "at_the_gate_after_refine":
+        walk(team, "ABC-12", ("start", "--level", 5), ("done", "situate"), ("done", "scope"), ("done", "refine"))
     else:
         at_alignment_gate(team)
         aligned(team, "ABC-12", PAGE)
@@ -2524,7 +2553,8 @@ def test_profile_show_prints_it_as_stored_and_every_level_with_it(settings, team
     found = out(team("profile", "show", "work"))
     assert found["name"] == "work" and found["profile"] == {**WORK, "stops": "delivery"}
     assert found["levels"] == [out(team("list", "--level", n, "--profile", "work")) for n in range(1, 6)]
-    assert found["levels"][4]["gates"] == [{"after": "ship", "who": "user", "alignment": False}]
+    assert found["levels"][4]["gates"] == [{"after": "refine", "who": "refine", "alignment": False},
+                                          {"after": "ship", "who": "user", "alignment": False}]
 
 
 def test_profile_show_refuses_an_unknown_name_listing_the_names(settings, team):
@@ -2600,7 +2630,8 @@ def test_list_refuses_an_unknown_profile(settings, team):
     refused(team("list", "--level", 1, "--profile", "office"), "no profile office; the profiles: default, work")
 
 
-GROUP_OF_STAGE = {"situate": "plan", "scope": "plan", "plan": "plan", "plan-review": "plan", "build": "build",
+GROUP_OF_STAGE = {"situate": "plan", "scope": "plan", "refine": "plan", "plan": "plan", "plan-review": "plan",
+                  "build": "build",
                   "review": "review", "ship": "delivery", "watch": "delivery", "close": "delivery"}
 MODELS = {"plan": {"model": "m-plan", "effort": "low"}, "build": {"model": "m-build"},
           "review": {"effort": "high"}, "delivery": {"model": "m-ship", "effort": "medium"}}
@@ -2647,10 +2678,11 @@ def test_brief_without_tendencies_adds_no_guidance(settings, team):
 
 @pytest.mark.parametrize("stops, level, kept", [
     ("alignment-and-delivery", 3, [("plan-review", "user"), ("ship", "user")]),
-    ("alignment-and-delivery", 5, [("plan-review", "user"), ("ship", "user")]),
+    ("alignment-and-delivery", 5, [("refine", "refine"), ("plan-review", "user"), ("ship", "user")]),
     ("delivery", 3, [("ship", "user")]),
-    ("delivery", 5, [("ship", "user")]),
-    ("map", 5, [("scope", "user"), ("plan-review", "user"), ("review", "user"), ("ship", "user")]),
+    ("delivery", 5, [("refine", "refine"), ("ship", "user")]),
+    ("map", 5, [("refine", "refine"), ("refine", "user"), ("plan-review", "user"), ("review", "user"),
+                ("ship", "user")]),
 ])
 def test_stops_keep_only_the_gates_they_name(settings, team, stops, level, kept):
     with_profiles(settings, team, {"work": {"stops": stops}})
@@ -2663,6 +2695,7 @@ def test_stops_never_remove_a_gate_a_role_passes(settings, team, copy):
     with_profiles(settings, team, {"work": {"stops": "delivery"}})
     gates = out(team("list", "--level", 5, "--profile", "work", "--map", path))["gates"]
     assert gates == [{"after": "review", "who": "qa", "alignment": False},
+                     {"after": "refine", "who": "refine", "alignment": False},
                      {"after": "ship", "who": "user", "alignment": False}]
 
 
@@ -3029,6 +3062,7 @@ def test_plan_review_off_keeps_both_gates_where_a_role_gate_after_plan_meets_the
                                                                                                copy):
     path = copy(lambda d: d["levels"]["3"]["gates"].insert(0, {"after": "plan", "who": "plan"}))
     with_profiles(settings, team, {"lean": {"plan_review": False}})
+    saved = {"verdict": "pass"}
     gates = out(team("list", "--level", 3, "--profile", "lean", "--map", path))["gates"]
     assert gates == [{"after": "plan", "who": "plan", "alignment": False},
                      {"after": "plan", "who": "user", "alignment": True},
@@ -3036,6 +3070,7 @@ def test_plan_review_off_keeps_both_gates_where_a_role_gate_after_plan_meets_the
     found = walk(team, "ABC-12", ("start", "--level", 3, "--profile", "lean", "--map", path),
                  ("done", "scope", "--map", path), ("done", "plan", "--map", path))
     assert (found["after"], found["who"], found["alignment"]) == ("plan", "plan", False)
+    saved_reply(team, "ABC-12", 2, "plan", "plan", saved)
     found = out(team("gate", "ABC-12", "plan", "--by", "plan", "--map", path))
     assert (found["after"], found["who"], found["alignment"]) == ("plan", "user", True)
 
@@ -3532,7 +3567,8 @@ def test_go_never_writes_a_record_its_next_read_would_refuse(tmp_path):
 def test_help_names_go_profile_try_brief_dir_and_the_stale_page():
     text = run("--help").stdout
     parts = ("  profile try NAME", "  go open ITEM...", "  go wait --run ID", "  go resume --run ID",
-             "  go result ITEM ok|failed --run ID", "  go show [--run ID]", "  go close --run ID", "[--dir PATH]", "JSMD_ROLES_NOW", "minutes_worked", "profile_hash",
+             "  go result ITEM ok|failed|dropped --run ID", "  go show [--run ID]", "  go close --run ID",
+             "[--dir PATH]", "JSMD_ROLES_NOW", "minutes_worked", "profile_hash",
              "alignment page forgotten: the profile changed", "deepest", "linked git worktree",
              "  go overlap ITEM --run ID", "{item, build, parallel, waits_on", "[--max-minutes N]",
              "  go add ITEM --run ID", "  go result ITEM parked --reason TEXT --run ID", "  go unpark ITEM --run ID",
@@ -3564,7 +3600,7 @@ def test_profile_pick_leaves_out_a_broken_profile_even_when_its_only_in_matches(
 
 def test_list_show_and_try_mark_only_the_alignment_gate(settings, team):
     marks = [(gate["after"], gate["alignment"]) for gate in out(team("list", "--level", 5))["gates"]]
-    assert marks == [("scope", False), ("plan-review", True), ("review", False), ("ship", False)]
+    assert marks == [("refine", False), ("refine", False), ("plan-review", True), ("review", False), ("ship", False)]
     with_profiles(settings, team, {"work": {}})
     shown_levels = out(team("profile", "show", "work"))["levels"]
     tried = json.loads(profile_try(team, "lean", {}).stdout)["levels"]
@@ -3866,10 +3902,10 @@ def test_judge_makes_one_line_of_an_inferred_text_with_line_breaks(tmp_path, rep
 def test_next_asks_for_the_confidence_check_after_plan_review_and_a_pass_reaches_the_gate(team, repo):
     step = to_check(team, situated([guessed("s2")]), planned([]))
     assert {k: step[k] for k in ("action", "situate_n", "plan_n")} == {"action": "confidence", "situate_n": 1,
-                                                                       "plan_n": 3}
+                                                                       "plan_n": 4}
     assert out(team("next", "ABC-12")) == step
     found = out(confidence(team, "ABC-12", repo))
-    assert (found["passed"], found["situate_n"], found["plan_n"]) == (True, 1, 3)
+    assert (found["passed"], found["situate_n"], found["plan_n"]) == (True, 1, 4)
     assert found["inferred"] == ["s2 (state): the old flag is probably unused"]
     assert (found["next"]["action"], found["next"]["after"], found["next"]["alignment"]) == ("gate", "plan-review",
                                                                                             True)
@@ -3925,12 +3961,15 @@ def test_reopen_situate_brings_the_check_back_and_an_old_clear_stops_counting(te
     to_check(team, situated(unknown=[unsure("s3")]), planned([]))
     out(confidence(team, "ABC-12", repo, "--clear", "s3", "--by", "user"))
     step = out(team("reopen", "ABC-12", "situate"))
-    while step["action"] == "run":
+    while step["action"] == "run" or (step["action"] == "gate" and not step["alignment"]):
+        if step["action"] == "gate":
+            step = out(team("gate", "ABC-12", step["after"], "--by", "user"))
+            continue
         if step["stage"] in ("situate", "plan"):
             data = situated(unknown=[unsure("s3")]) if step["stage"] == "situate" else planned([])
             saved(reply(team, "ABC-12", step["stage"], step["stage"], data, "--n", step["n"]))
         step = out(team("done", "ABC-12", step["stage"], "--n", step["n"]))
-    assert (step["action"], step["situate_n"]) == ("confidence", 5)
+    assert (step["action"], step["situate_n"]) == ("confidence", 6)
     refused(confidence(team, "ABC-12", repo), "s3 (unknown) is unknown")
 
 
@@ -3940,7 +3979,7 @@ def test_a_plan_sent_back_after_a_pass_brings_the_check_back(team, repo):
     step = out(team("reopen", "ABC-12", "plan"))
     saved(reply(team, "ABC-12", "plan", "plan", planned([]), "--n", step["n"]))
     step = walk(team, "ABC-12", ("done", "plan"), ("done", "plan-review"))
-    assert (step["action"], step["plan_n"]) == ("confidence", 5)
+    assert (step["action"], step["plan_n"]) == ("confidence", 6)
 
 
 def test_a_pass_with_no_plan_reply_does_not_come_back(team, repo):
@@ -3990,8 +4029,10 @@ def test_no_confidence_step_where_situate_did_not_run_or_its_reply_is_old(team, 
             body = old.get(case, situated(unknown=[unsure("u1")]))
             (stages / "1-situate-situate.json").write_text(json.dumps(body), encoding="utf-8")
         step = out(team("next", "ABC-12", *args))
-        while step["action"] == "run":
-            step = out(team("done", "ABC-12", step["stage"], *args))
+        while step["action"] == "run" or (step["action"] == "gate" and not step["alignment"]):
+            verb = ("gate", "ABC-12", step["after"], "--by", "user") if step["action"] == "gate" else (
+                "done", "ABC-12", step["stage"])
+            step = out(team(*verb, *args))
     assert (step["action"], step["alignment"]) == ("gate", True)
 
 
@@ -4741,3 +4782,288 @@ def test_orchestrate_auto_return_path_reruns_and_holds_overlap(settings, team, u
         granted(overlap(team, "C-1"))
     else:
         granted(overlap(team, "C-1"))  # still parked: go overlap skips it, the gap go unpark closes
+
+
+# the refine stage: its reply, its gate, and drop
+
+def refined(readiness="ready", needs=(), problem=None):
+    checks = [{"check": name, "result": "problem" if name == problem else "ok", "evidence": f"cited: s1 for {name}"}
+              for name in ("sense", "motivation", "fit", "ambiguity", "blockers")]
+    return {"readiness": readiness, "checks": checks, "needs": list(needs),
+            "constraints": [{"what": "the deploy needs a key", "evidence": "cited: docs/deploy.md:4"}],
+            "verdict": "pass" if readiness == "ready" else "fail", "not_checked": [], "scope_check": IN_SCOPE}
+
+
+def needing(kind):
+    return {"kind": kind, "what": f"a {kind}", "evidence": "ran: grep -n flag src/cache.py", "owner": "user",
+            "recommendation": "go on"}
+
+
+def at_refine(team, item="ABC-12", level=4):
+    return walk(team, item, ("start", "--level", level), ("done", "situate"), ("done", "scope"))
+
+
+@pytest.mark.parametrize("readiness, needs, problem", [
+    ("ready", [], None), ("ask", [needing("decision"), needing("fact")], "ambiguity"),
+    ("blocked", [needing("decision"), needing("prerequisite")], "blockers"),
+    ("not-fit", [needing("prerequisite"), needing("fit")], "fit")])
+def test_reply_saves_a_refine_reply_whose_readiness_follows_its_needs(team, readiness, needs, problem):
+    step = at_refine(team)
+    assert (step["stage"], [r["role"] for r in step["roles"]]) == ("refine", ["refine"])
+    saved(reply(team, "ABC-12", "refine", "refine", refined(readiness, needs, problem), "--n", step["n"]))
+
+
+@pytest.mark.parametrize("change, error", [
+    (lambda r: r.update(readiness="maybe"), "readiness must be one of ready, ask, blocked, not-fit, not maybe"),
+    (lambda r: r.update(readiness="ask", verdict="fail"), "readiness is ask, but its needs make it ready"),
+    (lambda r: r.update(verdict="fail"), "verdict is fail, but readiness ready makes it pass"),
+    (lambda r: r.update(needs=[needing("fit")], readiness="not-fit", verdict="fail"),
+     "needs are listed, but no check found a problem"),
+    (lambda r: r.update(needs=[{**needing("decision"), "kind": "taste"}]), "needs: taste is not one of decision"),
+    (lambda r: r.update(needs=[{**needing("decision"), "evidence": "it seems so"}]),
+     "needs.0.evidence must start with cited: or ran:"),
+    (lambda r: r["constraints"].append({"what": "x"}), "constraints.1 must be an object with what, evidence"),
+    (lambda r: r["checks"].pop(), "checks has no entry for blockers"),
+    (lambda r: r["checks"].append(r["checks"][0]), "checks holds sense twice"),
+    (lambda r: r["checks"][0].update(result="fine"), "checks: sense must be ok or problem"),
+    (lambda r: r.update(checks="all ok"), "checks must be a list"),
+    (lambda r: r["checks"][1].update(result="problem"),
+     "each check with a problem needs one entry in needs at least: 1 problems, 0 needs"),
+    (lambda r: r.update(note="x"), "unknown field note"),
+    (lambda r: r.pop("not_checked"), "not_checked must be a list"),
+    (lambda r: r["constraints"][0].update(evidence="ran: "), "constraints.0.evidence must start with cited: or ran: "
+                                                             "and say what after it"),
+])
+def test_reply_refuses_a_malformed_refine_reply(team, change, error):
+    step = at_refine(team)
+    data = refined()
+    change(data)
+    reply_refused(reply(team, "ABC-12", "refine", "refine", data, "--n", step["n"]), f"roles: refine: {error}")
+
+
+def test_the_refine_gate_passes_by_the_role_only_on_a_ready_reply(team):
+    step = at_refine(team)
+    saved(reply(team, "ABC-12", "refine", "refine", refined("ask", [needing("decision")], "motivation"),
+                "--n", step["n"]))
+    step = out(team("done", "ABC-12", "refine", "--n", step["n"], "--note", "ask"))
+    assert (step["action"], step["after"], step["who"], step["alignment"]) == ("gate", "refine", "refine", False)
+    refused(team("gate", "ABC-12", "refine", "--by", "refine"), "and it has verdict fail at n 3")
+    step = out(team("reopen", "ABC-12", "refine"))
+    saved(reply(team, "ABC-12", "refine", "refine", refined(), "--n", step["n"]))
+    step = walk(team, "ABC-12", ("done", "refine"), ("gate", "refine", "--by", "refine"))
+    assert step["stage"] == "plan" and "passed_by" not in state_of(team)["gates"][0]
+
+
+def test_level_5_asks_the_user_after_refine_even_when_it_is_ready(team):
+    step = at_refine(team, level=5)
+    saved(reply(team, "ABC-12", "refine", "refine", refined(), "--n", step["n"]))
+    step = walk(team, "ABC-12", ("done", "refine"), ("gate", "refine", "--by", "refine"))
+    assert (step["action"], step["after"], step["who"]) == ("gate", "refine", "user")
+    assert walk(team, "ABC-12", ("gate", "refine", "--by", "user"))["stage"] == "plan"
+
+
+def test_drop_closes_the_item_and_every_change_after_it_is_refused(team):
+    step = at_refine(team)
+    missing = team("drop", "ABC-12")
+    assert missing.returncode == 2 and "--note" in missing.stderr
+    refused(team("drop", "ABC-12", "--note", "cancelled\n"), "roles: --note must be one line, with no line break")
+    found = out(team("drop", "ABC-12", "--note", "the export already exists"))
+    assert {k: found[k] for k in ("action", "note")} == {"action": "dropped", "note": "the export already exists"}
+    assert out(team("next", "ABC-12")) == found
+    state = state_of(team)
+    assert state["dropped"]["note"] == "the export already exists" and state["log"][-1]["what"] == (
+        "dropped: the export already exists")
+    for call in (("done", "ABC-12", "refine", "--n", step["n"]), ("reopen", "ABC-12", "scope"), ("resume", "ABC-12"),
+                 ("relevel", "ABC-12", "--level", 3), ("gate", "ABC-12", "refine", "--by", "user"),
+                 ("drop", "ABC-12", "--note", "again"), ("confidence", "ABC-12", "--repo", ".")):
+        refused(team(*call), "roles: ABC-12 was dropped at")
+    for result in (reply(team, "ABC-12", "refine", "refine", refined(), "--n", step["n"]), align(team, "ABC-12", PAGE)):
+        assert result.returncode == 1 and b"was dropped at" in result.stderr, result.stderr
+    assert out(team("status", "ABC-12"))["next"]["action"] == "dropped"
+
+
+def test_drop_is_refused_once_the_item_is_finished(team):
+    walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"), ("done", "review"))
+    refused(team("drop", "ABC-12", "--note", "too late"), "roles: ABC-12 is finished; there is nothing left to drop")
+
+
+def test_a_state_with_a_malformed_dropped_is_refused(team):
+    out(team("start", "ABC-12", "--level", 1))
+    path = Path(out(team("status", "ABC-12"))["file"])
+    state = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**state, "dropped": {"at": "now"}}), encoding="utf-8")
+    refused(team("next", "ABC-12"), "dropped is neither null nor an object with at and note")
+    path.write_text(json.dumps({k: v for k, v in state.items() if k != "dropped"}), encoding="utf-8")
+    assert out(team("next", "ABC-12"))["stage"] == "build", "a state written before dropped reads it as null"
+
+
+def test_go_result_dropped_leaves_the_breaker_and_unparks(team):
+    out(go(team, "open", "A-1", "A-2"))
+    out(go(team, "result", "A-1", "failed", "--run", RUN))
+    out(go(team, "result", "A-2", "parked", "--reason", "waits on a key", "--run", RUN))
+    found = out(go(team, "result", "A-2", "dropped", "--run", RUN))["run"]
+    assert (found["results"], found["parked"], found["failures_in_row"]) == ({"A-1": "failed", "A-2": "dropped"},
+                                                                              {}, 1)
+
+
+def test_drop_while_stopped_and_with_its_profile_gone_reads_without_writing(settings, team):
+    with_profiles(settings, team, {"work": {}})
+    walk(team, "ABC-12", ("start", "--level", 3, "--profile", "work"), ("done", "scope", "--fail", "--kind", "auth"))
+    assert out(team("next", "ABC-12"))["action"] == "stopped"
+    out(team("drop", "ABC-12", "--note", "not needed any more"))
+    path = Path(out(team("status", "ABC-12"))["file"])
+    before = path.read_bytes()
+    with_profiles(settings, team, {})
+    assert out(team("next", "ABC-12"))["action"] == "dropped"
+    for args in ((), ("--read-only",)):
+        assert out(team("status", "ABC-12", *args))["next"]["note"] == "not needed any more"
+    assert path.read_bytes() == before
+
+
+def test_a_role_gate_reads_the_roles_latest_reply_across_its_stages(team, copy):
+    def change(data):
+        level = data["levels"]["3"]
+        level["stages"][0]["roles"].append("reviewer")
+        level["stages"][1]["roles"].append("reviewer")
+        level["gates"].insert(0, {"after": "plan", "who": "reviewer"})
+    path = copy(change)
+    walk(team, "ABC-12", ("start", "--level", 3, "--map", path), ("done", "scope", "--map", path),
+         ("done", "plan", "--map", path))
+    saved_reply(team, "ABC-12", 1, "scope", "reviewer", {"verdict": "pass"})
+    saved_reply(team, "ABC-12", 2, "plan", "reviewer", {"verdict": "fail"})
+    refused(team("gate", "ABC-12", "plan", "--by", "reviewer", "--map", path), "verdict fail at n 2")
+    saved_reply(team, "ABC-12", 2, "plan", "reviewer", {"findings": []})
+    refused(team("gate", "ABC-12", "plan", "--by", "reviewer", "--map", path), "verdict null at n 2")
+    saved_reply(team, "ABC-12", 2, "plan", "reviewer", {"verdict": "pass"})
+    saved_reply(team, "ABC-12", 1, "scope", "reviewer", {"verdict": "fail"})
+    assert out(team("gate", "ABC-12", "plan", "--by", "reviewer", "--map", path))["stage"] == "plan-review"
+
+
+def test_an_item_built_before_the_map_gained_refine_does_not_run_it(team, copy):
+    def old(data):
+        level = data["levels"]["4"]
+        level["stages"] = [stage for stage in level["stages"] if stage["stage"] != "refine"]
+        level["gates"] = [gate for gate in level["gates"] if gate["after"] != "refine"]
+    path = copy(old)
+    walk(team, "ABC-12", ("start", "--level", 4, "--map", path), ("done", "situate", "--map", path),
+         ("done", "scope", "--map", path), ("done", "plan", "--map", path), ("done", "plan-review", "--map", path),
+         ("gate", "plan-review", "--by", "user", "--map", path), ("done", "build", "--map", path))
+    assert out(team("next", "ABC-12"))["stage"] == "review", "the shipped map, with refine, skips it after build"
+    step = out(team("done", "ABC-12", "review", "--fail"))
+    assert (step["stage"], step["round"]) == ("build", 2), "a failed review keeps it skipped"
+    walk(team, "ABC-13", ("start", "--level", 4, "--map", path), ("done", "situate", "--map", path),
+         ("done", "scope", "--map", path), ("done", "plan", "--map", path))
+    assert out(team("next", "ABC-13"))["stage"] == "refine", "before build it still runs, after the plan"
+
+
+def test_a_relevel_after_build_runs_the_planning_stages_no_later_stage_ran_past(team):
+    walk(team, "ABC-12", ("start", "--level", 1), ("done", "build"))
+    assert out(team("relevel", "ABC-12", "--level", 4))["stage"] == "situate", "nothing ran past them"
+    walk(team, "ABC-13", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("done", "plan-review"),
+         ("gate", "plan-review", "--by", "user"), ("done", "build"))
+    found = out(team("relevel", "ABC-13", "--level", 4))
+    assert found["stage"] == "review", "situate and refine come before stages already done and built on"
+
+
+def test_reopen_scope_at_a_lower_level_takes_out_the_refine_done_at_a_higher_one(team):
+    walk(team, "ABC-12", ("start", "--level", 4), ("done", "situate"), ("done", "scope"), ("done", "refine"),
+         ("gate", "refine", "--by", "user"), ("relevel", "--level", 3))
+    walk(team, "ABC-12", ("reopen", "scope"), ("done", "scope"))
+    state = state_of(team)
+    assert [d["stage"] for d in state["done"]] == ["situate", "scope"] and state["gates"] == []
+    assert out(team("relevel", "ABC-12", "--level", 4))["stage"] == "refine"
+
+
+def test_a_plan_done_before_refine_reopens_behind_its_gate(team, copy):
+    def old(data):
+        level = data["levels"]["4"]
+        level["stages"] = [stage for stage in level["stages"] if stage["stage"] != "refine"]
+        level["gates"] = [gate for gate in level["gates"] if gate["after"] != "refine"]
+    path = copy(old)
+    walk(team, "ABC-12", ("start", "--level", 4, "--map", path), ("done", "situate", "--map", path),
+         ("done", "scope", "--map", path), ("done", "plan", "--map", path))
+    step = out(team("next", "ABC-12"))
+    saved(reply(team, "ABC-12", "refine", "refine", refined(), "--n", step["n"]))
+    step = walk(team, "ABC-12", ("done", "refine"), ("reopen", "plan"))
+    assert (step["action"], step["after"], step["who"]) == ("gate", "refine", "refine")
+    step = out(team("gate", "ABC-12", "refine", "--by", "refine"))
+    assert step["stage"] == "plan", "the plan runs again, with refine's constraints"
+
+
+def test_a_dropped_item_reads_with_no_map(team):
+    out(team("start", "ABC-12", "--level", 1))
+    out(team("drop", "ABC-12", "--note", "not needed"))
+    for call in (("next", "ABC-12"), ("status", "ABC-12"), ("status", "ABC-12", "--read-only")):
+        result = out(team(*call, "--map", "/nowhere/roles.json"))
+        assert (result.get("next") or result)["action"] == "dropped"
+
+
+def test_a_dropped_item_with_its_page_and_a_changed_profile_is_left_as_it_is(settings, team):
+    with_profiles(settings, team, {"work": {}})
+    walk(team, "ABC-12", ("start", "--level", 3, "--profile", "work"), ("done", "scope"), ("done", "plan"),
+         ("done", "plan-review"))
+    aligned(team, "ABC-12", PAGE)
+    out(team("drop", "ABC-12", "--note", "the export already exists"))
+    path = Path(out(team("status", "ABC-12"))["file"])
+    before = path.read_bytes()
+    with_profiles(settings, team, {"work": {"review_rounds": 1}})
+    for call in (("next", "ABC-12"), ("status", "ABC-12"), ("status", "ABC-12", "--read-only")):
+        out(team(*call))
+    assert path.read_bytes() == before and json.loads(before)["alignment"] is not None
+
+
+def test_a_map_whose_refine_role_lacks_a_field_its_reply_needs_is_refused(roles, copy):
+    fields = "readiness, checks, needs, constraints, verdict, not_checked, the fields reply takes from refine"
+    for change in (lambda d: d["roles"]["refine"]["returns"].remove("verdict"),
+                   lambda d: d["roles"]["refine"]["returns"].append("notes"),
+                   lambda d: d["roles"]["refine"].update(returns=[*d["roles"]["refine"]["returns"][:-1], {}])):
+        refused(roles("check", "--map", copy(change)), f"roles: roles.refine.returns: must be exactly {fields}")
+    with_scope_check = copy(lambda d: d["roles"]["refine"]["returns"].append("scope_check"))
+    assert roles("check", "--map", with_scope_check).returncode == 0
+
+
+def test_reply_refuses_a_refine_reply_without_a_verdict(team):
+    step = at_refine(team)
+    data = refined()
+    del data["verdict"]
+    reply_refused(reply(team, "ABC-12", "refine", "refine", data, "--n", step["n"]),
+                  "roles: refine: verdict is missing")
+
+
+def test_a_level_2_item_built_then_raised_finds_situate_through_reopen_scope(team):
+    walk(team, "ABC-12", ("start", "--level", 2), ("done", "scope"), ("done", "build"), ("relevel", "--level", 4))
+    assert out(team("next", "ABC-12"))["stage"] == "refine", "scope ran past situate, so situate is not owed"
+    refused(team("reopen", "ABC-12", "situate"), "roles: situate is not a done stage of level 4")
+    assert out(team("reopen", "ABC-12", "scope"))["stage"] == "situate", "with build reopened too, situate runs"
+
+
+def test_help_names_the_reads_of_a_dropped_item_and_reopen_across_levels():
+    flat = " ".join(run("--help").stdout.split())
+    for part in ("next and status of a dropped item read neither",
+                 "every stage the level lacks that another level of the map has after it",
+                 "A role named refine returns exactly readiness, checks, needs, constraints, verdict, and not_checked",
+                 " drop ITEM --note TEXT"):
+        assert part in flat, part
+
+
+def test_two_problems_need_two_needs(team):
+    step = at_refine(team)
+    data = refined("ask", [needing("decision")], "ambiguity")
+    data["checks"][0]["result"] = "problem"
+    reply_refused(reply(team, "ABC-12", "refine", "refine", data, "--n", step["n"]),
+                  "each check with a problem needs one entry in needs at least: 2 problems, 1 needs")
+
+
+def test_a_relevel_below_refine_before_its_gate_leaves_no_gate_and_refine_ignored(team):
+    walk(team, "ABC-12", ("start", "--level", 4), ("done", "situate"), ("done", "scope"), ("done", "refine"),
+         ("relevel", "--level", 3))
+    step = out(team("done", "ABC-12", "plan"))
+    assert (step["stage"], step["ignored"]) == ("plan-review", ["situate", "refine"])
+    assert state_of(team)["gates"] == [], "no gate after refine passed, so plan-review gets no constraints file"
+
+
+def test_go_overlap_refuses_a_dropped_item_naming_its_drop(team):
+    out(team("start", "ABC-12", "--level", 1))
+    out(go(team, "open", "ABC-12"))
+    out(team("drop", "ABC-12", "--note", "not needed"))
+    refused(go(team, "overlap", "ABC-12", "--run", RUN), "ABC-12 was dropped at")

@@ -54,8 +54,8 @@ which every other command, `brief` included, reads by itself. `parallel` and `ma
 4. At the gate after `ship`, follow `templates/delivery.md` (this mod's folder).
 5. Read-only checks may be scheduled while an item waits (a pull request, a pipeline, a thread, the signals after
    a release): each writes what it found to the item's `stages/` and never sends, posts, or changes anything.
-   Delete an item's checks when it is `finished`, and all of them at `end`.
-6. `end`: `modes/routine.md` `end`; then, for each item not `finished`, one line with what it waits on.
+   Delete an item's checks when it is `finished` or `dropped`, and all of them at `end`.
+6. `end`: `modes/routine.md` `end`; then one line per item neither `finished` nor `dropped`: what it waits on.
 
 ## go <item> ...
 
@@ -87,7 +87,7 @@ script each time; this file holds no copy. `## Profile` does not run for `who`: 
 
 ## Stop when
 
-- The day: every item is `finished` or waits on the user or on something outside, each one's state said in a line.
+- The day: every item is `finished`, `dropped`, or waiting on the user or on something outside, its state in a line.
 - One item: as `templates/team.md` says. `end`: the day file is written and the checks are deleted.
 - `auto`: the turn ends with the run closed or open as the template's step 11 says. `status`: shown, nothing
   changed. `stop`: the run is closed, or waits with what stays open said.
