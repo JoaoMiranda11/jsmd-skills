@@ -4,7 +4,7 @@ Produces commits that satisfy a ticket's criteria, with rigor sized to the chang
 
 ## Steps
 
-For a ticket graph, `implement graph` is gone: run `go-on start` on the tickets folder (`go_on.py plan --tickets <dir>`).
+`implement` no longer runs a ticket graph: run `go-on start` on the tickets folder (`go_on.py plan --tickets <dir>`).
 
 Inside a `go-on` worker, the brief sets the class, model, effort, worktree, branch, and base; it is the `brief` step 3
 asks, and the run's start met the rest of step 3. Skip the waits of steps 1 to 3 and the branch naming of step 6,

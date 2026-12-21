@@ -2849,7 +2849,8 @@ def test_the_mode_names_every_list_the_lead_must_act_on(go, tickets):
     out = go("plan", "--tickets", tickets)[1]
     for key in ("missing_check", "checks_to_confirm", "unresolved_blockers", "blocker_conditions", "suggestions"):
         assert key in out and f"`{key}`" in text, key
-    assert "`--fresh`" in text
+    terms = (MODE.parent.parent / "templates" / "go-on-terms.md").read_text(encoding="utf-8")
+    assert "§ Retries" in text and "`--fresh`" in terms.split("## Retries")[1]
 
 
 def test_a_blocker_written_as_the_template_teaches_resolves_to_its_ticket(go, tmp_path):

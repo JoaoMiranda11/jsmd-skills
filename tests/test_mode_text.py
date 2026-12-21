@@ -451,7 +451,7 @@ def test_implement_branch_fallbacks_live_in_the_default_branch_template():
     assert "for a `go-on` worker it is the `base` its brief names" in base
 
 
-IMPLEMENT_GRAPH_REDIRECT = ("For a ticket graph, `implement graph` is gone: run `go-on start` on the tickets folder "
+IMPLEMENT_GRAPH_REDIRECT = ("`implement` no longer runs a ticket graph: run `go-on start` on the tickets folder "
                             "(`go_on.py plan --tickets <dir>`).")
 
 GO_ON_PREAMBLE = """Inside a `go-on` worker, the brief sets the class, model, effort, worktree, branch, and base; it is the `brief` step 3
@@ -1268,7 +1268,8 @@ def test_go_on_shows_a_ticket_suggestion_and_moves_up_only_for_a_reason():
     assert "enters the row only when the user picks it" in step2
     setup3 = text_of(go_on, "3. Read `scripts/config.py get go_on`", "4. End the turn")
     assert "the attempt's model and effort" in setup3 and "`dispatch --model`" in setup3
-    loop5 = text_of(go_on, "5. For up to `slots`", "6. Fill the brief")
+    assert "a retry as `templates/go-on-terms.md` § Retries says" in text_of(go_on, "5. For up to `slots`", "6. Fill")
+    loop5 = " ".join(raw("templates/go-on-terms.md").split("## Retries")[1].split("## What reaches")[0].split())
     assert "Move a retry to a costlier model with `dispatch --model --effort` only when the user asks" in loop5
     assert "after two failed attempts on the row's model" in loop5
     assert "name which reason in `--change`; with neither, keep the row's" in loop5

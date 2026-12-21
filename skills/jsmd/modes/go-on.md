@@ -84,13 +84,8 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
    - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict, send
      the report (see `stop`) so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
 5. For up to `slots` of `ready`, in order, only once every lower dependency level is checked or noted as merging
-   nothing and no blocking drift ask is open: `dispatch <run> <id>`. Name what a retry changes with `--change` (receipt
-   failure, model, or brief). A rejection spends no attempt: `dispatch` keeps its work (`--fresh` drops it) and the
-   retry fixes every finding. To keep a failed attempt's work: `--from <last sha> --base <previous base>` from `next`;
-   recover a missing sha from worker commits. A missing step that the plan or an `answer` settles goes, with its
-   done-when, into the spec, then into `--change`; else `ask`. Move a retry to a costlier model with `dispatch
-   --model --effort` only when the user asks or after two failed attempts on the row's model, and name which reason
-   in `--change`; with neither, keep the row's.
+   nothing and no blocking drift ask is open: `dispatch <run> <id>`, a retry as `templates/go-on-terms.md` § Retries
+   says.
 6. Fill the brief's `fill` slots, open the worker on it, `attach <run> <attempt> --worker <name> --worktree <path>`.
 
 ## status

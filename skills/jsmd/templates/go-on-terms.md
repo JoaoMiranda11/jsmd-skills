@@ -1,4 +1,4 @@
-# go-on: plan terms and what reaches the user
+# go-on: plan terms, retries, and what reaches the user
 
 Used by `modes/go-on.md` `start` step 4 and the rest of the run.
 
@@ -14,6 +14,19 @@ Show each in the message of `start` step 4.
 - Agree the integrated check and its directory: any directory when every item is outside git; when some item is in
   git, a worktree on `go-on/<run>/run` of an item's repo whose HEAD holds that repo's merged items. The check may
   `cd` into others. Ask for one that runs every stage even when one fails (as `make -k` does), not one that stops.
+
+## Retries
+
+For a `dispatch` in `modes/go-on.md` Loop step 5 that is not the item's first attempt.
+
+- Name what the retry changes with `--change` (receipt failure, model, or brief).
+- A rejection spends no attempt: `dispatch` keeps its work (`--fresh` drops it) and the retry fixes every finding.
+- To keep a failed attempt's work: `--from <last sha> --base <previous base>` from `next`; recover a missing sha from
+  worker commits.
+- A missing step that the plan or an `answer` settles goes, with its done-when, into the spec, then into `--change`;
+  else `ask`.
+- Move a retry to a costlier model with `dispatch --model --effort` only when the user asks or after two failed
+  attempts on the row's model, and name which reason in `--change`; with neither, keep the row's.
 
 ## What reaches the user
 
