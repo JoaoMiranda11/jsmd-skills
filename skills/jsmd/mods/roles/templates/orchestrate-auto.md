@@ -80,20 +80,19 @@ restated here. A bare step number is one of this file's.
    unchanged, but a `limit` at `stopped` waits in the review box, with step 4's wait rule in place of the table's
    `go wait`.
 9. Run limit: when `go show`'s `stop` is `minutes` or `breaker`, start no stage, let those under way end, ask in the
-   review box, with no `<item>`, whether to go on past which limit (600 minutes, or the breaker), and wait as step 4
-   says. On a yes, `go extend --run <id>` with `--minutes 600` for the minutes and `--reset-breaker` for the breaker
-   (both only when both were reached and the yes covers both), and go on in the
-   same run, its asks, parked items, and `taken` items kept; on a no, `## stop`, which leaves the run open with no
-   check-in until the user asks for `auto` again.
+   review box, with no `<item>`, whether to go on past which limit (600 minutes, or the breaker), unless `go show`
+   already holds an open ask with no item, and wait as step 4 says. On a yes, answer every open ask with no item,
+   `go extend --run <id>` with `--minutes 600` for the minutes and `--reset-breaker` for the breaker (both only when
+   both were reached and the yes covers both), and go on in the same run, its asks, parked items, and `taken` items
+   kept; on a no, `## stop`, which leaves the run open with no check-in until the user asks for `auto` again.
 10. Wake-up: end the turn. Wake on replies, notices, each item's `wait_until` or CI, and a harness check-in every
     `go_on.check` minutes (default 30; `CronCreate` in Claude Code, as `modes/lead.md` Setup step 5), its prompt
     naming the run id. Never sleep or poll.
 11. End: with no ready item left and none running, send the review box when something waits, and the report of
-    `templates/orchestrate-go.md` step 5. An open refine ask about an item not in the run is shown in that box and
-    answered `go answer <n> --text "left for a later day"`. `go close` only when no ask has `answer` null, no item
-    waits at a gate,
-    none is parked, and every item is finished or failed; else the run stays open, the check-in stays, and the
-    turn ends.
+    `templates/orchestrate-go.md` step 5. `go close` only when no ask has `answer` null, no item waits at a gate, none
+    is parked, and every item is finished or failed; an open refine ask about an item not in the run does not count, and
+    is answered `go answer <n> --text "left for a later day"` only just before that `go close`, never while the run
+    stays open. Else the run stays open, the check-in stays, and the turn ends.
 12. Never merge, deploy, write a tracker, or send a message (rule 7): the review box asks for them. Never call
     `go-on`.
 

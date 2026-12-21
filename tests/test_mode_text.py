@@ -1043,7 +1043,8 @@ def test_orchestrate_auto_wakes_on_go_on_check_and_never_polls():
 def test_orchestrate_auto_closes_only_with_nothing_open():
     eleven = auto_step(11)
     assert ("`go close` only when no ask has `answer` null, no item waits at a gate, none is parked, and every item "
-            "is finished or failed; else the run stays open, the check-in stays") in eleven
+            "is finished or failed;") in eleven
+    assert "Else the run stays open, the check-in stays, and the turn ends." in eleven
 
 
 def test_orchestrate_auto_status_and_stop():
@@ -1915,8 +1916,14 @@ def test_orchestrate_auto_refusing_a_longer_run_stops_it_without_a_check_in():
 
 
 def test_orchestrate_auto_closes_past_refine_asks_and_overview_lists_pauses():
-    assert ('An open refine ask about an item not in the run is shown in that box and answered `go answer <n> --text '
-            '"left for a later day"`.') in auto_step(11)
+    assert ('an open refine ask about an item not in the run does not count, and is answered `go answer <n> --text '
+            '"left for a later day"` only just before that `go close`, never while the run stays open.') in auto_step(11)
+    nine = auto_step(9)
+    assert "unless `go show` already holds an open ask with no item, and wait as step 4 says" in nine
+    assert "On a yes, answer every open ask with no item," in nine
+    readme = " ".join(Path(__file__).resolve().parent.parent.joinpath("README.md").read_text(encoding="utf-8").split())
+    assert ("with `alignment_covers_pr` on, pushing a light item (no alignment gate and no `ship` stage: levels 1-2 "
+            "in the shipped map)") in readme
     overview = text("modes/overview.md")
     assert ("when it is `stopped` with `class` `auth` or `limit`, one entry: the item, `<class> pause at <stage>`, box "
             "`<run id>`") in overview
