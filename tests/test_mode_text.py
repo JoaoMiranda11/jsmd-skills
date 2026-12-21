@@ -484,9 +484,9 @@ def test_implement_revise_is_step_8_that_a_go_on_worker_never_runs():
 
 
 def test_a_ticket_graph_routes_to_go_on():
-    tickets = raw("modes/tickets.md").rstrip().splitlines()[-1]
-    assert tickets == ("Next: `implement` for one ticket; `go-on start` on the tickets folder "
-                       "(`go_on.py plan --tickets <dir>`) for the graph.")
+    tickets = " ".join(raw("modes/tickets.md").rstrip().split("\n\n")[-1].split())
+    assert tickets.startswith("Next: `implement` for one ticket; `go-on start` on the tickets folder "
+                              "(`go_on.py plan --tickets <dir>`) for the graph;")
     router = (SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
     assert "ticket graph" not in next(line for line in router if line.startswith("| `implement` |"))
     assert "`go_on.py plan --tickets`" in next(line for line in router if line.startswith("| `go-on` |"))
@@ -1755,7 +1755,7 @@ def test_router_routes_the_call_by_the_call_line():
     assert "the `lead.call` name opens it unless the `Call:` line names another mode" in lead
     assert "orchestrate" not in lead and "orchestrate" not in router_row("SKILL.md", "routine")
     roles = router_row("mods/roles/modes.md", "orchestrate")
-    assert roles.startswith("Open the day and take each item to delivery in this chat")
+    assert roles.startswith("Open the day and take each item to delivery in one chat")
     assert "`lead.call` name opens it while this mod is on" in roles
 
 
@@ -1768,11 +1768,10 @@ def test_mode_files_say_where_the_call_goes():
 
 def test_skill_md_defines_the_roles_mod_and_keeps_the_main_chain_orchestrate():
     skill = text("SKILL.md")
-    assert ("The main chain is `grill → spec → tickets → implement → review → pr → watch → validate → retro`."
-            in skill)
+    assert "The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`;" in skill
     rule = skill[skill.index("The roles mod is on when"):]
     for part in ("`config.py modes`", "`mods/roles/modes/orchestrate.md`", "`roles.py check`", "`orchestrate go`",
-                 "`team`", "work as if the mod were off"):
+                 "`orchestrate <item>`", "work as if the mod were off"):
         assert part in rule[:900], part
 
 
