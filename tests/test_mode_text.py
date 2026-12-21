@@ -772,7 +772,7 @@ def test_readme_skill_md_and_the_unreleased_changelog_name_no_team_command():
     assert "`/jsmd orchestrate who [level]` prints who is on the team" in " ".join(readme.split())
     assert "`team`" not in raw("SKILL.md")
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
-    unreleased = " ".join(changelog.split("## Unreleased")[1].split("\n## ")[0].split())
+    unreleased = " ".join(changelog.split("## 0.12.0")[0].split())
     assert "`team` and the push" not in unreleased
     assert ("`team` is no longer a command; `/jsmd orchestrate <item>` runs one item and `/jsmd orchestrate who "
             "[level]` replaces `team who`") in unreleased
