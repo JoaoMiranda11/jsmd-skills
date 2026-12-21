@@ -28,8 +28,11 @@ unattended runs. Most of its practices were already in jsmd; the ideas under Tak
 - One fresh reader, on another model when there is one, checks a run's notes against what happened before the
   report is sent. `skills/show-me-your-work/SKILL.md:67` → `templates/go-on-report.md` § Audit, `go-on`,
   `orchestrate go`
-- A performance number is checked from alternated runs before anyone acts on it or reports it, and ends in one verdict.
-  `skills/benchmark-checklist/` → `templates/number-check.md`
+- A performance number is checked from alternated runs before anyone acts on it or reports it, and ends in one
+  verdict. `skills/benchmark-checklist/SKILL.md:25,31` → `templates/number-check.md`
+- A costlier model is earned by the user's word or by two failed runs of the same brief, never by difficulty alone,
+  and the reason is named. `skills/poteto-mode/SKILL.md:94` → `go-on` Loop step 5 (`templates/go-on-terms.md`
+  § Retries), `implement`
 
 ## Avoided
 - Never blocking on the human: shared rule 7 keeps the user's decisions. `skills/principle-never-block-on-the-human/`
@@ -38,5 +41,4 @@ unattended runs. Most of its practices were already in jsmd; the ideas under Tak
 - Harness setup and overnight-run guides tied to one editor or cloud product: `go-on` keeps its own contract.
 
 ## For later
-Board item: competing plans scored by a rubric fixed before fan-out (`skills/arena/`). A comment on SKILLS-13
-carries the rule for moving to a costlier model.
+Board item: competing plans scored by a rubric fixed before fan-out (`skills/arena/`).
