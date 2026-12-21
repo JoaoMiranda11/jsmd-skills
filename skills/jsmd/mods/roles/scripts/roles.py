@@ -154,9 +154,10 @@ relevel, and but next and status of a dropped item, which read neither the map n
                                      has no plan, as reopen does; refused on a stage before that one
   reply ITEM STAGE ROLE --n N < reply.json
                        check a role's reply, one JSON object on stdin, and save it as it came to
-                       stages/<N>-<STAGE>-<ROLE>.json in the item's folder, replacing one saved for that N; the
-                       state changes only as every pipeline command but start may forget a stale alignment page
-                       (below), even when the reply is then refused. Refused, under the lock and before stdin is
+                       stages/<N>-<STAGE>-<ROLE>.json in the item's folder, replacing one saved for that N, and
+                       log "reply n N by ROLE at STAGE"; otherwise the state changes only as every pipeline
+                       command but start may forget a stale alignment page (below), even when the reply is then
+                       refused. Refused, under the lock and before stdin is
                        read as JSON: an N that is not the n of next (another session recorded something), a STAGE
                        next does not run, a ROLE that run does not list. Then each problem of the reply on its own
                        line, as "roles: <ROLE>: <problem>; nothing was saved": no scope_check, or one that is not
@@ -171,9 +172,10 @@ relevel, and but next and status of a dropped item, which read neither the map n
   gate ITEM AFTER --by WHO [--who WHO]
                        record that the gate next names, after AFTER, was passed. WHO is its who, or user, who
                        passes any gate (the entry then keeps the gate's who as by and adds passed_by: user). A
-                       role passes its gate only when its latest saved reply has verdict pass: the highest n
-                       among the stages the role runs at any level of the map, and every reply at that n when
-                       two stages share it. --who: the who of the gate meant, refused when next names another;
+                       role passes its gate only when its latest reply has verdict pass: the highest n among
+                       the replies the log says reply saved for the role, whatever the map says now, and every
+                       one at that n when two stages share it; a reply file that reply did not log is not
+                       read --who: the who of the gate meant, refused when next names another;
                        required of --by user when the level has more than one gate after AFTER
   drop ITEM --note TEXT
                        close the item without delivering it, on the user's word (TEXT, their reason): dropped
@@ -626,21 +628,6 @@ def alignment_gate(entry: dict) -> tuple[str, str] | None:
     return (before[-1]["after"], before[-1]["who"]) if before else None
 
 
-def reply_name_clashes(levels: dict) -> list[str]:
-    """Two stage and role pairs, at any levels, whose replies would be saved under one name, <n>-<stage>-<role>.json;
-    a malformed level, stage, or role is left to check_level."""
-    names: dict[str, set] = {}
-    for level in levels.values():
-        stages = level.get("stages") if isinstance(level, dict) else None
-        for stage in stages if isinstance(stages, list) else []:
-            if isinstance(stage, dict) and isinstance(stage.get("stage"), str) and isinstance(stage.get("roles"), list):
-                for role in stage["roles"]:
-                    if isinstance(role, str):
-                        names.setdefault(f"{stage['stage']}-{role}", set()).add((stage["stage"], role))
-    return [f"levels: {' and '.join(f'stage {stage} with role {role}' for stage, role in sorted(pairs))} would save "
-            f"their replies under one name, <n>-{name}.json" for name, pairs in sorted(names.items()) if len(pairs) > 1]
-
-
 def check_level(name: str, level, roles: dict) -> list[str]:
     at = f"levels.{name}"
     if not isinstance(level, dict):
@@ -748,7 +735,6 @@ def problems(data, base: Path) -> list[str]:
     for name in LEVELS:
         if name in levels:
             errors += check_level(name, levels[name], roles)
-    errors += reply_name_clashes(levels)
     classes = data.get("classes")
     if not isinstance(classes, dict):
         return errors + ["classes: must be an object with trivial, standard, and critical"]
@@ -1887,15 +1873,14 @@ def command_gate(args) -> dict:
             raise Refused(f"roles: {len(whos)} gates follow {args.after} at level {state['level']} "
                           f"({', '.join(whos)}): name the one meant with --who")
         if args.by != "user":
-            stages = sorted({stage["stage"] for level in raw["levels"].values() for stage in level["stages"]
-                             if args.by in stage["roles"]})
-            found = [(saved[0], stage, saved[1]) for stage in stages
-                     if (saved := latest_reply(folder, stage, args.by)) is not None]
-            top = max((n for n, _, _ in found), default=None)
-            latest = [(stage, reply) for n, stage, reply in found if n == top]
-            if not latest or any(reply.get(VERDICT) != "pass" for _, reply in latest):
-                held = " and ".join(f"verdict {shown(reply.get(VERDICT))} at n {top}"
-                                    + (f" at {stage}" if len(latest) > 1 else "")
+            logged = {(int(found[1]), found[3]) for line in state["log"]
+                      if (found := REPLY_LOG.fullmatch(line["what"])) and found[2] == args.by}
+            top = max((n for n, _ in logged), default=None)
+            latest = [(stage, read_reply(path) if (path := reply_file(folder, n, stage, args.by)).is_file() else None)
+                      for n, stage in sorted(logged) if n == top]
+            if not latest or any(reply is None or reply.get(VERDICT) != "pass" for _, reply in latest):
+                held = " and ".join(("no file" if reply is None else f"verdict {shown(reply.get(VERDICT))}")
+                                    + f" at n {top}" + (f" at {stage}" if len(latest) > 1 else "")
                                     for stage, reply in latest) or "no saved reply"
                 raise Refused(f"roles: the gate after {args.after} passes by {args.by} only when its latest reply has "
                               f"verdict pass, and it has {held}; the user decides (--by user)")
@@ -2294,6 +2279,9 @@ def reply_problems(role: str, returns: list[str], reply: dict) -> list[str]:
     return list(dict.fromkeys(errors))  # a rule may name what the generic check named
 
 
+REPLY_LOG = re.compile(r"reply n ([0-9]+) by (\S+) at (.+)")  # what reply logs: who replied, at which n and stage
+
+
 def reply_file(folder: Path, n: int, stage: str, role: str) -> Path:
     return folder / "stages" / f"{n}-{stage}-{role}.json"
 
@@ -2377,6 +2365,8 @@ def command_reply(args) -> dict:
         target = reply_file(folder, args.n, args.stage, args.role)
         make_folder(target.parent, "the item's stages folder")
         write_pair(target.parent, {target.name: text})
+        log(state, f"reply n {args.n} by {args.role} at {args.stage}")
+        write_state(folder, state)
     return reply_summary(target, reply)
 
 

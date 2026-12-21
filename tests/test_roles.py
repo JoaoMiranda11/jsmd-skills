@@ -1404,7 +1404,7 @@ def test_more_rounds_past_20_in_all_is_refused(team):
 def test_every_done_is_logged_with_its_note(team):
     walk(team, "ABC-12", ("start", "--level", 1), ("done", "build", "--note", "parser added"),
          ("done", "review", "--fail", "--note", "no test for empty input"))
-    assert [line["what"] for line in state_of(team)["log"]][1:] == [
+    assert [line["what"] for line in state_of(team)["log"] if not line["what"].startswith("reply n ")][1:] == [
         "done build: parser added", "review failed, round 1: no test for empty input"]
 
 
@@ -1449,9 +1449,13 @@ def test_the_user_passes_a_gate_whose_who_is_a_role(team, copy):
 
 def saved_reply(team, item: str, n: int, stage: str, role: str, reply: dict) -> None:
     """A role's reply written where reply saves it, as a test's stand-in for a subagent's."""
-    folder = Path(out(team("status", item))["file"]).parent / "stages"
+    state_file = Path(out(team("status", item))["file"])
+    folder = state_file.parent / "stages"
     folder.mkdir(exist_ok=True)
     (folder / f"{n}-{stage}-{role}.json").write_text(json.dumps(reply), encoding="utf-8")
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    state["log"].append({"at": "2026-01-01T00:00:00Z", "what": f"reply n {n} by {role} at {stage}"})
+    state_file.write_text(json.dumps(state), encoding="utf-8")
 
 
 def test_a_role_gate_passed_by_its_role_has_no_passed_by(team, copy):
@@ -4941,6 +4945,36 @@ def test_a_role_gate_reads_the_roles_latest_reply_across_its_stages(team, copy):
     assert out(team("gate", "ABC-12", "plan", "--by", "reviewer", "--map", path))["stage"] == "plan-review"
 
 
+def test_a_role_gate_keeps_reading_a_reply_after_the_map_takes_the_role_out_of_its_stage(team, copy):
+    def change(data):
+        level = data["levels"]["3"]
+        level["stages"][0]["roles"].append("reviewer")
+        level["stages"][1]["roles"].append("reviewer")
+        level["gates"].insert(0, {"after": "plan", "who": "reviewer"})
+    path = copy(change)
+    walk(team, "ABC-12", ("start", "--level", 3, "--map", path), ("done", "scope", "--map", path),
+         ("done", "plan", "--map", path))
+    saved_reply(team, "ABC-12", 1, "scope", "reviewer", {"verdict": "pass"})
+    saved_reply(team, "ABC-12", 2, "plan", "reviewer", {"verdict": "fail"})
+    later = copy(lambda data: (change(data), data["levels"]["3"]["stages"][1]["roles"].remove("reviewer")))
+    refused(team("gate", "ABC-12", "plan", "--by", "reviewer", "--map", later), "verdict fail at n 2")
+
+
+def test_a_role_gate_reads_no_reply_file_that_reply_did_not_log(team, copy):
+    path = copy(set_in("levels", "1", "gates", value=[{"after": "build", "who": "dev"}]))
+    walk(team, "ABC-12", ("start", "--level", 1, "--map", path), ("done", "build", "--map", path))
+    folder = Path(out(team("status", "ABC-12"))["file"]).parent / "stages"
+    folder.mkdir(exist_ok=True)
+    (folder / "1-build-dev.json").write_text(json.dumps({"verdict": "pass"}), encoding="utf-8")
+    refused(team("gate", "ABC-12", "build", "--by", "dev", "--map", path), "and it has no saved reply")
+
+
+def test_reply_logs_who_replied_at_which_n_and_stage(team):
+    step = at_refine(team)
+    saved(reply(team, "ABC-12", "refine", "refine", refined(), "--n", step["n"]))
+    assert state_of(team)["log"][-1]["what"] == f"reply n {step['n']} by refine at refine"
+
+
 def test_an_item_built_before_the_map_gained_refine_does_not_run_it(team, copy):
     def old(data):
         level = data["levels"]["4"]
@@ -5100,7 +5134,6 @@ def test_a_role_gate_reads_the_roles_latest_reply_at_a_stage_another_level_runs(
     saved_reply(team, "ABC-12", 1, "situate", "reviewer", {"verdict": "fail"})
     walk(team, "ABC-12", ("done", "situate", "--map", path), ("gate", "situate", "--by", "user", "--map", path))
     saved_reply(team, "ABC-12", 2, "scope", "reviewer", {"verdict": "pass"})
-    saved_reply(team, "ABC-12", 3, "plan-qa", "reviewer", {"verdict": "pass"})
     walk(team, "ABC-12", ("relevel", "--level", 3, "--map", path), ("done", "scope", "--map", path))
     saved_reply(team, "ABC-12", 3, "situate", "reviewer", {"verdict": "fail"})
     refused(team("gate", "ABC-12", "scope", "--by", "reviewer", "--map", path), "and it has verdict fail at n 3")
@@ -5115,16 +5148,6 @@ def test_a_role_gate_with_two_stages_tied_at_the_highest_n_needs_every_reply_to_
     walk(team, "ABC-12", ("done", "situate", "--map", path))
     refused(team("gate", "ABC-12", "situate", "--by", "reviewer", "--map", path),
             "and it has verdict pass at n 1 at scope and verdict fail at n 1 at situate; the user decides")
-
-
-def test_a_map_whose_replies_would_share_a_file_name_is_refused(roles, copy):
-    def clash(data):
-        data["roles"]["qa-reviewer"] = dict(data["roles"]["reviewer"])
-        data["levels"]["3"]["stages"][1]["roles"].append("qa-reviewer")
-        data["levels"]["4"]["stages"].insert(3, {"stage": "plan-qa", "roles": ["reviewer"]})
-    refused(roles("check", "--map", copy(clash)),
-            "roles: levels: stage plan with role qa-reviewer and stage plan-qa with role reviewer would save their "
-            "replies under one name, <n>-plan-qa-reviewer.json")
 
 
 def test_a_refine_reply_refuses_a_not_checked_entry_that_is_not_one_short_line(team):
