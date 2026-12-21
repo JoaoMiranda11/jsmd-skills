@@ -72,6 +72,7 @@ def test_skill_files_list_names_the_new_templates():
     assert "round summary" in files
     assert "go-on level check" in files
     assert "number check," in files
+    assert "run report and its audit" in files
 
 
 def test_number_check_template_asks_the_claim_first_and_ends_in_one_verdict():
@@ -96,7 +97,9 @@ def test_pr_watch_and_review_cost_point_at_number_check():
     for mode in ("pr", "watch"):
         assert "`templates/number-check.md`" in raw(f"modes/{mode}.md"), mode
     cost = [l for l in raw("templates/review-levels.md").splitlines() if l.strip().startswith("| Cost |")]
-    assert len(cost) == 1 and "`templates/number-check.md`" in cost[0]
+    assert len(cost) == 1
+    question, high = cost[0].split("|")[2:4]
+    assert "`templates/number-check.md`" in question and "number-check" not in high
     assert "§ Axes" in text("modes/review.md")
     watch = text("modes/watch.md")
     for phrase in ("read each source once now", "green: carry on to the next planned round",
@@ -1177,7 +1180,9 @@ def test_the_audit_reads_go_on_files_where_go_on_py_writes_them():
     for path in ("receipts/<attempt>.json", "receipts/final.json", "mutations/<attempt>.json"):
         assert f"`{path}`" in audit, path
         folder, name = path.split("/")
-        assert f"  {folder}/" in layout and (name.startswith("<") or name in layout), path
+        entry = re.search(rf"^  {folder}/ .*?(?=^  \S|\Z)", layout, re.MULTILINE | re.DOTALL)
+        assert entry and name in entry.group(0), path
+    assert re.search(r"^  notes.md +the run notes", layout, re.MULTILINE)
     assert "the `verdict` events in `events.jsonl`" in audit and "  events.jsonl" in layout
     reviews = audit.split("REVIEWS:")[1].split("TRANSCRIPT:")[0]
     assert "`reviews/<attempt>.md` when it exists" in reviews and "VERDICT" not in reviews
@@ -1310,3 +1315,24 @@ def test_pstack_row_names_the_escalation_rule():
     row = next(line for line in (REPO / "refs" / "REFS.md").read_text(encoding="utf-8").splitlines()
                if line.startswith("| pstack |"))
     assert "go-on (move to a costlier model" in row and "implement (the same rule)" in row
+
+
+def test_a_drift_never_writes_on_track_and_a_blocking_one_is_checked_on_the_answer():
+    after = " ".join(raw("templates/go-on-level-check.md").split("## After")[1].split())
+    assert after.count("on track at") == 1  # only the `on track` reply writes it
+    assert 'With no `blocking` entry: `note <run> --text "dependency level <n> drift noted at <tip per repo>"`' in after
+    assert ("With one: no result note while its ask is open; on the user's answer, `note <run> --text "
+            '"dependency level <n> checked by the user at <tip per repo>"`') in after
+    head = " ".join(raw("templates/go-on-level-check.md").split("\n\n")[1].split())
+    assert head.startswith("Used by `modes/go-on.md` Loop steps 2, 3, and 5, and `resume` step 2.")
+
+
+def test_the_go_on_audit_gets_each_item_state():
+    notes = " ".join(raw("templates/go-on-report.md").split("NOTES:")[1].split("RECEIPTS:")[0].split())
+    assert notes.startswith("<go-on: the `items` of `go_on.py status <run>`, each with its `state` and `notes`")
+
+
+def test_tickets_fills_model_and_effort_without_dispatch_as_lead_does():
+    step4 = " ".join(raw("modes/tickets.md").split("4. Draft")[1].split("5. Write")[0].split())
+    assert ("without `dispatch`, a model id and an effort level you recommend, and offer to fill `dispatch`"
+            in step4)

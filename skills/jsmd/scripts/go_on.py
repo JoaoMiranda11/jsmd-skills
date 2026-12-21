@@ -11,7 +11,8 @@ A run lives in <dir>/<run>/ (default dir: ${XDG_STATE_HOME:-~/.local/state}/jsmd
   receipts/      <attempt>.json and <attempt>.log written by `check` (final.json and final.log for the final
                  check), and <attempt>.running, the lock that lets one check of an attempt run at a time
   mutations/     <attempt>.json written by `mutate`
-  briefs/        <attempt>.md written by `dispatch`; notes.md, the run notes, is the manager's
+  briefs/        <attempt>.md written by `dispatch`
+  notes.md       the run notes, the manager's to write
 
 Plan file given to `start` (JSON):
   {"goal": "one line",

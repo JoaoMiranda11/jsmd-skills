@@ -2324,7 +2324,8 @@ def test_dispatch_claims_adds_the_worktree_at_the_run_branch_tip_and_writes_the_
 
 
 def test_dispatch_model_and_effort_override_the_row_in_the_brief(go, tmp_path):
-    repo = dispatch_world(go, tmp_path, item("T1", **{"class": "trivial", "model": "small-model", "effort": "low"}))
+    repo = dispatch_world(go, tmp_path, item("T1", **{"class": "trivial", "model": "small-model", "effort": "low"}),
+                          limits={"attempts": 3})
     trees = worktree_count(repo)
     code, _, err = go("dispatch", "r1", "T1", "--model", "big-model")
     assert code == 1 and err.startswith("refused:") and "pass --change saying why" in err
@@ -2341,10 +2342,18 @@ def test_dispatch_model_and_effort_override_the_row_in_the_brief(go, tmp_path):
         code, _, err = go("dispatch", "r1", "T1", flag, " ", "--change", "x", "--fresh")
         assert code == 1 and err.startswith("refused:") and "must not be empty" in err, flag
         assert worktree_count(repo) == trees and go.states() == {"T1": "ready"}
+    code, _, err = go("dispatch", "r1", "T1", "--effort", "high", "--fresh")
+    assert code == 1 and err.startswith("refused:") and "--change" in err
+    assert worktree_count(repo) == trees and go.states() == {"T1": "ready"}
+    code, out, err = go("dispatch", "r1", "T1", "--fresh", "--change", "two failed attempts", "--effort", "high")
+    assert code == 0, err
+    assert "MODEL: small-model · EFFORT: high" in brief_of(tmp_path, "T1@2")  # the row's model stays
+    go("attach", "r1", "T1@2", "--worker", "w2", "--worktree", out["worktree"])
+    go("fail", "r1", "T1@2", "--reason", "check failed")
     code, out, err = go("dispatch", "r1", "T1", "--fresh", "--change", "the user asked for big-model",
                         "--model", "big-model", "--effort", "high")
     assert code == 0, err
-    text = brief_of(tmp_path, "T1@2")
+    text = brief_of(tmp_path, "T1@3")
     assert "MODEL: big-model · EFFORT: high" in text and "the user asked for big-model" in text
     row = next(row for row in go("status", "r1")[1]["items"] if row["id"] == "T1")
     saved = json.loads((tmp_path / "state" / "r1" / "plan.json").read_text(encoding="utf-8"))
@@ -2809,7 +2818,17 @@ def test_a_ticket_tree_runs_leaves_together_and_the_parent_after_them(go, tmp_pa
     write_ticket(folder, "01-parent.md", "01", "wire the parts", check="true", blockers=["02", "03"])
     write_ticket(folder, "02-left.md", "02", "left leaf", check="true")
     write_ticket(folder, "03-right.md", "03", "right leaf", check="true")
-    items = go("plan", "--tickets", folder)[1]["items"]
+    fields = {"01-parent.md": "Parent: none\nModel: none\nEffort: none\n",
+              "02-left.md": "Parent: 01\nModel: small-model\nEffort: low\n",
+              "03-right.md": "Parent: 01\nModel: small-model\nEffort: medium\n"}
+    for name, extra in fields.items():
+        path = folder / name
+        path.write_text(path.read_text(encoding="utf-8").replace("Spec: docs/spec.md\n",
+                                                                 "Spec: docs/spec.md\n" + extra), encoding="utf-8")
+    plan = go("plan", "--tickets", folder)[1]
+    assert plan["suggestions"] == {"02-left": {"model": "small-model", "effort": "low"},
+                                   "03-right": {"model": "small-model", "effort": "medium"}}
+    items = plan["items"]
     assert {row["id"]: row["after"] for row in items}["01-parent"] == ["02-left", "03-right"]
     rows = [{**row, "dir": str(plain)} for row in items]
     assert go.start({"goal": "g", "items": rows, "limits": {"max_minutes": 60, "parallel": 2}})[0] == 0

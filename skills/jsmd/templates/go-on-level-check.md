@@ -1,7 +1,8 @@
 # go-on: dependency level check
 
-Used by `modes/go-on.md` Loop steps 3 and 5. When a dependency level closes, one cheap read-only subagent compares
-what was done with the goal and the items' criteria, before anything of the next dependency level starts.
+Used by `modes/go-on.md` Loop steps 2, 3, and 5, and `resume` step 2. When a dependency level closes, one cheap
+read-only subagent compares what was done with the goal and the items' criteria, before anything of the next
+dependency level starts.
 
 ## Levels
 
@@ -65,5 +66,6 @@ answered. On the answer (go on, or stop the run), `note <run> --text "dependency
   - `related`: search the tracker, draft the ticket or link the duplicate, send it as `ask --kind confirmation`,
     create it only on yes, and carry on.
   - `unrelated`: `note` it on no item, so it reaches the report's notes line and nowhere else.
-- Then `note` the tip as for `on track`, which marks the dependency level checked. A blocking drift is checked once
-  the user has answered.
+- Then mark the dependency level checked. With no `blocking` entry: `note <run> --text "dependency level <n> drift
+  noted at <tip per repo>"`. With one: no result note while its ask is open; on the user's answer, `note <run> --text
+  "dependency level <n> checked by the user at <tip per repo>"`.

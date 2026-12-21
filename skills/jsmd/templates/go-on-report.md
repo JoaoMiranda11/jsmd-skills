@@ -34,8 +34,9 @@ commands, and never rerun a check: proof by rerun is the review's. Judge only wh
 the rule files RULES names. Check each note, and each item reported done, against what the transcript, the receipts,
 and the reviews show happened.
 
-NOTES: <go-on: the `notes` of `go_on.py status <run>`, on items and on no item, and `notes.md` in the run's `dir`;
-  orchestrate go: each item's `stages/notes.md` and `stages/decisions.md`, and its `pipeline.json` state>
+NOTES: <go-on: the `items` of `go_on.py status <run>`, each with its `state` and `notes`, its `notes` on no item,
+  and `notes.md` in the run's `dir`; orchestrate go: each item's `stages/notes.md` and `stages/decisions.md`, and
+  its `pipeline.json` state>
 RECEIPTS: <go-on: `receipts/<attempt>.json`, `receipts/final.json`, and `mutations/<attempt>.json`; orchestrate go:
   each item's saved stage replies `stages/<n>-<stage>-<role>.json`, `stages/build.json`, and `stages/delivery.json`
   when it exists>

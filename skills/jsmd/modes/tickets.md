@@ -22,7 +22,8 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
    - Fill `## Touches`: one `[NEW|MODIFY|DELETE] <path>: <reason>` line per file, a symbol id only when the path is
      ambiguous or shared. A replaced template without the field follows the router's rule for replaced templates.
    - On each leaf, fill `Model:` and `Effort:` as `dispatch.<class>` names them (`scripts/config.py get dispatch`),
-     the cheapest the leaf test supports; any other ticket writes `none`.
+     the cheapest the leaf test supports; without `dispatch`, a model id and an effort level you recommend, and
+     offer to fill `dispatch`. Any other ticket writes `none`.
 5. Write acceptance criteria as reproducible observations:
    - Starting state, actor, action, visible result.
    - Include an invalid input or boundary when it changes the verdict.
