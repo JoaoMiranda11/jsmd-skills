@@ -175,8 +175,10 @@ relevel, and but next and status of a dropped item, which read neither the map n
                        role passes its gate only when its latest reply has verdict pass: the highest n among
                        the replies the log says reply saved for the role, whatever the map says now, and every
                        one at that n when two stages share it, each file still with the sha256 logged; a reply
-                       file reply did not save is not read. --who: the who of the gate meant, refused when next
-                       names another; required of --by user when the level has more than one gate after AFTER
+                       file reply did not save is not read, and one at a higher n than every logged reply of
+                       the role (its name ending in -ROLE.json) leaves the gate to the user. --who: the who of the gate
+                       meant, refused when next names another; required of --by user when the level has more than one
+                       gate after AFTER
   drop ITEM --note TEXT
                        close the item without delivering it, on the user's word (TEXT, their reason): dropped
                        records {at, note}, logged; refused once the item is finished
@@ -1880,6 +1882,8 @@ def command_gate(args) -> dict:
             top = max((n for n, _ in logged), default=None)
             latest = [(stage, saved_reply_of(reply_file(folder, n, stage, args.by), digest))
                       for (n, stage), digest in sorted(logged.items()) if n == top]
+            if latest and (later := unlogged_after(folder, args.by, top)) is not None:
+                latest, top = [(None, "a reply file no reply logged")], later
             if not latest or any(not isinstance(reply, dict) or reply.get(VERDICT) != "pass" for _, reply in latest):
                 held = " and ".join((reply if isinstance(reply, str) else f"verdict {shown(reply.get(VERDICT))}")
                                     + f" at n {top}" + (f" at {shown(stage)}" if len(latest) > 1 else "")
@@ -2140,11 +2144,12 @@ def page_markdown(item: str, level: int, page: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def temp_file(folder: Path, name: str, text: str) -> str:
-    """A 0600 temp file beside folder/name holding text, written and synced; its path."""
+def temp_file(folder: Path, name: str, text: str | bytes) -> str:
+    """A 0600 temp file beside folder/name holding text (bytes as they are), written and synced; its path."""
     handle, temp = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=folder)
     try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+        with (os.fdopen(handle, "wb") if isinstance(text, bytes) else
+              os.fdopen(handle, "w", encoding="utf-8")) as stream:
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
@@ -2156,7 +2161,7 @@ def temp_file(folder: Path, name: str, text: str) -> str:
     return temp
 
 
-def write_pair(folder: Path, texts: dict[str, str]) -> None:
+def write_pair(folder: Path, texts: dict[str, str | bytes]) -> None:
     """Write both files or neither: both temp files first, then the renames. When the second rename fails, the
     first file is put back as it was, or removed when there was none, and the error goes on."""
     for name in texts:
@@ -2294,11 +2299,23 @@ def logged_reply(line: dict) -> dict | None:
 
 def saved_reply_of(path: Path, digest: str) -> dict | str:
     """The reply saved at path when its bytes still have the sha256 reply logged; else what is wrong with it."""
-    if not path.is_file():
+    try:
+        data = path.read_bytes()  # read once: the bytes checked are the bytes parsed
+    except OSError:
         return "no file"
-    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+    if hashlib.sha256(data).hexdigest() != digest:
         return "a file reply did not save"
-    return read_reply(path)
+    return json.loads(data.decode("utf-8"), object_pairs_hook=no_duplicates)
+
+
+def unlogged_after(folder: Path, role: str, top: int) -> int | None:
+    """The highest n above top of a reply file that may be the role's (its name ends in -<role>.json) though no
+    reply logged it: written by an older roles.py, by hand, or by a reply whose state write failed."""
+    shape = re.compile(rf"([0-9]+)-.+-{re.escape(role)}\.json")
+    found = [int(match.group(1)) for path in (folder / "stages").glob("*.json")
+             if (match := shape.fullmatch(path.name)) and int(match.group(1)) > top] \
+        if (folder / "stages").is_dir() else []
+    return max(found, default=None)
 
 
 def reply_file(folder: Path, n: int, stage: str, role: str) -> Path:
@@ -2380,11 +2397,11 @@ def command_reply(args) -> dict:
         if args.role not in running:
             raise Refused(f"roles: stage {args.stage} of {args.item} does not run {args.role}; it runs: "
                           f"{', '.join(running)}")
-        reply, text = checked_reply(raw, args.role, data["roles"][args.role]["returns"])
+        reply, _ = checked_reply(raw, args.role, data["roles"][args.role]["returns"])
         target = reply_file(folder, args.n, args.stage, args.role)
         make_folder(target.parent, "the item's stages folder")
-        write_pair(target.parent, {target.name: text})
-        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        digest = hashlib.sha256(raw).hexdigest()  # of the very bytes checked, written as they came
+        write_pair(target.parent, {target.name: raw})
         log(state, "reply " + json.dumps({"n": args.n, "stage": args.stage, "role": args.role, "sha256": digest},
                                          ensure_ascii=True, sort_keys=True))
         write_state(folder, state)

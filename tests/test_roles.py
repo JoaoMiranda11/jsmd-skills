@@ -5214,3 +5214,44 @@ def test_the_state_keeps_no_dropped_key_until_drop_sets_it(team):
     assert out(team("status", "ABC-12"))["dropped"] is None
     out(team("drop", "ABC-12", "--note", "not needed"))
     assert json.loads(path.read_text(encoding="utf-8"))["dropped"]["note"] == "not needed"
+
+
+def test_reply_saves_the_bytes_it_checked_and_logs_their_sha256(team):
+    step = at_refine(team)
+    data = json.dumps(refined(), indent=1).replace("\n", "\r\n").encode("utf-8")
+    saved(reply(team, "ABC-12", "refine", "refine", data, "--n", step["n"]))
+    path = Path(out(team("status", "ABC-12"))["file"]).parent / "stages" / f"{step['n']}-refine-refine.json"
+    assert path.read_bytes() == data
+    entry = json.loads(state_of(team)["log"][-1]["what"].removeprefix("reply "))
+    assert entry["sha256"] == hashlib.sha256(data).hexdigest()
+
+
+def test_a_saved_reply_is_parsed_from_the_same_bytes_its_digest_is_checked_on(tmp_path):
+    module = load_roles_module()
+    path = tmp_path / "3-refine-refine.json"
+    path.write_bytes(b'{"verdict": "pass"}')
+    reads = []
+    real = Path.read_bytes
+
+    def swapped(self):  # a second read would see another reply
+        reads.append(self)
+        return real(self) if len(reads) == 1 else b'{"verdict": "fail"}'
+    digest = hashlib.sha256(b'{"verdict": "pass"}').hexdigest()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Path, "read_bytes", swapped)
+        assert module.saved_reply_of(path, digest) == {"verdict": "pass"} and len(reads) == 1
+    assert module.saved_reply_of(path, hashlib.sha256(b"other").hexdigest()) == "a file reply did not save"
+    assert module.saved_reply_of(tmp_path / "missing.json", digest) == "no file"
+
+
+def test_a_role_gate_leaves_it_to_the_user_when_a_newer_reply_file_was_never_logged(team):
+    step = at_refine(team)
+    saved(reply(team, "ABC-12", "refine", "refine", refined(), "--n", step["n"]))
+    walk(team, "ABC-12", ("done", "refine"), ("reopen", "refine"))
+    folder = Path(out(team("status", "ABC-12"))["file"]).parent / "stages"
+    later = int(out(team("next", "ABC-12"))["n"])
+    (folder / f"{later}-refine-refine.json").write_text(json.dumps(refined("ask", [needing("decision")],
+                                                                           "ambiguity")), encoding="utf-8")
+    walk(team, "ABC-12", ("done", "refine"))
+    refused(team("gate", "ABC-12", "refine", "--by", "refine"),
+            f"and it has a reply file no reply logged at n {later}; the user decides")
