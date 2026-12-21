@@ -82,12 +82,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `JSMD_CONFIG` is set or the file is not the usual one, and the session hook announces it; with the mod off or a
   failing map, the call opens `lead`.
 - `roles` mod: `roles.py status --read-only` computes an item's state without locking or writing it.
-- `overview` lists, below the board table, what waits on you in open runs: `go-on` questions and confirmations
-  with their item and run, and, with the `roles` mod on, `orchestrate go` questions with their run and box and the
-  gates and `auth` or `limit` pauses that wait on you; `taskdocs.py where --read-only` finds an item's folder
-  without creating it. `orchestrate go` records each question it sends with `go ask`, so `overview` lists it. With
-  the `roles` mod on, `tickets`'s `Next:`, `backlog pick`, and the main chain in `SKILL.md` name `orchestrate go`
-  beside `implement`.
+- `overview` lists, below the board table, what waits on you in open runs: `go-on` questions and confirmations with
+  their item and run, and, with the `roles` mod on, `orchestrate go` questions with their run and box and the gates,
+  `auth` or `limit` pauses, and parked items that wait on you; `taskdocs.py where --read-only` finds an item's folder
+  without creating it. `orchestrate go` records each question it sends with `go ask`, so `overview` lists it. With the
+  `roles` mod on, `tickets`'s `Next:`, `backlog pick`, and the main chain in `SKILL.md` name `orchestrate go` beside
+  `implement`.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.

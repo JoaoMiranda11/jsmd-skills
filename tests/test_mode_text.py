@@ -1833,7 +1833,8 @@ def test_overview_lists_roles_asks_and_user_gates_read_only():
     for part in ("`mods/roles/scripts/roles.py go show`", "whose `answer` is null", "box `<run id> · <box>`",
                  "`roles.py status <item> --read-only`", "`parked`", "`started: false`", "`taskdocs.py where <item> --read-only`",
                  "when its `dir` is not null, ask again with `--dir <that dir>`", "(the run id when null)", "`who` is `user`", "`gate after <after>`", "box `<run id>`",
-                 "on that ask's line, not a line of its own", "`waiting` is not an entry", "the roles mod is on"):
+                 "on that ask's line, and a parked item its gate or pause on the park's line, never a second line of "
+                 "its own", "`waiting` is not an entry", "the roles mod is on"):
         assert part in step, part
     pitfalls = text_of(raw("modes/overview.md"), "## Pitfalls", "Next: none.")
     assert "only with `--read-only`" in pitfalls and "Never answer, pass, resume, or close" in pitfalls
@@ -1920,7 +1921,9 @@ def test_orchestrate_auto_closes_past_refine_asks_and_overview_lists_pauses():
             '"left for a later day"` only just before that `go close`, never while the run stays open.') in auto_step(11)
     nine = auto_step(9)
     assert "unless `go show` already holds an open ask with no item, and wait as step 4 says" in nine
-    assert "On a yes, answer every open ask with no item," in nine
+    assert "On the reply, answer every open ask with no item; on a yes, `go extend --run <id>`" in nine
+    assert "Each item in the run's `parked` is one entry: the item, `parked: <its reason>`, box `<run id> · review`." in (
+        text("modes/overview.md"))
     readme = " ".join(Path(__file__).resolve().parent.parent.joinpath("README.md").read_text(encoding="utf-8").split())
     assert ("with `alignment_covers_pr` on, pushing a light item (no alignment gate and no `ship` stage: levels 1-2 "
             "in the shipped map)") in readme

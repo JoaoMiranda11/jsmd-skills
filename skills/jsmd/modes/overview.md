@@ -40,8 +40,10 @@ open `go-on` and `roles` runs. Read-only.
      (`config.py modes` prints its row), run `taskdocs.py where <item> --read-only` and, when its `dir` is not null, ask
      again with `--dir <that dir>`. When `next.action` is `gate` and its `who` is `user`, one entry: the item,
      `gate after <after>` (plus `(alignment)` when `alignment` is true), box `<run id>`; when it is `stopped` with
-     `class` `auth` or `limit`, one entry: the item, `<class> pause at <stage>`, box `<run id>`. An item with an open
-     ask in that run gets the gate or pause on that ask's line, not a line of its own. A run's `waiting` is not an
+     `class` `auth` or `limit`, one entry: the item, `<class> pause at <stage>`, box `<run id>`. Each item in the
+     run's `parked` is one entry: the item, `parked: <its reason>`, box `<run id> · review`. An item with an open ask
+     in that run gets the gate, pause, or park on that ask's line, and a parked item its gate or pause on the park's
+     line, never a second line of its own. A run's `waiting` is not an
      entry.
    - A command that exits non-zero, or a `list` entry with `error`, is one line, `<command>: <first line of its
      error>`; the table stays as it is.
