@@ -168,10 +168,12 @@ relevel, and but next and status of a dropped item, which read neither the map n
   reply ITEM STAGE ROLE --check --level N [--text-only] < reply.json
                        the same checks of the reply with no pipeline (a go-on reviewer's): STAGE and ROLE are
                        checked against level N as brief checks them, nothing is locked or saved, and file is null
-  gate ITEM AFTER --by WHO
+  gate ITEM AFTER --by WHO [--who WHO]
                        record that the gate next names, after AFTER, was passed. WHO is its who, or user, who
                        passes any gate (the entry then keeps the gate's who as by and adds passed_by: user). A
-                       role passes its gate only when its latest saved reply (highest n) has verdict pass
+                       role passes its gate only when its latest saved reply (highest n, at any stage of the
+                       map) has verdict pass. --who: the who of the gate meant, refused when next names another;
+                       required of --by user when the level has more than one gate after AFTER
   drop ITEM --note TEXT
                        close the item without delivering it, on the user's word (TEXT, their reason): dropped
                        records {at, note}, logged; refused once the item is finished
@@ -301,9 +303,9 @@ profile's name; a state written before profiles, without the key, reads as null)
 situate_n, plan_n, inferred} once confidence passed), and cleared ({id, situate_n, by, at, note?} for each
 answer the user cleared), hold (null, or {stage, class: schema|limit|auth, at, role (schema only), until (limit
 only, while it waits)}), strikes ({"schema:<stage>:<role>" or "limit:<stage>": failures in a row}), and dropped
-(null, or {at, note} once drop closed the item); a state written before these reads them as null, [], null, {}
-and null. <folder> is --dir (an existing
-folder, its mode left alone), else
+(null, or {at, note} once drop closed the item; written only once set, so a roles.py older than drop still reads
+every item but a dropped one); a state written before these reads them as null, [], null, {} and null.
+<folder> is --dir (an existing folder, its mode left alone), else
 <state_dir>/items/<id>-<8 hex of its sha256>, made 0700, with every character of the id outside [A-Za-z0-9._-]
 written as -. state_dir is mods.roles.settings.state_dir, else $XDG_STATE_HOME/jsmd/roles when that is absolute,
 else ~/.local/state/jsmd/roles. The file is written whole (0600, a temp file renamed over it) under a lock. A state
@@ -1396,7 +1398,8 @@ def write_state(folder: Path, state: dict, name: str = STATE_FILE) -> None:
     handle, temp = tempfile.mkstemp(prefix=f".{Path(name).stem}.", suffix=".tmp", dir=folder)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            stream.write(json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+            kept = {key: value for key, value in state.items() if key != "dropped" or value is not None}
+            stream.write(json.dumps(kept, indent=2, ensure_ascii=False) + "\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.chmod(temp, 0o600)
@@ -1453,7 +1456,7 @@ def next_step(data: dict, raw: dict, base: Path, state: dict, folder: Path, prof
     stages = entry["stages"]
     names = stage_names(entry)
     done = {item["stage"] for item in state["done"]}
-    built = any(entry["what"] == "done build" or entry["what"].startswith("done build: ") for entry in state["log"])
+    built = any(line["what"] == "done build" or line["what"].startswith("done build: ") for line in state["log"])
     if built:  # once built, a stage before build that a later one ran past (one the map gained since)
         before = names[:names.index("build")]
         done |= {name for index, name in enumerate(before) if any(later in done for later in before[index + 1:])}
@@ -1858,12 +1861,18 @@ def command_gate(args) -> dict:
     with changing(args) as (data, raw, base, folder, state, profile):
         step = next_step(data, raw, base, state, folder, profile)
         if (step["action"] != "gate" or step["after"] != args.after
-                or (args.by != "user" and step["who"] != args.by)):
-            raise Refused(f"roles: {expected(step)}, not the gate after {args.after} by {args.by}")
+                or (args.by != "user" and step["who"] != args.by)
+                or (args.who is not None and step["who"] != args.who)):
+            meant = f" (who {args.who})" if args.who is not None else ""
+            raise Refused(f"roles: {expected(step)}, not the gate after {args.after}{meant} by {args.by}")
+        whos = [gate["who"] for gate in data["levels"][str(state["level"])]["gates"] if gate["after"] == args.after]
+        if args.by == "user" and args.who is None and len(whos) > 1:
+            raise Refused(f"roles: {len(whos)} gates follow {args.after} at level {state['level']} "
+                          f"({', '.join(whos)}): name the one meant with --who")
         if args.by != "user":
-            stages = data["levels"][str(state["level"])]["stages"]
-            found = [saved for stage in stages if args.by in stage["roles"]
-                     if (saved := latest_reply(folder, stage["stage"], args.by)) is not None]
+            stages = {stage["stage"] for level in raw["levels"].values() for stage in level["stages"]}
+            found = [saved for stage in sorted(stages)
+                     if (saved := latest_reply(folder, stage, args.by)) is not None]
             saved = max(found, key=lambda pair: pair[0]) if found else None
             if saved is None or saved[1].get(VERDICT) != "pass":
                 held = "no saved reply" if saved is None else f"verdict {shown(saved[1].get(VERDICT))} at n {saved[0]}"
@@ -2472,6 +2481,9 @@ def refine_problems(reply: dict) -> list[str]:
     errors = [f"unknown field {key}" for key in sorted(set(reply) - known)]
     if not isinstance(reply.get("not_checked"), list):
         errors.append("not_checked must be a list")
+    else:
+        errors += [f"not_checked[{index}] {problem}" for index, entry in enumerate(reply["not_checked"])
+                   if (problem := text_problem(entry, ENTRY_MAX))]
     found, checks = refine_entries(reply, "checks", ("check", "result", "evidence"))
     errors += found
     names = [entry["check"] for entry in checks]
@@ -3365,6 +3377,7 @@ def main(argv: list[str] | None = None) -> int:
     gate = commands.add_parser("gate", parents=[item], help="record that the gate next named was passed")
     gate.add_argument("after", metavar="AFTER")
     gate.add_argument("--by", required=True, metavar="WHO")
+    gate.add_argument("--who", metavar="WHO")
     reopen = commands.add_parser("reopen", parents=[item], help="take a done stage, and every stage after it, "
                                                                "out of done")
     reopen.add_argument("stage", metavar="STAGE")

@@ -1017,8 +1017,8 @@ def test_more_rounds_never_takes_rounds_below_0(team):
 
 def test_more_rounds_count_from_where_the_item_stands_after_a_level_was_lowered(team):
     walk(team, "ABC-12", ("start", "--level", 5), ("done", "situate"), ("done", "scope"),
-         ("done", "refine"), ("gate", "refine", "--by", "user"), ("gate", "refine", "--by", "user"),
-         ("done", "plan"), ("done", "plan-review"),
+         ("done", "refine"), ("gate", "refine", "--by", "user", "--who", "refine"),
+         ("gate", "refine", "--by", "user", "--who", "user"), ("done", "plan"), ("done", "plan-review"),
          ("gate", "plan-review", "--by", "user"))
     for _ in range(3):
         walk(team, "ABC-12", ("done", "build"), ("done", "review", "--fail"))
@@ -2127,7 +2127,8 @@ FULL_COVERS = {"push": {"branch": "team/ABC-12", "remote": "origin"}, "pr": {"ba
 
 def plan_review_of(team, item="ABC-12", level=3):
     stages = [("done", "situate")] * (level >= 4) + [("done", "scope")]
-    stages += [("done", "refine")] * (level >= 4) + [("gate", "refine", "--by", "user")] * (level - 3) * (level >= 4)
+    stages += [("done", "refine")] * (level >= 4)
+    stages += [("gate", "refine", "--by", "user", "--who", who) for who in ("refine", "user")[:max(level - 3, 0)]]
     stages += [("done", "plan")]
     return walk(team, item, ("start", "--level", level), *stages)
 
@@ -2189,9 +2190,10 @@ def test_the_alignment_gate_of_each_level_of_the_shipped_map():
 def test_only_the_alignment_gate_is_marked_alignment(team):
     step = walk(team, "ABC-12", ("start", "--level", 5), ("done", "situate"), ("done", "scope"), ("done", "refine"))
     assert (step["after"], step["who"], step["alignment"]) == ("refine", "refine", False)
-    step = walk(team, "ABC-12", ("gate", "refine", "--by", "user"))
+    step = walk(team, "ABC-12", ("gate", "refine", "--by", "user", "--who", "refine"))
     assert (step["after"], step["who"], step["alignment"]) == ("refine", "user", False)
-    step = walk(team, "ABC-12", ("gate", "refine", "--by", "user"), ("done", "plan"), ("done", "plan-review"))
+    step = walk(team, "ABC-12", ("gate", "refine", "--by", "user", "--who", "user"), ("done", "plan"),
+                ("done", "plan-review"))
     assert (step["after"], step["alignment"]) == ("plan-review", True)
 
 
@@ -4859,7 +4861,7 @@ def test_level_5_asks_the_user_after_refine_even_when_it_is_ready(team):
     saved(reply(team, "ABC-12", "refine", "refine", refined(), "--n", step["n"]))
     step = walk(team, "ABC-12", ("done", "refine"), ("gate", "refine", "--by", "refine"))
     assert (step["action"], step["after"], step["who"]) == ("gate", "refine", "user")
-    assert walk(team, "ABC-12", ("gate", "refine", "--by", "user"))["stage"] == "plan"
+    assert walk(team, "ABC-12", ("gate", "refine", "--by", "user", "--who", "user"))["stage"] == "plan"
 
 
 def test_drop_closes_the_item_and_every_change_after_it_is_refused(team):
@@ -5067,3 +5069,43 @@ def test_go_overlap_refuses_a_dropped_item_naming_its_drop(team):
     out(go(team, "open", "ABC-12"))
     out(team("drop", "ABC-12", "--note", "not needed"))
     refused(go(team, "overlap", "ABC-12", "--run", RUN), "ABC-12 was dropped at")
+
+
+def test_a_user_pass_names_which_of_two_gates_after_one_stage_it_means(team):
+    step = at_refine(team, level=5)
+    saved(reply(team, "ABC-12", "refine", "refine", refined("ask", [needing("decision")], "ambiguity"),
+                "--n", step["n"]))
+    walk(team, "ABC-12", ("done", "refine"))
+    refused(team("gate", "ABC-12", "refine", "--by", "user"),
+            "roles: 2 gates follow refine at level 5 (refine, user): name the one meant with --who")
+    refused(team("gate", "ABC-12", "refine", "--by", "user", "--who", "user"),
+            "not the gate after refine (who user) by user")
+    assert walk(team, "ABC-12", ("gate", "refine", "--by", "user", "--who", "refine"))["who"] == "user"
+    refused(team("gate", "ABC-12", "refine", "--by", "user", "--who", "refine"),
+            "not the gate after refine (who refine) by user")
+    assert [gate["by"] for gate in state_of(team)["gates"]] == ["refine"], "a repeated pass passes nothing more"
+
+
+def test_a_role_gate_reads_the_roles_latest_reply_at_any_stage_of_the_map(team, copy):
+    path = copy(set_in("levels", "1", "gates", value=[{"after": "build", "who": "dev"}]))
+    walk(team, "ABC-12", ("start", "--level", 1, "--map", path), ("done", "build", "--map", path))
+    saved_reply(team, "ABC-12", 1, "build", "dev", {"verdict": "pass"})
+    saved_reply(team, "ABC-12", 2, "refine", "dev", {"verdict": "fail"})
+    refused(team("gate", "ABC-12", "build", "--by", "dev", "--map", path), "and it has verdict fail at n 2")
+
+
+def test_a_refine_reply_refuses_a_not_checked_entry_that_is_not_one_short_line(team):
+    step = at_refine(team)
+    for entry in (None, {"what": "x"}, "two\nlines", "x" * 401):
+        data = {**refined(), "not_checked": ["fine", entry]}
+        reply_refused(reply(team, "ABC-12", "refine", "refine", data, "--n", step["n"]),
+                      "roles: refine: not_checked[1] ")
+
+
+def test_the_state_keeps_no_dropped_key_until_drop_sets_it(team):
+    out(team("start", "ABC-12", "--level", 1))
+    path = Path(out(team("status", "ABC-12"))["file"])
+    assert "dropped" not in json.loads(path.read_text(encoding="utf-8"))
+    assert out(team("status", "ABC-12"))["dropped"] is None
+    out(team("drop", "ABC-12", "--note", "not needed"))
+    assert json.loads(path.read_text(encoding="utf-8"))["dropped"]["note"] == "not needed"

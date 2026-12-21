@@ -69,11 +69,11 @@ queue: those are `lead`'s.
      `--clear <id> --by user --note <it in one line>`, or `reopen <item> situate` when they say to look again. On a
      pass, show its `inferred` at the next gate.
    - `gate`: show what the stages since the last gate produced, by path and in at most six lines, and wait. On the
-     user's yes, `roles.py gate <item> <after> --by user`; an ambiguous reply is not a yes: ask again in one line. On
-     a no, write their reason whole to `stages/decisions.md`, then `roles.py reopen <item> <stage> --note <it in one
-     line>` for the stage they want done again. A gate whose `who` is a role passes with `--by <role>` when that
-     role's last reply has `verdict: pass`; otherwise ask the user. Every gate after `refine`: follow
-     `templates/refine.md` (this mod's folder) instead.
+     user's yes, `roles.py gate <item> <after> --by user --who <its who>`; an ambiguous reply is not a yes: ask again in
+     one line. On a no, write their reason whole to `stages/decisions.md`, then
+     `roles.py reopen <item> <stage> --note <it in one line>` for the stage they want done again. A gate whose `who` is
+     a role passes with `--by <role>` when that role's last reply has `verdict: pass`; otherwise ask the user. Every
+     gate after `refine`: follow `templates/refine.md` (this mod's folder) instead.
    - The gate after `ship` is the delivery: the `ship` role only plans. Each push, pull request, merge, and deploy is
      the user's to do, or yours on their yes to that exact change, made by a subagent that makes only that change and
      returns `{done, receipt}`. Before each push of yours, follow `templates/push-preflight.md` (this mod's folder).
@@ -83,7 +83,8 @@ queue: those are `lead`'s.
      at once, numbered, each with your recommendation, before `done` for that stage; append each answer, in their
      words, to `stages/decisions.md`, which holds nothing but what the user decided. At a level with a `refine`
      stage, a product, scope, or priority decision from `situate` or `scope` is instead held back for refine's stop:
-     append it to `stages/notes.md` as held for refine.
+     append it to `stages/notes.md` as held for refine. Before a `relevel` to a level without `refine`, ask each held
+     one `stages/decisions.md` does not settle, at once as above.
    - Anything else you append to `stages/notes.md` as open, for the next role to settle or the context reviewer to
      check.
    - `scope_check` is not anything else: `reply` prints its findings by class. A `blocking` one goes to the user once

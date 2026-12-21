@@ -1936,6 +1936,13 @@ def test_orchestrate_auto_closes_past_refine_asks_and_overview_lists_pauses():
             "`<run id>`") in overview
 
 
+def test_team_asks_what_it_held_for_refine_before_a_relevel_that_drops_refine():
+    team = " ".join(text("mods/roles/templates/team.md").split())
+    for part in ("Before a `relevel` to a level without `refine`, ask each held one `stages/decisions.md` does not "
+                 "settle, at once as above.", "`roles.py gate <item> <after> --by user --who <its who>`"):
+        assert part in team, part
+
+
 def test_team_sends_every_gate_after_refine_to_its_template():
     team = " ".join(text("mods/roles/templates/team.md").split())
     assert "Every gate after `refine`: follow `templates/refine.md` (this mod's folder) instead." in team
