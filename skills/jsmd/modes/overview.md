@@ -35,12 +35,12 @@ open `go-on` and `roles` runs. Read-only.
      cell is the run name. Never list `answered`.
    - When the roles mod is on (`SKILL.md`, after the main chain): `mods/roles/scripts/roles.py go show`. In each run,
      each ask whose `answer` is null is one entry: its `item` (the run id when null), question, box `<run id> · <box>`,
-     its `text`. Then, for each item of the run with no `results` entry, `parked` ones included, run `roles.py status
-     <item> --read-only`; when it answers `started: false` and the taskdocs mod is on (`config.py modes` prints its
-     row), run `taskdocs.py where <item> --read-only` and, when its `dir` is not null, ask again with `--dir <that
-     dir>`. When `next.action` is `gate` and its `who` is `user`, one entry: the item, `gate after <after>` (plus
-     `(alignment)` when `alignment` is true), box `<run id>`. An item with an open ask in that run gets the gate on that
-     ask's line, not a line of its own. A run's `waiting` is not an entry.
+     its `text`. Then, for each item of the run whose `results` entry is absent or `ok`, `parked` ones included, run
+     `roles.py status <item> --read-only`; when it answers `started: false` and the taskdocs mod is on
+     (`config.py modes` prints its row), run `taskdocs.py where <item> --read-only` and, when its `dir` is not null, ask
+     again with `--dir <that dir>`. When `next.action` is `gate` and its `who` is `user`, one entry: the item,
+     `gate after <after>` (plus `(alignment)` when `alignment` is true), box `<run id>`. An item with an open ask in
+     that run gets the gate on that ask's line, not a line of its own. A run's `waiting` is not an entry.
    - A command that exits non-zero, or a `list` entry with `error`, is one line, `<command>: <first line of its
      error>`; the table stays as it is.
 

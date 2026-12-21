@@ -52,6 +52,10 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
   check [--map PATH]   list every error in the map and its profiles, one per line, or print "ok: <n> roles,
                        levels 1-5, map <path>" (then ", profiles <names>" when there are any). Every other
                        command runs the same check first and refuses a map with errors
+  run-id ID --repo DIR print {"id"}: the id a repository's TODO item runs under in roles.py, the repository folder's
+                       name (each character an item id may not hold made '-'), '-', the first 8 hex digits of
+                       the SHA-256 of the folder's resolved path, '-', and ID; two checkouts never share one.
+                       Reads nothing else and needs no map
   list [--level N | --class C] [--text-only] [--profile NAME] [--map PATH]
                        print one level (--class picks the level the class starts at) or, without either, every
                        level: its stages with each role's display, model, effort, and their source ("map",
@@ -2919,6 +2923,8 @@ def go_overlap(args, record: dict) -> tuple[dict, bool]:
     result and is not parked, is still at build, and touches a path it touches (or either side names no path it
     can compare); with none, it claims its build in builds."""
     run_item(record, args.item)
+    if args.item in record["parked"]:
+        raise Refused(f"roles: {args.item} is parked in the run; go unpark it before its build")
     raw, path, profiles = read_map(args.map)
     step = item_next(argparse.Namespace(item=args.item, dir=args.dir, profile=None), raw, path, profiles)
     if not on_build(step):
@@ -3076,6 +3082,19 @@ def command_go(args) -> dict:
         return go_shown(rid, record)
 
 
+def command_run_id(args) -> dict:
+    """run-id: the repository folder's name made id-safe, 8 hex digits of its resolved path's SHA-256, and the id."""
+    if not ITEM_ID.fullmatch(args.id):
+        raise Refused(f"roles: {args.id!r} is not an item id")
+    root = Path(args.repo).expanduser()
+    if not root.is_dir():
+        raise Refused(f"roles: {args.repo} is not a folder")
+    root = root.resolve()
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", root.name).strip("-._") or "repo"
+    digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:8]
+    return {"id": f"{name}-{digest}-{args.id}"}
+
+
 STATE_COMMANDS = {"start": command_start, "next": command_next, "done": command_done, "gate": command_gate,
                   "reopen": command_reopen, "relevel": command_relevel, "status": command_status,
                   "align": command_align, "reply": command_reply, "confidence": command_confidence,
@@ -3091,6 +3110,9 @@ def main(argv: list[str] | None = None) -> int:
     shared.add_argument("--map", help="the map to read, instead of the settings or the shipped roles.json")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", parents=[shared], help="list every error in the map, or print ok")
+    qualify = commands.add_parser("run-id", help="the id a repository's TODO item runs under")
+    qualify.add_argument("id", metavar="ID")
+    qualify.add_argument("--repo", required=True, metavar="DIR", help="the repository's root folder")
     profiled = argparse.ArgumentParser(add_help=False, parents=[shared])
     profiled.add_argument("--profile", metavar="NAME", help="the profile to apply to the map (default: none)")
     listing = commands.add_parser("list", parents=[profiled], help="print the stages and roles of one level or all")
@@ -3215,7 +3237,9 @@ def main(argv: list[str] | None = None) -> int:
             named = f", profiles {', '.join(sorted(profiles))}" if profiles else ""
             print(f"ok: {len(data['roles'])} roles, levels 1-5, map {path}{named}")
             return 0
-        if args.command in STATE_COMMANDS:
+        if args.command == "run-id":
+            result = command_run_id(args)
+        elif args.command in STATE_COMMANDS:
             result = STATE_COMMANDS[args.command](args)
         elif args.command == "profile":
             result = command_profile(args)

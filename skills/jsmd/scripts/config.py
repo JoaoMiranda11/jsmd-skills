@@ -638,11 +638,12 @@ LEAD_FILE = SKILL_DIR / "modes" / "lead.md"
 
 
 def check_command(roles: Path, path: Path | None) -> str:
-    """The roles.py check the router runs, reading the settings file in use: a file other than the usual one (set
-    by --file or JSMD_CONFIG) is named with JSMD_CONFIG, so the check reads the same role map as this call."""
+    """The roles.py check the router runs, reading the settings file in use: whenever JSMD_CONFIG is set, or the
+    file is not the usual one, the command names it with JSMD_CONFIG, so the check reads the same role map as this
+    call whatever the shell it runs in holds."""
     command = f"python3 {shlex.quote(str(roles / 'scripts' / 'roles.py'))} check"
     usual = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "jsmd" / "config.json"
-    if path is None or path.expanduser().resolve() == usual.resolve():
+    if path is None or (not os.environ.get("JSMD_CONFIG") and path.expanduser().resolve() == usual.resolve()):
         return command
     return f"JSMD_CONFIG={shlex.quote(str(path.expanduser().resolve()))} {command}"
 

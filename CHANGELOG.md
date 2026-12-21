@@ -134,6 +134,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `reopen` and `go unpark`. Level 1-2 items get their push and pull request under `alignment_covers_pr`, only to
   the targets shown. `/jsmd orchestrate status` shows the run and `/jsmd orchestrate stop` stops it, keeping what
   still waits on the user open. Merge, deploy, tracker, and messages stay the user's.
+- `roles` mod: `roles.py run-id <id> --repo DIR` gives a repository's TODO item an id no other checkout shares,
+  used by `orchestrate auto` and named by `backlog pick`. `go overlap` refuses a parked item until `go unpark`.
+  `orchestrate go` records each question it sends with `go ask`, so `overview` lists it. `orchestrate auto` resumes
+  only items with no open ask, asks about a new queue item once, reads a pipeline kept in a taskdocs folder, sends
+  `watch` warnings and a light item's push to the review box, and on a no to a longer run stops it, open, with no
+  check-in.
 
 ## 0.12.0 (2026-12-18)
 

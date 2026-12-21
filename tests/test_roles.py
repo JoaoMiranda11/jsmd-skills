@@ -4542,6 +4542,32 @@ def test_go_overlap_an_unparked_item_holds_again(settings, team):
     held(overlap(team, "A-1"), "A-1 waits for B-1: both touch a/x.py")
 
 
+@pytest.mark.parametrize("serial", [False, True])
+def test_go_overlap_refuses_a_parked_item_its_own_build_until_unpark(settings, team, serial):
+    with_git(settings, team, "never" if serial else "parallel")
+    build_items(team, "A-1", "B-1", plans={"A-1": ["a/x.py"], "B-1": ["a/x.py"]})
+    out(go(team, "result", "A-1", "parked", "--reason", "waits on a key", "--run", RUN))
+    before = run_file(team).read_text(encoding="utf-8")
+    refused(go(team, "overlap", "A-1", "--run", RUN), "roles: A-1 is parked in the run; go unpark it before its build")
+    assert run_file(team).read_text(encoding="utf-8") == before
+    granted(overlap(team, "B-1")) if not serial else overlap(team, "B-1")
+    out(go(team, "unpark", "A-1", "--run", RUN))
+    if not serial:
+        held(overlap(team, "A-1"), "A-1 waits for B-1: both touch a/x.py")
+
+
+def test_run_id_names_the_checkout_so_two_repositories_never_share_an_id(tmp_path):
+    first, second, spaced = tmp_path / "first" / "api", tmp_path / "second" / "api", tmp_path / "my app"
+    for folder in (first, second, spaced):
+        folder.mkdir(parents=True)
+    ids = [out(run("run-id", "T-001", "--repo", str(folder)))["id"] for folder in (first, second, spaced)]
+    assert ids[0].startswith("api-") and ids[0].endswith("-T-001") and ids[0] != ids[1]
+    assert ids[2].startswith("my-app-")
+    assert ids == [out(run("run-id", "T-001", "--repo", str(folder)))["id"] for folder in (first, second, spaced)]
+    refused(run("run-id", "T-001", "--repo", str(tmp_path / "none")), f"roles: {tmp_path / 'none'} is not a folder")
+    refused(run("run-id", "_x", "--repo", str(first)), "roles: '_x' is not an item id")
+
+
 def test_go_overlap_reads_touches_and_compares_the_normal_form(settings, team):
     with_git(settings, team, "parallel")
     build_items(team, "A-1", "B-1", "C-1", plans={"A-1": ["./a/x.py"]})

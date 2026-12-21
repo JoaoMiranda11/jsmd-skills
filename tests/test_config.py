@@ -313,6 +313,18 @@ def test_call_check_command_survives_a_skill_path_with_spaces(monkeypatch, capsy
     assert result.returncode == 0, result.stderr
 
 
+def test_call_check_names_the_usual_file_when_jsmd_config_points_elsewhere(monkeypatch, tmp_path):
+    usual = tmp_path / "xdg" / "jsmd" / "config.json"
+    usual.parent.mkdir(parents=True)
+    usual.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    roles = config.MODS_DIR / "roles"
+    monkeypatch.delenv("JSMD_CONFIG", raising=False)
+    assert config.check_command(roles, usual).startswith("python3 ")
+    monkeypatch.setenv("JSMD_CONFIG", str(tmp_path / "other.json"))  # --file names the usual file, the shell another
+    assert shlex.split(config.check_command(roles, usual))[0] == f"JSMD_CONFIG={usual.resolve()}"
+
+
 def test_call_falls_to_lead_when_the_roles_mod_cannot_load(monkeypatch, capsys, tmp_path):
     mods = tmp_path / "mods"
     (mods / "roles" / "modes").mkdir(parents=True)
