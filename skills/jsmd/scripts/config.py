@@ -21,11 +21,12 @@ Commands:
   branch --name NAME [--cwd DIR]
                        the same for a name chosen elsewhere: base and worktree path for NAME
   session [--json] [--event start|prompt]
-                       print the always-on reply settings, the lead's call name, and a line to load the
-                       skill for a request it covers (unless conduct.offer is suggest) for a session-start
-                       hook, and the rules of the `remote` mod when it is on and the session was opened
-                       from outside the machine; prints nothing when the file is missing, and never
-                       fails the session.
+                       print the always-on reply settings, the lead's call name and the mode it
+                       opens, and a line to load the skill for a request it covers (unless
+                       conduct.offer is suggest) for a session-start hook, and the rules of the
+                       `remote` mod when it is on and the session was opened from outside the
+                       machine; prints nothing when the file is missing, and never fails the
+                       session.
                        --event prompt prints only the reply language, for a hook on every user message
   backlog [--cwd DIR]  print, as JSON, where the repo's backlog files are: the backlog section with
                        every matching override merged in, defaults filled; each file's path and
@@ -33,8 +34,10 @@ Commands:
                        file that keeps paths out of git for this clone only. In a linked
                        worktree the paths are the main checkout's, so every agent shares one set
   modes [--cwd DIR]    print the mod and extension modes and rules, and the conduct settings, active
-                       in DIR (default: the current directory); skips a broken mod or extension with a
-                       one-line warning, never fails
+                       in DIR (default: the current directory), and with lead.call set a `Call:` line: the
+                       mode a message opening with it names (lead, or orchestrate with the roles mod on, per
+                       lead.call_mode) and the check that route waits on; skips a broken mod or extension
+                       with a one-line warning, never fails
   commands [--cwd DIR] print the command table (templates/commands.md): every mode and its verbs by
                        moment of the work, how each starts with the conduct settings applied, the
                        active mods, and each extension mode under its Group or under Your modes;
@@ -64,6 +67,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -613,15 +617,65 @@ def active(path: Path, cwd: Path) -> tuple[dict | None, list[dict], list[str], l
     data, errors = load(path)
     if errors:
         return None, [], [], errors
-    mods, mod_errors = mod_entries(data or {})
-    entries = [e for e in mods + (data or {}).get("extensions", []) if is_active(e, cwd)]
+    loaded, problems = active_extensions(data or {}, cwd)
+    return data, loaded, problems, []
+
+
+def active_extensions(data: dict, cwd: Path) -> tuple[list[dict], list[str]]:
+    """The mods and extensions active in cwd, loaded, and the problems that dropped any of them."""
+    mods, mod_errors = mod_entries(data)
+    entries = [e for e in mods + data.get("extensions", []) if is_active(e, cwd)]
     loaded, problems = load_extensions(entries)
-    return data, loaded, mod_errors + problems, []
+    return loaded, mod_errors + problems
 
 
 def invalid_line(path: Path) -> str:
     return (f"jsmd settings at {path} are invalid, so no mod, extension, or conduct setting was loaded. "
             f"Run: python3 {Path(__file__)} check")
+
+
+LEAD_FILE = SKILL_DIR / "modes" / "lead.md"
+
+
+def check_command(roles: Path, path: Path | None) -> str:
+    """The roles.py check the router runs, reading the settings file in use: whenever JSMD_CONFIG is set, or the
+    file is not the usual one, the command names it with JSMD_CONFIG, so the check reads the same role map as this
+    call whatever the shell it runs in holds."""
+    command = f"python3 {shlex.quote(str(roles / 'scripts' / 'roles.py'))} check"
+    usual = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "jsmd" / "config.json"
+    if path is None or (not os.environ.get("JSMD_CONFIG") and path.expanduser().resolve() == usual.resolve()):
+        return command
+    return f"JSMD_CONFIG={shlex.quote(str(path.expanduser().resolve()))} {command}"
+
+
+def call_route(data: dict, loaded: list[dict], cwd: Path, path: Path | None = None) -> dict | None:
+    """Where a message opening with lead.call goes: the roles mod's orchestrate (auto under lead.call_mode auto)
+    when that mod loaded here with its orchestrate mode, after the check its rules ask for; else lead. None when
+    lead.call is unset. The role map is not read here: `roles.py check` validates it, and the router runs it."""
+    lead = data.get("lead") or {}
+    call = lead.get("call")
+    if not call:
+        return None
+    roles = MODS_DIR / "roles"
+    for extension in loaded:
+        if Path(extension["dir"]) == roles and any(row[0] == "orchestrate" for row in extension["rows"]):
+            mode = "orchestrate auto" if lead.get("call_mode") == "auto" else "orchestrate"
+            return {"call": call, "mode": mode, "file": roles / "modes" / "orchestrate.md",
+                    "check": check_command(roles, path), "reason": None}
+    entry = (data.get("mods") or {}).get("roles")
+    reason = None
+    if isinstance(entry, dict) and is_active(entry, cwd):
+        reason = "the roles mod did not load here; see the `jsmd extension skipped:` line"
+    return {"call": call, "mode": "lead", "file": LEAD_FILE, "check": None, "reason": reason}
+
+
+def call_text(route: dict) -> str:
+    """The Call line of `modes`: the mode the router takes for the call, and the check that route waits on."""
+    head = f"Call: a message that opens with '{route['call']}', in any case, and a comma or colon names "
+    if route["mode"] == "lead":
+        return head + f"`lead` ({route['file']})" + (f" — {route['reason']}" if route["reason"] else "")
+    return head + (f"`{route['mode']}` ({route['file']}) once `{route['check']}` passes; when it fails, show its "
+                   f"error and take `lead` ({LEAD_FILE}), saying why")
 
 
 def command_modes(path: Path, cwd: Path) -> int:
@@ -633,6 +687,9 @@ def command_modes(path: Path, cwd: Path) -> int:
         for problem in problems:
             print(f"jsmd extension skipped: {problem}")
         parts = [modes_text(loaded, cwd)] if loaded else []
+        route = call_route(data or {}, loaded, cwd, path)
+        if route:
+            parts.append(call_text(route))
         conduct = conduct_text(data or {}, cwd)
         if conduct:
             parts.append(conduct)
@@ -751,8 +808,18 @@ def session_text(data: dict, path: Path, cwd: Path | None = None) -> str:
     lines += [f"- {note}" for note in reply.get("notes", [])]
     call = data.get("lead", {}).get("call")
     if call:
-        lines.append(f"- A message that opens with '{call}', in any case, and a comma or colon runs the jsmd skill's lead mode "
-                     "(/jsmd lead, skills/jsmd/modes/lead.md).")
+        try:  # the hook must never fail: on any error the call is announced as lead, as before mods
+            route = call_route(data, active_extensions(data, cwd or Path.cwd())[0], cwd or Path.cwd(), path)
+        except Exception:
+            route = None
+        if route and route["mode"] != "lead":
+            lines.append(f"- A message that opens with '{call}', in any case, and a comma or colon runs the jsmd roles "
+                         f"mod's orchestrate mode (/jsmd {route['mode']}, {route['file']}) once `{route['check']}` "
+                         "passes; on an error, show it and run the jsmd skill's lead mode (/jsmd lead, "
+                         "skills/jsmd/modes/lead.md) instead, saying why.")
+        else:
+            lines.append(f"- A message that opens with '{call}', in any case, and a comma or colon runs the jsmd skill's lead mode "
+                         "(/jsmd lead, skills/jsmd/modes/lead.md).")
     if reply.get("focus"):
         lines += [
             "- Focus is on from the first reply. 'stop focus' turns it off for this session only;",

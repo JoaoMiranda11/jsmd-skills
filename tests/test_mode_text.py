@@ -484,9 +484,9 @@ def test_implement_revise_is_step_8_that_a_go_on_worker_never_runs():
 
 
 def test_a_ticket_graph_routes_to_go_on():
-    tickets = raw("modes/tickets.md").rstrip().splitlines()[-1]
-    assert tickets == ("Next: `implement` for one ticket; `go-on start` on the tickets folder "
-                       "(`go_on.py plan --tickets <dir>`) for the graph.")
+    tickets = " ".join(raw("modes/tickets.md").rstrip().split("\n\n")[-1].split())
+    assert tickets.startswith("Next: `implement` for one ticket; `go-on start` on the tickets folder "
+                              "(`go_on.py plan --tickets <dir>`) for the graph;")
     router = (SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
     assert "ticket graph" not in next(line for line in router if line.startswith("| `implement` |"))
     assert "`go_on.py plan --tickets`" in next(line for line in router if line.startswith("| `go-on` |"))
@@ -582,8 +582,11 @@ def test_a_push_at_the_gate_after_ship_runs_the_pr_pre_flight_first():
     pre = text("mods/roles/templates/push-preflight.md")
     for part in ("Read `stages/build.json`. In its `worktree`, check that the branch checked out is its `branch` and "
                  "that `HEAD` is its `sha`. Either differs: push nothing",
-                 "The base is `covers.pr.base` when the alignment page names one, else the one `modes/pr.md` step 1 "
-                 "(the skill's folder) picks. A page that covers only the push still covers only the push.",
+                 "`team.md`'s gate after `ship`, `templates/delivery.md`'s `push`, and "
+                 "`templates/orchestrate-auto.md`'s light-item push run this before each push.",
+                 "The base is `covers.pr.base` when the alignment page, or under `orchestrate auto` the item's "
+                 "`stages/covers.json`, names one, else the one `modes/pr.md` step 1 (the skill's folder) picks. A "
+                 "page that covers only the push still covers only the push.",
                  "Start one read-only subagent in that worktree. It runs `modes/pr.md` step 1 against that base, with "
                  "that `HEAD`, and none of its later steps", "returns `{blockers, reported, questions}`",
                  "a conflict, a sequence-number clash, a diverged remote branch, or a merged PR that already does the "
@@ -839,7 +842,8 @@ def test_team_is_a_roles_template_not_a_mode():
 
 
 @pytest.mark.parametrize("rel", ["mods/roles/modes/orchestrate.md", "mods/roles/templates/orchestrate-go.md",
-                                 "mods/roles/templates/orchestrate-config.md"])
+                                 "mods/roles/templates/orchestrate-config.md",
+                                 "mods/roles/templates/orchestrate-auto.md"])
 def test_orchestrate_prose_lines_fit_in_120_columns(rel):
     lines = raw(rel).splitlines()
     assert [n for n, line in enumerate(lines, 1) if len(line) > 120 and not line.lstrip().startswith("|")] == []
@@ -878,6 +882,212 @@ def test_orchestrate_go_asks_roles_py_before_each_build_whether_it_overlaps():
                  "ask again once a build is done or an item ends"):
         assert part in four, part
     assert "one after the other when their plans name the same files" not in steps
+
+
+# orchestrate auto (SKILLS-36)
+
+AUTO = "mods/roles/templates/orchestrate-auto.md"
+
+
+def auto_step(n):
+    """Step n of the template's ## Steps, flattened."""
+    steps = " " + " ".join(raw(AUTO).split("## Steps")[1].split("## status")[0].split())
+    found = steps.split(f" {n}. ")[1].split(f" {n + 1}. ")[0] if n < 12 else steps.split(" 12. ")[1]
+    if n == 3:  # step 3 points to its own template, read here as part of it
+        found += " " + " ".join(raw(AUTO.replace("auto.md", "auto-queue.md")).split("\n", 4)[4].split())
+    return found
+
+
+def auto_section(name):
+    return " ".join(raw(AUTO).split(f"## {name}\n")[1].split("\n## ")[0].split())
+
+
+def test_orchestrate_auto_finds_only_this_chats_run():
+    one = auto_step(1)
+    for part in ("Only an id this chat holds (opened, or named by the user, in this chat) is this chat's run",
+                 "never take a found run as this chat's unasked",
+                 "under `auto` and `stop` list each open run whose `limit.from` is `run` (id, items, `opened_at`) and "
+                 "ask in the plan box whether one is this chat's", "change nothing before the answer",
+                 "Under `status` with no id held, show those runs and change nothing.",
+                 "None found: under `auto`, open the day (step 2); under `status` and `stop`, say no auto run is open "
+                 "and change nothing.",
+                 "Never wait on, close, or ask about a run the user did not name as this chat's."):
+        assert part in one, part
+
+
+def test_orchestrate_auto_day_table_names_done_when_and_covered_targets():
+    two = auto_step(2)
+    for part in ("Show one table: item, class, level, `done when` (step 3), and, for each light item (its level, in "
+                 "`roles.py list --profile <name>`, has no alignment gate and no `ship` stage: levels 1-2 in the "
+                 "shipped map) when that list shows `alignment_covers_pr` on, the branch, remote and base its yes "
+                 "covers. Both last columns are required.",
+                 "one that cannot be known is shown `unknown` and is not covered",
+                 "each `scripts/todo.py limits` count at or over its limit",
+                 "each light item gets `stages/covers.json` with the targets its row showed",
+                 "(`push.branch`, `push.remote`, `pr.base`), an unknown key left out",
+                 "an edit is a yes to the edited set (rule 7)"):
+        assert part in two, part
+
+
+def test_orchestrate_auto_opens_every_run_with_max_minutes_600():
+    two = auto_step(2)
+    assert "`roles.py go open --profile <name> --max-minutes 600 <item> ...`" in two
+    assert "N is 600 for every auto open, never left out, never `go_on.limits.max_minutes`" in two
+    flat = text(AUTO)
+    assert flat.count("go_on.limits.max_minutes") == 1
+    assert "go open --profile" in flat and "go open --profile <name> <item>" not in flat
+
+
+def test_orchestrate_auto_starts_only_items_with_no_state():
+    two, three = auto_step(2), auto_step(3)
+    assert ("`roles.py start` each item with no state; an item with a state (step 3's state read finds one) "
+            "goes on with `next`, never `start`") in two
+    assert "then as step 2 (`start` only with no state," in three
+
+
+def test_orchestrate_auto_queue_reads_each_source_by_its_own_ready_test():
+    three = auto_step(3)
+    for part in ("an item passing `## Ready` of `templates/backlog.md`",
+                 "leaving out one whose `blocked` names an item not finished and one with `taken` set",
+                 "Leave out an item `scripts/todo.py status` reports `blocked` or `waiting`, and any line under "
+                 "`## Waiting`",
+                 "leave out an item in another open run `go show` lists",
+                 "an item whose state read is `finished`", "each id already in this run's `items`",
+                 "State read: `roles.py status <id> --read-only`; when it answers `started: false` and the taskdocs "
+                 "mod is on, `taskdocs.py where <id> --read-only` and, when its `dir` is not null, the same status "
+                 "with `--dir <that dir>`",
+                 "Before any `go ask` about a queue item, read the run's asks about it in the same box: one open, ask "
+                 "nothing more; one answered no, leave the item out for this run.",
+                 "take each id once across the two files",
+                 "An item failing its test goes to the refine box with what it lacks, and is not run.",
+                 "Read the queue again each time an item ends or parks.",
+                 "A new ready item after the yes goes to the plan box, batched, with its row and `go ask <item> --box "
+                 "plan`", "On its own yes `go add <item> --run <id>`", "never under the morning yes"):
+        assert part in three, part
+
+
+def test_orchestrate_auto_has_three_boxes():
+    four = auto_step(4)
+    for part in ("Three boxes, the only messages to the user besides step 8",
+                 "plan: the day table, runs to identify (step 1), new items with their rows, and alignment pages",
+                 "refine: items failing their ready test, `blocking` scope_check findings, and the product, scope, or "
+                 "priority questions `team.md` step 4 sends",
+                 "review: open PRs with the review stage's verdicts, parked items with their reasons, the delivery gate "
+                 "after `ship` of any other item, a light item's target unknown or changed, a light item's push and "
+                 "PR waiting for their own yes (step 5), a `watch` `yellow` or `red` (`team.md` step 3), a run limit "
+                 "reached, and the merge, deploy, tracker update and messages the user still owes",
+                 "`go ask <item> --box <box> --text <question> --run <id>`",
+                 "`go answer <n> --text <reply> --run <id>`", "with no `<item>` for one about the whole run (a limit)",
+                 "An item is free when the run has no `stop` and no open ask with no item, and the item has no open "
+                 "ask, is not parked, has no result, does not wait at a gate or an `auth` pause or a `limit` stop, and "
+                 "its `next` is `run` (any `wait_until` past) or `confidence`.",
+                 "One wait covers the whole run: `go wait` only once no item is free, and `go resume` as soon as one "
+                 "is",
+                 "a box sent while other items still work starts no wait",
+                 "a `go wait` refused as already waiting means the wait is open",
+                 "Any other gate `next` stops at with `who` `user`",
+                 "goes in the plan box when it comes before `build`, else in the review box"):
+        assert part in four, part
+
+
+def test_orchestrate_auto_levels_1_2_push_under_alignment_covers_pr():
+    five = auto_step(5)
+    for part in ("With `alignment_covers_pr` on, at `finished`: compare `stages/covers.json` with "
+                 "`stages/build.json`'s `branch` and `base` and the branch's remote.",
+                 "run `templates/delivery.md`'s `push` and `pr` bullets as if `covers` listed exactly those two, with "
+                 "no `review` bullet", "A key missing or a value changed: push nothing; the review box shows both values",
+                 "on it, write the values they confirmed to `stages/covers.json` before the push, so push-preflight "
+                 "reads them",
+                 "With the option off the push and PR of a light item wait for the user's own yes in the review box, "
+                 "the targets they confirm written to `stages/covers.json` the same way; any other item's go through `templates/delivery.md` at its gate after `ship`, unchanged."):
+        assert part in five, part
+
+
+def test_orchestrate_auto_parks_and_returns():
+    six, seven = auto_step(6), auto_step(7)
+    for part in ("Park, never `failed` (the breaker)", "rounds exhausted, a failing test or check",
+                 "a push-preflight step 1 mismatch", "with both values as its reason",
+                 "`go result <item> parked --reason <why> --run <id>`"):
+        assert part in six, part
+    for part in ("`stopped`: `roles.py resume <item>`", "`roles.py relevel <item> --more-rounds <n>`",
+                 "`relevel --level`", "`roles.py reopen <item> <stage> --note <why>` with the done stage",
+                 "`reopen` takes only a done stage", "Then, only when `go show` lists the item in `parked`, `go unpark <item> --run <id>`",
+                 "a `stopped` item that was never parked needs only `roles.py resume <item>`",
+                 "its build asks `go overlap` again"):
+        assert part in seven, part
+
+
+def test_orchestrate_auto_only_auth_interrupts():
+    eight = auto_step(8)
+    assert "Only an `auth` pause calls the user outside a box, waiting as step 4 says" in eight
+    assert "but a `limit` at `stopped` waits in the review box" in eight
+
+
+def test_orchestrate_auto_handles_its_limit():
+    nine = auto_step(9)
+    for part in ("when `go show`'s `stop` is `minutes` or `breaker`, start no stage, let those under way end",
+                 "ask in the review box, with no `<item>`, whether to go on past which limit (600 minutes, or the "
+                 "breaker)",
+                 "`go extend --run <id>` with `--minutes 600` for the minutes and `--reset-breaker` for the breaker "
+                 "(both only when both were reached and the yes covers both), and go on in the same run, its asks, "
+                 "parked items, and `taken` items kept"):
+        assert part in nine, part
+
+
+def test_orchestrate_auto_wakes_on_go_on_check_and_never_polls():
+    ten = auto_step(10)
+    assert "a harness check-in every `go_on.check` minutes (default 30;" in ten
+    assert "its prompt naming the run id" in ten and "Never sleep or poll." in ten
+
+
+def test_orchestrate_auto_closes_only_with_nothing_open():
+    eleven = auto_step(11)
+    assert ("`go close` only when no ask has `answer` null, no item waits at a gate, none is parked, and every item "
+            "is finished or failed;") in eleven
+    assert "Else the run stays open, the check-in stays, and the turn ends." in eleven
+
+
+def test_orchestrate_auto_status_and_stop():
+    status, stop = auto_section("status"), auto_section("stop")
+    assert "Step 1's run; change nothing." in status
+    for part in ("step 3's state read for each item", "an open ask, a parked reason, a `wait_until`",
+                 "per box its open asks with their `n`"):
+        assert part in status, part
+    for part in ("with none held, ask as step 1 says and change nothing",
+                 "Start no new item or stage, let the stage under way end", "delete the check-in",
+                 "`go close` when step 11's conditions hold; else `go wait` (unless already waiting) and leave the run "
+                 "open", "resumes them with `next`, never `start`"):
+        assert part in stop, part
+
+
+def test_orchestrate_auto_keeps_rule_7_and_never_calls_go_on():
+    twelve = auto_step(12)
+    assert "Never merge, deploy, write a tracker, or send a message (rule 7)" in twelve
+    assert "Never call `go-on`." in twelve
+    assert len(raw(AUTO).splitlines()) <= 120
+
+
+def test_orchestrate_mode_lists_auto_status_and_stop():
+    orchestrate = raw("mods/roles/modes/orchestrate.md")
+    head = " ".join(orchestrate.split("## Differences")[0].split())
+    for verb in ("`/jsmd orchestrate auto`", "`/jsmd orchestrate status`", "`/jsmd orchestrate stop`"):
+        assert verb in head, verb
+    flat = " ".join(orchestrate.split())
+    assert "## auto Follow `templates/orchestrate-auto.md` (this mod's folder)." in flat
+    assert "## status Follow `templates/orchestrate-auto.md` `## status` (this mod's folder)." in flat
+    assert "## stop Follow `templates/orchestrate-auto.md` `## stop` (this mod's folder)." in flat
+    stop_when = " ".join(orchestrate.split("## Stop when")[1].split("## Pitfalls")[0].split())
+    assert "`auto`: the turn ends with the run closed or open as the template's step 11 says" in stop_when
+    assert "`auto`" in " ".join(raw("mods/roles/modes.md").split())
+
+
+def test_changelog_unreleased_has_the_auto_line():
+    changelog = (SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
+    flat_log = " ".join(changelog.split())
+    assert "`roles` mod: `/jsmd orchestrate auto` runs the day on its own" in flat_log
+    assert "`/jsmd orchestrate status`" in flat_log and "`/jsmd orchestrate stop`" in flat_log
+    readme = " ".join((REPO / "README.md").read_text(encoding="utf-8").split())
+    assert "`/jsmd orchestrate auto` runs the day on its own" in readme
 
 
 # Lessons from pstack (refs/notes/pstack.md)
@@ -1552,3 +1762,171 @@ def test_a_criterion_changed_at_a_gate_reaches_both_reviewers():
     for prompt in ("reviewer", "context_reviewer"):
         body = text(f"mods/roles/prompts/{prompt}.md")
         assert "acceptance criteria (`stages/criteria.md` instead when your sources list it)" in body, prompt
+
+
+def router_row(rel, mode):
+    rows = [line for line in raw(rel).splitlines() if line.startswith(f"| `{mode}` |")]
+    assert len(rows) == 1
+    return rows[0].split(" | ")[1]
+
+
+def test_router_routes_the_call_by_the_call_line():
+    router = text("SKILL.md")
+    for phrase in ("the `Call:` line of `config.py modes`", "orchestrate auto", "When the line names `orchestrate` or `orchestrate auto`, first run", "roles.py check",
+                   "the role map failed its check", "names `lead`", "`/jsmd lead`"):
+        assert phrase in router, phrase
+    assert "and a comma or colon names `lead`." not in router, "the call no longer always names lead"
+    assert router_row("SKILL.md", "routine").startswith("Plan or end the day yourself, with no agent sessions")
+    lead = router_row("SKILL.md", "lead")
+    assert lead.startswith("Open the day with agent sessions you follow, one per task")
+    assert "the `lead.call` name opens it unless the `Call:` line names another mode" in lead
+    assert "orchestrate" not in lead and "orchestrate" not in router_row("SKILL.md", "routine")
+    roles = router_row("mods/roles/modes.md", "orchestrate")
+    assert roles.startswith("Open the day and take each item to delivery in one chat")
+    assert "`lead.call` name opens it while this mod is on" in roles
+
+
+def test_mode_files_say_where_the_call_goes():
+    assert "when the router's `Call:` line names `lead`, or the role map fails its check" in text("modes/lead.md")
+    assert "The `lead.call` name opens the day here" in text("mods/roles/modes/orchestrate.md")
+    readme = " ".join((REPO / "README.md").read_text(encoding="utf-8").split())
+    assert "`orchestrate`, or `orchestrate auto` by `call_mode`" in readme
+
+
+def test_skill_md_defines_the_roles_mod_and_keeps_the_main_chain_orchestrate():
+    skill = text("SKILL.md")
+    assert "The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`;" in skill
+    rule = skill[skill.index("The roles mod is on when"):]
+    for part in ("`config.py modes`", "`mods/roles/modes/orchestrate.md`", "`roles.py check`", "`orchestrate go`",
+                 "`orchestrate <item>`", "work as if the mod were off"):
+        assert part in rule[:900], part
+
+
+def test_tickets_next_names_implement_and_orchestrate_go_with_the_roles_mod():
+    last = " ".join(raw("modes/tickets.md").rstrip().split("\n\n")[-1].split())
+    assert last.startswith("Next: `implement`") and "roles mod" in last and "`orchestrate go`" in last
+
+
+def test_backlog_pick_names_orchestrate_go_beside_implement():
+    pick = text_of(raw("modes/backlog.md"), "## pick", "## done")
+    assert "The work is then `implement`'s." in pick
+    assert "`orchestrate go <run id>`" in pick and "roles mod" in pick
+    assert "`<run id>` being what `roles.py run-id <id> --repo <repository root>` prints" in pick
+
+
+def overview_wait_step():
+    body = raw("modes/overview.md")
+    return text_of(body, "7. ", "## Stop when")
+
+
+def test_overview_lists_open_go_on_asks_with_kind_item_and_run():
+    step = overview_wait_step()
+    for part in ("`scripts/go_on.py list`", "`go_on.py status <run>`", "`error`", "`finished`", "`final`", "`asks`",
+                 "`kind` (question or confirmation)", "the run name as the box",
+                 "An ask whose `item` is null belongs to the run: the item cell is the run name",
+                 "Never list `answered`"):
+        assert part in step, part
+
+
+def test_overview_lists_roles_asks_and_user_gates_read_only():
+    step = overview_wait_step()
+    for part in ("`mods/roles/scripts/roles.py go show`", "whose `answer` is null", "box `<run id> · <box>`",
+                 "`roles.py status <item> --read-only`", "`parked`", "`started: false`", "`taskdocs.py where <item> --read-only`",
+                 "when its `dir` is not null, ask again with `--dir <that dir>`", "(the run id when null)", "`who` is `user`", "`gate after <after>`", "box `<run id>`",
+                 "on that ask's line, and a parked item its gate or pause on the park's line, never a second line of "
+                 "its own", "`waiting` is not an entry", "the roles mod is on"):
+        assert part in step, part
+    pitfalls = text_of(raw("modes/overview.md"), "## Pitfalls", "Next: none.")
+    assert "only with `--read-only`" in pitfalls and "Never answer, pass, resume, or close" in pitfalls
+
+
+def test_overview_shows_no_heading_when_nothing_waits_and_names_an_unreadable_source():
+    step = overview_wait_step()
+    assert "with no entry, no heading and nothing else" in step
+    assert "`<command>: <first line of its error>`" in step and "the table stays as it is" in step
+    assert "and the list of what waits on them, when it has entries" in text("modes/overview.md")
+
+
+def test_overview_keeps_its_table_steps():
+    body = raw("modes/overview.md")
+    kept = body[body.index("## Steps\n"):body.index("\n7. ")]
+    assert kept == """## Steps
+
+1. Read the settings with `scripts/config.py get routine`. If they are missing, run the Setup of `modes/routine.md`
+   first. `routine.overview` holds the columns, sections, mark, and `due_soon`; each one missing takes its default.
+2. Read `todo.md` in the routine directory for its tracker ids, then each tracker item's live fields: due date,
+   plus title and any other column the settings ask for that the tracker owns (`## The tracker rule` in
+   `modes/todo.md`). Local items take their fields from `todo.md`.
+3. Run `scripts/todo.py overview --due <id>=<YYYY-MM-DD> ...`, one `--due` per tracker item that has a due date.
+   - Keep its row order; never sort, filter, or judge `action` yourself.
+   - When it prints `refused:`, relay the reason and stop.
+4. Show one table, one row per `rows` entry.
+   - Columns: `routine.overview.columns`, else ID, State, Next step, Due, Action. Headers in the reply language.
+   - ID: the id, linked to `url` when the row has one. When `name` is not a column, follow it with the name cut
+     to about 30 characters (the tracker's title, or the `name` field for a local item).
+   - State: `active`, `idle`, `waiting <by> · <workdays> working days`, or `blocked: <note>`, in the reply
+     language.
+   - Next step: the row's `next`.
+   - Due: the date in the user's format, then `(late)` when `late`, else `(<due_workdays> days)` when it is 5 or
+     less; `—` without a due date.
+   - Action: `routine.overview.action_mark` (default `✓`) when `action` is true, else `—`.
+   - Section: the row's `section` (now, next, waiting, later), in the reply language.
+   - Other columns as the Fields table in `templates/todo.md` says. An empty cell is `—`.
+5. Below the table, one line from `count`: how many need the user out of how many, and how many are late.
+6. When the output has `done_but_listed`, name those items in one line: they are done but still in `todo.md`."""
+
+
+def test_orchestrate_auto_holds_step_1_to_its_own_run_and_asks_in_the_reply():
+    auto = text("mods/roles/templates/orchestrate-auto.md")
+    for part in ("and under `auto` only: with its `stop` set, step 9 first; else its free items (step 4) go on with "
+                 "`next`, with `go resume` when `waiting` and one is free; an item with an open ask waits for its answer",
+                 "the question goes in the reply, with no `go ask` (no run is held)",
+                 "Each question once a run is held (not step 1's, nor step 2's table)"):
+        assert part in auto, part
+    row = next(line for line in raw("mods/roles/modes/orchestrate.md").splitlines() if line.startswith("| `go` |"))
+    assert "A level 1-2 item has no alignment page, so its push and PR each wait for their own yes" in row
+    assert ("Under `auto` with `alignment_covers_pr` on, the yes to the day table covers a light item's (no alignment "
+            "gate and no `ship` stage; levels 1-2 in the shipped map) push and PR to the targets its row showed") in row and "off, each waits for its own yes" in row
+
+
+def test_orchestrate_auto_ids_repository_items_and_opens_no_empty_run():
+    two = auto_step(2)
+    assert "No item left to run (every one left out or sent to refine): open no run" in two
+    assert ("For each item the yes dropped, `go ask <item> --box plan --text <its row>` and `go answer <n> --text "
+            "no`, so step 3 leaves it out for this run.") in two
+    three = auto_step(3)
+    assert ("a repository `TODO.md` item runs under the id `roles.py run-id <its id> --repo <repository root>` "
+            "prints (a linked worktree of it gives the same id, as `config.py backlog` gives the same file), in every `roles.py` call and box, so two checkouts never share a state") in three
+    assert "A routine item whose link, ticket, or tracker key names a repository item" in three
+    assert "`go ask <item> --box plan` (the item need not be in the run yet)" in three
+
+
+def test_orchestrate_go_records_its_questions_and_overview_reads_finished_items_gates():
+    go = text("mods/roles/templates/orchestrate-go.md")
+    assert ("each question in it as `go ask <item> --box <plan before build, else review> --text <question> "
+            "--run <id>`; its answer with `go answer <n> --text <reply> --run <id>`, then `go resume`") in go
+    overview = text("modes/overview.md")
+    assert "for each item of the run whose `results` entry is absent or `ok`, `parked` ones included" in overview
+
+
+def test_orchestrate_auto_refusing_a_longer_run_stops_it_without_a_check_in():
+    nine = auto_step(9)
+    assert ("on a no, `## stop`, which leaves the run open with no check-in until the user asks for `auto` again"
+            in nine)
+    assert "with step 4's wait rule in place of the table's `go wait`" in auto_step(8)
+
+
+def test_orchestrate_auto_closes_past_refine_asks_and_overview_lists_pauses():
+    assert ('an open refine ask about an item not in the run does not count, and is answered `go answer <n> --text '
+            '"left for a later day"` only just before that `go close`, never while the run stays open.') in auto_step(11)
+    nine = auto_step(9)
+    assert "unless `go show` already holds an open ask with no item, and wait as step 4 says" in nine
+    assert "On the reply, answer every open ask with no item; on a yes, `go extend --run <id>`" in nine
+    assert "Each item in the run's `parked` is one entry: the item, `parked: <its reason>`, box `<run id> · review`." in (
+        text("modes/overview.md"))
+    readme = " ".join(Path(__file__).resolve().parent.parent.joinpath("README.md").read_text(encoding="utf-8").split())
+    assert ("with `alignment_covers_pr` on, pushing a light item (no alignment gate and no `ship` stage: levels 1-2 "
+            "in the shipped map)") in readme
+    overview = text("modes/overview.md")
+    assert ("when it is `stopped` with `class` `auth` or `limit`, one entry: the item, `<class> pause at <stage>`, box "
+            "`<run id>`") in overview

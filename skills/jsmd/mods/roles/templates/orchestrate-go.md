@@ -10,7 +10,9 @@ ones. A bare step number is one of this file's.
    `waiting`; an item with a state goes on with `next`, never `start`). Else show one table (item, class, level,
    profile, and whether `list` marks a gate `alignment`), leaving out in one line items in another open run; on one
    yes, `roles.py go open --profile <name> <item> ...`. Pass its id as `--run <id>` to every other `go` verb. The
-   run calls the user only as steps 2 and 3 say, each such message with `go wait`, its answer with `go resume`.
+   run calls the user only as steps 2 and 3 say, each such message with `go wait` and each question in it as
+   `go ask <item> --box <plan before build, else review> --text <question> --run <id>`; its answer with
+   `go answer <n> --text <reply> --run <id>`, then `go resume`.
 2. Phase one, up to the alignment: `roles.py start` each item and run it as `modes/orchestrate.md` step 2 does, until
    `next` reports the gate marked `alignment: true`; write its page (`modes/orchestrate.md` step 3). An item with no
    such gate goes straight to phase two. A question `templates/team.md` step 4 sends at once, or a gate the profile

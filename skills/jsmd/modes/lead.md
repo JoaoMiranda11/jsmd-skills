@@ -1,7 +1,8 @@
 # lead
 Runs the user's day as their lead over agent sessions: plans the day, opens one session per task, then relays
-between the user and the sessions, keeping only each task's state. Run as
-`/jsmd lead start|status|end` or by `lead.call` (router); its words pick the verb, the rest is a reactive event.
+between the user and the sessions, keeping only each task's state. Run as `/jsmd lead start|status|end`, or by
+`lead.call` when the router's `Call:` line names `lead`, or the role map fails its check; its words pick the verb,
+the rest is a reactive event.
 
 ## Setup
 

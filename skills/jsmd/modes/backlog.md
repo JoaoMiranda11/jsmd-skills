@@ -80,6 +80,8 @@ The verbs, and what each does, are in the table of `templates/backlog.md` § Ver
 2. Show its `next`, ticket or `accept`, and for SUPPORT the tracker status (`(not read)` with no `routine` source).
 3. Picking does not start it. When the user says to start, write `taken:` with the branch name `implement` will
    use (its step 6); when no pattern gives one, ask the name in one line. The work is then `implement`'s.
+   With the roles mod on (the main chain in `SKILL.md`), the user may carry it on with `orchestrate go <run id>`
+   instead, `<run id>` being what `roles.py run-id <id> --repo <repository root>` prints.
 
 ## done
 

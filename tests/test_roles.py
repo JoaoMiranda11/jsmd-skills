@@ -2929,6 +2929,34 @@ def test_a_profile_changed_to_stops_delivery_forgets_the_page_and_its_covers(set
     assert (status["next"]["action"], status["next"]["stage"]) == ("run", "build")
 
 
+def test_status_read_only_leaves_a_stale_alignment_page_on_disk(settings, team):
+    with_profiles(settings, team, {"fast": {"stops": "alignment-and-delivery", "alignment_covers_pr": True}})
+    at_alignment_gate(team, "ABC-12", "--profile", "fast")
+    aligned(team, "ABC-12", {**PAGE, "covers": FULL_COVERS})
+    with_profiles(settings, team, {"fast": {"stops": "delivery"}})
+    path = next(team.state.glob("items/ABC-12-*/pipeline.json"))
+    (path.parent / ".pipeline.lock").unlink()
+    before, names = path.read_bytes(), sorted(p.name for p in path.parent.iterdir())
+    status = out(team("status", "ABC-12", "--read-only"))
+    assert status["alignment"] is None
+    assert status["log"][-1]["what"] == "alignment page forgotten: the profile changed"
+    assert (status["next"]["action"], status["next"]["stage"]) == ("run", "build")
+    assert path.read_bytes() == before and sorted(p.name for p in path.parent.iterdir()) == names
+    assert not (path.parent / ".pipeline.lock").exists()
+    assert out(team("status", "ABC-12"))["alignment"] is None and stored(team)["alignment"] is None
+
+
+def test_status_read_only_of_a_fresh_page_equals_status(team):
+    at_alignment_gate(team)
+    aligned(team, "ABC-12", PAGE)
+    assert out(team("status", "ABC-12", "--read-only")) == out(team("status", "ABC-12"))
+
+
+def test_status_read_only_of_an_item_with_no_pipeline_makes_nothing(team):
+    found = out(team("status", "XYZ-9", "--read-only"))
+    assert found["started"] is False and not list(team.state.glob("items/XYZ-9-*"))
+
+
 def test_tendencies_edited_while_the_page_waits_forget_the_page(settings, team):
     with_profiles(settings, team, {"work": {"tendencies": ["Keep each change small."]}})
     at_alignment_gate(team, "ABC-12", "--profile", "work")
@@ -3144,8 +3172,9 @@ def test_go_open_records_the_run_and_lets_others_open_beside_it(settings, team):
     found = out(go(team, "open", "ABC-1", "ABC-2", "--profile", "work"))
     assert found == {"id": RUN,
                      "run": {"items": ["ABC-1", "ABC-2"], "profile": "work", "opened_at": minute(0), "waits": [],
-                             "failures_in_row": 0, "results": {}},
-                     "minutes_worked": 0, "waiting": False, "stop": None}
+                             "failures_in_row": 0, "results": {}, "asks": [], "parked": {}},
+                     "minutes_worked": 0, "waiting": False, "stop": None,
+                     "limit": {"max_minutes": 240, "from": "settings"}}
     assert json.loads(run_file(team).read_text(encoding="utf-8")) == found["run"]
     assert stat.S_IMODE(run_file(team).stat().st_mode) == 0o600
     assert out(go(team, "open", "ABC-3"))["id"] == f"{RUN}-2"
@@ -3199,11 +3228,66 @@ def test_go_minutes_worked_leave_out_every_wait_an_open_one_to_now(team):
 
 def test_go_stops_past_max_minutes_from_the_settings_or_240(settings, team):
     out(go(team, "open", "ABC-1"))
-    assert out(go(team, "show", "--run", RUN, at=240))["stop"] is None
+    shown = out(go(team, "show", "--run", RUN, at=240))
+    assert (shown["stop"], shown["limit"]) == (None, {"max_minutes": 240, "from": "settings"})
     assert out(go(team, "show", "--run", RUN, at=241))["stop"] == "minutes"
     with_limits(settings, team, max_minutes=60)
-    assert out(go(team, "show", "--run", RUN, at=60))["stop"] is None
+    shown = out(go(team, "show", "--run", RUN, at=60))
+    assert (shown["stop"], shown["limit"]) == (None, {"max_minutes": 60, "from": "settings"})
     assert out(go(team, "show", "--run", RUN, at=61))["stop"] == "minutes"
+
+
+def test_go_open_takes_its_own_max_minutes_over_the_settings(settings, team):
+    found = out(go(team, "open", "ABC-1", "--max-minutes", 600))
+    assert (found["run"]["max_minutes"], found["limit"]) == (600, {"max_minutes": 600, "from": "run"})
+    assert json.loads(run_file(team).read_text(encoding="utf-8"))["max_minutes"] == 600
+    for limits in ({}, {"max_minutes": 60}):
+        with_limits(settings, team, **limits)
+        assert out(go(team, "show", "--run", RUN, at=241))["stop"] is None
+        assert out(go(team, "show", "--run", RUN, at=600))["stop"] is None
+        shown = out(go(team, "show", "--run", RUN, at=601))
+        assert (shown["stop"], shown["limit"]) == ("minutes", {"max_minutes": 600, "from": "run"})
+
+
+@pytest.mark.parametrize("minutes", ["0", "-5"])
+def test_go_open_refuses_a_max_minutes_below_1_and_makes_nothing(team, minutes):
+    refused(go(team, "open", "ABC-1", "--max-minutes", minutes),
+            f"roles: --max-minutes must be an integer of 1 or more, not {minutes}")
+    assert not team.state.exists()
+    result = go(team, "open", "ABC-1", "--max-minutes", "x")
+    assert result.returncode == 2 and "invalid int value: 'x'" in result.stderr
+    assert not team.state.exists()
+
+
+def test_go_add_puts_an_item_in_an_open_run(team):
+    out(go(team, "open", "A-1"))
+    assert out(go(team, "add", "A-2", "--run", RUN))["run"]["items"] == ["A-1", "A-2"]
+    assert out(go(team, "show", "--run", RUN))["run"]["items"] == ["A-1", "A-2"]
+    assert out(go(team, "result", "A-2", "failed", "--run", RUN))["run"]["results"] == {"A-2": "failed"}
+    assert out(go(team, "result", "A-2", "ok", "--run", RUN))["run"]["results"] == {"A-2": "ok"}
+    refused(go(team, "open", "A-2", at=1), f"roles: A-2 already in the open go run {RUN}")
+    out(go(team, "close", "--run", RUN))
+    assert out(go(team, "open", "A-2", at=1))["run"]["items"] == ["A-2"]
+
+
+def test_go_add_refuses_and_leaves_the_file(team):
+    refused(go(team, "add", "A-3", "--run", RUN), f"roles: no go run {RUN} is open; open runs: none")
+    assert not team.state.exists()
+    out(go(team, "open", "A-1"))
+    out(go(team, "open", "B-1", at=1))
+    out(go(team, "open", "C-1", at=2))
+    out(go(team, "close", "--run", "2026-01-31T090200Z"))
+    before = run_file(team).read_text(encoding="utf-8")
+    for args, error in [
+        (("A-1", "--run", RUN), f"roles: A-1 already in the open go run {RUN}; leave it out or go close that run"),
+        (("B-1", "--run", RUN), "roles: B-1 already in the open go run 2026-01-31T090100Z; leave it out"),
+        (("bad id", "--run", RUN), "roles: 'bad id' is not an item id"),
+        (("A-3", "--run", "2026-01-31T095900Z"), "roles: no go run 2026-01-31T095900Z is open; open runs: "),
+        (("A-3",), "roles: --run ID names the run; open runs: "),
+        (("A-3", "--run", "2026-01-31T090200Z"), "roles: no go run 2026-01-31T090200Z is open"),
+    ]:
+        refused(go(team, "add", *args), error)
+        assert run_file(team).read_text(encoding="utf-8") == before
 
 
 def test_go_result_counts_failures_in_a_row_and_trips_the_breaker(settings, team):
@@ -3223,6 +3307,147 @@ def test_go_result_counts_failures_in_a_row_and_trips_the_breaker(settings, team
     refused(go(team, "result", "B-9", "ok", "--run", RUN), "roles: B-9 is not an item of the run; its items: A-1, A-2, A-3")
 
 
+def test_go_result_parked_keeps_the_reason_and_spares_the_breaker(team):
+    out(go(team, "open", "A-1", "A-2", "A-3", "A-4"))
+    result = lambda item, how, *more: out(go(team, "result", item, how, *more, "--run", RUN))
+    result("A-1", "failed")
+    result("A-2", "failed")
+    for item in ("A-1", "A-3", "A-4"):
+        found = result(item, "parked", "--reason", f"{item} waits on a key")
+    assert (found["run"]["failures_in_row"], found["stop"]) == (2, None)
+    assert found["run"]["parked"] == {"A-1": "A-1 waits on a key", "A-3": "A-3 waits on a key",
+                                      "A-4": "A-4 waits on a key"}
+    assert found["run"]["results"] == {"A-2": "failed"}
+    assert result("A-3", "parked", "--reason", "the user is away")["run"]["parked"]["A-3"] == "the user is away"
+    found = result("A-4", "ok")
+    assert (found["run"]["results"]["A-4"], "A-4" in found["run"]["parked"]) == ("ok", False)
+    result("A-2", "failed")
+    result("A-1", "failed")
+    found = result("A-3", "failed")
+    assert (found["stop"], found["run"]["parked"]) == ("breaker", {})
+    assert out(go(team, "show", "--run", RUN))["run"]["results"] == {"A-1": "failed", "A-2": "failed", "A-3": "failed",
+                                                                     "A-4": "ok"}
+
+
+def test_go_result_parked_keeps_a_reason_of_several_lines_and_go_show_reads_it_back(team):
+    out(go(team, "open", "A-1"))
+    out(go(team, "result", "A-1", "parked", "--reason", "waits on a key\nasked the user", "--run", RUN))
+    assert out(go(team, "show", "--run", RUN))["run"]["parked"] == {"A-1": "waits on a key\nasked the user"}
+
+
+def test_go_result_parked_refuses_and_leaves_the_file(team):
+    out(go(team, "open", "A-1"))
+    before = run_file(team).read_text(encoding="utf-8")
+    for args, error in [
+        (("parked",), "roles: go result parked needs --reason, a non-blank line"),
+        (("parked", "--reason", " "), "roles: go result parked needs --reason, a non-blank line"),
+        (("ok", "--reason", "done"), "roles: --reason goes only with parked"),
+    ]:
+        refused(go(team, "result", "A-1", *args, "--run", RUN), error)
+        assert run_file(team).read_text(encoding="utf-8") == before
+
+
+def test_go_unpark_puts_a_parked_item_back_to_work(team):
+    out(go(team, "open", "A-1", "B-1"))
+    out(go(team, "result", "B-1", "failed", "--run", RUN))
+    out(go(team, "result", "A-1", "parked", "--reason", "waits on a key", "--run", RUN))
+    found = out(go(team, "unpark", "A-1", "--run", RUN))["run"]
+    assert (found["parked"], found["results"], found["failures_in_row"]) == ({}, {"B-1": "failed"}, 1)
+    out(go(team, "result", "A-1", "parked", "--reason", "again", "--run", RUN))
+    assert out(go(team, "unpark", "A-1", "--run", RUN))["run"]["parked"] == {}
+    out(go(team, "result", "A-1", "parked", "--reason", "once more", "--run", RUN))
+    found = out(go(team, "result", "A-1", "ok", "--run", RUN))["run"]
+    assert (found["parked"], found["results"]["A-1"]) == ({}, "ok")
+
+
+def test_go_unpark_refuses_and_leaves_the_file(team):
+    out(go(team, "open", "A-1", "B-1", "C-1"))
+    out(go(team, "result", "C-1", "ok", "--run", RUN))
+    before = run_file(team).read_text(encoding="utf-8")
+    for args, error in [
+        (("A-1", "--run", RUN), "roles: A-1 is not parked in the run; parked: none"),
+        (("C-1", "--run", RUN), "roles: C-1 is not parked in the run; parked: none"),
+        (("Z-9", "--run", RUN), "roles: Z-9 is not an item of the run; its items: A-1, B-1, C-1"),
+        (("A-1",), f"roles: --run ID names the run; open runs: {RUN}"),
+        (("A-1", "--run", "2026-01-31T095900Z"), "roles: no go run 2026-01-31T095900Z is open"),
+    ]:
+        refused(go(team, "unpark", *args), error)
+        assert run_file(team).read_text(encoding="utf-8") == before
+    out(go(team, "result", "B-1", "parked", "--reason", "waits on a key", "--run", RUN))
+    refused(go(team, "unpark", "A-1", "--run", RUN), "roles: A-1 is not parked in the run; parked: B-1")
+
+
+def test_go_ask_and_answer_keep_numbered_questions(team):
+    out(go(team, "open", "A-1", "B-1"))
+    ask = lambda item, box, text, at: out(go(team, "ask", item, "--box", box, "--text", text, "--run", RUN, at=at))
+    ask("A-1", "plan", "which file?", 1)
+    ask("B-1", "refine", "which name?", 2)
+    found = ask("A-1", "review", "ship it?", 3)
+    assert [q["n"] for q in found["run"]["asks"]] == [1, 2, 3]
+    assert (found["stop"], found["waiting"]) == (None, False)
+    found = out(go(team, "answer", "2", "--text", "the short one", "--run", RUN, at=4))
+    assert found["run"]["asks"][1] == {"n": 2, "item": "B-1", "box": "refine", "text": "which name?",
+                                       "asked_at": minute(2), "answer": "the short one", "answered_at": minute(4)}
+    ask("B-1", "plan", "and the tests?", 5)
+    for shown in (out(go(team, "show", "--run", RUN)), out(go(team, "show"))["runs"][0]):
+        asks = shown["run"]["asks"]
+        assert [(q["n"], q["item"], q["box"]) for q in asks] == [(1, "A-1", "plan"), (2, "B-1", "refine"),
+                                                                 (3, "A-1", "review"), (4, "B-1", "plan")]
+        assert [(q["answer"], q["answered_at"]) for q in asks if q["n"] != 2] == [(None, None)] * 3
+        assert asks[0]["asked_at"] == minute(1)
+
+
+def test_go_ask_and_answer_refuse_and_leave_the_file(team):
+    out(go(team, "open", "A-1"))
+    out(go(team, "ask", "A-1", "--box", "plan", "--text", "which file?", "--run", RUN))
+    out(go(team, "answer", "1", "--text", "a.py", "--run", RUN))
+    out(go(team, "ask", "A-1", "--box", "review", "--text", "ship it?", "--run", RUN))
+    before = run_file(team).read_text(encoding="utf-8")
+    for args, error in [
+        (("ask", "A-1", "--box", "plan", "--text", " "), "roles: go ask needs --text, a non-blank line"),
+        (("ask", "_x", "--box", "plan", "--text", "why?"), "roles: '_x' is not an item id"),
+        (("answer", "2", "--text", " "), "roles: go answer needs --text, a non-blank line"),
+        (("answer", "3", "--text", "yes"), "roles: no question 3 in the run; its questions: 1, 2"),
+        (("answer", "0", "--text", "yes"), "roles: no question 0 in the run; its questions: 1, 2"),
+        (("answer", "1", "--text", "b.py"), "roles: question 1 is already answered"),
+    ]:
+        refused(go(team, *args, "--run", RUN), error)
+        assert run_file(team).read_text(encoding="utf-8") == before
+    result = go(team, "ask", "A-1", "--box", "ship", "--text", "why?", "--run", RUN)
+    assert result.returncode == 2 and "invalid choice: 'ship'" in result.stderr
+    assert run_file(team).read_text(encoding="utf-8") == before
+    out(go(team, "open", "B-1", at=1))
+    refused(go(team, "answer", "1", "--text", "yes", "--run", "2026-01-31T090100Z"),
+            "roles: no question 1 in the run; its questions: none")
+
+
+def test_go_ask_takes_an_item_not_yet_in_the_run_and_a_question_about_the_whole_run(team):
+    out(go(team, "open", "A-1"))
+    found = out(go(team, "ask", "Z-9", "--box", "plan", "--text", "add it today?", "--run", RUN, at=1))
+    assert found["run"]["asks"][0]["item"] == "Z-9" and found["run"]["items"] == ["A-1"]
+    found = out(go(team, "ask", "--box", "review", "--text", "600 minutes reached: go on?", "--run", RUN, at=2))
+    assert found["run"]["asks"][1]["item"] is None
+    assert out(go(team, "show", "--run", RUN))["run"]["asks"][1]["item"] is None  # the file reads back
+    out(go(team, "answer", "2", "--text", "yes", "--run", RUN, at=3))
+
+
+def test_go_extend_adds_minutes_to_the_limit_in_force_and_can_reset_the_breaker(settings, team):
+    out(go(team, "open", "A-1", "B-1", "C-1", "--max-minutes", 600))
+    for item in ("A-1", "B-1", "C-1"):
+        out(go(team, "result", item, "failed", "--run", RUN))
+    shown = out(go(team, "show", "--run", RUN, at=601))
+    assert shown["stop"] == "minutes"
+    found = out(go(team, "extend", "--minutes", "600", "--reset-breaker", "--run", RUN, at=601))
+    assert (found["run"]["max_minutes"], found["run"]["failures_in_row"], found["stop"]) == (1201, 0, None)
+    assert out(go(team, "show", "--run", RUN, at=1202))["stop"] == "minutes"  # 601 worked, then 600 more
+    with_limits(settings, team, max_minutes=60)
+    out(go(team, "open", "D-1", at=1))
+    other = out(go(team, "show"))["runs"][1]["id"]
+    assert out(go(team, "extend", "--minutes", "30", "--run", other))["run"]["max_minutes"] == 90
+    refused(go(team, "extend", "--minutes", "0", "--run", other),
+            "roles: --minutes must be an integer of 1 or more, not 0")
+
+
 def test_go_close_keeps_the_record_beside_and_frees_its_items(team):
     out(go(team, "open", "ABC-1"))
     kept = team.state / f"go-{RUN}.json"
@@ -3240,9 +3465,13 @@ def test_go_reads_a_go_json_from_before_ids_as_an_open_run(team):
     record = {"items": ["ABC-1"], "profile": None, "opened_at": minute(0), "waits": [], "failures_in_row": 0,
               "results": {}}
     (team.state / "go.json").write_text(json.dumps(record), encoding="utf-8")
-    assert [run["id"] for run in out(go(team, "show"))["runs"]] == [RUN]
+    shown = out(go(team, "show"))["runs"]
+    assert [run["id"] for run in shown] == [RUN]
+    assert (shown[0]["run"]["asks"], shown[0]["run"]["parked"]) == ([], {})
     refused(go(team, "open", "ABC-1", at=1), f"ABC-1 already in the open go run {RUN}")
     assert out(go(team, "result", "ABC-1", "ok", "--run", RUN))["run"]["results"] == {"ABC-1": "ok"}
+    rewritten = json.loads((team.state / "go.json").read_text(encoding="utf-8"))
+    assert (rewritten["asks"], rewritten["parked"]) == ([], {})
     out(go(team, "close", "--run", RUN))
     assert not (team.state / "go.json").exists() and (team.state / f"go-{RUN}.json").exists()
 
@@ -3254,15 +3483,68 @@ def test_go_refuses_a_record_that_is_not_a_run_and_leaves_it(team):
     assert run_file(team).read_text(encoding="utf-8") == '{"items": []}'
 
 
+def question(n, **more):
+    return {"n": n, "item": "A-1", "box": "plan", "text": "which file?", "asked_at": minute(0), "answer": None,
+            "answered_at": None, **more}
+
+
+@pytest.mark.parametrize("more, error", [
+    ({"asks": "x"}, "asks is not a list"),
+    ({"asks": [question(1), question(3)]}, "asks.1 is not"),
+    ({"asks": [question(True)]}, "asks.0 is not"),
+    ({"asks": [question(1, box="ship")]}, "asks.0 is not"),
+    ({"asks": [question(1, text=" ")]}, "asks.0 is not"),
+    ({"asks": [question(1, item="_bad id")]}, "asks.0 is not"),
+    ({"asks": [question(1, answer=" ", answered_at=minute(1))]}, "asks.0 is not"),
+    ({"asks": [question(1, answer="yes")]}, "asks.0 is not"),
+    ({"asks": [question(1, answered_at=minute(1))]}, "asks.0 is not"),
+    ({"parked": {"Z-9": "waits on a key"}}, "parked is not an object from the run's items to non-blank reasons"),
+    ({"parked": {"A-1": " "}}, "parked is not an object from the run's items to non-blank reasons"),
+    ({"parked": {"A-1": "waits on a key"}, "results": {"A-1": "ok"}}, "parked and results both hold A-1"),
+    ({"max_minutes": 0}, "max_minutes 0 is not an integer of 1 or more"),
+    ({"max_minutes": "x"}, "max_minutes x is not an integer of 1 or more"),
+    ({"max_minutes": True}, "max_minutes true is not an integer of 1 or more"),
+])
+def test_go_refuses_a_bad_asks_parked_or_max_minutes_and_leaves_it(team, more, error):
+    (team.state / "go").mkdir(parents=True)
+    record = {**go_record(), "items": ["A-1", "A-2"], "asks": [], "parked": {}, **more}
+    text = json.dumps(record)
+    run_file(team).write_text(text, encoding="utf-8")
+    result = go(team, "show")
+    refused(result, error)
+    assert "the file is left as it is" in result.stderr
+    assert run_file(team).read_text(encoding="utf-8") == text
+
+
+def test_go_never_writes_a_record_its_next_read_would_refuse(tmp_path):
+    module = load_roles_module()
+    path = tmp_path / "go" / f"{RUN}.json"
+    path.parent.mkdir()
+    path.write_text("{}", encoding="utf-8")
+    record = {**go_record(), "asks": [], "parked": {"ABC-1": " "}}
+    with pytest.raises(module.Refused, match="parked is not an object"):
+        module.write_go(path, record)
+    assert path.read_text(encoding="utf-8") == "{}"
+    module.write_go(path, {**record, "parked": {"ABC-1": "waits on a key"}})
+    assert json.loads(path.read_text(encoding="utf-8"))["parked"] == {"ABC-1": "waits on a key"}
+
+
 def test_help_names_go_profile_try_brief_dir_and_the_stale_page():
     text = run("--help").stdout
     parts = ("  profile try NAME", "  go open ITEM...", "  go wait --run ID", "  go resume --run ID",
              "  go result ITEM ok|failed --run ID", "  go show [--run ID]", "  go close --run ID", "[--dir PATH]", "JSMD_ROLES_NOW", "minutes_worked", "profile_hash",
              "alignment page forgotten: the profile changed", "deepest", "linked git worktree",
-             "  go overlap ITEM --run ID", "{item, build, parallel, waits_on")
+             "  go overlap ITEM --run ID", "{item, build, parallel, waits_on", "[--max-minutes N]",
+             "  go add ITEM --run ID", "  go result ITEM parked --reason TEXT --run ID", "  go unpark ITEM --run ID",
+             "  go ask [ITEM] --box plan|refine|review --text TEXT --run ID", "  go answer N --text TEXT --run ID",
+             "  go extend [--minutes N] [--reset-breaker] --run ID",
+             "  status ITEM [--read-only]", "and status --read-only")
     assert [part for part in parts if part not in text] == []
     flat = " ".join(text.split())
     assert "every verb but open, show and overlap prints what go show --run prints" in flat
+    for part in ("each item of builds with no result and not parked", "asks: [{n, item, box, text, asked_at, answer,",
+                 "parked: {item: reason}", '"limit": {max_minutes, from: run or settings}', "max_minutes of the run"):
+        assert part in flat, part
     assert "the id open printed, and prints what go show --run prints" not in flat
     assert flat.count("prints what go show --run prints") == 1
 
@@ -3291,9 +3573,9 @@ def test_list_show_and_try_mark_only_the_alignment_gate(settings, team):
 
 
 def test_help_of_profile_and_go_names_every_verb():
-    profile = run("profile", "--help").stdout + run("--help").stdout
+    profile = " ".join((run("profile", "--help").stdout + run("--help").stdout).split())
     assert "list, show, pick, or try the profiles" in profile
-    assert "open, wait, resume, result, overlap, show, or close" in profile
+    assert "open, add, wait, resume, result, unpark, overlap, ask, answer, extend, show, or close" in profile
 
 
 # confidence: situate labels each answer, roles.py checks each quote, and the build waits on what is still open
@@ -4240,6 +4522,74 @@ def test_go_overlap_an_item_with_a_result_holds_nothing(settings, team):
     granted(overlap(team, "A-1"))
 
 
+def test_go_overlap_a_parked_item_holds_nothing(settings, team):
+    with_git(settings, team, "parallel")
+    build_items(team, "A-1", "B-1", plans={"A-1": ["a/x.py"], "B-1": ["a/"]})
+    granted(overlap(team, "B-1"))
+    held(overlap(team, "A-1"), "A-1 waits for B-1: both touch a/x.py")
+    out(go(team, "result", "B-1", "parked", "--reason", "waits on a key", "--run", RUN))
+    granted(overlap(team, "A-1"))
+
+
+def test_go_overlap_an_unparked_item_holds_again(settings, team):
+    with_git(settings, team, "parallel")
+    build_items(team, "A-1", "B-1", plans={"A-1": ["a/x.py"], "B-1": ["a/"]})
+    granted(overlap(team, "B-1"))
+    held(overlap(team, "A-1"), "A-1 waits for B-1: both touch a/x.py")
+    out(go(team, "result", "B-1", "parked", "--reason", "waits on a key", "--run", RUN))
+    granted(overlap(team, "A-1"))
+    out(go(team, "unpark", "B-1", "--run", RUN))
+    held(overlap(team, "A-1"), "A-1 waits for B-1: both touch a/x.py")
+
+
+@pytest.mark.parametrize("serial", [False, True])
+def test_go_overlap_refuses_a_parked_item_its_own_build_until_unpark(settings, team, serial):
+    with_git(settings, team, "never" if serial else "parallel")
+    build_items(team, "A-1", "B-1", plans={"A-1": ["a/x.py"], "B-1": ["a/x.py"]})
+    out(go(team, "result", "A-1", "parked", "--reason", "waits on a key", "--run", RUN))
+    before = run_file(team).read_text(encoding="utf-8")
+    refused(go(team, "overlap", "A-1", "--run", RUN), "roles: A-1 is parked in the run; go unpark it before its build")
+    assert run_file(team).read_text(encoding="utf-8") == before
+    granted(overlap(team, "B-1")) if not serial else overlap(team, "B-1")
+    out(go(team, "unpark", "A-1", "--run", RUN))
+    if not serial:
+        held(overlap(team, "A-1"), "A-1 waits for B-1: both touch a/x.py")
+
+
+def test_run_id_names_the_checkout_so_two_repositories_never_share_an_id(tmp_path):
+    first, second, spaced = tmp_path / "first" / "api", tmp_path / "second" / "api", tmp_path / "my app"
+    for folder in (first, second, spaced):
+        folder.mkdir(parents=True)
+    ids = [out(run("run-id", "T-001", "--repo", str(folder)))["id"] for folder in (first, second, spaced)]
+    assert ids[0].startswith("api-") and ids[0].endswith("-T-001") and ids[0] != ids[1]
+    assert ids[2].startswith("my-app-")
+    assert ids == [out(run("run-id", "T-001", "--repo", str(folder)))["id"] for folder in (first, second, spaced)]
+    refused(run("run-id", "T-001", "--repo", str(tmp_path / "none")), f"roles: {tmp_path / 'none'} is not a folder")
+    refused(run("run-id", "_x", "--repo", str(first)), "roles: '_x' is not an item id")
+
+
+def test_run_id_gives_a_linked_worktree_and_a_subfolder_the_main_checkouts_id(tmp_path):
+    main, linked = tmp_path / "shop", tmp_path / "trees" / "feat-x"
+    (main / "src").mkdir(parents=True)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "init", "-q", str(main)], check=True)
+    subprocess.run([*git, "-C", str(main), "commit", "-q", "--allow-empty", "-m", "start"], check=True)
+    subprocess.run([*git, "-C", str(main), "worktree", "add", "-q", "-b", "feat-x", str(linked)], check=True)
+    ids = {out(run("run-id", "T-004", "--repo", str(folder)))["id"] for folder in (main, main / "src", linked)}
+    assert len(ids) == 1 and ids.pop().startswith("shop-")
+
+
+def test_go_extend_needs_minutes_or_the_breaker_and_counts_from_the_minutes_worked(settings, team):
+    out(team("start", "A-1", "--level", 1))
+    out(go(team, "open", "A-1", "--max-minutes", 60))
+    refused(go(team, "extend", "--run", RUN), "roles: go extend needs --minutes N, --reset-breaker, or both")
+    out(go(team, "extend", "--reset-breaker", "--run", RUN))
+    assert json.loads(run_file(team).read_text(encoding="utf-8"))["max_minutes"] == 60
+    out(go(team, "extend", "--minutes", 30, "--run", RUN, at=90))
+    shown = out(go(team, "show", "--run", RUN, at=90))
+    assert shown["limit"]["max_minutes"] == 120 and shown["stop"] is None
+
+
 def test_go_overlap_reads_touches_and_compares_the_normal_form(settings, team):
     with_git(settings, team, "parallel")
     build_items(team, "A-1", "B-1", "C-1", plans={"A-1": ["./a/x.py"]})
@@ -4350,3 +4700,44 @@ def test_item_files_takes_only_dash_bullets_from_touches_and_names_an_unreadable
     (folder / "stages" / "request.md").unlink()
     (folder / "stages" / "request.md").mkdir()
     assert module.item_files(folder, raw, None) == (None, "its request cannot be read")
+
+
+# orchestrate auto (SKILLS-36): the template's own commands against roles.py
+
+AUTO = MOD / "templates" / "orchestrate-auto.md"
+
+
+def test_orchestrate_auto_run_keeps_its_own_limit_and_stops_past_it(settings, team):
+    assert "go open --profile <name> --max-minutes 600" in " ".join(AUTO.read_text(encoding="utf-8").split())
+    with_limits(settings, team, max_minutes=60)
+    auto = out(go(team, "open", "A-1", "--max-minutes", 600))["id"]
+    plain = out(go(team, "open", "B-1", at=1))["id"]
+    assert auto != plain
+    for at in (241, 600):
+        shown = out(go(team, "show", "--run", auto, at=at))
+        assert (shown["stop"], shown["limit"]) == (None, {"max_minutes": 600, "from": "run"}), at
+    assert out(go(team, "show", "--run", auto, at=601))["stop"] == "minutes"
+    shown = out(go(team, "show", "--run", plain, at=62))
+    assert (shown["stop"], shown["limit"]) == ("minutes", {"max_minutes": 60, "from": "settings"})
+    assert out(go(team, "show", "--run", plain, at=61))["stop"] is None
+
+
+@pytest.mark.parametrize("unpark", [True, False])
+def test_orchestrate_auto_return_path_reruns_and_holds_overlap(settings, team, unpark):
+    with_git(settings, team, "parallel")
+    build_items(team, "B-1", "C-1", plans={"B-1": ["a/x.py"], "C-1": ["a/x.py"]})
+    granted(overlap(team, "B-1"))
+    out(team("done", "B-1", "build"))
+    out(go(team, "result", "B-1", "parked", "--reason", "tests fail", "--run", RUN))
+    out(team("reopen", "B-1", "build", "--note", "tests fail"))  # the template's step 7
+    if unpark:
+        out(go(team, "unpark", "B-1", "--run", RUN))
+        held(overlap(team, "C-1"), "C-1 waits for B-1: both touch a/x.py")
+        shown = out(go(team, "show", "--run", RUN))["run"]
+        assert "B-1" not in shown["parked"] and "B-1" not in shown["results"]
+        found = out(team("next", "B-1"))
+        assert (found["action"], found["stage"]) == ("run", "build")
+        out(team("done", "B-1", "build"))
+        granted(overlap(team, "C-1"))
+    else:
+        granted(overlap(team, "C-1"))  # still parked: go overlap skips it, the gap go unpark closes

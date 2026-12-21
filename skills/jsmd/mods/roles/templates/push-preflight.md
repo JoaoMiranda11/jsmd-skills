@@ -1,12 +1,14 @@
 # Pre-flight before a push
 
-`team.md`'s gate after `ship` and `templates/delivery.md`'s `push` run this before each push.
+`team.md`'s gate after `ship`, `templates/delivery.md`'s `push`, and `templates/orchestrate-auto.md`'s light-item
+push run this before each push.
 
 1. Read `stages/build.json`. In its `worktree`, check that the branch checked out is its `branch` and that `HEAD`
    is its `sha`. Either differs: push nothing, tell the user which, with both values, and wait; on their word,
    start again from this step.
-2. The base is `covers.pr.base` when the alignment page names one, else the one `modes/pr.md` step 1 (the skill's
-   folder) picks. A page that covers only the push still covers only the push.
+2. The base is `covers.pr.base` when the alignment page, or under `orchestrate auto` the item's `stages/covers.json`,
+   names one, else the one `modes/pr.md` step 1 (the skill's folder) picks. A page that covers only the push still
+   covers only the push.
 3. Start one read-only subagent in that worktree. It runs `modes/pr.md` step 1 against that base, with that `HEAD`,
    and none of its later steps, and returns `{blockers, reported, questions}`. `blockers` holds a conflict, a
    sequence-number clash, a diverged remote branch, or a merged PR that already does the item; `reported` holds

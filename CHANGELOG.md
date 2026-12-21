@@ -76,6 +76,18 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   pass never counts after a new reply is refused; a role's second refusal is recorded only after the other roles'
   replies are saved; a criterion you change at a gate reaches both reviewers through `stages/criteria.md`; and a
   `go-on` reviewer's request is `request/<item id>.md` in the run's folder, written from the item's row.
+- `roles` mod: a message opening with `lead.call` opens `orchestrate` while the mod is on and its role map
+  passes `roles.py check`, or `orchestrate auto` with the new `lead.call_mode: auto`. The router says which;
+  `config.py modes` prints the route as a `Call:` line, its `roles.py check` naming the settings file whenever
+  `JSMD_CONFIG` is set or the file is not the usual one, and the session hook announces it; with the mod off or a
+  failing map, the call opens `lead`.
+- `roles` mod: `roles.py status --read-only` computes an item's state without locking or writing it.
+- `overview` lists, below the board table, what waits on you in open runs: `go-on` questions and confirmations with
+  their item and run, and, with the `roles` mod on, `orchestrate go` questions with their run and box and the gates,
+  `auth` or `limit` pauses, and parked items that wait on you; `taskdocs.py where --read-only` finds an item's folder
+  without creating it. `orchestrate go` records each question it sends with `go ask`, so `overview` lists it. With the
+  `roles` mod on, `tickets`'s `Next:`, `backlog pick`, and the main chain in `SKILL.md` name `orchestrate go` beside
+  `implement`.
 - `review` takes a level that the step calling it names (`implement` step 7, `implement revise`, a `go-on`
   worker) as the pick and goes on in the same reply, so `implement` reaches the commit instead of stopping at the
   level table.
@@ -102,6 +114,28 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   while a level check is out. The report offers a failed item's rerun as a new `go-on start` holding only it. The
   audit, in `go-on` and `orchestrate go`, also reads the drafted report and flags its unbacked claims. With
   `git.worktree.use` `never`, the plan names the worktrees `go-on` still makes.
+- `roles` mod: `roles.py go add <item> --run ID` puts an item in an open run. `go open --max-minutes N` gives a
+  run its own limit over `go_on.limits.max_minutes`, and `go show` prints `limit` with its value and where it came
+  from; `go extend [--minutes N] [--reset-breaker]` goes on past a limit in the same run, its asks and parked
+  items kept. `go ask [<item>] --box plan|refine|review --text` (the item need not be in the run yet; none for a
+  question about the whole run) and `go answer N --text` keep numbered questions, which `go show` lists.
+  `go result <item> parked --reason TEXT` sets an item aside without counting it for the breaker: `go overlap`
+  neither holds another build on it nor lets it build until `go unpark <item>` puts it back to work.
+  `roles.py run-id <id> --repo DIR` gives a repository's TODO item an id no other checkout shares, the same from
+  any of its worktrees. A run file written
+  before `asks` and `parked` reads as having none, and no `go` verb writes a record its next read would refuse.
+- `roles` mod: `/jsmd orchestrate auto` runs the day on its own (`templates/orchestrate-auto.md`). It opens with
+  one table of the day's items (class, level, `done when`, and for each light item, one with no alignment gate
+  and no `ship` stage, the branch, remote and base the yes covers) and one yes, opens its run with
+  `go open --max-minutes 600`, and pulls ready items from `todo.md` and the repository's `TODO.md`
+  (`templates/orchestrate-auto-queue.md`), each repository item under its `run-id` and each ticket once, reading
+  the queue again as each item ends or parks and asking about a new item once. With nothing left to run it opens
+  no run. It calls the user only in three batched boxes, plan, refine, and review, or for an `auth` pause, and
+  waits only when no item can go on; a failing item is parked and comes back through `reopen` and `go unpark`.
+  Light items get their push and pull request under `alignment_covers_pr`, only to the targets shown. At its
+  limit it asks whether to go on, `go extend` on a yes, and stops, open, with no check-in on a no.
+  `/jsmd orchestrate status` shows the run and `/jsmd orchestrate stop` stops it, keeping what still waits on the
+  user open. Merge, deploy, tracker, and messages stay the user's.
 
 ## 0.12.0 (2026-12-18)
 

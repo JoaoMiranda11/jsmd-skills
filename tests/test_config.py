@@ -2,6 +2,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
+import shutil
 import subprocess
 
 import pytest
@@ -48,6 +50,7 @@ def test_example_matches_the_schema():
     ({"version": 1, "reply": {"language": "Portuguese"}}, "/reply/language: does not match"),
     ({"version": 1, "reply": {"language": "en\n"}}, "/reply/language: does not match"),
     ({"version": 1, "lead": {"call": "Chief\n"}}, "/lead/call: does not match"),
+    ({"version": 1, "lead": {"call": "Chief", "call_mode": "later"}}, "/lead/call_mode: must be one of"),
     ({"version": 1, "memory": {"url": "http://127.0.0.1:49374\n"}}, "/memory/url: does not match"),
     ({"version": 1, "memory": {"url": "http://127.0.0.1:49374\r"}}, "/memory/url: does not match"),
     ({"version": 1, "memory": {"url": "http://127.0.0.1:49374\nfoo"}}, "/memory/url: does not match"),
@@ -77,6 +80,13 @@ def test_invalid_settings_name_the_failing_path(run_script, tmp_path, data, erro
     result = run_script("config.py", "--file", write(tmp_path, data), "check")
     assert result.returncode == 1
     assert error in result.stderr
+
+
+@pytest.mark.parametrize("mode", [None, "orchestrate", "auto"])
+def test_lead_call_mode_is_optional_and_takes_its_two_values(tmp_path, mode):
+    lead = {"call": "Chief"} if mode is None else {"call": "Chief", "call_mode": mode}
+    data, errors = config.load(write(tmp_path, {"version": 1, "lead": lead}))
+    assert data and errors == []
 
 
 @pytest.mark.parametrize("rounds", [0, 5])
@@ -187,6 +197,151 @@ def test_session_announces_the_lead_call_name(run_script, tmp_path):
     assert result.returncode == 0
     assert "opens with 'Chief', in any case, and a comma or colon" in result.stdout
     assert "/jsmd lead" in result.stdout
+
+
+def call_line(text):
+    lines = [line for line in text.splitlines() if line.startswith("Call: ")]
+    assert len(lines) <= 1, text
+    return lines[0] if lines else ""
+
+
+def run_in(script_command, cwd, *args, env=None):
+    return subprocess.run(script_command("config.py", *args), capture_output=True, encoding="utf-8", cwd=cwd,
+                          env={**os.environ, "TMPDIR": str(cwd), **(env or {})}, timeout=10)
+
+
+def named_command(text):
+    """The command the call opens, as one of /jsmd lead, orchestrate, orchestrate auto."""
+    if "orchestrate auto" in text:
+        return "orchestrate auto"
+    if "`orchestrate`" in text or "/jsmd orchestrate," in text:
+        return "orchestrate"
+    return "lead"
+
+
+@pytest.mark.parametrize(("lead", "mods", "elsewhere", "route"), [
+    ({}, None, False, "lead"),
+    ({}, {"roles": {}}, False, "orchestrate"),
+    ({"call_mode": "auto"}, {"roles": {}}, False, "orchestrate auto"),
+    ({"call_mode": "auto"}, {"roles": {}}, True, "lead"),
+    ({"call_mode": "auto"}, None, False, "lead"),
+])
+def test_call_route_is_the_same_in_modes_and_session(script_command, tmp_path, lead, mods, elsewhere, route):
+    data = {"version": 1, "lead": {"call": "Chief", **lead}}
+    if mods is not None:
+        data["mods"] = {name: ({"only_in": [str(tmp_path / "elsewhere")]} if elsewhere else entry)
+                        for name, entry in mods.items()}
+    path = write(tmp_path, data)
+    modes = run_in(script_command, tmp_path, "--file", path, "modes", "--cwd", tmp_path)
+    session = run_in(script_command, tmp_path, "--file", path, "session")
+    assert modes.returncode == session.returncode == 0
+    line = call_line(modes.stdout)
+    assert line.startswith("Call: a message that opens with 'Chief', in any case, and a comma or colon names ")
+    said = [s for s in session.stdout.splitlines() if "opens with 'Chief'" in s]
+    assert len(said) == 1
+    assert named_command(line) == named_command(said[0]) == route
+    if route == "lead":
+        assert "roles.py check" not in line and "roles.py check" not in said[0] and "/jsmd lead" in said[0]
+        assert "reason" not in line and " — " not in line
+    else:
+        assert "roles.py check" in line and "roles.py check" in said[0]
+        assert said[0].index("/jsmd orchestrate") < said[0].index("/jsmd lead"), "lead only as the fallback"
+        assert "show its error and take `lead`" in line
+
+
+def test_call_names_the_map_check_and_a_missing_map_fails_it(script_command, tmp_path):
+    absent = tmp_path / "absent-roles.json"
+    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"}, "mods": {"roles": {"settings": {"map": str(absent)}}}})
+    assert run_in(script_command, tmp_path, "--file", path, "check").returncode == 0
+    line = call_line(run_in(script_command, tmp_path, "--file", path, "modes", "--cwd", tmp_path).stdout)
+    assert named_command(line) == "orchestrate"
+    check = re.search(r"once `(JSMD_CONFIG=\S+ python3 .+roles\.py'? check)` passes", line).group(1)
+    # run as printed, without JSMD_CONFIG in the environment: the line itself must name the file --file gave
+    env = {key: value for key, value in os.environ.items() if key != "JSMD_CONFIG"}
+    result = subprocess.run(check, shell=True, capture_output=True, encoding="utf-8", cwd=tmp_path, env=env,
+                            timeout=30)
+    assert result.returncode == 1 and f"roles: {absent}: no such file" in result.stderr
+    session = run_in(script_command, tmp_path, "--file", path, "session")
+    assert session.returncode == 0
+    assert "roles.py check" in session.stdout and "run the jsmd skill's lead mode (/jsmd lead" in session.stdout
+
+
+def test_session_hook_runs_no_map_check(monkeypatch, tmp_path):
+    real = subprocess.run
+
+    def guarded(args, *rest, **kwargs):
+        if any(str(arg).endswith("roles.py") for arg in args):
+            raise AssertionError("the session hook ran roles.py")
+        return real(args, *rest, **kwargs)
+    monkeypatch.setattr(config.subprocess, "run", guarded)
+    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"},
+                            "mods": {"roles": {"settings": {"map": str(tmp_path / "absent-roles.json")}}}})
+    data, errors = config.load(path)
+    assert errors == []
+    text = config.session_text(data, path, tmp_path)
+    assert "orchestrate mode (/jsmd orchestrate," in text and "roles.py check" in text
+    assert config.command_session(path, False) == 0
+
+
+def test_session_falls_back_to_lead_when_the_route_fails(tmp_path):
+    # `only_in` with an unknown user's home passes `check` but makes is_active raise while the route is built
+    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"},
+                            "mods": {"roles": {"only_in": ["~nosuchuser_zz/x"]}}})
+    data, errors = config.load(path)
+    assert errors == []
+    text = config.session_text(data, path, tmp_path)
+    assert "runs the jsmd skill's lead mode (/jsmd lead, skills/jsmd/modes/lead.md)." in text
+    assert "orchestrate" not in text
+    assert config.command_session(path, False) == 0
+
+
+def test_call_check_command_survives_a_skill_path_with_spaces(monkeypatch, capsys, tmp_path):
+    skill = tmp_path / "my skill"
+    shutil.copytree(config.SKILL_DIR, skill, ignore=shutil.ignore_patterns("__pycache__"))
+    mods = skill / "mods"
+    monkeypatch.setattr(config, "MODS_DIR", mods)
+    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"}, "mods": {"roles": {}}})
+    assert config.command_modes(path, tmp_path) == 0
+    line = call_line(capsys.readouterr().out)
+    command = line.split("once `", 1)[1].split("` passes", 1)[0]
+    words = shlex.split(command)
+    assert words[0] == f"JSMD_CONFIG={path.resolve()}"  # not the usual file, so the line names it
+    assert words[2] == str(mods / "roles" / "scripts" / "roles.py") and words[3:] == ["check"]
+    env = {key: value for key, value in os.environ.items() if key != "JSMD_CONFIG"}
+    result = subprocess.run(command, shell=True, capture_output=True, encoding="utf-8", cwd=tmp_path, env=env,
+                            timeout=30)
+    assert result.returncode == 0, result.stderr
+
+
+def test_call_check_names_the_usual_file_when_jsmd_config_points_elsewhere(monkeypatch, tmp_path):
+    usual = tmp_path / "xdg" / "jsmd" / "config.json"
+    usual.parent.mkdir(parents=True)
+    usual.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    roles = config.MODS_DIR / "roles"
+    monkeypatch.delenv("JSMD_CONFIG", raising=False)
+    assert config.check_command(roles, usual).startswith("python3 ")
+    monkeypatch.setenv("JSMD_CONFIG", str(tmp_path / "other.json"))  # --file names the usual file, the shell another
+    assert shlex.split(config.check_command(roles, usual))[0] == f"JSMD_CONFIG={usual.resolve()}"
+
+
+def test_call_falls_to_lead_when_the_roles_mod_cannot_load(monkeypatch, capsys, tmp_path):
+    mods = tmp_path / "mods"
+    (mods / "roles" / "modes").mkdir(parents=True)
+    (mods / "roles" / "modes.md").write_text(
+        "| Mode | Use when | Not when |\n|---|---|---|\n| `orchestrate` | The day | One item |\n", encoding="utf-8")
+    monkeypatch.setattr(config, "MODS_DIR", mods)
+    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"}, "mods": {"roles": {}}})
+    assert config.command_modes(path, tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "jsmd extension skipped:" in out and "has no file modes/orchestrate.md" in out
+    line = call_line(out)
+    assert named_command(line) == "lead" and "roles.py check" not in line
+    assert "the roles mod did not load here; see the `jsmd extension skipped:` line" in line
+    data, _ = config.load(path)
+    text = config.session_text(data, path, tmp_path)
+    assert "runs the jsmd skill's lead mode (/jsmd lead, skills/jsmd/modes/lead.md)." in text
+    assert "orchestrate" not in text
 
 
 def test_lead_call_with_a_quote_or_newline_is_invalid(run_script, tmp_path):
@@ -778,6 +933,19 @@ def test_mods_turn_on_by_name_and_print_their_rows_and_rules(run_script, tmp_pat
     out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
     assert "| `taskdocs` |" in out and str(config.MODS_DIR / "taskdocs" / "modes" / "taskdocs.md") in out
     assert "taskdocs.py where <id>" in out
+
+
+def test_modes_orchestrate_row_comes_from_the_roles_mod_only_when_it_is_on(run_script, tmp_path):
+    ext = extension(tmp_path / "ext", modes=("orchestrate",))
+    mod_file = str(config.MODS_DIR / "roles" / "modes" / "orchestrate.md")
+    off = write(tmp_path, {"version": 1, "extensions": [{"dir": str(ext)}]})
+    out = run_script("config.py", "--file", off, "modes", "--cwd", tmp_path).stdout
+    assert str(ext / "modes" / "orchestrate.md") in out and mod_file not in out
+    on = write(tmp_path, {"version": 1, "mods": {"roles": {}}, "extensions": [{"dir": str(ext)}]})
+    out = run_script("config.py", "--file", on, "modes", "--cwd", tmp_path).stdout
+    assert "jsmd extension skipped:" in out and f"mode orchestrate is already taken by {mod_file}" in out
+    rows = [line for line in out.splitlines() if line.startswith("| `orchestrate` |")]
+    assert len(rows) == 1 and mod_file in rows[0]
 
 
 def test_mods_off_by_default(run_script, tmp_path):

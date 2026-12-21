@@ -1047,6 +1047,17 @@ def test_status_lists_the_answered_questions(go):
         {"q": "Q1", "item": None, "kind": "question", "text": "Which database?", "answer": "SQLite"}]
 
 
+def test_status_carries_the_open_asks_with_item_and_kind(go):
+    go.start(plan(item("T1"), item("T2")))
+    go("ask", "r1", "--text", "Which database?")
+    go("ask", "r1", "--item", "T1", "--kind", "confirmation", "--text", "Drop the old table?")
+    out = go("status", "r1")[1]
+    assert [{key: ask[key] for key in ("q", "item", "kind", "text")} for ask in out["asks"]] == [
+        {"q": "Q1", "item": None, "kind": "question", "text": "Which database?"},
+        {"q": "Q2", "item": "T1", "kind": "confirmation", "text": "Drop the old table?"}]
+    assert out["answered"] == []
+
+
 def test_notes_on_an_item_are_listed_in_order_with_the_path_read_from_the_item_dir(go, plain):
     (plain / "spec.md").write_text("spec\n", encoding="utf-8")
     go.start(plan(item("T1"), item("T2")))

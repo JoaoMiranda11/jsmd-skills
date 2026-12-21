@@ -52,6 +52,11 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
   check [--map PATH]   list every error in the map and its profiles, one per line, or print "ok: <n> roles,
                        levels 1-5, map <path>" (then ", profiles <names>" when there are any). Every other
                        command runs the same check first and refuses a map with errors
+  run-id ID --repo DIR print {"id"}: the id a repository's TODO item runs under in roles.py: the main checkout's
+                       folder name (each character an item id may not hold made '-'), '-', the first 8 hex digits
+                       of the SHA-256 of its resolved path, '-', and ID. DIR may be any folder of the repository or
+                       of one of its linked worktrees: all give the main checkout's id, as config.py backlog finds
+                       the same TODO.md from each; outside a git repository, DIR itself. Needs no map
   list [--level N | --class C] [--text-only] [--profile NAME] [--map PATH]
                        print one level (--class picks the level the class starts at) or, without either, every
                        level: its stages with each role's display, model, effort, and their source ("map",
@@ -165,8 +170,11 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        change the level, the kind of item, or the profile (done stages and gates are kept by
                        name), or give N (1 to 5) more review rounds, at most 20 in all; at least one of them.
                        Each change is logged. A limit wait on a stage the new level has not goes, with its strikes
-  status ITEM          {"item", "started": false, "file"} when the item has no pipeline (nothing is made);
-                       else the state as stored, plus "started": true, "file", and "next"
+  status ITEM [--read-only]
+                       {"item", "started": false, "file"} when the item has no pipeline (nothing is made);
+                       else the state as stored, plus "started": true, "file", and "next". --read-only: the same
+                       answer computed in memory, a stale alignment page forgotten in the output only; nothing
+                       is locked or written
   align ITEM < page.json
                        only while next reports the alignment gate: write alignment.md and alignment.html (from
                        this mod's templates/alignment.html, every text HTML-escaped) beside pipeline.json, both
@@ -199,43 +207,68 @@ have is refused, and so is a --profile that is not the state's (but on start and
                        checks again: what it leaves held is refused, with the clears kept
 --note is one non-blank line of at most 300 characters. reopen, and done --fail, take out of done every stage after
 the one reopened in the level's order as the map has it, stages the profile drops included, with their gates.
-Every pipeline command but start forgets a recorded alignment page (sets it to null, writes the state, and logs
-"alignment page forgotten: the profile changed", or "...: the gate is gone") when the profile's content no longer
-has the hash the page recorded, or when the item's level, with the profile as it reads now, has no alignment gate
-that still waits or was passed after the page was written: covers never outlive the gate they were given at.
+Every pipeline command but start and status --read-only forgets a recorded alignment page (sets it to null, writes
+the state, and logs "alignment page forgotten: the profile changed", or "...: the gate is gone") when the profile's
+content no longer has the hash the page recorded, or when the item's level, with the profile as it reads now, has
+no alignment gate that still waits or was passed after the page was written: covers never outlive the gate they
+were given at; status --read-only only leaves the page out of what it prints.
 
 Go runs: what /jsmd orchestrate go runs, several open at once (one per chat), each kept in
 <state_dir>/go/<id>.json, written as pipeline.json is; a go.json left there by an older version is one of them.
 An item is in at most one open run. Every verb but open and show takes --run ID, the id open printed; every verb
 but open, show and overlap prints what go show --run prints:
-  go open ITEM... [--profile NAME]
+  go open ITEM... [--profile NAME] [--max-minutes N]
                        start a run of these items with this profile (default when left out); its id is opened_at
-                       with the colons left out, and -2, -3... when taken; refused when an item is in an open run
+                       with the colons left out, and -2, -3... when taken; refused when an item is in an open run.
+                       --max-minutes N (1 or more) is the run's own limit, kept as max_minutes in its record
+  go add ITEM --run ID put one more item in the run; refused when the item is in an open run
   go wait --run ID     the run waits on the user from now; refused while a wait is open
   go resume --run ID   the wait on the user ends now
   go result ITEM ok|failed --run ID
-                       how an item of the run ended: failed adds one to failures_in_row, ok sets it to 0
+                       how an item of the run ended: failed adds one to failures_in_row, ok sets it to 0; either
+                       drops the item from parked
+  go result ITEM parked --reason TEXT --run ID
+                       set the item aside: parked[ITEM] is the reason (a second park replaces it), its result is
+                       dropped, and failures_in_row is left as it is
+  go unpark ITEM --run ID
+                       put a parked item back to work: only its parked entry goes, no result is set, and its claim
+                       in builds stays; refused when the item is not parked
+  go ask [ITEM] --box plan|refine|review --text TEXT --run ID
+                       keep a question about ITEM, which need not be in the run yet (an item asked about before go
+                       add), or about the whole run without ITEM: asks gets {n (one more than the last), item (null
+                       without ITEM), box, text, asked_at, answer: null, answered_at: null}; an open question
+                       changes neither stop nor waits
+  go extend [--minutes N] [--reset-breaker] --run ID
+                       go on past a limit, on the user's word, giving at least one of the two: --minutes makes
+                       max_minutes N more than the larger of the limit now in force (the run's own, else
+                       go_on.limits.max_minutes) and the minutes worked; --reset-breaker sets failures_in_row to 0
+                       and leaves the minutes as they are. Asks, parked items, results and builds stay
+  go answer N --text TEXT --run ID
+                       keep the user's answer to question N; refused when N is unknown or already answered
   go overlap ITEM --run ID [--dir PATH] [--request PATH] [--cwd DIR] [--map PATH]
                        asked at each build start, ITEM's next being run build: may ITEM build beside the run's other
-                       builds. Prints {item, build, parallel, waits_on: [{item, files, reason}], line}. parallel is
+                       builds. An ITEM the run lists as parked is refused until go unpark. Prints {item, build, parallel, waits_on: [{item, files, reason}], line}. parallel is
                        false, build true, and nothing recorded, when the run's profile has parallel false or
                        max_parallel 1, or git.worktree.use (config.py git --cwd DIR, default .) is never or unset.
-                       Else ITEM's own claim goes, and it waits on each item of builds with no result whose next is
-                       still run build and that touches a path ITEM touches (the same path, or a folder and a path
-                       in it): the files of the latest stages/<n>-plan-<role>.json (highest n, every plan role
-                       saved at it) and the bullets under ## Touches in --request (default stages/request.md),
+                       Else ITEM's own claim goes, and it waits on each item of builds with no result and not parked
+                       whose next is still run build and that touches a path ITEM touches (the same path, or a folder
+                       and a path in it): the files of the latest stages/<n>-plan-<role>.json (highest n, every plan
+                       role saved at it) and the bullets under ## Touches in --request (default stages/request.md),
                        read at this call ("- " bullets only). An item with no path, a latest plan reply that is not
                        one JSON object, a plan files that is not a list of strings, a request it cannot read, or an
                        entry naming the whole repository waits on every such item. line is "<ITEM> waits for <Y>:
-                       <reason>" for the first one, else null; with none, builds[ITEM] records {dir, request, at}.
-                       How many build at once (max_parallel) is left to the caller
+                       <reason>" for the first one, else null; with none, builds[ITEM] records {dir, request, at}. How
+                       many build at once (max_parallel) is left to the caller
   go show [--run ID]   with no --run, {"runs": [...]}: every open run, oldest first, each as --run prints it;
                        with --run, {"id", "run": {items, profile, opened_at, waits: [{start, end (null while
-                       open)}], failures_in_row, results: {item: ok|failed}, builds (only once overlap
-                       recorded one): {item: {dir, request, at}}}, "minutes_worked" (whole minutes from
-                       opened_at to now, less every wait, an open one counted to now), "waiting" (a wait is open),
-                       "stop": "minutes" past go_on.limits.max_minutes of the settings (240 when unset), "breaker"
-                       once failures_in_row reaches go_on.limits.breaker (3 when unset), else null}
+                       open)}], failures_in_row, results: {item: ok|failed}, asks: [{n, item, box, text,
+                       asked_at, answer, answered_at}], parked: {item: reason}, max_minutes (only when open gave
+                       it), builds (only once overlap recorded one): {item: {dir, request, at}}}, "minutes_worked"
+                       (whole minutes from opened_at to now, less every wait, an open one counted to now),
+                       "waiting" (a wait is open), "stop": "minutes" past the max_minutes of the run, else
+                       go_on.limits.max_minutes of the settings (240 when unset), "breaker" once failures_in_row
+                       reaches go_on.limits.breaker (3 when unset), else null, "limit": {max_minutes, from: run or
+                       settings}, the limit stop used and where it came from}
   go close --run ID    end the run: its file is renamed go-<id>.json in <state_dir>
 A run file that is not a run's record is refused and left as it is. The clock is now, or JSMD_ROLES_NOW (a time as
 2026-01-31T09:00:00Z), which only tests set.
@@ -1601,7 +1634,12 @@ def command_status(args) -> dict:
     state = read_state(folder, args.item)
     if state is None:
         return {"item": args.item, "started": False, "file": str(folder / STATE_FILE)}
-    data, profile, state = reading(args, raw, path, profiles, folder, state)
+    if args.read_only:
+        data, profile = item_profile(args, raw, profiles, state, path.parent)
+        state = copy.deepcopy(state)
+        forget_stale_alignment(data, raw, state, profile)
+    else:
+        data, profile, state = reading(args, raw, path, profiles, folder, state)
     return {**state, "started": True, "file": str(folder / STATE_FILE),
             "next": next_step(data, raw, path.parent, state, folder, profile)}
 
@@ -2578,6 +2616,11 @@ RUN_ID = re.compile(r"\d{4}-\d{2}-\d{2}T\d{6}Z(-[1-9][0-9]*)?")
 GO_KEYS = {"items", "profile", "opened_at", "waits", "failures_in_row", "results"}
 GO_LIMITS = {"max_minutes": 240, "breaker": 3}  # go_on.limits in the settings, and their defaults
 RESULTS = ("ok", "failed")
+BOXES = ("plan", "refine", "review")  # the box of a question a run keeps with go ask
+ASK_KEYS = {"n", "item", "box", "text", "asked_at", "answer", "answered_at"}
+# keys a run written before them lacks, and what that run reads as (a copy of it: no two runs share a list)
+GO_LATER = {"asks": [], "parked": {}}
+GO_OPTIONAL = {"builds", "max_minutes", *GO_LATER}
 BUILD_KEYS = {"dir", "request", "at"}  # a claim in builds: the item's --dir, its --request, and when it was granted
 TAG = re.compile(r"\[(NEW|MODIFY|DELETE)\]")  # the tag a ticket's ## Touches puts before a path
 TOUCHES = "## Touches"
@@ -2694,8 +2737,9 @@ def is_time(value) -> bool:
 
 def go_problems(record) -> list[str]:
     """What is wrong with a parsed run file; empty when it can be used."""
-    if not isinstance(record, dict) or set(record) - {"builds"} != GO_KEYS:
-        return [f"not an object with exactly {', '.join(sorted(GO_KEYS))}, and optionally builds"]
+    if not isinstance(record, dict) or not GO_KEYS <= set(record) <= GO_KEYS | GO_OPTIONAL:
+        return [f"not an object with exactly {', '.join(sorted(GO_KEYS))}, and optionally "
+                f"{', '.join(sorted(GO_OPTIONAL))}"]
     errors = []
     items = record["items"]
     if not isinstance(items, list) or not items or not all(isinstance(i, str) and ITEM_ID.fullmatch(i) for i in items):
@@ -2728,6 +2772,27 @@ def go_problems(record) -> list[str]:
             and all(claim[key] is None or (is_text(claim[key]) and Path(claim[key]).is_absolute())
                     for key in ("dir", "request")) for item, claim in builds.items()):
         errors.append("builds is not an object from the run's items to {dir, request, at}")
+    if "max_minutes" in record and not (is_int(record["max_minutes"]) and record["max_minutes"] >= 1):
+        errors.append(f"max_minutes {shown(record['max_minutes'])} is not an integer of 1 or more")
+    asks = record.get("asks", [])
+    if not isinstance(asks, list):
+        errors.append("asks is not a list")
+        asks = []
+    for index, ask in enumerate(asks):
+        if not (isinstance(ask, dict) and set(ask) == ASK_KEYS and is_int(ask["n"]) and ask["n"] == index + 1
+                and (ask["item"] is None or isinstance(ask["item"], str) and ITEM_ID.fullmatch(ask["item"]))
+                and ask["box"] in BOXES
+                and is_text(ask["text"]) and is_time(ask["asked_at"])
+                and (ask["answer"] is None if ask["answered_at"] is None
+                     else is_text(ask["answer"]) and is_time(ask["answered_at"]))):
+            errors.append(f"asks.{index} is not {{n, item, box, text, asked_at, answer, answered_at}} numbered "
+                          f"{index + 1} from 1, for an item id or null and a box of {', '.join(BOXES[:-1])} or "
+                          f"{BOXES[-1]}, answered_at a time exactly when answer is set")
+    parked = record.get("parked", {})
+    if not isinstance(parked, dict) or not all(item in items and is_text(reason) for item, reason in parked.items()):
+        errors.append("parked is not an object from the run's items to non-blank reasons")
+    elif isinstance(results, dict) and any(item in results for item in parked):
+        errors.append(f"parked and results both hold {', '.join(item for item in parked if item in results)}")
     return errors
 
 
@@ -2741,7 +2806,18 @@ def read_go_file(path: Path) -> dict:
             errors = [f"{path}: nested too deep"]
     if errors:
         raise Refused("\n".join(f"roles: {error}; the file is left as it is" for error in errors))
+    for key, value in GO_LATER.items():
+        record.setdefault(key, copy.deepcopy(value))
     return record
+
+
+def write_go(path: Path, record: dict) -> None:
+    """Write a run's record, checked first: a record read_go_file would refuse is never written, since one bad
+    run file stops every go verb of every chat."""
+    errors = go_problems(record)
+    if errors:
+        raise Refused("\n".join(f"roles: {path}: {error}; nothing was written" for error in errors))
+    write_state(path.parent, record, path.name)
 
 
 def run_id(opened_at: str) -> str:
@@ -2793,11 +2869,14 @@ def go_shown(rid: str, record: dict) -> dict:
     for wait in record["waits"]:
         seconds -= ((moment(wait["end"]) if wait["end"] else at) - moment(wait["start"])).total_seconds()
     minutes = max(int(seconds // 60), 0)
+    own = record.get("max_minutes")
     limits = go_limits()
-    stop = ("minutes" if minutes > limits["max_minutes"]
+    most = own if own is not None else limits["max_minutes"]
+    stop = ("minutes" if minutes > most
             else "breaker" if record["failures_in_row"] >= limits["breaker"] else None)
     waiting = bool(record["waits"]) and record["waits"][-1]["end"] is None
-    return {"id": rid, "run": record, "minutes_worked": minutes, "waiting": waiting, "stop": stop}
+    return {"id": rid, "run": record, "minutes_worked": minutes, "waiting": waiting, "stop": stop,
+            "limit": {"max_minutes": most, "from": "run" if own is not None else "settings"}}
 
 
 def named_run(runs: dict, rid: str | None) -> str:
@@ -2808,6 +2887,12 @@ def named_run(runs: dict, rid: str | None) -> str:
     if rid not in runs:
         raise Refused(f"roles: no go run {rid} is open; open runs: {listed}")
     return rid
+
+
+def run_item(record: dict, item: str) -> None:
+    """Refused when item is not one of the run's items."""
+    if item not in record["items"]:
+        raise Refused(f"roles: {item} is not an item of the run; its items: {', '.join(record['items'])}")
 
 
 def worktrees_used(cwd: str) -> bool:
@@ -2837,10 +2922,11 @@ def go_overlap(args, record: dict) -> tuple[dict, bool]:
     """Whether args.item may start its build beside the run's other builds, and whether the record changed. Serial
     (the run's profile has parallel false or max_parallel 1, or worktrees are not used): yes, and nothing is
     recorded. Else the item's own claim goes first; it waits on each other item that holds a claim, has no
-    result, is still at build, and touches a path it touches (or either side names no path it can compare); with
-    none, it claims its build in builds."""
-    if args.item not in record["items"]:
-        raise Refused(f"roles: {args.item} is not an item of the run; its items: {', '.join(record['items'])}")
+    result and is not parked, is still at build, and touches a path it touches (or either side names no path it
+    can compare); with none, it claims its build in builds."""
+    run_item(record, args.item)
+    if args.item in record["parked"]:
+        raise Refused(f"roles: {args.item} is parked in the run; go unpark it before its build")
     raw, path, profiles = read_map(args.map)
     step = item_next(argparse.Namespace(item=args.item, dir=args.dir, profile=None), raw, path, profiles)
     if not on_build(step):
@@ -2855,7 +2941,7 @@ def go_overlap(args, record: dict) -> tuple[dict, bool]:
     request = Path(args.request).expanduser() if args.request else None
     mine, my_reason = item_files(item_folder(args.item, args.dir, create=False), raw, request)
     for other, claim in builds.items():
-        if other in record["results"]:
+        if other in record["results"] or other in record["parked"]:
             continue
         if not on_build(item_next(argparse.Namespace(item=other, dir=claim["dir"], profile=None), raw, path,
                                   profiles)):
@@ -2902,19 +2988,30 @@ def command_go(args) -> dict:
             raise Refused(f"roles: {bad[0]!r} is not an item id")
         if twice(args.items):
             raise Refused(f"roles: {twice(args.items)[0]!r} is given twice")
+        if args.max_minutes is not None and args.max_minutes < 1:
+            raise Refused(f"roles: --max-minutes must be an integer of 1 or more, not {args.max_minutes}")
         make_folder(folder / GO_DIR, "the go runs folder")
-    elif not folder.is_dir():
-        named_run({}, args.run)
+    else:
+        if args.verb == "add" and not ITEM_ID.fullmatch(args.item):
+            raise Refused(f"roles: {args.item!r} is not an item id")
+        if not folder.is_dir():
+            named_run({}, args.run)
     with state_lock(folder, GO_LOCK):
         runs = open_runs(folder)
-        if args.verb == "open":
+        if args.verb == "add":
+            named_run(runs, args.run)
+        if args.verb in ("open", "add"):
+            given = args.items if args.verb == "open" else [args.item]
             for rid, (_, record) in runs.items():
-                shared = [item for item in args.items if item in record["items"]]
+                shared = [item for item in given if item in record["items"]]
                 if shared:
                     raise Refused(f"roles: {', '.join(shared)} already in the open go run {rid}; leave "
                                   f"{'it' if len(shared) == 1 else 'them'} out or go close that run")
+        if args.verb == "open":
             record = {"items": args.items, "profile": profile_name(args.profile), "opened_at": now(), "waits": [],
-                      "failures_in_row": 0, "results": {}}
+                      "failures_in_row": 0, "results": {}, "asks": [], "parked": {}}
+            if args.max_minutes is not None:
+                record["max_minutes"] = args.max_minutes
             rid = new_run_id(folder, record["opened_at"], runs)
             path = folder / GO_DIR / f"{rid}.json"
         else:
@@ -2923,7 +3020,7 @@ def command_go(args) -> dict:
         if args.verb == "overlap":
             answer, changed = go_overlap(args, record)
             if changed:
-                write_state(path.parent, record, path.name)
+                write_go(path, record)
             return answer
         if args.verb == "close":
             target = folder / f"go-{rid}.json"
@@ -2939,13 +3036,89 @@ def command_go(args) -> dict:
             if not record["waits"] or record["waits"][-1]["end"] is not None:
                 raise Refused("roles: the run is not waiting on the user; go wait starts a wait")
             record["waits"][-1]["end"] = now()
+        elif args.verb == "add":
+            record["items"].append(args.item)
+        elif args.verb == "extend":
+            if args.minutes is None and not args.reset_breaker:
+                raise Refused("roles: go extend needs --minutes N, --reset-breaker, or both")
+            if args.minutes is not None:
+                if args.minutes < 1:
+                    raise Refused(f"roles: --minutes must be an integer of 1 or more, not {args.minutes}")
+                shown = go_shown(rid, record)
+                record["max_minutes"] = max(shown["limit"]["max_minutes"], shown["minutes_worked"]) + args.minutes
+            if args.reset_breaker:
+                record["failures_in_row"] = 0
+        elif args.verb == "ask":
+            if args.item is not None and not ITEM_ID.fullmatch(args.item):
+                raise Refused(f"roles: {args.item!r} is not an item id")
+            if not is_text(args.text):
+                raise Refused("roles: go ask needs --text, a non-blank line")
+            record["asks"].append({"n": len(record["asks"]) + 1, "item": args.item, "box": args.box,
+                                   "text": args.text, "asked_at": now(), "answer": None, "answered_at": None})
+        elif args.verb == "answer":
+            asks = record["asks"]
+            if not is_text(args.text):
+                raise Refused("roles: go answer needs --text, a non-blank line")
+            if not 1 <= args.n <= len(asks):
+                raise Refused(f"roles: no question {args.n} in the run; its questions: "
+                              f"{', '.join(str(ask['n']) for ask in asks) or 'none'}")
+            if asks[args.n - 1]["answer"] is not None:
+                raise Refused(f"roles: question {args.n} is already answered")
+            asks[args.n - 1].update(answer=args.text, answered_at=now())
+        elif args.verb == "unpark":
+            run_item(record, args.item)
+            if args.item not in record["parked"]:
+                raise Refused(f"roles: {args.item} is not parked in the run; parked: "
+                              f"{', '.join(record['parked']) or 'none'}")
+            del record["parked"][args.item]
         elif args.verb == "result":
-            if args.item not in record["items"]:
-                raise Refused(f"roles: {args.item} is not an item of the run; its items: {', '.join(record['items'])}")
-            record["results"][args.item] = args.result
-            record["failures_in_row"] = record["failures_in_row"] + 1 if args.result == "failed" else 0
-        write_state(path.parent, record, path.name)
+            run_item(record, args.item)
+            if args.result == "parked":
+                if not is_text(args.reason):
+                    raise Refused("roles: go result parked needs --reason, a non-blank line")
+                record["parked"][args.item] = args.reason
+                record["results"].pop(args.item, None)
+            else:
+                if args.reason is not None:
+                    raise Refused("roles: --reason goes only with parked")
+                record["parked"].pop(args.item, None)
+                record["results"][args.item] = args.result
+                record["failures_in_row"] = record["failures_in_row"] + 1 if args.result == "failed" else 0
+        write_go(path, record)
         return go_shown(rid, record)
+
+
+def repository_root(folder: Path) -> Path:
+    """The main checkout's root of the repository holding folder, also from a linked worktree; folder itself outside
+    a repository, or when git cannot say where the main checkout is (a separate git dir)."""
+    try:
+        found = subprocess.run(["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--show-toplevel",
+                                "--git-dir", "--git-common-dir"], capture_output=True, encoding="utf-8", timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return folder
+    lines = found.stdout.splitlines()
+    if found.returncode != 0 or len(lines) != 3:
+        return folder
+    top, git_dir, common = (Path(line).resolve() for line in lines)
+    if common.name == ".git":
+        return common.parent
+    return top if git_dir == common else folder
+
+
+def command_run_id(args) -> dict:
+    """run-id: the repository folder's name made id-safe, 8 hex digits of its resolved path's SHA-256, and the id."""
+    if not ITEM_ID.fullmatch(args.id):
+        raise Refused(f"roles: {args.id!r} is not an item id")
+    try:
+        root = Path(args.repo).expanduser()
+    except RuntimeError as error:
+        raise Refused(f"roles: {args.repo}: {error}") from None
+    if not root.is_dir():
+        raise Refused(f"roles: {args.repo} is not a folder")
+    root = repository_root(root.resolve())
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", root.name).strip("-._") or "repo"
+    digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:8]
+    return {"id": f"{name}-{digest}-{args.id}"}
 
 
 STATE_COMMANDS = {"start": command_start, "next": command_next, "done": command_done, "gate": command_gate,
@@ -2963,6 +3136,9 @@ def main(argv: list[str] | None = None) -> int:
     shared.add_argument("--map", help="the map to read, instead of the settings or the shipped roles.json")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", parents=[shared], help="list every error in the map, or print ok")
+    qualify = commands.add_parser("run-id", help="the id a repository's TODO item runs under")
+    qualify.add_argument("id", metavar="ID")
+    qualify.add_argument("--repo", required=True, metavar="DIR", help="the repository's root folder")
     profiled = argparse.ArgumentParser(add_help=False, parents=[shared])
     profiled.add_argument("--profile", metavar="NAME", help="the profile to apply to the map (default: none)")
     listing = commands.add_parser("list", parents=[profiled], help="print the stages and roles of one level or all")
@@ -3011,7 +3187,10 @@ def main(argv: list[str] | None = None) -> int:
     kind.add_argument("--text-only", dest="kind", action="store_const", const="text")
     kind.add_argument("--code", dest="kind", action="store_const", const="code")
     relevel.add_argument("--more-rounds", type=int, metavar="N", help="give N more review rounds (1 to 5)")
-    commands.add_parser("status", parents=[item], help="print the item's state and what it does now")
+    status = commands.add_parser("status", parents=[item], help="print the item's state and what it does now")
+    status.add_argument("--read-only", action="store_true",
+                        help="compute what status prints in memory: a stale alignment page is forgotten in the "
+                             "output only, and nothing is locked or written")
     commands.add_parser("align", parents=[item], help="write the item's alignment page from JSON on stdin")
     answer = commands.add_parser("reply", parents=[item], help="check a role's reply on stdin for scope_check and "
                                                                "save it under stages/")
@@ -3035,17 +3214,37 @@ def main(argv: list[str] | None = None) -> int:
         "--cwd", default=".", metavar="DIR", help="the folder to match (default: the current one)")
     verbs.add_parser("try", parents=[shared], help="check a candidate profile read on stdin, saving nothing"
                      ).add_argument("name", metavar="NAME")
-    go = commands.add_parser("go", help="open, wait, resume, result, overlap, show, or close: the record of a go run")
+    go = commands.add_parser("go", help="open, add, wait, resume, result, unpark, overlap, ask, answer, extend, show, "
+                             "or close: the record of a go run")
     runs = go.add_subparsers(dest="verb", required=True)
     which = argparse.ArgumentParser(add_help=False)
     which.add_argument("--run", metavar="ID", help="the run's id, as go open printed it")
     opening = runs.add_parser("open", parents=[profiled], help="open a run of these items")
     opening.add_argument("items", nargs="+", metavar="ITEM")
+    opening.add_argument("--max-minutes", type=int, metavar="N", help="the run's own limit of minutes worked, "
+                         "instead of go_on.limits.max_minutes")
+    runs.add_parser("add", parents=[which], help="put an item in the open run").add_argument("item", metavar="ITEM")
     runs.add_parser("wait", parents=[which], help="the run waits on the user from now")
     runs.add_parser("resume", parents=[which], help="the wait on the user ends now")
-    ending = runs.add_parser("result", parents=[which], help="record how an item of the run ended")
+    ending = runs.add_parser("result", parents=[which], help="record how an item of the run ended, or set it "
+                             "aside with parked")
     ending.add_argument("item", metavar="ITEM")
-    ending.add_argument("result", choices=RESULTS)
+    ending.add_argument("result", choices=(*RESULTS, "parked"))
+    ending.add_argument("--reason", metavar="TEXT", help="with parked: why the item is set aside")
+    runs.add_parser("unpark", parents=[which], help="put a parked item of the run back to work").add_argument(
+        "item", metavar="ITEM")
+    question = runs.add_parser("ask", parents=[which], help="keep a question the run asks the user about an item, or "
+                               "about the run without ITEM")
+    question.add_argument("item", nargs="?", metavar="ITEM")
+    question.add_argument("--box", required=True, choices=BOXES, help="where the question came up")
+    question.add_argument("--text", required=True, help="the question")
+    longer = runs.add_parser("extend", parents=[which], help="go on past a limit: --minutes, --reset-breaker, or both")
+    longer.add_argument("--minutes", type=int, metavar="N", help="N more minutes past the limit or the minutes "
+                        "worked, the larger")
+    longer.add_argument("--reset-breaker", action="store_true", help="set failures_in_row to 0")
+    reply = runs.add_parser("answer", parents=[which], help="keep the user's answer to question N")
+    reply.add_argument("n", type=int, metavar="N")
+    reply.add_argument("--text", required=True, help="the answer")
     asking = runs.add_parser("overlap", parents=[which, shared], help="at build start: may ITEM build beside the "
                              "run's other builds; records the build when it may")
     asking.add_argument("item", metavar="ITEM")
@@ -3064,7 +3263,9 @@ def main(argv: list[str] | None = None) -> int:
             named = f", profiles {', '.join(sorted(profiles))}" if profiles else ""
             print(f"ok: {len(data['roles'])} roles, levels 1-5, map {path}{named}")
             return 0
-        if args.command in STATE_COMMANDS:
+        if args.command == "run-id":
+            result = command_run_id(args)
+        elif args.command in STATE_COMMANDS:
             result = STATE_COMMANDS[args.command](args)
         elif args.command == "profile":
             result = command_profile(args)

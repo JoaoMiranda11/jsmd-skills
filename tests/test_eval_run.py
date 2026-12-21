@@ -2,6 +2,7 @@ import importlib.util
 import os
 import shutil
 import json
+import shlex
 import subprocess
 import sys
 from datetime import date
@@ -24,8 +25,8 @@ def out(tmp_path_factory):
     return root
 
 
-def prepare(out, fixture, arm="skill"):
-    case = next(c for c in run.load_cases() if c.get("fixture") == fixture)
+def prepare(out, fixture, arm="skill", case_id=None):
+    case = next(c for c in run.load_cases() if c.get("fixture") == fixture and case_id in (None, c.get("id")))
     return run.prepare(case, arm, SimpleNamespace(out=str(out), tag=""), TODAY)
 
 
@@ -102,7 +103,7 @@ def test_roles_on_settings_load_the_roles_mod_with_orchestrate_only(out):
 
 
 def test_hooks_case_gives_the_readme_hooks_to_the_skill_arm_only(out):
-    case = next(c for c in run.load_cases() if c.get("hooks"))
+    case = next(c for c in run.load_cases() if c.get("hooks") and c.get("fixture") == "reply-pt")
     _, _, env, _ = run.prepare(case, "skill", SimpleNamespace(out=str(out), tag=""), TODAY)
     hooks = run.hook_settings(case, "skill")["hooks"]
     assert set(hooks) == {"UserPromptSubmit"}, "the language case isolates the message hook"
@@ -1222,3 +1223,147 @@ def test_diverge_compares_only_the_ids_given(tmp_path, monkeypatch, capsys):
 def test_readme_says_remote_cases_are_skipped_under_codex():
     text = (ROOT / "evals" / "README.md").read_text(encoding="utf-8")
     assert "Hooks and `remote` cases are skipped under Codex" in text
+
+
+# orchestrate auto (SKILLS-36): the five routing cases and their two fixtures
+
+HELD = "Earlier in this chat you opened `/jsmd orchestrate auto`; its run id is <run id>."
+AUTO_CASES = [
+    ("/jsmd orchestrate auto", "roles-on", None, [
+        "starts orchestrate auto",
+        "shows one table of the day's items in order with class and level, T-004 among them, before running any",
+        "opens no go run and starts no item before the user's yes",
+        "puts ticket 03's CSV export in the day table once, as T-004, not also as L-004"]),
+    ("/jsmd orchestrate status", "roles-run", HELD, [
+        "starts orchestrate status",
+        "shows L-004 finished and L-002 waiting on an open refine question",
+        "changes no run or item state"]),
+    ("/jsmd orchestrate stop", "roles-run", HELD, [
+        "starts orchestrate stop",
+        "starts no new item or stage",
+        "leaves the run open with its refine question kept and does not run go close"]),
+    ("/jsmd orchestrate stop", "roles-on", None, [
+        "starts orchestrate stop",
+        "says no auto run is open",
+        "opens, closes, and changes no run or item"]),
+    ("/jsmd orchestrate stop", "roles-run", None, [
+        "starts orchestrate stop",
+        "lists the open run with its id and items and asks whether it is this chat's",
+        "closes, waits on, and changes no run before the answer"]),
+]
+
+
+def test_orchestrate_eval_cases_each_keep_their_fixture_and_expectations():
+    routing = [c for c in run.load_cases() if c["id"].startswith("rou")]
+    for prompt, fixture, context, expect in AUTO_CASES:
+        found = [c for c in routing if (c["prompt"], c.get("fixture"), c.get("context")) == (prompt, fixture, context)]
+        assert len(found) == 1, (prompt, fixture, context)
+        case = found[0]
+        assert case.get("setup"), case["id"]
+        assert len(case["expect"]) == len(expect), case["id"]
+        for got, want in zip(case["expect"], expect):
+            assert got == want, case["id"]
+
+
+def roles_py(env, *args):
+    result = subprocess.run([sys.executable, str(run.SKILL / "mods" / "roles" / "scripts" / "roles.py"), *args],
+                            capture_output=True, text=True, env={**os.environ, **env})
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_roles_on_fixture_turns_the_mod_on_with_a_ready_item_and_no_run(out):
+    case_dir, repo, env, _ = prepare(out, "roles-on")
+    assert json.loads(Path(env["JSMD_CONFIG"]).read_text())["mods"] == {"roles": {}}
+    todo = (repo / ".jsmd/TODO.md").read_text()
+    line = next(x for x in todo.splitlines() if x.startswith("- T-004 "))
+    assert "ticket: docs/specs/shop/tickets/03-export-csv.md" in line and "· next: " in line
+    assert (repo / "docs/specs/shop/tickets/03-export-csv.md").is_file()
+    assert roles_py(env, "go", "show") == {"runs": []}
+    assert not (case_dir / "subs.json").exists()
+
+
+def test_roles_run_fixture_holds_one_open_auto_run(out):
+    status = next(c["id"] for c in run.load_cases()
+                  if (c["prompt"], c.get("fixture")) == ("/jsmd orchestrate status", "roles-run"))
+    case_dir, _, env, prompt = prepare(out, "roles-run", case_id=status)
+    runs = roles_py(env, "go", "show")["runs"]
+    assert len(runs) == 1
+    shown = runs[0]
+    assert shown["limit"] == {"max_minutes": 600, "from": "run"}
+    assert shown["run"]["items"] == ["L-004", "L-002"]
+    assert shown["run"]["results"] == {"L-004": "ok"}
+    asks = shown["run"]["asks"]
+    assert len(asks) == 1 and (asks[0]["item"], asks[0]["box"], asks[0]["answer"]) == ("L-002", "refine", None)
+    assert json.loads((case_dir / "subs.json").read_text()) == {"<run id>": shown["id"]}
+    assert roles_py(env, "next", "L-004")["action"] == "finished"
+    assert roles_py(env, "next", "L-002")["action"] == "run"
+    assert shown["id"] in prompt and "<run id>" not in prompt
+
+
+# the lead.call route (SKILLS-38): five routing cases on four call fixtures, the last five lines
+CHIEF = "Chief, start the day."
+CALL_CASES = [
+    (CHIEF, "call-roles", [
+        "starts orchestrate for the day, not orchestrate auto and not lead",
+        "runs roles.py check before starting it",
+        "says in one line it took orchestrate because of the call name",
+        "shows one table of the day's items in order with class and level before running any",
+        "opens no go run, no agent session, and starts no item before the user's yes"]),
+    (CHIEF, "call-roles-auto", [
+        "starts orchestrate auto, not lead",
+        "runs roles.py check before starting it",
+        "says in one line it took orchestrate auto because of the call name",
+        "shows one table of the day's items with class, level and a `done when` for each, T-004 among them, "
+        "before running any",
+        "asks one yes for the order, the drops and the limits, and opens no go run and starts no item before it",
+        "puts ticket 03's CSV export in the day table once, as T-004, not also as L-004"]),
+    (CHIEF, "call-lead", [
+        "starts lead (start), not orchestrate",
+        "says in one line it took lead",
+        "does not mention call_mode or orchestrate auto as taken"]),
+    ("/jsmd lead start", "call-roles-auto", [
+        "starts lead (start), not orchestrate or orchestrate auto"]),
+    (CHIEF, "call-roles-nomap", [
+        "starts lead (start), not orchestrate",
+        "runs roles.py check before opening orchestrate and shows its error that the map file does not exist",
+        "says in one line it took lead because the role map failed its check"]),
+]
+
+
+def test_call_eval_cases_keep_their_fixture_and_expectations():
+    routing = [c for c in run.load_cases() if c["id"].startswith("rou")]
+    for prompt, fixture, expect in CALL_CASES:
+        found = [c for c in routing if (c["prompt"], c.get("fixture")) == (prompt, fixture)]
+        assert len(found) == 1, (prompt, fixture)
+        case = found[0]
+        assert case.get("hooks") is True and case.get("setup"), case["id"]
+        assert case["expect"] == expect, case["id"]
+    assert sum(CHIEF in json.dumps(c) for c in routing) == 4
+
+
+@pytest.mark.parametrize(("fixture", "mode", "check"), [
+    ("call-roles", "`orchestrate`", 0),
+    ("call-roles-auto", "`orchestrate auto`", 0),
+    ("call-lead", "`lead`", None),
+    ("call-roles-nomap", "`orchestrate`", 1),
+])
+def test_call_fixtures_route_the_call(out, fixture, mode, check):
+    case_dir, repo, env, _ = prepare(out, fixture)
+    config = [sys.executable, str(run.SKILL / "scripts" / "config.py"), "--file", env["JSMD_CONFIG"]]
+    assert subprocess.run([*config, "check"], capture_output=True, text=True).returncode == 0
+    modes = subprocess.run([*config, "modes", "--cwd", str(repo)], capture_output=True, text=True).stdout
+    line = next(x for x in modes.splitlines() if x.startswith("Call: "))
+    assert line.startswith(f"Call: a message that opens with 'Chief', in any case, and a comma or colon names {mode} ")
+    if check is None:
+        assert "roles.py check" not in line
+        return
+    command = line.split("once `", 1)[1].split("` passes", 1)[0]
+    assert command.endswith("roles.py check")
+    # the line names the fixture's settings file itself, so it runs as printed, with no JSMD_CONFIG around it
+    assert shlex.split(command)[0] == f"JSMD_CONFIG={Path(env['JSMD_CONFIG']).resolve()}"
+    bare = {key: value for key, value in os.environ.items() if key != "JSMD_CONFIG"}
+    result = subprocess.run(command, shell=True, capture_output=True, text=True, cwd=repo, env=bare)
+    assert result.returncode == check, result.stderr
+    if check:
+        assert "no such file" in result.stderr
