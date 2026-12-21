@@ -54,10 +54,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go-on` compares each finished dependency level (items at the same `after` depth) with the goal and the items'
   criteria through one cheap read-only subagent before starting the next level; a blocking drift reaches you as a
   scope finding (a related one as a confirmation), and the last level is left to the final check.
-- Before the report of a `go-on` run (finished or stopped), a fresh read-only subagent, on
-  another model when the harness offers one, checks the run's notes against its receipts, reviews, and transcript.
-  The report ends with `Attention (reviewed by <model>)` and its flags, or `no flags`, and says the audit failed and
-  the report is incomplete when it could not run.
+- Before the report of a `go-on` run (finished or stopped), a fresh read-only subagent, on another model when the
+  harness offers one, checks the run's notes against its receipts, reviews, and transcript. The report ends with
+  `Attention (reviewed by <model>)` and its flags, or `no flags`, and says the audit failed and the report is
+  incomplete when it could not run.
 - `roles` mod: `orchestrate go` runs the same audit before its step 5 report, over each item's notes, stage
   replies, findings, and delivery.
 - New `templates/number-check.md`: a performance number gets a claim, answers from runs (alternated pairs, error
