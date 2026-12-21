@@ -98,10 +98,6 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   while a level check is out. The report offers a failed item's rerun as a new `go-on start` holding only it. The
   audit, in `go-on` and `orchestrate go`, also reads the drafted report and flags its unbacked claims. With
   `git.worktree.use` `never`, the plan names the worktrees `go-on` still makes.
-  its slot, and a `related` drift confirmation holds no level. No dependency level is checked twice while your
-  answer on it is open, and neither the end of a run nor `stop` sends the report, pushes, or opens a PR while a
-  level check is out. The audit, in `go-on` and `orchestrate go`, also reads the drafted report and flags its
-  unbacked claims. With `git.worktree.use` `never`, the plan names the worktrees `go-on` still makes.
 
 ## 0.12.0 (2026-12-18)
 
