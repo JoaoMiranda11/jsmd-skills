@@ -2035,12 +2035,15 @@ def test_investigate_pins_the_deployed_ref_before_it_reads_configuration():
 
 def test_focus_puts_the_skipped_checks_before_the_result():
     """G012: focus ends on the result and rule 9 ends on the checks skipped; both held, and the reply ended on caveats."""
-    step2 = text_of(raw("modes/focus.md"), "2. Start with the answer", "3. For multi-step work")
-    assert "The last sentence is the answer itself" in " ".join(step2.split()) and "never a closing `Skipped:`, `Not checked:`, or \"I counted ...\" line" in " ".join(step2.split())
+    step2 = " ".join(text_of(raw("modes/focus.md"), "2. Start with the answer", "3. For multi-step work").split())
+    assert "Asked for a count, a list, or a lookup, write that and stop" in step2
+    assert "goes before the answer or inside it" in step2 and "never after it" in step2
+    for before in ("a check skipped (shared rule 9)", "how you counted", "that the style is on"):
+        assert before in step2, before
     rule9 = text("SKILL.md").split("9. **Say what you did not check.**")[1].split("10. **Owners")[0]
-    assert "Say that the style is on before the answer, never after it" in " ".join(step2.split())
     assert "at its end, or with `focus` on, before the result" in rule9
     assert "A count, a list, or a lookup is no such report: answer it and stop." in rule9
+    assert "A question about the files here is not one: answer it from the working tree" in text("SKILL.md")
     assert "with `focus` on, before the result" in text("modes/lean.md")
     assert "with `focus` on, the checks go above the lists" in text("modes/minutes.md")
 

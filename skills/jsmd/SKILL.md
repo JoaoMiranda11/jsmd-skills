@@ -147,14 +147,15 @@ it as any mod mode.
 2. **Code beats docs.** When a doc, ADR, wiki page, or AGENTS.md disagrees with the code, follow the code and
    report the drift as "`doc` says X, `code` does Y", with both locations.
 3. **Read the ref that runs.** For behaviour in production, read the deployed branch, code and configuration, not the
-   working tree. A repo is under `deployed` when the `Deployed:` line of `config.py modes` names it; for a repo other
+   working tree. A question about the files here is not one: answer it from the working tree, with no word on the
+   deployed ref. A repo is under `deployed` when the `Deployed:` line of `config.py modes` names it; for a repo other
    than this directory's, check `config.py get deployed.repos`. Read such a repo through `scripts/deployed.py`: run
    `ref <repo> --fetch` once and pass its sha as `--sha` to every `show`, `grep`, and `log`. Otherwise fetch first
-   when the ref is a remote one (`origin/<branch>`), then resolve it once (`git rev-parse <ref>`) and read
-   `git show <sha>:<path>`. When a fetch fails, read the ref as it is and say it may be stale. Either way one answer
-   never mixes two commits. Say which ref and sha you read. A claim read at an older sha, in this session or in a
-   note, ticket, or handoff, is stale: before repeating it, run `git diff --stat <old sha>..<sha> -- <its files>` and
-   re-read every file that changed.
+   when the ref is a remote one (`origin/<branch>`), then resolve it once (`git rev-parse <ref>`) and read `git show
+   <sha>:<path>`. When a fetch fails, read the ref as it is and say it may be stale. Either way one answer never mixes
+   two commits. Say which ref and sha you read. A claim read at an older sha, in this session or in a note, ticket, or
+   handoff, is stale: before repeating it, run `git diff --stat <old sha>..<sha> -- <its files>` and re-read every
+   file that changed.
 4. **Done means verified.** Report done only after running the check and reading its output. A completion marker,
    a cached test run, a skipped suite, or a check you did not see is not evidence. "It did not happen" (not sent,
    not pushed, not run) needs the same: the effect checked where it would land, never a screen or an input line.
