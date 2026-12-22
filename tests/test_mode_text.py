@@ -2042,8 +2042,12 @@ def test_focus_puts_the_skipped_checks_before_the_result():
         assert before in step2, before
     rule9 = text("SKILL.md").split("9. **Say what you did not check.**")[1].split("10. **Owners")[0]
     assert "at its end, or with `focus` on, before the result" in rule9
-    assert "A count, a list, or a lookup is no such report: answer it and stop." in rule9
-    assert "A question about the files here is not one: answer it from the working tree" in text("SKILL.md")
+    assert "whatever order a mode's own report gives" in rule9  # review of #126: security-review ended on them
+    assert "A count, a list, or a lookup names one only when it could change the answer" in rule9
+    rule3 = text("SKILL.md").split("3. **Read the ref that runs.**")[1].split("4. **Done means verified.**")[0]
+    assert "when it could also mean production, say the answer comes from the working tree" in rule3
+    assert "for production, \"At `origin/main@abc123`, 3 pending: ...\"" in step2
+    assert "and what step 2 puts before the answer come before it" in text("modes/focus.md")
     assert "with `focus` on, before the result" in text("modes/lean.md")
     assert "with `focus` on, the checks go above the lists" in text("modes/minutes.md")
 
@@ -2063,7 +2067,7 @@ def test_implement_revise_drafts_a_reply_for_an_item_with_no_action_too():
 def test_implement_says_it_skips_the_touches_comparison_without_opening_the_template():
     """G025: the line that says to say so sat in a template a run with no ticket never opened."""
     step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. Write the commit")
-    assert "7. For a single ticket, or an item with none (a `go-on` worker's, a request):" in step7
+    assert "7. For a single ticket, or an item with none (a request, a `go-on` row that names no ticket):" in step7
     assert "With a ticket, claim it:" in step7
     worker = text_of(raw("modes/implement.md"), "Inside a `go-on` worker", "1. Classify")
     assert "With no ticket, the report's `done` says the `Touches` comparison was skipped" in worker
@@ -2099,6 +2103,7 @@ def test_the_go_on_reviewer_protocol_loads_only_in_go_on():
     """G027: with the roles mod on, every mode loaded the protocol of go-on's reviewers."""
     rules = text("mods/roles/rules.md")
     assert "`mods/roles/templates/go-on-reviews.md`" in rules and "scope_check" not in rules
+    assert "Before `go-on start` step 4 and Loop steps 1 to 3, after a resume or a compaction too, read" in rules
     assert "`mods/roles/templates/go-on-reviews.md`" in text("templates/go-on-review.md")
     for body in (rules, text("mods/roles/templates/go-on-reviews.md")):  # a mod's paths resolve in its own folder
         for name in re.findall(r"`templates/[\w-]+\.md`(?! \(the skill's folder\))", body):

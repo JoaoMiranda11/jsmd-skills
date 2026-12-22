@@ -17,8 +17,9 @@ were off.
 - **Worker briefs stay as they are.** A `go-on` worker keeps the brief and the description `dispatch` writes, and
   a `lead` session the brief of `lead start` step 5: the map gives them their model and effort only. A role's
   prompt is for an agent nobody answers, which neither of them is.
-- **`go-on` reviews.** Before `go-on start` step 4 and Loop step 3, read `mods/roles/templates/go-on-reviews.md`: who
-  reviews an attempt, the panel, the gate after `review`, and the review rounds.
+- **`go-on` reviews.** Before `go-on start` step 4 and Loop steps 1 to 3, after a resume or a compaction too, read
+  `mods/roles/templates/go-on-reviews.md`: who reviews an attempt, the panel, the gate after `review`, and the review
+  rounds.
 - **Gates.** A gate after a stage other than `review` does not run in `go-on` or `lead`: list those gates under the table
   at `go-on start` step 4 and `lead start` step 4, so the user sees what the level asks that the run will not do.
 - **Variables.** `brief` refuses a prompt variable it was not given. `request_source` is where the ask and its

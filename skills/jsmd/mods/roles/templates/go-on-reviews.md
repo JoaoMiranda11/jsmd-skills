@@ -1,7 +1,7 @@
 # go-on reviews with the role map
 
-Used by `modes/go-on.md` `start` step 4 and Loop step 3 while the roles mod is on (`mods/roles/rules.md`). `list`,
-`brief`, and `reply` are `roles.py`'s.
+Used by `modes/go-on.md` `start` step 4 and Loop steps 1 to 3 while the roles mod is on (`mods/roles/rules.md`).
+`list`, `brief`, and `reply` are `roles.py`'s.
 
 - **`go-on` reviewers.** In Loop step 3, start one reviewer for each role `list` prints for the level's `review`
   stage: the `text_only` roles when every file the attempt's diff changes is `.md` or `.rst`, else `roles`, and start

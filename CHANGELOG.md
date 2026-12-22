@@ -53,7 +53,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `implement` with no ticket says it skipped the comparison with `Touches`.
 - `go-on` and `lead` send an approved message as `comms` says, reply shape included, not as a tracker change.
 - A mode that starts by itself is announced as the command it stands for, verb and arguments included
-  (`/jsmd todo stop T-001`). A count, a list, or a lookup is answered with no line on what was not checked.
+  (`/jsmd todo stop T-001`). A count, a list, or a lookup names a skipped check only when it could change the
+  answer, and a question about this checkout's files is answered from the working tree, not the deployed ref.
 - The skill's description now claims PR bodies and skill writing over other skills, not only code review, and names a
   command with noisy output, so `quiet` is offered for one.
 - Less is loaded before it is needed: the router no longer lists each script, the roles mod's rules for `go-on` reviews

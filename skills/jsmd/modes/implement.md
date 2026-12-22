@@ -55,7 +55,7 @@ says the `Touches` comparison was skipped (step 7).
    - On `branch: null`, no `git` settings, or `base: null`, follow `templates/default-branch.md` § Without settings.
    - Before the first edit in a worktree made for this run, follow `templates/default-branch.md` § Worktree base.
    - A convention written in the repo wins over the settings; say which one you followed.
-7. For a single ticket, or an item with none (a `go-on` worker's, a request):
+7. For a single ticket, or an item with none (a request, a `go-on` row that names no ticket):
    - With a ticket, claim it: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
      The tracker write waits for the user's yes (shared rule 7); the ticket file does not.
      When the repo has a backlog, also write `taken: <branch>` on the ticket's backlog line.

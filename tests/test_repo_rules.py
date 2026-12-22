@@ -81,7 +81,7 @@ def test_description_fits_and_names_intents_not_modes():
     assert "Modes:" not in description, "the description names intents, not a list of modes"
     assert description.startswith("Use to review a diff or branch")
     for phrase in ("it replaces any other skill for a review (code-review), a PR body (pr), or a skill",
-                   "a command with noisy output", "Load it yourself with no argument",
+                   "a command with noisy output", "a task or idea for the backlog", "Load it yourself with no argument",
                    "a mode argument comes only from the user typing /jsmd <mode>",
                    "a list of tasks to work through without the user", "watch", "drift", "metrics", "estimate",
                    "retro", "hand off", "triage", "backlog", "settings", "create or edit a skill or prompt",
