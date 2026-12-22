@@ -5602,11 +5602,12 @@ def test_a_competition_brief_refuses_a_var_that_points_into_the_competition(team
     (folder / "stages" / "hidden").symlink_to(root / "c1.json")
     (folder / "stages" / "project rules.md").symlink_to(root / "rubric.json")
     (folder / "stages" / "rules[1]").symlink_to(root / "rubric.json")
+    (folder / "rules.md").symlink_to(root / "rubric.json")
     for value in (f"compete/./{step['n']}-g1/rubric.json", f"./compete//{step['n']}-g1/c1.json",
                   f"AGENTS.md, {root / 'rubric.json'}", "stages/hidden", str(folder), "stages/../compete",
                   "stages/project rules.md", f"file://{root.parent}/./{step['n']}-g1/./rubric.json",
                   rubric()["rubric"][1]["text"], "stages/rules[1]", '["AGENTS.md", "stages/rules[1]"]',
-                  "see stages/rules[1]."):
+                  "see stages/rules[1].", "rules.md", '["AGENTS.md", "rules.md"]', "compete"):
         refused(contest_var_brief(team, step, value, "--candidate", 2), "points into the competition files")
     for value in ("AGENTS.md", "src/compete/AGENTS.md", "compete/AGENTS.md", "https://example.org/rules",
                   "file://[invalid"):
@@ -5747,7 +5748,9 @@ def test_a_criterion_with_escaped_characters_still_counts_as_private(team):
     for ascii_only in (True, False):
         notes.write_text(json.dumps({"what": quoted}, ensure_ascii=ascii_only))
         refused(contest_brief(team, step, "plan", "--candidate", 2, sources=[str(notes)]), "--sources")
-    refused(contest_var_brief(team, step, json.dumps(quoted), "--candidate", 2), "points into the competition files")
+    for ascii_only in (True, False):
+        refused(contest_var_brief(team, step, json.dumps(quoted, ensure_ascii=ascii_only), "--candidate", 2),
+                "points into the competition files")
     saved(contest_reply(team, step, "plan", proposal("two"), "--candidate", 2))
     scores = [{"plan": p, "criterion": c["id"], "score": 4, "reason": "covered by tests"}
               for p in (1, 2) for c in criteria["rubric"]]

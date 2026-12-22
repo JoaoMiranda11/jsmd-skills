@@ -1200,8 +1200,7 @@ TRAILING = WRAPPERS + ".,;:!?"
 def path_spellings(value):
     """Every way a text may name a path that could lead into the competition folder: the whole text, its comma or
     line separated parts, and its words, each also without wrapping quotes and brackets, trailing punctuation, or a
-    path:line@sha citation; a file: URI is read as its path, any other URI skipped. Only spellings with a slash or a
-    leading dot or tilde are kept: a bare word cannot reach a generation folder."""
+    path:line@sha citation; a file: URI is read as its path, any other URI skipped."""
     parts = {value}
     for separators in (r"[,;\n]+", r"[\s,;\"'`()\[\]<>]+", r"[\s,;\"'`]+"):
         parts.update(re.split(separators, value))
@@ -1226,7 +1225,7 @@ def path_spellings(value):
                 continue
         elif re.match(r"[a-zA-Z][a-zA-Z0-9+.-]+:", part):
             continue
-        if part and ("/" in part or os.sep in part or part[0] in ".~"):
+        if part:
             yield part
 
 
@@ -1237,8 +1236,11 @@ def names_contest(value, folder, root, ancestors=True):
         return True
     private = root.parent.resolve()
     for part in path_spellings(value):
+        bare = "/" not in part and os.sep not in part and part[0] not in ".~"
         for start in (folder, Path.cwd()):
             try:
+                if bare and not (start / part).is_symlink() and not (start / part).resolve() == private:
+                    continue  # a bare name reaches the competition only as a link, or as the folder itself
                 path = (start / Path(part).expanduser()).resolve()
                 inside = path.is_relative_to(private) and path.exists() and (ancestors or path != private)
             except (OSError, RuntimeError, ValueError):
