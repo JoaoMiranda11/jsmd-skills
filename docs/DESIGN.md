@@ -137,8 +137,11 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
 - **Runner.** `evals/run.py` builds a small synthetic repo (an order service with a deployed ref, tickets, a stale
   doc, a meeting transcript, and a fake tracker), with dates relative to today, and runs every case twice in
   headless Claude Code: with this checkout's skill and without it.
-- **Isolation.** Both arms skip user settings, hooks, CLAUDE.md, MCP servers, and bundled skills, so the only
-  difference is the skill. `--bundled` keeps the bundled skills to test routing against them.
+- **Isolation.** Both arms skip user settings, hooks, CLAUDE.md, MCP servers, saved memory, and bundled skills, and
+  run with an empty HOME of their own, so the only difference is the skill. That stops an arm from finding the
+  installed skill under `~`, not from reading it by path: `report` lists every base arm whose tool calls name the
+  skill or this checkout, for a person to check in the transcript. `--bundled` keeps the bundled skills to test
+  routing against them.
 - **Grading.** A judge model grades both arms under random labels, one verdict per expectation, quoting the
   transcript. A check only one branch of the fixture reaches gets its own case, or it fails for the wrong reason.
 - **Limits.** A case is one turn unless it lists `followups`, so expectations about later steps need them. Extension
