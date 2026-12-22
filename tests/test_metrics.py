@@ -1,4 +1,5 @@
 from datetime import datetime
+import importlib.util
 import json
 import os
 import subprocess
@@ -581,3 +582,12 @@ def test_a_session_active_across_a_window_with_no_message_in_it_counts(world, tm
     assert (out["clock_minutes"], out["agent_minutes"], out["parallel_minutes"]) == (4, 6, 2)
     item = world("item", "ABC-12", *window, metrics=only)
     assert [(s["minutes"], s["start"]) for s in item["sessions"]] == [(4, f"{DAY}T10:03+00:00")]
+
+
+@pytest.mark.parametrize("minutes, shown", [(0, "0:00"), (59, "0:59"), (60, "1:00"), (62, "1:02"), (1501, "25:01")])
+def test_a_clock_of_an_hour_or_more_is_shown_in_hours(minutes, shown):
+    """Review of #125: every other test stays under an hour, so `0:62` would pass."""
+    spec = importlib.util.spec_from_file_location("metrics", SCRIPT)
+    metrics = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(metrics)
+    assert metrics.hours(minutes) == shown

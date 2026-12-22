@@ -1635,6 +1635,19 @@ def test_a_deployed_repo_that_cannot_be_read_costs_no_other_line(run_script, tmp
         {"path": "~no-such-user-here/repo", "ref": "origin/main"}, {"path": str(shop), "ref": "origin/main"}]}})
     out = run_script("config.py", "--file", path, "modes", "--cwd", shop).stdout
     assert "Deployed: `shop` at `origin/main`." in out and "conduct settings" in out
+    write(tmp_path, {"version": 1, "deployed": {"repos": [
+        {"path": "~no-such-user-here/repo", "ref": "origin/main"}, {"path": str(shop), "ref": "HEAD"}]}})
+    found = run_script("deployed.py", "--config", path, "ref", "shop")  # review of #125: a traceback for that name
+    assert found.returncode == 0 and json.loads(found.stdout)["ref"] == "HEAD", found.stderr
+
+
+def test_the_second_repo_of_one_folder_name_is_named_by_a_path_the_investigator_may_pass(tmp_path, monkeypatch):
+    """Review of #125: `~/b/api` was named as written, and the investigator's lock refuses an argument with `~`."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for folder in ("a/api", "b/api"):
+        repo_with_a_commit(tmp_path / folder)
+    data = {"deployed": {"repos": [{"path": "~/a/api", "ref": "main"}, {"path": "~/b/api", "ref": "main"}]}}
+    assert f"`{tmp_path}/b/api` at `main`" in config.deployed_text(data, tmp_path / "b/api")
 
 
 def test_a_plain_clone_under_deployed_costs_no_git_call(tmp_path, monkeypatch):

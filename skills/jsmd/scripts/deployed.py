@@ -62,7 +62,10 @@ def git(repo: Path, *args: str, timeout: int = 30) -> str:
 
 def find_repo(name: str, settings: dict) -> dict:
     for entry in settings.get("repos", []):
-        path = Path(entry["path"]).expanduser()
+        try:
+            path = Path(entry["path"]).expanduser()
+        except RuntimeError:  # `~user` with no such user: the entries after it still resolve
+            continue
         if name in (entry.get("name"), path.name, entry["path"], str(path)):
             return {"name": entry.get("name") or path.name, "path": path, "ref": entry["ref"]}
     known = ", ".join(e.get("name") or Path(e["path"]).name for e in settings.get("repos", [])) or "none"

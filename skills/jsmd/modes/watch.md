@@ -16,7 +16,7 @@ their colours from `scripts/watch.py`, and a close that checks the plan's end co
    - `rounds`: offsets such as `+15m`, `+1h`, `+4h`, `+1d`.
    - `rollback`: who decides and how, as text. Not something this mode runs.
    - `rollback_to`: the `comms` audience and the place that reach that person, asked now, so a red round can draft
-     at once; none when the user decides. Run `comms.py circle <place>`; when it prints null, ask the user for the
+     at once; leave the key out when the user decides. Run `comms.py circle <place>`; when it prints null, ask the user for the
      circle and offer the rule, as `modes/comms.md` `<audience>` step 2 does. Keep the answer as `circle` when they
      do not save the rule.
    - `done_when`: `all-green`, `no-red`, or `last-green`.
