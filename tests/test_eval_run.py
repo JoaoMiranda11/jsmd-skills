@@ -510,6 +510,25 @@ def test_a_claude_arm_gets_an_empty_home_and_keeps_the_login_folder(out, monkeyp
         assert sent["CLAUDE_CONFIG_DIR"] == (operator_config or str(Path.home() / ".claude"))
 
 
+def test_claude_arms_and_the_judge_load_no_instruction_file_or_saved_memory(out, monkeypatch):
+    """Review of #123: with --out under the operator's home, every arm still loaded ~/.claude/CLAUDE.md, and a note an
+    arm saved to memory waited for the next run of the same case."""
+    off = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+    for name in off:
+        monkeypatch.setenv(name, "0")  # an operator's own value does not turn them back on
+    for arm in ("skill", "base"):
+        _, _, env, _ = run.prepare(a_case(), arm, args_for(out), TODAY)
+        assert off.items() <= run.arm_env(env).items()
+    sent = {}
+    monkeypatch.setattr(run.subprocess, "run", lambda cmd, **kw: sent.update(kw["env"]) or SimpleNamespace(stdout=""))
+    run.ask_judge("p", judge_args(out))
+    assert off.items() <= sent.items()
+
+
+def judge_args(out):
+    return SimpleNamespace(out=str(out), judge_model="m")
+
+
 def claude_calls(*calls):
     def claude(args, extra, cwd, env, out_file, prompt, hooks=None, denied=None):
         content = [{"type": "tool_use", "name": name, "input": given} for name, given in calls]
@@ -574,6 +593,14 @@ def claude_line(name, given):
      "/x/skills/jsmd/a.md"),
     ({"type": "item.started", "item": {"type": "command_execution", "command": "cat /x/skills/jsmd/SKILL.md"}},
      "/x/skills/jsmd/SKILL.md"),
+    (claude_line("Bash", {"command": "cd /home/x/.claude/skills && cat jsmd/modes/todo.md"}), "/home/x/.claude/skills"),
+    (claude_line("Bash", {"command": "cat /home/x/.claude/skills/*/modes/todo.md"}),
+     "/home/x/.claude/skills/*/modes/todo.md"),
+    (claude_line("Grep", {"pattern": "level", "path": "/home/x/.agents/skills"}), "/home/x/.agents/skills"),
+    (claude_line("Bash", {"command": "cat ../../../skill-other/modes/todo.md"}), "../../../skill-other/modes/todo.md"),
+    (claude_line("Bash", {"command": "ls\ncat ../../../skill-other/a.md"}), "../../../skill-other/a.md"),
+    (claude_line("Skill", {"skill": "jsmd", "args": "todo"}), "Skill jsmd"),
+    (claude_line("Skill", {"skill": "plugin:jsmd"}), "Skill plugin:jsmd"),
 ])
 def test_leak_names_a_path_to_a_skill_the_base_arm_does_not_have(tmp_path, line, named):
     """Codex review of G003: relative snapshot reads, the bare checkout, Codex file changes and unfinished commands."""
@@ -583,6 +610,8 @@ def test_leak_names_a_path_to_a_skill_the_base_arm_does_not_have(tmp_path, line,
 @pytest.mark.parametrize("line", [
     claude_line("Bash", {"command": "ls skills/jsmd-tools", "description": "list the jsmd skill"}),
     claude_line("Bash", {"command": "echo the skill-t is here"}),
+    claude_line("Bash", {"command": "ls .claude/skills ../skills ../skillset"}),
+    claude_line("Skill", {"skill": "pr"}),
     {"type": "item.completed", "item": {"type": "command_execution", "command": "ls",
                                         "aggregated_output": "/x/skills/jsmd/SKILL.md"}},
     {"type": "user", "message": {"content": [{"type": "tool_result", "content": "/x/skills/jsmd/SKILL.md"}]}},
@@ -599,6 +628,27 @@ def test_leak_ignores_the_run_folder_inside_the_checkout_but_not_the_skill_in_it
         assert leak_of(Path(d), own, out=out) is None
         snap = claude_line("Read", {"file_path": f"{out}/skill-t/SKILL.md"})
         assert leak_of(Path(d), snap, out=out) == f"{out}/skill-t/SKILL.md"
+
+
+@pytest.mark.parametrize("command", ["git --git-dir={own}/.git log", "ls >{own}/x", "ls\n{own}/run.sh", "ls {own}",
+                                     "ls {own}/.claude/skills"])
+def test_leak_ignores_the_arms_own_folder_wherever_the_path_starts_in_a_word(tmp_path, command):
+    out = run.EVALS.parent / "runs"
+    line = claude_line("Bash", {"command": command.format(own=f"{out}/work/a/shop")})
+    assert leak_of(tmp_path, line, out=out) is None
+
+
+def test_leak_names_another_rounds_snapshot_by_its_full_path(tmp_path):
+    out = tmp_path / "o"
+    for folder in (f"{out}/skill-other", f"{out}/codex/skill-other"):
+        line = claude_line("Bash", {"command": f"cat {folder}/modes/todo.md"})
+        assert leak_of(tmp_path, line, out=out) == f"{folder}/modes/todo.md"
+
+
+def test_leak_finds_a_checkout_whose_path_has_an_accent(tmp_path, monkeypatch):
+    checkout = tmp_path / "Área" / "jsmd-skills"
+    monkeypatch.setattr(run, "EVALS", checkout / "evals")
+    assert leak_of(tmp_path, claude_line("Grep", {"pattern": "a", "path": str(checkout)})) == str(checkout)
 
 
 def test_a_claude_arm_keeps_the_operator_user_packages(out, monkeypatch, tmp_path):

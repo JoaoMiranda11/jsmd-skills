@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Run the jsmd eval cases in headless Claude Code or Codex sessions and grade them blind.
 
-Each case runs twice from the same synthetic repo: arm `skill` (a snapshot of this checkout's skills/jsmd, taken
-when the run starts, as a project skill) and arm `base` (no skill). Both arms skip user settings, hooks, CLAUDE.md,
-MCP servers, and bundled skills, and get only a short list of the operator's environment variables, with an empty
-HOME of their own (the login stays in CLAUDE_CONFIG_DIR, default ~/.claude); a case with `"hooks"` gives the skill
-arm the README's jsmd session hooks (true for both, or a list of event names). Paths outside HOME stay readable,
-so `report` lists every base arm whose tool calls name a path to a skill or to this checkout, to check by hand.
-A judge model then grades every `expect` line of both arms, under random labels, quoting the transcript. An arm
+Each case runs twice from the same synthetic repo: arm `skill` (a snapshot of this checkout's skills/jsmd, taken when
+the run starts, as a project skill) and arm `base` (no skill). Both arms skip user settings, hooks, CLAUDE.md, MCP
+servers, and bundled skills, and get only a short list of the operator's environment variables, with an empty HOME of
+their own and auto memory off (the login stays in CLAUDE_CONFIG_DIR, default ~/.claude); a case with `"hooks"` gives
+the skill arm the README's jsmd session hooks (true for both, or a list of event names). Paths outside HOME stay
+readable, so `report` lists every base arm whose tool calls name a path to a skill or to this checkout, to check by
+hand. A judge model then grades every `expect` line of both arms, under random labels, quoting the transcript. An arm
 that exited non-zero, or ran other case input than the file holds now (expectations aside), is not judged.
 
 A case with `"competitors": true` runs only in arm `competitors`: jsmd next to the skills in COMPETITORS, copied
@@ -77,6 +77,9 @@ ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM"
             "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE",
             "NODE_EXTRA_CA_CERTS")
 ENV_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_")  # the claude CLI's own login and provider settings
+# --setting-sources project still loads ~/.claude/CLAUDE.md for a session that starts under the operator's home, and
+# auto memory lives in the login folder, where a note outlives the case folder.
+NO_NOTES = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 DENIED = ["Bash(gh:*)", "Bash(curl:*)", "Bash(wget:*)", "Bash(ssh:*)", "Bash(git push:*)", "WebFetch", "WebSearch"]
 # A case with `remote` may push, but only its branch, fast-forward, to its own origin: origin.git's update hook,
 # which --no-verify does not skip, guards origin, and GIT_ALLOW_PROTOCOL keeps git off the network. The deny below
@@ -122,9 +125,10 @@ def workdays_ago(day: date, n: int) -> date:
 
 
 def arm_env(extra: dict) -> dict:
-    """What a headless session gets: a few of the operator's variables, then the arm's own."""
+    """What a headless Claude session gets: a few of the operator's variables, no instruction file or saved memory,
+    then the arm's own."""
     keep = {k: v for k, v in os.environ.items() if k in ENV_KEEP or k.startswith(ENV_PREFIXES)}
-    return {**keep, **extra}
+    return {**keep, **NO_NOTES, **extra}
 
 
 @functools.lru_cache(maxsize=None)
@@ -1101,24 +1105,39 @@ def tool_inputs(path: Path):
         content = d.get("message", {}).get("content") if d.get("type") == "assistant" else None
         for x in content if isinstance(content, list) else []:
             if isinstance(x, dict) and x.get("type") == "tool_use" and isinstance(x.get("input"), dict):
-                yield json.dumps({k: v for k, v in x["input"].items() if k != "description"})
+                text = json.dumps({k: v for k, v in x["input"].items() if k != "description"}, ensure_ascii=False)
+                yield text.replace("\\n", "\n").replace("\\t", "\t")
+
+
+def skill_calls(path: Path):
+    """The name each Skill tool call gave, in order."""
+    for d in events(path):
+        content = d.get("message", {}).get("content") if d.get("type") == "assistant" else None
+        for x in content if isinstance(content, list) else []:
+            if isinstance(x, dict) and x.get("type") == "tool_use" and x.get("name") == "Skill":
+                yield str((x.get("input") or {}).get("skill", ""))
 
 
 def leak(path: Path, args) -> str | None:
-    """The first path a tool call names that leads to a skill no base arm has: jsmd anywhere, the run's snapshot, a
-    SKILL.md, or this checkout outside the run's own folder. A suspicion to check in the transcript: naming a path
-    is not reading it."""
+    """The first path a tool call names that leads to a skill no base arm has: jsmd anywhere, a skills folder by its
+    absolute path, any round's snapshot, a SKILL.md, or this checkout, the last three folders outside the arm's own
+    work folder; else a Skill call for jsmd. A suspicion to check in the transcript: naming a path is not reading it."""
     checkout, out = str(EVALS.parent), str(Path(args.out).resolve())
-    marks = re.compile(r"skills/jsmd(?![\w.-])|SKILL\.md|(?<=/)" + re.escape(snapshot_name(args)) + r"(?![\w.-])|"
-                       + re.escape(checkout) + r"(?![\w.-])")
+    end = r"(?![\w.-])"
+    snapshot = r"skill(?:-[\w.-]*)?" + end
+    marks = re.compile(rf"(?P<skill>skills/jsmd{end}|SKILL\.md|(?<=\.\./){snapshot}|"
+                       rf"{re.escape(out)}/(?:codex/)?{snapshot})|"
+                       rf"(?P<place>(?<=/)\.(?:claude|agents)/skills{end}|{re.escape(checkout)}{end})")
+    own = re.compile(rf"{re.escape(out)}(?:/(?:codex/)?work(?:/|{end})|/?(?=[\s'\"]|$))")
     for call in tool_inputs(path):
+        inside = [m.start() for m in own.finditer(call)]
         for found in marks.finditer(call):
             start = max(call.rfind(c, 0, found.start()) for c in " \t\n'\"") + 1
             ends = [i for i in (call.find(c, found.end()) for c in " \t\n'\"") if i >= 0]
             word = call[start:min(ends, default=len(call))]
-            if found.group(0) != checkout or not (word + "/").startswith(out + "/"):
+            if found.group("skill") or not any(start <= i <= found.start() for i in inside):
                 return word
-    return None
+    return next((f"Skill {name}" for name in skill_calls(path) if name.split(":")[-1] == "jsmd"), None)
 
 
 def remote_head(case: dict, repo: Path) -> str | None:
