@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import traceback
+import types
 from unittest import mock
 
 import pytest
@@ -23,8 +24,8 @@ def no_session(monkeypatch):
 @contextlib.contextmanager
 def time_limit(seconds):
     """Fail the test by name when a script hangs, as the timeout of a process does. Past an `except Exception`:
-    pytest's failure is a BaseException."""
-    if not hasattr(signal, "SIGALRM"):
+    pytest's failure is a BaseException. Inside another limit, that one holds for both."""
+    if not hasattr(signal, "SIGALRM") or signal.getitimer(signal.ITIMER_REAL)[0]:
         yield
         return
 
@@ -50,12 +51,12 @@ class InProcess:
         spec.loader.exec_module(self.module)
         self.module.__spec__ = None  # as in a script: argparse takes the program's name from argv[0]
         if children:
-            self.module.subprocess = mock.Mock(wraps=subprocess, run=self.run_child)
+            self.module.subprocess = types.SimpleNamespace(**{**vars(subprocess), "run": self.run_child})
             self.children = {str(child): InProcess(child) for child in children}
 
     def run_child(self, command, **options):
         child = self.children.get(command[1]) if command[0] == sys.executable else None
-        if child is None or set(options) - {"capture_output", "encoding", "timeout"}:
+        if child is None or {**options, "timeout": 0} != {"capture_output": True, "encoding": "utf-8", "timeout": 0}:
             return subprocess.run(command, **options)
         return child(*command[2:])
 

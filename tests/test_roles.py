@@ -41,6 +41,21 @@ def test_a_script_that_hangs_fails_the_test_that_ran_it():
         time.sleep(5)
 
 
+def test_a_script_that_hangs_after_its_child_ended_still_fails():
+    """The limit of the child, a script run inside this one, ended the limit of its caller."""
+    with pytest.raises(pytest.fail.Exception, match="did not end in 1 s"), time_limit(1):
+        run("check", settings="none.json")
+        time.sleep(5)
+
+
+def test_a_script_in_this_process_sees_the_real_subprocess_but_for_run():
+    seen = script.module.subprocess
+    assert seen.SubprocessError is subprocess.SubprocessError and seen.TimeoutExpired is subprocess.TimeoutExpired
+    child = [sys.executable, str(CONFIG), "path"]
+    assert seen.run(child, capture_output=True, encoding="utf-8", timeout=20).stdout.endswith("config.json\n")
+    assert seen.run(child, capture_output=False, encoding="utf-8", timeout=20).stdout is None
+
+
 def test_a_run_in_this_process_answers_as_one_of_its_own(tmp_path):
     """Most tests here call main() to save the start of an interpreter: hold the two to the same answer."""
     env = {**os.environ, "JSMD_CONFIG": str(tmp_path / "none.json"), "XDG_STATE_HOME": str(tmp_path / "xdg"),

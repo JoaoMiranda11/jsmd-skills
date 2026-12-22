@@ -818,7 +818,7 @@ def test_approved_gives_up_on_a_lock_another_process_holds(strict, script_comman
         started = time.monotonic()
         result = script("--config", strict.config, "approved", "--tool", "chat_draft", input=json.dumps(call))
         assert result.returncode != 0 and "held by another process" in result.stderr
-        assert time.monotonic() - started < 2
+        assert 0.15 < time.monotonic() - started < 2  # it waits, then gives up
         assert guard(strict, "chat_draft", **call)[0] == "ask"
     assert approved(strict, "chat_draft", **call)[1]["noted"] is True
 
