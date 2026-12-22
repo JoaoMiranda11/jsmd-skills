@@ -18,7 +18,7 @@ Show each in the message of `start` step 4.
 
 - `allow`: `commit` always; `push` and `pr` if the user ticks them, done by you once the run finishes. Merge
   (outside the run branch), delete, tracker, chat, and mail are each a confirmation during the run.
-- Limits from `go_on.limits`, else `max_minutes` 240 and the defaults `go_on.py --help` shows. When a row runs a
+- Limits from `go_on.limits`, else `max_minutes` 240 and the defaults `go_on.py start --help` shows. When a row runs a
   ticket's suggested model below its `dispatch.<class>` entry, propose `attempts` 3, so a third attempt can move up;
   otherwise an item that fails twice ends `failed`.
 - Agree the integrated check and its directory: any directory when every item is outside git; when some item is in
@@ -47,7 +47,8 @@ For a `dispatch` in `modes/go-on.md` Loop step 5 that is not the item's first at
 - Questions, numbered by `go_on.py` and sent together, each with a recommendation and its held items; the rest moves on.
 - Confirmations: a yes or no on an action you then take (each one outside `allow`), as the exact change, recorded with
   `ask --kind confirmation` (`--item` when it holds an open one); other asks are questions. On yes, a subagent makes
-  only that change and returns `{done, receipt}`; check it. Say "Through subagents" (`modes/comms.md`).
+  only that change and returns `{done, receipt}`; check it. A message goes through "Through subagents" in
+  `modes/comms.md` instead, with that section's own reply.
 - A scope finding (rule 11) that blocks an item or a dependency level; a stop for budget or breaker; an item held by
   its dependency.
 - Keep progress, retries, and worker messages out of updates. Use `status` for progress and retry changes.

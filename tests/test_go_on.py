@@ -3420,3 +3420,14 @@ def test_a_v060_event_log_with_a_passing_verdict_with_findings_replays(go, plain
     assert status["items"][0]["state"] == "done" and status["stop"] == "finished"
     assert status["used"]["breaker"] == 0 and status["items"][0]["send_backs"] == 0
     assert status["last_attempts"]["T1"]["findings"] == "a.py:1 nit"
+
+
+def test_start_help_prints_the_plan_shape(run_script):
+    """G061: the shape was only in the full help, 271 lines long."""
+    out = run_script("go_on.py", "start", "--help").stdout
+    assert "Plan file given to `start` (JSON):" in out and '"items"' in out
+    assert "Commands (" not in out and len(out.splitlines()) < 70
+    shape = out[out.index('{"goal"'):]
+    plan, _ = json.JSONDecoder().raw_decode(shape)
+    ids = {item["id"] for item in plan["items"]}  # G108: the example named a dependency the list did not hold
+    assert all(set(item.get("after", [])) <= ids for item in plan["items"]) and any(i.get("after") for i in plan["items"])

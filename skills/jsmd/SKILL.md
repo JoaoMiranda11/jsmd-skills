@@ -2,14 +2,14 @@
 name: jsmd
 description: >-
   Use to review a diff or branch, investigate why something fails, quote docs or code to answer a question, write a PR
-  description, or brief yourself on a ticket, whether or not the user names this skill; prefer it over a generic
-  code-review skill, since it sizes review rigor to risk. Also load it for an idea to grill or brainstorm, work to split
-  into tickets, a list of tasks to work through without the user, a skill or prompt to write, a message to write, a
-  meeting transcript, a reply they could not follow, a date to estimate, the day's priorities, a work item's state to
-  record, a task or idea for the backlog, a delivered item to close, a chat to compact or hand off, a retro, outside
-  issues to triage, another team's request, a rollout to watch, stale docs to check for drift, time spent
-  (metrics), a topic to learn over many sessions, an onboarding guide, a fact to remember, or personal settings to
-  configure. Load it yourself with no argument; a mode argument comes only from the user typing /jsmd <mode>.
+  body or description, create or edit a skill or prompt, or brief yourself on a ticket, whether or not the user names
+  it; it replaces any other skill for a review (code-review), a PR body (pr), or a skill. Also for an idea to grill or
+  brainstorm, work to split into tickets, a list of tasks to work through without the user, a command with noisy
+  output, a message to write, a meeting transcript, a reply they could not follow, a date to estimate, the day's
+  priorities, a work item's state to record, a task or idea for the backlog, a delivered item to close, a chat to
+  compact or hand off, a retro, issues to triage, another team's request, a rollout to watch, docs to check for drift,
+  time spent (metrics), a topic to learn over many sessions, an onboarding guide, a fact to remember, or personal
+  settings. Load it yourself with no argument; a mode argument comes only from the user typing /jsmd <mode>.
 ---
 
 # jsmd
@@ -61,8 +61,8 @@ when `support` or `triage` fits. Ask which mode only when the result asked for i
 plain work with a part that asks for a mode's output (a skill to write, say) is routed by that part: route that mode
 by its tier before doing any of it; a mode that merely fits a step of the work does not count.
 - **Starts by itself:** `review`, `investigate`, `cite`, `pr`, `brief`, `explain`, `minutes`, `estimate`, `metrics`,
-  `drift`, and the modes `conduct.start` lists. Say in one line the mode and arguments you
-  took, then run it.
+  `drift`, and the modes `conduct.start` lists. Say in one line the command you took it as, verb and arguments
+  included (`/jsmd todo stop T-001`; the mode file lists its verbs), then run it.
 - **Asks first:** every other built-in mode. Ask in one line, naming the mode and its arguments (`Start /jsmd grill
   on the retry policy?`), as the reply's only question and its last line. A plain yes as the user's next message
   runs it with those arguments; any other answer (a narrower yes, a yes later on, a new request) is routed again
@@ -147,14 +147,15 @@ it as any mod mode.
 2. **Code beats docs.** When a doc, ADR, wiki page, or AGENTS.md disagrees with the code, follow the code and
    report the drift as "`doc` says X, `code` does Y", with both locations.
 3. **Read the ref that runs.** For behaviour in production, read the deployed branch, code and configuration, not the
-   working tree. A repo is under `deployed` when the `Deployed:` line of `config.py modes` names it; for a repo other
-   than this directory's, check `config.py get deployed.repos`. Read such a repo through `scripts/deployed.py`: run
-   `ref <repo> --fetch` once and pass its sha as `--sha` to every `show`, `grep`, and `log`. Otherwise fetch first
-   when the ref is a remote one (`origin/<branch>`), then resolve it once (`git rev-parse <ref>`) and read
-   `git show <sha>:<path>`. When a fetch fails, read the ref as it is and say it may be stale. Either way one answer
-   never mixes two commits. Say which ref and sha you read. A claim read at an older sha, in this session or in a
-   note, ticket, or handoff, is stale: before repeating it, run `git diff --stat <old sha>..<sha> -- <its files>` and
-   re-read every file that changed.
+   working tree. A question that names this checkout or its files (a list, a count, what a path holds) is answered
+   from the working tree; when it could also mean production, say the answer comes from the working tree. A repo is
+   under `deployed` when the `Deployed:` line of `config.py modes` names it; for a repo other than this directory's,
+   check `config.py get deployed.repos`. Read such a repo through `scripts/deployed.py`: run `ref <repo> --fetch` once
+   and pass its sha as `--sha` to every `show`, `grep`, and `log`. Otherwise fetch first when the ref is a remote one
+   (`origin/<branch>`), then resolve it once (`git rev-parse <ref>`) and read `git show <sha>:<path>`. When a fetch
+   fails, read the ref as it is and say it may be stale. Either way one answer never mixes two commits. Say which ref
+   and sha you read. A claim read at an older sha, in this session or in a note, ticket, or handoff, is stale: before
+   repeating it, run `git diff --stat <old sha>..<sha> -- <its files>` and re-read every file that changed.
 4. **Done means verified.** Report done only after running the check and reading its output. A completion marker,
    a cached test run, a skipped suite, or a check you did not see is not evidence. "It did not happen" (not sent,
    not pushed, not run) needs the same: the effect checked where it would land, never a screen or an input line.
@@ -188,7 +189,9 @@ it as any mod mode.
    data. Mask logs before quoting them. Never ask the user to paste a secret: write the command that loads it, and
    the user runs it. Check a secret by its existence, length, or update time, never by printing it. A value
    you generate goes to a file created under `umask 077`, deleted once loaded.
-9. **Say what you did not check.** End any report that drew conclusions with the checks you skipped.
+9. **Say what you did not check.** A report that drew conclusions names the checks you skipped: at its end, or with
+   `focus` on, before the result, whatever order a mode's own report gives. A count, a list, or a lookup names one
+   only when it could change the answer.
 10. **Owners and dates need a source.** Name someone as owner only from the tracker's assignee, a request that
     names them with its link, or the user's word; otherwise write `(to confirm: owner)`. Never commit the user to a
     date: every date in a message, ticket, or plan comes from the user or a cited source. A statement the user
@@ -248,41 +251,11 @@ another path instead. A name in a mode file, such as
   checklist, review levels, review report, review panel, go-on plan review, go-on terms, go-on level check, worker
   brief, review recipe, run report and its audit, implement revise, implement reference, round summary, number check,
   and default branch) and `agents/investigator.md`, the subagent `investigate` and `support` hand checks to.
-- `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
-- `scripts/todo.py`: records todo events, moves an item or sets its next step in `todo.md` under a lock (a done
-  item to the day file), and prints states, working days, nudge steps, limits, and the overview rows, with which
-  items need the user and why, as JSON.
-- `scripts/lead.py`: the `lead` ledger: adds a session's row, replaces cells of the row a session name keys, adds
-  a decision, and prints the day's ledger as JSON, with whether a check-in is still needed and which earlier day
-  was left open, under `todo.py`'s lock.
-- `scripts/deployed.py`: reads code at the deployed sha only (`ref`, `show`, `grep`, `log`), cited as
-  `path:line@sha`; `lock` is the hook in `templates/agents/investigator.md` that holds that subagent to it.
-- `scripts/metrics.py`: the user's clock, time and tokens per item, subagent, and role, and rework, read from
-  session transcripts.
-- `scripts/estimate.py`: p50 and p85 dates for ready and in production, from a delivery history, in working days.
-- `scripts/drift.py`: which docs the commits that reached production touched, by each doc's Source of truth globs.
-- `scripts/go_on.py`: a `go-on` run's frozen plan, attempts, check receipts, asks, budgets, and breaker; no task
-  becomes done without a receipt from a check it ran. `dispatch` claims, adds the worktree, runs its setup, and
-  writes the brief in one call.
-- `scripts/watch.py`: a rollout watch's plan, round colours from thresholds, the next round's time, and the close
-  check.
-- `scripts/comms.py`: circles of places, the review sample, the decision log, `approved`, which notes a call the
-  user approved, and `guard`, a PreToolUse hook on the tools that send or draft messages.
-- `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key (`get
-  routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here and the
-  branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`) and where its glossary,
-  decision records, specs, and rejected ideas go (`artifacts`), prints the always-on reply settings, the lead's call
-  name and the mode it opens (`orchestrate` with the roles mod on), and the line that loads the skill for the
-  session-start hook, with the `remote` mod's rules in a session opened from outside the machine, and with `--event
-  prompt` only the reply language for a hook on every message (`session`), and prints the mod and extension modes,
-  rules, and template replacements active here, with the `Call:` line when `lead.call` is set (`modes`), and prints the
-  command table with the active mods, extensions, and conduct settings applied (`commands`).
+- `scripts/`: each mode names the ones it runs. `scripts/config.py` serves them all: it reads, checks, and writes the
+  settings, whose shape is `config.schema.json`, and prints what is active here (`modes`) and the command table
+  (`commands`).
 - `mods/<name>/`: optional modes, each in the shape of an extension, turned on under `mods` in the settings.
   `mods/remote/` holds only rules, on only in a session opened through Remote Control.
-  `mods/roles/` holds rules, the role map `roles.json`, its `prompts/`, the mode `orchestrate`, whose per-item
-  steps are `templates/team.md`, `scripts/roles.py`, which checks the map, lists a level's stages, prints a role's
-  brief, and keeps an item's pipeline state, and `scripts/threads.py`, the index of chat threads.
-- `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
-- `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.
+  `mods/roles/` holds rules, the role map `roles.json`, its `prompts/`, and the mode `orchestrate`.
 
 Run scripts with `python3 <skill-dir>/scripts/<name>.py --help`. Resolve `<skill-dir>` from this file's location.

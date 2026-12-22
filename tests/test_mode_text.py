@@ -404,7 +404,7 @@ def test_implement_compares_its_work_with_touches_before_review():
     assert "(a `D` with a `??` of the same file is a move)" in step7 and "add -A -N" not in step7
     assert "step 6's `<base-sha>`, else `git merge-base HEAD <base>`" in step7
     assert "one line per file touched but not listed and per file listed but not touched" in step7
-    assert "never waiting on it" in step7 and "With no `Touches` or no ticket, skip it and say so." in " ".join(step7.split())
+    assert "never waiting on it" in step7
     assert "besides the line per unrelated finding (shared rule 11)" in " ".join(step7.split())
     step4 = text_of(implement, "4. Let the type", "5. Restate")
     assert "`spike`: no production code and no PR." in step4 and "Its empty diff is no `Touches` deviation." in step4
@@ -463,7 +463,8 @@ GO_ON_PREAMBLE = """Inside a `go-on` worker, the brief sets the class, model, ef
 asks, and the run's start met the rest of step 3. Skip the waits of steps 1 to 3 and the branch naming of step 6,
 claim nothing in step 7, and write nothing to a tracker or backlog: put what only the user can do in the report.
 Run `review` alone, with no second agent and no install: the run's own check and reviewer cover the rest. Report
-`needs-user` instead of building when you rate the change above the brief's class.
+`needs-user` instead of building when you rate the change above the brief's class. With no ticket, the report's `done`
+says the `Touches` comparison was skipped (step 7).
 """
 
 
@@ -482,7 +483,7 @@ def test_implement_revise_is_its_own_section_that_a_go_on_worker_never_runs():
     assert GO_ON_PREAMBLE in implement
     stop = text_of(implement, "## Stop when", "## Pitfalls")
     assert ("For `revise`: every listed item has a verdict, each fix is verified or reported not fixed with its "
-            "output, replies are drafted, and the push is done or declined.") in stop
+            "output, replies are drafted, and the push is done, declined, or not needed.") in stop
     assert "revise" not in raw("modes/go-on.md") and "revise" not in raw("templates/go-on-brief.md")
 
 
@@ -534,8 +535,8 @@ def test_implement_revise_template_triages_drafts_and_writes_only_after_the_push
     assert "`implement` step 8" in section["Fix"]
     assert "with its output" in section["Verify"] and "shared rule 4" in section["Verify"]
     drafts = section["Drafts"]
-    assert "one reply per listed thread, review body and conversation comment; none for a check" in drafts
-    assert "`templates/review-report.md` § Post step 6" in drafts and "in the conversation only" in drafts
+    assert "one reply per listed thread, review body and conversation comment, a `no action` item and a bot's comment included; none for a check" in drafts
+    assert "`Written by an AI agent.` in English" in drafts and "in the conversation only" in drafts
     assert "Post nothing" in drafts
     push_text = section["Push"]
     for phrase in ("wait for a yes", "`pr` step 1", "`headRefOid` again", "stop and say so", "without force",
@@ -701,7 +702,7 @@ def test_team_saves_each_reply_through_roles_reply_and_takes_scope_check_finding
 
 
 def test_go_on_reviewers_check_each_reply_and_take_a_blocking_finding_to_the_user():
-    rules = text("mods/roles/rules.md")
+    rules = text("mods/roles/templates/go-on-reviews.md")
     for line in ("`roles.py reply <item id> review <role> --check --level <n> [--text-only]`",
                  "start that reviewer again once",
                  "start no reviewer for that attempt while the ask is open, after a resume included",
@@ -1290,7 +1291,7 @@ def test_go_on_loop_step_2_tells_a_roles_reply_is_json_and_verdict_is_called_onc
     review = text("templates/go-on-review.md")
     roles = review[review.index("With the `roles` mod on"):]
     assert roles.index("JSON") < roles.index("`VERDICT`") and "not a `VERDICT`" in roles
-    for line in ("`verdict` is called once", "`mods/roles/rules.md`"):
+    for line in ("`verdict` is called once", "`mods/roles/templates/go-on-reviews.md`"):
         assert line in roles, line
 
 
@@ -1887,7 +1888,7 @@ def test_backlog_pick_names_orchestrate_go_beside_implement():
 
 def overview_wait_step():
     body = raw("modes/overview.md")
-    return text_of(body, "7. ", "## Stop when")
+    return text_of(body, "7. ", "## Stop when") + " " + text("mods/roles/templates/overview.md")
 
 
 def test_overview_lists_open_go_on_asks_with_kind_item_and_run():
@@ -1976,7 +1977,7 @@ def test_orchestrate_go_records_its_questions_and_overview_reads_finished_items_
     go = text("mods/roles/templates/orchestrate-go.md")
     assert ("each question in it as `go ask <item> --box <plan before build, else review> --text <question> "
             "--run <id>`; its answer with `go answer <n> --text <reply> --run <id>`, then `go resume`") in go
-    overview = text("modes/overview.md")
+    overview = text("mods/roles/templates/overview.md")
     assert "for each item of the run whose `results` entry is absent or `ok`, `parked` ones included" in overview
 
 
@@ -1994,11 +1995,11 @@ def test_orchestrate_auto_closes_past_refine_asks_and_overview_lists_pauses():
     assert "unless `go show` already holds an open ask with no item, and wait as step 4 says" in nine
     assert "On the reply, answer every open ask with no item; on a yes, `go extend --run <id>`" in nine
     assert "Each item in the run's `parked` is one entry: the item, `parked: <its reason>`, box `<run id> · review`." in (
-        text("modes/overview.md"))
+        text("mods/roles/templates/overview.md"))
     readme = " ".join(Path(__file__).resolve().parent.parent.joinpath("README.md").read_text(encoding="utf-8").split())
     assert ("with `alignment_covers_pr` on, pushing a light item (no alignment gate and no `ship` stage: levels 1-2 "
             "in the shipped map)") in readme
-    overview = text("modes/overview.md")
+    overview = text("mods/roles/templates/overview.md")
     assert ("when it is `stopped` with `class` `auth` or `limit`, one entry: the item, `<class> pause at <stage>`, box "
             "`<run id>`") in overview
 
@@ -2034,6 +2035,114 @@ def test_team_competing_plans():
                    "Never copy competition paths, criterion text or candidate content", "only the divergence line",
                    "reopen ITEM scope", "only the merged plan's questions", "stages/<n>-plan-plan.json"):
         assert phrase in template
+
+
+def test_focus_puts_the_skipped_checks_before_the_result():
+    """G012: focus ends on the result and rule 9 ends on the checks skipped; both held, and the reply ended on caveats."""
+    step2 = " ".join(text_of(raw("modes/focus.md"), "2. Start with the answer", "3. For multi-step work").split())
+    assert "Asked for a count, a list, or a lookup, write that and stop" in step2
+    assert "goes before the answer or inside it" in step2 and "never after it" in step2
+    for before in ("a check skipped (shared rule 9)", "how you counted", "that the style is on"):
+        assert before in step2, before
+    rule9 = text("SKILL.md").split("9. **Say what you did not check.**")[1].split("10. **Owners")[0]
+    assert "at its end, or with `focus` on, before the result" in rule9
+    assert "whatever order a mode's own report gives" in rule9  # review of #126: security-review ended on them
+    assert "A count, a list, or a lookup names one only when it could change the answer" in rule9
+    rule3 = text("SKILL.md").split("3. **Read the ref that runs.**")[1].split("4. **Done means verified.**")[0]
+    assert "when it could also mean production, say the answer comes from the working tree" in rule3
+    assert "for production, \"At `origin/main@abc123`, 3 pending: ...\"" in step2
+    assert "and what step 2 puts before the answer come before it" in text("modes/focus.md")
+    assert "with `focus` on, before the result" in text("modes/lean.md")
+    assert "with `focus` on, the checks go above the lists" in text("modes/minutes.md")
+
+
+def test_implement_revise_drafts_a_reply_for_an_item_with_no_action_too():
+    """G013 and G084: the bot's comment got no reply, and the AI line sat two templates away."""
+    drafts = text_of(raw("templates/implement-revise.md"), "## Drafts", "## Push")
+    assert "a `no action` item and a bot's comment included" in drafts
+    assert "3. Count on a single line, with no list under it (`Not listed: 1 resolved thread, 2 outdated threads`)" in text(
+        "templates/implement-revise.md")
+    assert "`Written by an AI agent.` in English" in drafts
+    fix = text_of(raw("templates/implement-revise.md"), "## Fix", "## Verify")
+    assert "With no item to fix, go to § Drafts; there is nothing to push" in fix
+    assert "the push is done, declined, or not needed" in text("modes/implement.md")
+
+
+def test_implement_says_it_skips_the_touches_comparison_without_opening_the_template():
+    """G025: the line that says to say so sat in a template a run with no ticket never opened."""
+    step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. Write the commit")
+    assert "7. For a single ticket, or an item with none (a request, a `go-on` row that names no ticket):" in step7
+    assert "With a ticket, claim it:" in step7
+    worker = text_of(raw("modes/implement.md"), "Inside a `go-on` worker", "1. Classify")
+    assert "With no ticket, the report's `done` says the `Touches` comparison was skipped" in worker
+    assert "With no ticket, or none of its `Touches`, skip it and say so." in step7
+    assert "skip it and say so" not in text("templates/implement-reference.md")
+
+
+def test_go_on_confirmations_follow_the_comms_section_for_subagents():
+    """G026: a shortened sentence told the agent to say the section's title."""
+    terms = text("templates/go-on-terms.md")
+    assert 'Say "Through subagents"' not in terms
+    for body in (terms, text("modes/lead.md")):  # comms has its own reply shape: {output, receipt}
+        assert 'A message goes through "Through subagents" in `modes/comms.md` instead' in body
+
+
+def test_a_mode_that_starts_by_itself_is_announced_with_its_verb():
+    """G058: `todo` was announced without `stop`."""
+    assert "Say in one line the command you took it as, verb and arguments included (`/jsmd todo stop T-001`" in text(
+        "SKILL.md")
+    assert "says in one line the command it took it as, verb and arguments included" in raw("config.schema.json")
+
+
+def test_the_router_lists_no_script_a_mode_already_names():
+    """G007: 2,900 characters of script inventory loaded at every start; each mode names the scripts it runs."""
+    files = text("SKILL.md").split("## Files")[1]
+    for script in ("aimem.py", "todo.py", "lead.py", "deployed.py", "go_on.py", "watch.py", "comms.py", "drift.py"):
+        assert script not in files, script
+    for named in ("`scripts/config.py`", "`mods/<name>/`", "`config.schema.json`", "--help"):
+        assert named in files, named
+
+
+def test_the_go_on_reviewer_protocol_loads_only_in_go_on():
+    """G027: with the roles mod on, every mode loaded the protocol of go-on's reviewers."""
+    rules = text("mods/roles/rules.md")
+    assert "`mods/roles/templates/go-on-reviews.md`" in rules and "scope_check" not in rules
+    assert "Before `go-on start` step 4 and Loop steps 1 to 3, after a resume or a compaction too, read" in rules
+    assert "`mods/roles/templates/go-on-reviews.md`" in text("templates/go-on-review.md")
+    for body in (rules, text("mods/roles/templates/go-on-reviews.md")):  # a mod's paths resolve in its own folder
+        for name in re.findall(r"`templates/[\w-]+\.md`(?! \(the skill's folder\))", body):
+            assert (SKILL / "mods" / "roles" / name.strip("`")).is_file(), name
+
+
+def test_orchestrate_reads_the_long_procedures_only_when_it_runs_them():
+    """G028: `who` read three procedures to print a table."""
+    orchestrate = text("mods/roles/modes/orchestrate.md")
+    assert "Read them from disk at the start of every run that opens or ends the day or takes an item" in orchestrate
+    assert "`who`, `status`, `stop`, and `config` need none of them" in orchestrate
+    assert "with a stage under way, `stop` reads `templates/team.md` `<item>` to record its reply" in orchestrate
+
+
+def test_go_on_reads_the_plan_shape_from_the_help_of_start():
+    """G061: 271 lines of help were read for twelve."""
+    assert "`go_on.py start --help` for the plan shape" in text("modes/go-on.md")
+    assert "`go_on.py --help`" not in text("templates/go-on-terms.md")
+
+
+def test_the_security_review_reads_its_table_before_any_section():
+    """G062: the whole checklist was read to pick the sections that apply."""
+    step1 = text_of(raw("modes/review.md").split("## security-review")[1], "1. Read", "2. For each item")
+    assert "only down to the heading of section A" in step1 and "then read only those" in step1
+    assert "every section of every row that matches" in step1 and "never all" not in step1
+    assert raw("templates/security-review.md").index("| The diff touches | Sections |") < raw(
+        "templates/security-review.md").index("## A. ")
+
+
+def test_overview_loads_the_roles_block_only_with_the_mod_on():
+    """G088: a quarter of the mode was about a mod most users leave off."""
+    overview = text("modes/overview.md")
+    assert ("- When the roles mod is on (`SKILL.md`, after the main chain), also its runs, as "
+            "`mods/roles/templates/overview.md` says.") in overview
+    assert "`stages/decisions.md`" not in overview
 
 
 def test_the_boundary_questions_moved_with_no_new_condition():

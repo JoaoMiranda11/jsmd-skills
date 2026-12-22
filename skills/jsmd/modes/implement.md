@@ -10,7 +10,8 @@ Inside a `go-on` worker, the brief sets the class, model, effort, worktree, bran
 asks, and the run's start met the rest of step 3. Skip the waits of steps 1 to 3 and the branch naming of step 6,
 claim nothing in step 7, and write nothing to a tracker or backlog: put what only the user can do in the report.
 Run `review` alone, with no second agent and no install: the run's own check and reviewer cover the rest. Report
-`needs-user` instead of building when you rate the change above the brief's class.
+`needs-user` instead of building when you rate the change above the brief's class. With no ticket, the report's `done`
+says the `Touches` comparison was skipped (step 7).
 
 1. Classify the change before touching code.
    - First read the files the change touches, from the ticket's `Touches` when it has one. After a blocker merges,
@@ -54,14 +55,14 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - On `branch: null`, no `git` settings, or `base: null`, follow `templates/default-branch.md` § Without settings.
    - Before the first edit in a worktree made for this run, follow `templates/default-branch.md` § Worktree base.
    - A convention written in the repo wins over the settings; say which one you followed.
-7. For a single ticket:
-   - Claim the ticket: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
+7. For a single ticket, or an item with none (a request, a `go-on` row that names no ticket):
+   - With a ticket, claim it: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
      The tracker write waits for the user's yes (shared rule 7); the ticket file does not.
      When the repo has a backlog, also write `taken: <branch>` on the ticket's backlog line.
    - Test-first at the agreed seams: write one failing test, make it pass, then move to the next.
    - Run typecheck and lint; once at the end, run the full relevant suite.
    - Before `review`, compare your work with the ticket's `Touches` as `templates/implement-reference.md`
-     § Touches comparison says.
+     § Touches comparison says. With no ticket, or none of its `Touches`, skip it and say so.
    - Run `review` at the class's level on the diff, then commit.
    - When a step needs something only the user can do and the repo has a backlog (`scripts/config.py backlog`
      shows a file as `ours`), record it with the `need` steps of `modes/backlog.md`.
@@ -81,7 +82,7 @@ otherwise. Never inside a `go-on` worker: report `needs-user` instead.
 - Every criterion is shown passing, or, for a spike, the report is delivered.
 - Do not close the ticket or tick criteria unless the user asks.
 - For `revise`: every listed item has a verdict, each fix is verified or reported not fixed with its output,
-  replies are drafted, and the push is done or declined.
+  replies are drafted, and the push is done, declined, or not needed.
 
 ## Pitfalls
 

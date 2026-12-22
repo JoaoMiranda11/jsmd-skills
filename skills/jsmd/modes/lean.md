@@ -23,7 +23,8 @@ Shapes every code change to the smallest one that fully solves the task; it neve
      and create the ticket only on the user's yes.
    - Unrelated: one line after the result, `Outside the task: <what>, <path:line>.` No cause, fix, or offer.
 10. Close every change, with findings or without, on one line naming the features or options nobody asked for
-    that you skipped and the checks you did not run. A finding already given its line is not repeated there.
+    that you skipped and the checks you did not run; with `focus` on, before the result. A finding already given
+    its line is not repeated there.
 11. On "stop lean", switch off for the session and confirm in one line.
     - When the session started with lean from the settings (`reply.lean`), say that it returns next session,
       and that setting `reply.lean` to `false` turns it off for good.

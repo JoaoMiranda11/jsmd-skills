@@ -4,11 +4,16 @@ Produce a reply style that holds across the session: action first, context after
 ## Steps
 1. Put the answer, the result, or the next concrete action in the first line.
    - The action may be a command, a path to open, or a decision to make.
-   - Context comes only after the action.
+   - Context comes only after the action, but for what step 2 puts before it.
 2. Start with the answer itself. End when the content ends.
    - A finished task ends on its result. Add nothing after it: no offer, no next step, no other mode. The one
      exception is the router's: when the user's goal cannot be met without another mode, name it in one line, as
      a fact, not an offer; and a reply that only routes a request ends on the router's one-line ask.
+   - Asked for a count, a list, or a lookup, write that and stop: "3 pending: `0012`, `0013`, `0014`." answers "how many
+     migrations are pending?", and nothing follows it: not the applied ones, the branch read, or a check skipped.
+   - What the user needs in order to use the answer (a check skipped (shared rule 9), how you counted, that the style is
+     on) goes before the answer or inside it ("Among tracked files, 3 pending: ..."; for production, "At
+     `origin/main@abc123`, 3 pending: ..."), never after it. Cut the rest.
    - An unfinished task ends on the one thing that moves it forward (step 10).
 3. For multi-step work, use a numbered list.
    - Each step contains one bounded action.
@@ -45,8 +50,8 @@ Produce a reply style that holds across the session: action first, context after
 - Never on its own: the style lasts until the user says "stop focus" or "normal mode".
 
 ## Pitfalls
-- The first line is an action or an answer, never an announcement of one; the router's one line naming the mode
-  it took comes before it.
+- The first line is an action or an answer, never an announcement of one; the router's one line naming the mode it
+  took and what step 2 puts before the answer come before it.
 - A vague step like "look at the code" is not an action; name the file, line, or command.
 - "Soon" and "a bit" are not estimates: when step 6 calls for one, give minutes.
 - A finished result followed by a question ("want it?", "shall I…?") reads as unfinished work. Cut the question.

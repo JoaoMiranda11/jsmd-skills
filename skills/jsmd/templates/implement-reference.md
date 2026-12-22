@@ -17,5 +17,4 @@ What the class requires before building, and the review level:
 Before `review`, compare your work with the ticket's `Touches`: `git diff --name-status -M <from>` and `git
 status --porcelain` (a `D` with a `??` of the same file is a move), `<from>` being step 6's `<base-sha>`, else
 `git merge-base HEAD <base>`. In the report or PR, one line per file touched but not listed and per file
-listed but not touched, never waiting on it, besides the line per unrelated finding (shared rule 11). With no
-`Touches` or no ticket, skip it and say so.
+listed but not touched, never waiting on it, besides the line per unrelated finding (shared rule 11).

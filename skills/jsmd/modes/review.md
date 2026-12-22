@@ -79,7 +79,8 @@ Criticality is medium or high.
 Also runs alone as `/jsmd review security`: skip `## 1`, pin the target as `## 2` step 1 says, run the steps
 below, and report the pinned sha and their result.
 
-1. Read `templates/security-review.md`; pick its sections from its "The diff touches" table by changed file, never all.
+1. Read `templates/security-review.md` only down to the heading of section A; pick from its "The diff touches" table
+   every section of every row that matches a changed file, then read only those.
 2. For each item of those sections, find the diff lines it covers and check them at the pinned target (the
    working tree when it is not pinned). Follow the value: where it enters, where it is checked, where it is used.
    When a rule is applied site by site (a guard around each route, a cleanup on each delete), grep the sites the
