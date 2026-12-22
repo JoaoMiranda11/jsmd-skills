@@ -2309,3 +2309,9 @@ def test_the_router_lets_a_mode_send_you_to_another_file():
     assert "Read the one you run, and another only where it sends you." in router
     design = (SKILL.parents[1] / "docs/DESIGN.md").read_text(encoding="utf-8")
     assert "or when the mode that runs sends it there" in " ".join(design.split())
+
+
+def test_the_never_unasked_tier_is_not_about_a_reader():
+    """G064: `brief` and `investigate` start by themselves, each with a subagent that only reads."""
+    tier = text("SKILL.md").split("- **Never unasked:**")[1].split("| Mode | Use when |")[0]
+    assert "they start agents that change things, spend a run's budget, or reach people outside" in tier

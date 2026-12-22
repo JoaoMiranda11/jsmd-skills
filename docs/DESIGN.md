@@ -13,10 +13,10 @@ agent reads only when it runs that mode, or when the mode that runs sends it the
 - **Three tiers.** Without an explicit `/jsmd <mode>`, modes that only read and answer start by themselves, after
   one line saying which mode was taken. Modes that write files, settings, or the course of the conversation are
   asked first in one line, and a plain yes runs them with no retyping (`conduct.offer: suggest` turns that back
-  into a suggestion). Modes that start agents, spend a run's budget, or reach people outside never start unasked:
-  on a request to execute, the reply ends with one question offering four options (type the mode, do it without
-  the mode, delegate it to another agent, or cancel), and nothing is written before the answer; any other request
-  gets a one-line suggestion.
+  into a suggestion). Modes that start agents that change things, spend a run's budget, or reach people outside
+  never start unasked (`brief` and `investigate` start one that only reads): on a request to execute, the reply ends
+  with one question offering four options (type the mode, do it without the mode, delegate it to another agent, or
+  cancel), and nothing is written before the answer; any other request gets a one-line suggestion.
   `conduct.start` lifts a built-in mode to the first tier. A mode's own ending still names the next mode as a fact,
   never as an offer: the ask belongs to the user's next request, not to the end of finished work.
 - **Trade-off.** One description has to cover every trigger, so automatic routing is coarser than with separate
