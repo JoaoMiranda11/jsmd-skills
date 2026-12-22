@@ -5601,12 +5601,14 @@ def test_a_competition_brief_refuses_a_var_that_points_into_the_competition(team
     (folder / "stages").mkdir()
     (folder / "stages" / "hidden").symlink_to(root / "c1.json")
     (folder / "stages" / "project rules.md").symlink_to(root / "rubric.json")
+    (folder / "stages" / "rules[1]").symlink_to(root / "rubric.json")
     for value in (f"compete/./{step['n']}-g1/rubric.json", f"./compete//{step['n']}-g1/c1.json",
                   f"AGENTS.md, {root / 'rubric.json'}", "stages/hidden", str(folder), "stages/../compete",
                   "stages/project rules.md", f"file://{root.parent}/./{step['n']}-g1/./rubric.json",
-                  rubric()["rubric"][1]["text"]):
+                  rubric()["rubric"][1]["text"], "stages/rules[1]"):
         refused(contest_var_brief(team, step, value, "--candidate", 2), "points into the competition files")
-    for value in ("AGENTS.md", "src/compete/AGENTS.md", "https://example.org/rules"):
+    for value in ("AGENTS.md", "src/compete/AGENTS.md", "compete/AGENTS.md", "https://example.org/rules",
+                  "file://[invalid"):
         assert out(contest_var_brief(team, step, value, "--candidate", 2))["role"] == "plan"
 
 
@@ -5667,12 +5669,16 @@ def test_done_plan_takes_back_the_published_plan_when_the_state_is_not_written(t
     folder = contest_dir(step).parents[1]
     (folder / "stages").mkdir(exist_ok=True)
     published = folder / "stages" / f"{step['n']}-plan-plan.json"
+    if os.geteuid() == 0:
+        pytest.skip("root writes through a read-only folder")
     folder.chmod(0o500)
     try:
         result = team("done", "X", "plan")
     finally:
         folder.chmod(0o700)
-    assert result.returncode != 0 and not published.exists()
+    err = result.stderr.decode() if isinstance(result.stderr, bytes) else result.stderr
+    assert result.returncode != 0 and "ermission denied" in err, err
+    assert not published.exists()
     assert out(team("next", "X"))["phase"] == "merged"
 
 
@@ -5702,10 +5708,16 @@ def test_a_competition_brief_records_the_scope_and_refuses_once_it_changed(team)
     step, scope = scoped_competition(team)
     out(contest_brief(team, step, "plan_rubric"))
     assert (contest_dir(step) / "scope.json").is_file()
+    (contest_dir(step) / "scope.json").unlink()
+    assert out(team("next", "X"))["gen"] == 2, "a generation folder without its scope record is not trusted"
+    step = out(team("next", "X"))
+    out(contest_brief(team, step, "plan_rubric"))
     scope.write_text(json.dumps({"scope_check": IN_SCOPE}, indent=1))
     refused(contest_brief(team, step, "plan_rubric"), "the scope changed since this generation began")
     again = out(team("next", "X"))
-    assert (again["phase"], again["gen"]) == ("rubric", 2)
+    assert (again["phase"], again["gen"]) == ("rubric", 3)
+    refused(contest_brief(team, again, "plan_rubric", sources=[]), "--sources")
+    assert not contest_dir(again).exists(), "a refused brief records no scope"
 
 
 @pytest.mark.parametrize("damage", ["missing", "corrupt"])
@@ -5727,8 +5739,48 @@ def test_a_criterion_with_escaped_characters_still_counts_as_private(team):
     criteria = {**rubric(), "rubric": [*rubric()["rubric"][:2], {"id": "Q", "text": quoted}]}
     saved(contest_reply(team, step, "plan_rubric", criteria))
     saved(contest_reply(team, step, "plan", {**proposal("one"), "checks": [quoted]}, "--candidate", 1))
+    notes = contest_dir(step).parents[1] / "stages" / "notes.md"
+    notes.parent.mkdir(exist_ok=True)
+    notes.write_text(json.dumps({"what": quoted}))
+    refused(contest_brief(team, step, "plan", "--candidate", 2, sources=[str(notes)]), "--sources")
+    refused(contest_var_brief(team, step, json.dumps(quoted), "--candidate", 2), "points into the competition files")
     saved(contest_reply(team, step, "plan", proposal("two"), "--candidate", 2))
     scores = [{"plan": p, "criterion": c["id"], "score": 4, "reason": "covered by tests"}
               for p in (1, 2) for c in criteria["rubric"]]
     reply_refused(contest_reply(team, step, "plan_judge", verdict_for(base=1, scores=scores)),
                   "names a competition file or criterion")
+
+
+def test_a_merged_plan_naming_a_competition_file_through_a_link_is_refused(team):
+    step = competition(team, "X", 3, "--candidates", 2)
+    root = contest_dir(step)
+    submit_plans(team, step, proposal("one"), proposal("two"))
+    (root.parent / "latest").symlink_to(root, target_is_directory=True)
+    plan = json.loads((root / "c1.json").read_text())
+    plan["scope_check"] = {"in_scope": True, "findings": [{"what": "differs", "class": "related",
+                                                           "where": "compete/latest/c2.json:1"}]}
+    (root / "c1.json").write_text(json.dumps(plan))
+    merged = json.loads(Path(saved(contest_reply(team, step, "plan_judge", verdict_for(base=1)))["merged"]).read_text())
+    assert merged["scope_check"]["findings"] == []
+
+
+def test_publishing_rebuilds_the_merged_plan_instead_of_reading_it_back(team):
+    step = competition(team, "X", 3, "--candidates", 2)
+    competed_plan(team, "X")
+    root = contest_dir(step)
+    merged = json.loads((root / "merged.json").read_text())
+    (root / "merged.json").write_text(json.dumps({**merged, "checks": [f"read {root / 'rubric.json'}"]}))
+    out(team("done", "X", "plan"))
+    published = root.parents[1] / "stages" / f"{step['n']}-plan-plan.json"
+    assert json.loads(published.read_text()) == merged
+
+
+def test_a_competed_state_from_before_scope_sha_compares_only_scope_n(team):
+    step, _ = scoped_competition(team)
+    competed_plan(team, "X")
+    out(team("done", "X", "plan"))
+    path = Path(step["file"])
+    state = json.loads(path.read_text())
+    del state["competition"]["competed"]["scope_sha"]
+    path.write_text(json.dumps(state))
+    assert out(team("next", "X"))["stage"] == "plan-review"

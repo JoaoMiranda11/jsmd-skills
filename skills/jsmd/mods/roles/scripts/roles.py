@@ -1175,15 +1175,18 @@ def private_text(text, root):
     if str(root.parent.resolve()) in folded or re.search(r"compete/[0-9]+-g[0-9]+", folded):
         return True
     path = root / "rubric.json"
-    return path.is_file() and any(c["text"] in text or c["text"] in folded for c in read_reply(path)["rubric"])
+    forms = [form for c in read_reply(path)["rubric"] for form in (c["text"], json.dumps(c["text"])[1:-1])] \
+        if path.is_file() else []
+    return any(form in text or form in folded for form in forms)
 
 
 def private_value(value, root):
-    """private_text over every string of a parsed JSON value, keys included, so escaping hides nothing."""
+    """Whether any string of a parsed JSON value, keys included, names a competition file or criterion: by its
+    decoded text, or by a path that resolves into the competition folder (a link included)."""
     if isinstance(value, str):
-        return private_text(value, root)
+        return names_contest(value, root.parents[1], root, ancestors=False)
     if isinstance(value, dict):
-        return any(private_text(key, root) or private_value(item, root) for key, item in value.items())
+        return any(private_value(key, root) or private_value(item, root) for key, item in value.items())
     if isinstance(value, list):
         return any(private_value(item, root) for item in value)
     return False
@@ -1195,18 +1198,24 @@ def path_spellings(value):
     parts = {value}
     for separators in (r"[,;\n]+", r"[\s,;\"'`()\[\]<>]+"):
         parts.update(re.split(separators, value))
-    for part in parts:
-        part = part.strip().strip("\"'`()[]<>")
-        if part.lower().startswith("file:"):
-            part = urllib.parse.unquote(urllib.parse.urlparse(part).path)
-        elif re.match(r"[a-zA-Z][a-zA-Z0-9+.-]+:", part):
-            continue
-        if part:
-            yield part
+    for raw in parts:
+        bare = raw.strip().strip("\"'`()[]<>")
+        cited = re.sub(r"(:[0-9]+(-[0-9]+)?)?(@[0-9a-zA-Z]+)?$", "", bare)  # a path:line@sha citation
+        for part in {raw.strip(), bare, cited}:
+            if part.lower().startswith("file:"):
+                try:
+                    part = urllib.parse.unquote(urllib.parse.urlparse(part).path)
+                except ValueError:
+                    continue
+            elif re.match(r"[a-zA-Z][a-zA-Z0-9+.-]+:", part):
+                continue
+            if part:
+                yield part
 
 
-def names_contest(value, folder, root):
-    """Whether a --var value points into the competition folder or at a folder holding it, however spelled."""
+def names_contest(value, folder, root, ancestors=True):
+    """Whether a text points into the competition folder, however spelled: by its decoded text, or by a path that
+    resolves to an existing file or folder there; with ancestors, a folder holding it counts too."""
     if private_text(value, root):
         return True
     private = root.parent.resolve()
@@ -1214,9 +1223,10 @@ def names_contest(value, folder, root):
         for start in (folder, Path.cwd()):
             try:
                 path = (start / Path(part).expanduser()).resolve()
+                inside = path.is_relative_to(private) and path.exists() and (ancestors or path != private)
             except (OSError, RuntimeError, ValueError):
                 continue
-            if path.is_relative_to(private) or (private.is_relative_to(path) and len(path.parts) > 2):
+            if inside or (ancestors and private.is_relative_to(path) and len(path.parts) > 2):
                 return True
     return False
 
@@ -1280,10 +1290,6 @@ def command_brief(args) -> dict:
         root = contest_folder(folder, step)
         if contest_scope_moved(data, state, folder):
             raise Refused("roles: the scope changed since this generation began; run next, which starts a new one")
-        if not (root / "scope.json").is_file():  # the scope this generation's briefs are written on
-            make_folder(root, "the competition folder")
-            write_pair(root, {"scope.json": json.dumps(scope_print(folder, data["levels"][str(state["level"])]))
-                              + "\n"})
         for key, value in given.items():
             if names_contest(value, folder, root):
                 raise Refused(f"roles: --var {key} points into the competition files; give project files only")
@@ -1334,6 +1340,9 @@ def command_brief(args) -> dict:
     prompt = f"{body}\n\n{guidance}{writes}\n\n{SCOPE_TEXT}\n\n{reply}\n"
     if args.candidate and private_text(prompt, root):
         raise Refused("roles: candidate brief contains a competition path or criterion")
+    if pending and not (root / "scope.json").is_file():  # the scope this generation's briefs are written on
+        make_folder(root, "the competition folder")
+        write_pair(root, {"scope.json": json.dumps(scope_print(folder, data["levels"][str(state["level"])])) + "\n"})
     return {"role": args.role, "display": role["display"], "level": args.level, "stage": stage["stage"], **picked,
             "source": source, "description": description, **extra,
             "prompt": prompt, "returns": returns, "writes": role["writes"]}
@@ -1524,8 +1533,8 @@ def contest_scope_moved(data, state, folder):
         return False
     root = folder.resolve() / "compete" / f"{state['seq'] + 1}-g{generation(state)}"
     path = root / "scope.json"
-    if not path.is_file():  # replies saved with no record of the scope they began on cannot be trusted
-        return any((root / f"{name}.json").is_file() for name in ("rubric", "c1", "c2", "c3", "judge"))
+    if not path.is_file():  # a generation begun with no record of its scope (lost, or never kept) is not trusted
+        return root.is_dir()
     try:
         began = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -1540,7 +1549,8 @@ def stale_plan(data, state, folder):
     entry = data["levels"][str(state["level"])]
     return (competed["gen"] != generation(state) or
             ("scope" in stage_names(entry)
-             and {k: competed.get(k) for k in ("scope_n", "scope_sha")} != scope_print(folder, entry)))
+             and {k: competed[k] for k in competed if k != "gen"}
+             != {k: v for k, v in scope_print(folder, entry).items() if k in competed}))
 
 
 def invalidate_plan(data, raw, state, why):
@@ -2815,7 +2825,8 @@ def publish_plan(folder, entry, step, state):
     path = reply_file(folder, step["n"], "plan", "plan")
     before = path.read_bytes() if path.is_file() else None
     make_folder(path.parent, "the item's stages folder")
-    write_pair(path.parent, {path.name: (root / "merged.json").read_text(encoding="utf-8")})
+    merged = merge_plans(root, step["candidates"], verdict)  # rebuilt and checked again, never read back
+    write_pair(path.parent, {path.name: json.dumps(merged, indent=2) + "\n"})
     return (f" (generation {gen}, base c{verdict['base']}, {len(verdict['grafts'])} grafts; models: {picks})",
             path, before)
 
