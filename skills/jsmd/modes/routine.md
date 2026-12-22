@@ -8,9 +8,9 @@ Produces the day's plan (`start`), the day's record (`end`), and a standup text 
 1. Read the settings with `scripts/config.py get routine`. If they are missing, build the `routine` object with
    the user from `templates/config.example.json` and `config.schema.json`, write it with
    `scripts/config.py set routine '<json>'`, run `scripts/config.py check`, then continue.
-2. The settings name the routine directory (default `$HOME/.local/share/jsmd/routine`) and the sources. The directory
-   holds `todo.md`, `days/YYYY-MM-DD.md` (from `templates/day.md`), and `weeks/YYYY-Www.md` (from
-   `templates/week.md`). It is personal: never inside a project repo.
+2. The settings name the routine directory (`dir`, required) and the sources. The directory holds `todo.md`,
+   `days/YYYY-MM-DD.md` (from `templates/day.md`), and `weeks/YYYY-Www.md` (from `templates/week.md`). It is
+   personal: never inside a project repo.
 3. Read each source the way its kind says:
    - `gh`: `gh search issues --assignee=@me --state=open`, `gh search prs --review-requested=@me --state=open`,
      `gh search prs --author=@me --state=open` (then `gh pr checks` on each).
@@ -70,17 +70,23 @@ plans nothing.
 
 ## end
 
-`end` takes a date (default today), so a day left open can be closed later. Below, `<date>` is that date and "today"
-means it; its day file is `days/<date>.md`.
-1. Clear active items: for today's date, `scripts/todo.py stop`; for a past date, `todo.py stop <item>`, one item
-   per call, only for each item `todo.py status` marks `stale: true`, leaving today's active items running. Then
-   `scripts/metrics.py day <date>` for the clock and the minutes per item.
+`end` takes a date (default today), so a day left open can be closed later. Below, `<date>` is that date; its day
+file is `days/<date>.md`.
+1. Clear active items: when `<date>` is the machine's own date, `scripts/todo.py stop`; for an earlier one,
+   `todo.py stop <item>`, one item per call, only for each item `todo.py status` marks `stale: true` whose `open_since`
+   is on `<date>` or before: what started later keeps running. Then `scripts/metrics.py day <date>` for the clock and
+   the minutes per item.
    - When it refuses or finds no transcripts (another harness), close the day anyway and write in the end section
      that metrics were unavailable, with the reason.
-2. Collect what happened that day, with evidence: per repo in the config,
-   `git log --since="<date> 00:00" --until="<date> 24:00" --author="$(git config user.email)" --oneline`, plus PRs
-   opened, merged, or reviewed that day (`gh search prs --author=@me --updated=">=<date>"`), tracker transitions where a
-   source exposes them.
+2. Collect what happened that day, with evidence. Below, `<day>` is `<date>T00:00:00<offset>..<date>T23:59:59<offset>`,
+   with the machine's offset on that date (`date -d <date> +%:z`): GitHub reads a bare date in UTC.
+   - Commits, per repo in the config: `git log --since="<date> 00:00:00" --until="<date> 23:59:59"
+     --author="$(git config user.email)" --oneline`.
+   - The user's PRs: `gh search prs --author=@me --created=<day>`, then `--author=@me --merged-at=<day>`.
+   - PRs they reviewed: `gh search prs --reviewed-by=@me --updated=">=<date>T00:00:00<offset>" --limit 1000`, keeping
+     one only when `gh pr view <url> --json reviews` has a review of theirs whose `submittedAt`, a UTC time, falls
+     within `<day>`; a list that comes back full is incomplete, so say so.
+   - Tracker transitions where a source exposes them.
 3. Compare with the plan, with the day file's `## Done` (what `todo.py done` moved there) for what finished: each
    Now item `done` (link the evidence), `partial`, or `not started` (blocked,
    interrupted, or reprioritized, and by what).
@@ -91,7 +97,6 @@ means it; its day file is `days/<date>.md`.
    and, when `lead end` runs it, one `Sessions:` line per session.
    When a `weeks/` file covers <date>, add the day's line to its Progress; on the week's last working day, add a
    one-line summary.
-7. Offer a standup text (`standup` below).
 
 ## standup
 

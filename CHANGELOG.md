@@ -66,6 +66,22 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - Router: a decided plan that spans sessions and has no spec or tickets yet goes to `spec`, also when you ask to start
   its first phase.
 - `routine standup`: names no commit hash, branch, or path, only tracker ids and your own words.
+- `review`: the report is now the last step, after the checks the level adds; with the level given it shows only the
+  Criticality rating; a required check the diff broke is always `do not merge`; and a panel on uncommitted work tells
+  the refuter which files to read.
+- `routine end`: finds the reviews you did on other people's PRs, counts only what happened on the day it closes, leaves
+  running what you started after that day, and no longer offers a standup text at the end.
+- `overview`: with no `routine` settings it says so and stops, in place of writing them.
+- `backlog`: with `track: local` it hides its own files one by one, never the whole folder.
+- `todo wait`: an item already under Waiting comes back with the reason it did not move.
+- `pr`: asks before it records a "paste the new body" action in the repo's backlog.
+- `estimate`: one sentence per date, each with its own sample size.
+- `cite`: a doc that may lag the code is checked before the answer is written, and the code's quotes are located too.
+- `minutes`: open questions carry their quote. `brief`: an item on your board with no work yet reads `todo not started`.
+- `orchestrate`: with `git` settings that give no branch name or no base, the build stage uses `team/<item>` and the
+  default branch's tip.
+- Session start: the `focus` and `lean` rules no longer point at the router, which is not loaded then, and the `lean`
+  and routing parts have their own headings.
 
 ## 0.13.0 (2026-12-21)
 

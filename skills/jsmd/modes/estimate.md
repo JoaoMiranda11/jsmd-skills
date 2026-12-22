@@ -20,9 +20,10 @@ from the team's delivery history in working days. An estimate, never a promise. 
    - When a target is refused and the other is not, show the one that worked.
    - Name the gap between p50 and p85 in working days. A gap wider than p50 itself means the history is spread
      out: say so in one line, since the safe date then carries most of the risk.
-5. Offer the sentence the user may reuse, built only from the output: "p85 of `n` similar items: ready by
-   `<date>`, in production by `<date>`." It goes into a message only through `comms`, and only as the user's own
-   words (shared rule 10).
+5. Offer the sentence the user may reuse, one per target shown, each with its own `n`, built only from the output:
+   "p85 of `n` similar items: ready by `<date>`." and "p85 of `n` similar items: in production by `<date>`." Say "past
+   items" in place of "similar items" with criterion `all`. It goes into a message only through `comms`, and only as the
+   user's own words (shared rule 10).
 
 ## Stop when
 

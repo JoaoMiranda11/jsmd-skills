@@ -74,7 +74,7 @@ or check elsewhere that makes the scenario impossible, a caller that never passe
 covers it, or a misread of the code. If you cannot prove one wrong, try to show it happening: a test, a command, or
 a trace through the code with line numbers.
 
-TARGET: <repo path> at <sha>, base <base sha>.
+TARGET: <repo path> at <sha>, base <base sha>; or: working tree, files <list>.
 CLAIMS:
 1. <file:line> · <claim> · <scenario, or rule broken> · proof: <run: command | trace | none>
 

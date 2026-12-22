@@ -52,9 +52,9 @@ earlier findings. Findings the fix diff introduces come after, numbered on from 
 One line after the findings, for a PR only. A finding here includes each `open` thread, at its severity:
 
 - `merge`: no `critical` or `high` finding, and every required check passes.
-- `merge with caveats`: no `critical` finding, and each `high` finding accepted by the user with a reason; list
-  them, and each failing or pending check, with what clears it. A `high` finding not accepted makes it
-  `do not merge`.
+- `merge with caveats`: no `critical` finding, no required check failing because of the diff, and each `high` finding
+  accepted by the user with a reason; list them, and each failing or pending check, with what clears it. A `high`
+  finding not accepted makes it `do not merge`.
 - `do not merge`: a `critical` finding, or a required check failing because of the diff.
 
 Under it: the state of each required check (`gh pr checks <n> --required`), a check failing for a reason outside

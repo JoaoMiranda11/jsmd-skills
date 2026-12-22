@@ -3,20 +3,20 @@
 ## One skill, many modes
 
 `SKILL.md` is a router: a table of modes, the rules they share, and where artifacts live. Each mode is a file the
-agent reads only when it runs that mode.
+agent reads only when it runs that mode, or when the mode that runs sends it there.
 
 - **Why one skill.** The shared rules (cite, verify, do not repeat side effects, do not copy) are written once instead
   of in every skill. Installing one folder gets the whole loop, so there are no missing dependencies between skills.
 - **Cost.** Only the description (about 1,000 characters) is in context at the start of a conversation. The router
-  body loads when the skill is invoked, and a mode file only when that mode runs. Templates and scripts load only
-  when a mode points to them.
+  body loads when the skill is invoked, and a mode file only when that mode, or one that points to it, runs. Templates
+  and scripts load only when a mode points to them.
 - **Three tiers.** Without an explicit `/jsmd <mode>`, modes that only read and answer start by themselves, after
   one line saying which mode was taken. Modes that write files, settings, or the course of the conversation are
   asked first in one line, and a plain yes runs them with no retyping (`conduct.offer: suggest` turns that back
-  into a suggestion). Modes that start agents, spend a run's budget, or reach people outside never start unasked:
-  on a request to execute, the reply ends with one question offering four options (type the mode, do it without
-  the mode, delegate it to another agent, or cancel), and nothing is written before the answer; any other request
-  gets a one-line suggestion.
+  into a suggestion). Modes that start agents that change things, spend a run's budget, or reach people outside
+  never start unasked (`brief` and `investigate` start one that only reads): on a request to execute, the reply ends
+  with one question offering four options (type the mode, do it without the mode, delegate it to another agent, or
+  cancel), and nothing is written before the answer; any other request gets a one-line suggestion.
   `conduct.start` lifts a built-in mode to the first tier. A mode's own ending still names the next mode as a fact,
   never as an offer: the ask belongs to the user's next request, not to the end of finished work.
 - **Trade-off.** One description has to cover every trigger, so automatic routing is coarser than with separate
@@ -153,8 +153,8 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
 - `quiet_run.py` keeps failures, their context and the tail, and falls back to raw output when compacting would not
   shrink it or would drop a signal line (the never-worse guard, from rtk). A failing run with no line it recognises
   as a failure (TAP `not ok` counts) prints raw up to `--raw-cap` lines, then compacts with a warning.
-- `todo.py` keeps item state as append-only events and computes every number the `todo`, `overview`, and `routine` modes show:
-  working days (weekdays and a holidays file kept outside the repo), the nudge step to propose
+- `todo.py` keeps item state as append-only events and computes every number the `todo`, `overview`, and `routine` modes
+  show: working days (weekdays and a holidays file kept outside the repo), the nudge step to propose
   (one step at a time, never skipping), limits, and which overview rows need the user and in what order. It records
   no event that would double-count: a second `start` of an active item records nothing and says so, and an event
   that contradicts the state is refused. It is also the one writer of single items in `todo.md` (`move`, `next`,
@@ -204,13 +204,13 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
   (exit code, sha, worker, log). The work must be committed in the work tree attached to the attempt, on a
   commit that builds on the one the claim recorded: the run branch's tip, so a task sees the tasks it follows.
   A done task's dependents, the final check, and the end of the run wait until `merged` shows its sha in the run
-  branch, so a merge lost to a crash or a conflict cannot be skipped. There is no `done` verb, so neither a worker nor the manager can declare one.
-  A retry after a failure must say what changed, a reviewer cannot be the attempt's worker, and three failed
-  attempts in a row stop the run until the user resumes it, the breaker from ralph-claude-code; an attempt lost for reasons outside the
-  work is released instead, which neither counts nor trips it. Budget counts only minutes with a worker running
-  and no question open on its task, so a night waiting on an answer does not use it up. As in Symphony, the state
-  is rebuilt from disk: a manager that crashed between `claim` and `attach` finds the attempt with no worker and
-  looks for it before dispatching again, and a torn last line from a crash mid-write is dropped.
+  branch, so a merge lost to a crash or a conflict cannot be skipped. There is no `done` verb, so neither a worker nor
+  the manager can declare one. A retry after a failure must say what changed, a reviewer cannot be the attempt's worker,
+  and three failed attempts in a row stop the run until the user resumes it, the breaker from ralph-claude-code; an
+  attempt lost for reasons outside the work is released instead, which neither counts nor trips it. Budget counts only
+  minutes with a worker running and no question open on its task, so a night waiting on an answer does not use it up. As
+  in Symphony, the state is rebuilt from disk: a manager that crashed between `claim` and `attach` finds the attempt
+  with no worker and looks for it before dispatching again, and a torn last line from a crash mid-write is dropped.
 - `metrics.py` measures time from what ran, not from marks the user may forget: consecutive messages of a
   session within an idle gap form an active period, the clock is their union across sessions, and per-item time
   sums each session separately. A session's item comes from its branch, then its first message. Nothing is

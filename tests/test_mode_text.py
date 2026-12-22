@@ -272,7 +272,7 @@ def test_focus_keeps_full_tables_and_estimates_only_timed_work():
     focus = text("modes/focus.md")
     assert "Give concrete time estimates" not in focus
     assert "When the reply proposes work that takes time, estimate that work in minutes" in focus
-    assert "never commit the user to a date (shared rule 10)" in focus
+    assert "never commit the user to a date." in focus
     assert "the review findings list" in focus and "prints it whole" in focus
     assert "\"Soon\" and \"a bit\" are not estimates: when step 6 calls for one, give minutes." in focus
 
@@ -1125,7 +1125,7 @@ def test_investigate_attacks_the_premise_and_proves_the_fix():
                  "Before adding a guard, retry, or catch where the symptom shows, find what wrote the bad value",
                  "When two fixes have failed, list what both took for granted and test that first",
                  "If three fixes have already failed, say so and question the design",
-                 "on the base commit, where it must fail, and on the fix, where it must pass"):
+                 "on the base commit, where it must fail, and, once a fix exists, on it, where it must pass"):
         assert part in steps, part
     assert "list what the failed attempts took for granted and test that before changing code" in text(
         "templates/go-on-brief.md")
@@ -1222,10 +1222,9 @@ def test_the_routine_todo_alias_is_gone_and_the_router_says_the_new_name():
     assert "`todo`" in sentence and "`/jsmd todo`" in sentence and "line" in sentence
 
 
-def test_review_step_9_names_the_step_that_covers_each_adds_cell():
+def test_review_step_7_names_the_step_that_covers_each_adds_cell():
     review = text("modes/review.md")
-    step9 = review[review.index("9. Run what the level adds"):review.index("## security-review")]
-    assert "before step 7's report" in step9.split(";")[0]
+    step9 = review[review.index("7. Run what the level adds"):review.index("8. Before reporting a check")]
     level2 = step9[step9.index("from level 2"):step9.index("at level 4")]
     level4 = step9[step9.index("at level 4"):step9.index("at level 5")]
     level5 = step9[step9.index("at level 5"):step9.index("re-review")]
@@ -1234,7 +1233,7 @@ def test_review_step_9_names_the_step_that_covers_each_adds_cell():
     for part in ("twice", "out of order", "concurrently", "rollback step", "disposable copy", "skipped per step 8",
                  "duplicated in other layers or repos", "cost and performance"):
         assert part in level4, part
-    assert "full suite" in level5 and "benchmarks" in level5 and "`## panel`" in level5 and "step 5" in level5
+    assert "full suite" in level5 and "benchmarks" in level5 and "`## panel`" in level5
     assert "`## Re-review`" in step9.split(";")[-1]
     assert "Every check of the chosen level is done" in review and len(raw("modes/review.md").splitlines()) <= 120
 
@@ -1924,8 +1923,9 @@ def test_overview_keeps_its_table_steps():
     kept = body[body.index("## Steps\n"):body.index("\n7. ")]
     assert kept == """## Steps
 
-1. Read the settings with `scripts/config.py get routine`. If they are missing, run the Setup of `modes/routine.md`
-   first. `routine.overview` holds the columns, sections, mark, and `due_soon`; each one missing takes its default.
+1. Read the settings with `scripts/config.py get routine`. If they are missing, say that `/jsmd routine` sets them
+   up, and stop. `routine.overview` holds the columns, sections, mark, and `due_soon`; each one missing takes
+   its default.
 2. Read `todo.md` in the routine directory for its tracker ids, then each tracker item's live fields: due date,
    plus title and any other column the settings ask for that the tracker owns (`## The tracker rule` in
    `modes/todo.md`). Local items take their fields from `todo.md`.
@@ -2042,7 +2042,7 @@ def test_focus_puts_the_skipped_checks_before_the_result():
     step2 = " ".join(text_of(raw("modes/focus.md"), "2. Start with the answer", "3. For multi-step work").split())
     assert "Asked for a count, a list, or a lookup, write that and stop" in step2
     assert "goes before the answer or inside it" in step2 and "never after it" in step2
-    for before in ("a check skipped (shared rule 9)", "how you counted", "that the style is on"):
+    for before in ("(a check skipped, ", "how you counted", "that the style is on"):
         assert before in step2, before
     rule9 = text("SKILL.md").split("9. **Say what you did not check.**")[1].split("10. **Owners")[0]
     assert "at its end, or with `focus` on, before the result" in rule9
@@ -2166,3 +2166,152 @@ def test_the_router_sends_a_plan_of_several_sessions_to_spec():
 
 def test_the_standup_names_no_commit_or_branch():
     assert "no commit hash, branch, or path" in text("modes/routine.md")
+
+
+def test_review_reports_after_the_checks_of_the_level():
+    """G086: the report was step 7, and steps 8 and 9 said they ran before it."""
+    review = text("modes/review.md")
+    order = [review.index(s) for s in ("7. Run what the level adds", "8. Before reporting a check", "9. Report: the level")]
+    assert order == sorted(order)
+    assert "findings list of `## 2` step 9" in review and "Report as `## 2` step 9 says" in review
+    assert "skipped per step 8" in review and "step 7's report" not in review
+
+
+def test_review_with_the_level_given_reports_only_the_axis_it_rated():
+    """G043: a given level skips the axes but for Criticality, and the report asked for all of them."""
+    assert "the level and the axis ratings (only Criticality's when the level was given)" in text("modes/review.md")
+
+
+def test_a_required_check_the_diff_broke_never_merges_with_caveats():
+    """G044: such a check met both `merge with caveats` and `do not merge`."""
+    report = text("templates/review-report.md")
+    caveats = report[report.index("- `merge with caveats`"):report.index("- `do not merge`: a")]
+    assert "no required check failing because of the diff" in caveats
+
+
+def test_the_refuter_can_be_given_a_working_tree():
+    """G045: only the reviewers' brief had a form for a target with no sha."""
+    panel = text("templates/review-panel.md")
+    assert panel.count("or: working tree, files <list>") == 2
+
+
+def test_the_level_5_panel_runs_after_every_other_check_and_reports_once():
+    """Codex on batch 6: the panel ran in step 5 and reported, before security-review and the full suite."""
+    review = text("modes/review.md")
+    step5 = review[review.index("5. From level 3, keep"):review.index("6. Run security-review")]
+    step7 = review[review.index("7. Run what the level adds"):review.index("8. Before reporting a check")]
+    assert "panel" not in step5 and "at level 5, the full suite and the benchmarks, then, last, `## panel`" in step7
+    assert "At level 5 it runs last and its findings go into the one report of `## 2` step 9" in review
+
+
+def test_overview_writes_no_settings():
+    """G038: a read-only mode ran the Setup of `routine`, which writes them."""
+    step1 = text_of(raw("modes/overview.md"), "1. Read the settings", "2. Read `todo.md`")
+    assert "run the Setup" not in step1 and "`/jsmd routine` sets them up" in step1 and "stop" in step1
+
+
+def test_routine_end_reads_the_day_it_closes_and_no_other():
+    """G039: reviews of others' PRs were never found, and a past date took in later days. G099: closing Monday on
+    Wednesday stopped what Tuesday started."""
+    end = text_of(raw("modes/routine.md"), "## end", "## standup")
+    for query in ("--author=@me --created=<day>", "--author=@me --merged-at=<day>", "--reviewed-by=@me"):
+        assert query in end, query
+    assert "`submittedAt`, a UTC time, falls within `<day>`" in end and "--author=@me --updated" not in end
+    assert '--updated=">=<date>T00:00:00<offset>"' in end and "`date -d <date> +%:z`" in end  # not today's offset
+    assert "whose `open_since` is on `<date>` or before" in end
+    # Codex on batch 6: with "today" meaning the date asked for, a past date still took the bare `stop`
+    assert '"today" means it' not in end and "when `<date>` is the machine's own date" in end
+    assert "24:00" not in end and "`<day>` is `<date>T00:00:00<offset>..<date>T23:59:59<offset>`" in end
+    assert end.count("--limit 1000") == 1 and "a list that comes back full is incomplete" in end
+
+
+def test_routine_end_stops_at_the_record():
+    """G066: its last step offered a standup text, against the router's "report its result and stop"."""
+    assert "Offer a standup" not in raw("modes/routine.md")
+
+
+def test_routine_promises_no_default_directory():
+    """G085: the schema requires `dir`, and todo.py and lead.py refuse without it."""
+    assert "(default `$HOME" not in raw("modes/routine.md")
+
+
+def test_backlog_excludes_files_and_not_their_folder():
+    """G040: a pattern for the folder also hid a file there that is not ours."""
+    step5 = text_of(raw("modes/backlog.md"), "5. With `track: local`", "6. With `track: commit`")
+    assert "`/<dir>/`" not in step5 and "the printed `pattern` of each path" in step5
+    assert "`taken_back`" in step5 and "ask for another folder" in step5
+    assert "the folder is listed" not in raw("config.schema.json").split('"backlog_track"')[1].split('"enum"')[0]
+
+
+def test_pr_asks_before_it_records_a_backlog_action():
+    """G035: `pr` starts by itself, and it wrote to the backlog, which asks first."""
+    step = text("modes/pr.md").split("10. When the user opens PRs")[1].split("## Stop when")[0]
+    assert "with `conduct.offer: suggest`, name `/jsmd backlog need` instead" in step
+    assert "ask in one line whether to record" in step and "`conduct.start` lists `backlog`" in step
+
+
+def test_investigate_with_no_fix_yet_puts_the_check_in_the_plan():
+    """G037: the mode ends on a fix plan, and a step asked for a run on the fix."""
+    steps = text("modes/investigate.md")
+    assert "with none yet, the fix plan names that check" in steps
+    assert "Valid input: the fix goes in the code that broke on it. Invalid: in what wrote it" in steps  # Codex, batch 6
+
+
+def test_estimate_gives_each_target_its_own_sentence():
+    """G042: one sentence had one `n` for two dates that come from two samples, one of which may be refused."""
+    step5 = text("modes/estimate.md").split("5. Offer the sentence")[1].split("## Stop when")[0]
+    assert "one per target shown, each with its own `n`" in step5 and "with criterion `all`" in step5
+    assert "ready by `<date>`, in production by" not in step5
+
+
+def test_cite_reads_the_code_before_it_builds_the_evidence():
+    """G052: the check of a stale doc came after the answer was written, so its quotes skipped find_quote.py."""
+    cite = text("modes/cite.md")
+    assert cite.index("For a doc that may lag the code") < cite.index("3. Record each evidence item")
+    assert "an evidence item like any other" in cite and "check the code before relying" not in cite
+    assert "Locate every quote, the code's included," in cite and "Having read the line in the file is not locating it" in cite
+
+
+def test_guide_may_end_with_chapters():
+    """G092: step 4 allows chapters, and the end asked for levels 0 to 100."""
+    assert "covers its levels or chapters" in text("modes/guide.md") and "covers levels 0" not in text("modes/guide.md")
+
+
+def test_brief_reads_recorded_false_as_no_work_state():
+    """G100: an item on the board with only its `add` event also prints `recorded: false`."""
+    step4 = text("modes/brief.md").split("4. Add the item's personal state")[1].split("5. Check the screen")[0]
+    assert "it has no events" not in step4 and "`todo not started`" in step4 and "`todo none`" in step4
+
+
+def test_every_minutes_list_carries_the_quote():
+    """G106: every item needs a located quote, and the Open row had no place for it."""
+    table = raw("modes/minutes.md").split("| List | Each item |")[1].split("- The timestamp")[0]
+    rows = [r for r in table.splitlines() if "doc@" in r]
+    assert len(rows) == 4 and all("· quote |" in r for r in rows)
+
+
+def test_build_has_a_fallback_for_each_null():
+    """G049: `config.py branch` prints a null branch or base when `git` is set without that habit."""
+    build = text("mods/roles/templates/build.md")
+    assert "`branch: null`" in build and "`team/<item>`" in build and "`base: null`" in build
+
+
+def test_taskdocs_can_stop_after_a_read():
+    """G112: `list` and `show` write no file, and the only end was a written one."""
+    stop = text("mods/taskdocs/modes/taskdocs.md").split("## Stop when")[1].split("## Pitfalls")[0]
+    assert "`list` and `show`: the output is shown" in stop
+
+
+def test_the_router_lets_a_mode_send_you_to_another_file():
+    """G089: "Read only the one you run" went against the modes that say to read another."""
+    router = text("SKILL.md")
+    assert "Read only the one you run" not in router
+    assert "Read the one you run, and another only where it sends you." in router
+    design = (SKILL.parents[1] / "docs/DESIGN.md").read_text(encoding="utf-8")
+    assert "or when the mode that runs sends it there" in " ".join(design.split())
+
+
+def test_the_never_unasked_tier_is_not_about_a_reader():
+    """G064: `brief` and `investigate` start by themselves, each with a subagent that only reads."""
+    tier = text("SKILL.md").split("- **Never unasked:**")[1].split("| Mode | Use when |")[0]
+    assert "they start agents that change things, spend a run's budget, or reach people outside" in tier

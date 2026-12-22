@@ -46,8 +46,9 @@ Produces the body of a pull request. Does not create branches, push, or open the
    it again and say what changed. Keep the body to about one screen; move detail into a `<details>` block.
 10. When the user opens PRs in a browser, give the host's compare URL with the title filled in, and the body as a
     file in the system temp dir, never in the repo: a long body in the URL gets cut. When `scripts/config.py
-    backlog` shows a file as `ours`, record pasting an updated body into an open PR with `need`
-    (`modes/backlog.md`).
+    backlog` shows a file as `ours`, ask in one line whether to record pasting an updated body into an open PR with
+    `need` (`modes/backlog.md`); with `conduct.offer: suggest`, name `/jsmd backlog need`
+    instead; do it without asking only when `conduct.start` lists `backlog`.
 
 ## Stop when
 

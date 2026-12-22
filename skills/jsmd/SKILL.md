@@ -68,8 +68,8 @@ by its tier before doing any of it; a mode that merely fits a step of the work d
   runs it with those arguments; any other answer (a narrower yes, a yes later on, a new request) is routed again
   as a new message. With `conduct.offer: suggest`, suggest it instead (`/jsmd grill <topic>`) and end the reply.
 - **Never unasked:** `go-on`, `lead`, `comms`, `watch`, `validate`, `support`, and every mod or extension mode: they
-  start agents, spend a run's budget, or reach people outside. A built-in one starts by itself only when
-  `conduct.start` lists it. A request asks to execute when it tells the agent to produce, change, send, or run
+  start agents that change things, spend a run's budget, or reach people outside. A built-in one starts by itself only
+  when `conduct.start` lists it. A request asks to execute when it tells the agent to produce, change, send, or run
   something now, not to think it through, plan it, or ask about it. On such a request, end the reply with one
   question, its only question and last line, offering four options: a) type `/jsmd <mode> <args>`, with the
   arguments filled in; b) make an exception: do it without the mode, as plain work; c) delegate it to another agent,
@@ -245,7 +245,7 @@ another path instead. A name in a mode file, such as
 
 ## Files
 
-- `modes/<mode>.md`: one file per mode. Read only the one you run.
+- `modes/<mode>.md`: one file per mode. Read the one you run, and another only where it sends you.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, voice samples, card,
   settings, brainstorm, todo, day, week, command table, lead ledger and report line, backlog, brief, security-review
   checklist, review levels, review report, review panel, go-on plan review, go-on terms, go-on level check, worker

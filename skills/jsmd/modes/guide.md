@@ -39,7 +39,7 @@ Produce an onboarding guide for a codebase, from zero to first PR, anchored to a
    - Keep markdown as the source.
 
 ## Stop when
-- The guide covers levels 0–100, has appendices and tracks, and every claim cites a source.
+- The guide covers its levels or chapters, has appendices and tracks, and every claim cites a source.
 
 ## Pitfalls
 - Do not leave a callout type empty if the template asks for it.

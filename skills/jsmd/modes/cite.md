@@ -4,11 +4,13 @@ Produce an answer where every claim has an openable source, or state not found.
 ## Steps
 1. Break the question into sub-questions.
 2. Gather evidence before writing the answer.
+   - For a doc that may lag the code, read the code too: what it says is an evidence item like any other.
 3. Record each evidence item in a numbered list with:
    - source: path:line@sha, URL, or doc id + title
    - exact short quote
    - the sub-question it serves
-4. Locate every quote verbatim with scripts/find_quote.py in the source it is attributed to.
+4. Locate every quote, the code's included, verbatim with scripts/find_quote.py in the source it is attributed to.
+   Having read the line in the file is not locating it.
    - For deployed code, locate it with `scripts/deployed.py grep <repo> --sha <sha> -F -- '<quote>'` instead (shared
      rule 3). A quote of several lines: grep its first line, then read the span with `deployed.py show <repo>
      <path> --sha <sha> --lines <a>-<b>` and confirm every line in order; separate hits on each line are not the
@@ -28,9 +30,7 @@ Produce an answer where every claim has an openable source, or state not found.
    - Table: keep header with row.
    - Figure: keep caption with figure.
    - Book or long doc: keep page with passage.
-10. Mark source freshness.
-    - Record the ref/sha or the date.
-    - For docs that may lag the code, check the code before relying on the doc.
+10. Mark source freshness: record the ref/sha or the date.
 11. If no evidence remains for a question, answer exactly:
     "I don't know: no source found" plus where you looked.
     - Never fill the answer from memory.

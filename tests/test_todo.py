@@ -566,7 +566,7 @@ def test_an_item_already_in_place_is_not_moved_and_the_file_is_not_rewritten(tod
     path = write_board(todo, "## Now\n\n## Next\n\n## Waiting\n\n- L-1 · name: a\n\n## Later\n- L-2 · name: b\n")
     before, inode = path.read_bytes(), path.stat().st_ino
     out = todo("wait", "L-1", "--by", "qa", at="2026-11-30T09:00:00")[1][0]
-    assert out["board"] == {"moved": False, "section": "waiting", "from": "waiting"}
+    assert out["board"] == {"moved": False, "section": "waiting", "from": "waiting", "why": "already under Waiting"}
     assert todo("move", "L-2", "later")[1]["moved"] is False
     assert todo("move", "L-2", "later", "--top")[1]["moved"] is False
     assert todo("next", "L-2", "x")[0] == 0 and todo("next", "L-2", "x")[1]["changed"] is False
@@ -705,7 +705,7 @@ def test_a_second_wait_keeps_the_place_to_go_back_to_and_the_order_under_waiting
     plain("wait", "L-002", "--by", "qa", at="2026-11-30T09:01:00")
     assert section_ids(plain, "Waiting") == ["L-004", "ABC-1", "L-002"]
     out = plain("wait", "ABC-1", "--by", "infra", at="2026-11-30T10:00:00")[1][0]
-    assert out["board"] == {"moved": False, "section": "waiting", "from": "waiting"} and out["waiting"]["by"] == "infra"
+    assert out["board"]["why"] == "already under Waiting" and out["waiting"]["by"] == "infra"
     assert section_ids(plain, "Waiting") == ["L-004", "ABC-1", "L-002"], "the line keeps its place in the section"
     assert plain("back", "ABC-1", at="2026-12-01T09:00:00")[1][0]["board"]["section"] == "now"
     assert section_ids(plain, "Now") == ["L-001", "ABC-1"]

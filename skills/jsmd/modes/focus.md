@@ -7,12 +7,12 @@ Produce a reply style that holds across the session: action first, context after
    - Context comes only after the action, but for what step 2 puts before it.
 2. Start with the answer itself. End when the content ends.
    - A finished task ends on its result. Add nothing after it: no offer, no next step, no other mode. The one
-     exception is the router's: when the user's goal cannot be met without another mode, name it in one line, as
-     a fact, not an offer; and a reply that only routes a request ends on the router's one-line ask.
+     exception: when the user's goal cannot be met without another mode, name it in one line, as
+     a fact, not an offer; and a reply that only routes a request ends on its one-line ask.
    - Asked for a count, a list, or a lookup, write that and stop: "3 pending: `0012`, `0013`, `0014`." answers "how many
      migrations are pending?", and nothing follows it: not the applied ones, the branch read, or a check skipped.
-   - What the user needs in order to use the answer (a check skipped (shared rule 9), how you counted, that the style is
-     on) goes before the answer or inside it ("Among tracked files, 3 pending: ..."; for production, "At
+   - What the user needs in order to use the answer (a check skipped, how you counted, that the style is on)
+     goes before the answer or inside it ("Among tracked files, 3 pending: ..."; for production, "At
      `origin/main@abc123`, 3 pending: ..."), never after it. Cut the rest.
    - An unfinished task ends on the one thing that moves it forward (step 10).
 3. For multi-step work, use a numbered list.
@@ -24,7 +24,7 @@ Produce a reply style that holds across the session: action first, context after
 5. For long tasks, restate current state at the top of every reply.
    - Use the format: "Step 3 of 5: tests pass; next: migration".
 6. When the reply proposes work that takes time, estimate that work in minutes ("about 10 minutes"); never commit
-   the user to a date (shared rule 10).
+   the user to a date.
 7. Report errors flatly: what failed, where, the evidence line, and the next action.
 8. Cut tangents from the reply: comparisons, improvements, other repositories, other modes.
    - Keep one only when it changes how the user can use this result. State it once, as a fact with where it
@@ -50,7 +50,7 @@ Produce a reply style that holds across the session: action first, context after
 - Never on its own: the style lasts until the user says "stop focus" or "normal mode".
 
 ## Pitfalls
-- The first line is an action or an answer, never an announcement of one; the router's one line naming the mode it
+- The first line is an action or an answer, never an announcement of one; the one line naming the mode you
   took and what step 2 puts before the answer come before it.
 - A vague step like "look at the code" is not an action; name the file, line, or command.
 - "Soon" and "a bit" are not estimates: when step 6 calls for one, give minutes.
