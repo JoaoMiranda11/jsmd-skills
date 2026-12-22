@@ -3,8 +3,10 @@
 
 Each case runs twice from the same synthetic repo: arm `skill` (a snapshot of this checkout's skills/jsmd, taken
 when the run starts, as a project skill) and arm `base` (no skill). Both arms skip user settings, hooks, CLAUDE.md,
-MCP servers, and bundled skills, and get only a short list of the operator's environment variables; a case with
-`"hooks"` gives the skill arm the README's jsmd session hooks (true for both, or a list of event names).
+MCP servers, and bundled skills, and get only a short list of the operator's environment variables, with an empty
+HOME of their own (the login stays in CLAUDE_CONFIG_DIR, default ~/.claude); a case with `"hooks"` gives the skill
+arm the README's jsmd session hooks (true for both, or a list of event names). Paths outside HOME stay readable,
+so `report` lists every base arm whose tool calls name a path to a skill or to this checkout, to check by hand.
 A judge model then grades every `expect` line of both arms, under random labels, quoting the transcript. An arm
 that exited non-zero, or ran other case input than the file holds now (expectations aside), is not judged.
 
@@ -54,6 +56,7 @@ import random
 import re
 import shlex
 import shutil
+import site
 import subprocess
 import sys
 import tempfile
@@ -808,9 +811,13 @@ def root(args, agent: str | None = None) -> Path:
     return Path(args.out) if agent == "claude" else Path(args.out) / agent
 
 
+def snapshot_name(args) -> str:
+    return f"skill{args.tag}"
+
+
 def snapshot(args) -> Path:
     """This checkout's skill as it is now, copied once per run so an edit mid-run reaches no case."""
-    path = root(args) / f"skill{args.tag}"
+    path = root(args) / snapshot_name(args)
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = Path(tempfile.mkdtemp(prefix="skill-", dir=path.parent))
@@ -929,8 +936,16 @@ def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, 
         env["GIT_ALLOW_PROTOCOL"] = "file"
     if agent == "codex":
         codex_home(case_dir, repo, env, arm, args)
-    elif arm in ("skill", "competitors"):
-        install_skills(repo, arm, args)
+    else:
+        # An empty HOME, so no arm finds the operator's installed skills or notes under ~; the login stays in the
+        # operator's config folder. Absolute paths stay readable: report() lists a base arm that names the skill.
+        (case_dir / "home").mkdir()
+        env["HOME"] = str(case_dir / "home")
+        env["CLAUDE_CONFIG_DIR"] = os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
+        if Path(site.getuserbase()).is_dir():  # the operator's `pip install --user` tools, such as pytest
+            env["PYTHONUSERBASE"] = site.getuserbase()
+        if arm in ("skill", "competitors"):
+            install_skills(repo, arm, args)
     prompt, setup = prompt_of(case, case_dir, cfg, today, agent)
     (case_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
     (case_dir / "setup.txt").write_text(setup, encoding="utf-8")
@@ -1072,6 +1087,37 @@ def first_skill(path: Path) -> str | None:
         for x in content if isinstance(content, list) else []:
             if x.get("type") == "tool_use" and x.get("name") == "Skill":
                 return str(x.get("input", {}).get("skill", "")).split(":")[-1] or None
+    return None
+
+
+def tool_inputs(path: Path):
+    """What each tool call asked for, as text: a Claude call's input without its description, or a Codex shell
+    command or file change, started or finished. Never a tool's output."""
+    for d in events(path):
+        item = d.get("item")
+        if isinstance(item, dict):
+            yield " ".join([str(item.get("command", ""))] +
+                           [str(c.get("path", "")) for c in item.get("changes", []) if isinstance(c, dict)])
+        content = d.get("message", {}).get("content") if d.get("type") == "assistant" else None
+        for x in content if isinstance(content, list) else []:
+            if isinstance(x, dict) and x.get("type") == "tool_use" and isinstance(x.get("input"), dict):
+                yield json.dumps({k: v for k, v in x["input"].items() if k != "description"})
+
+
+def leak(path: Path, args) -> str | None:
+    """The first path a tool call names that leads to a skill no base arm has: jsmd anywhere, the run's snapshot, a
+    SKILL.md, or this checkout outside the run's own folder. A suspicion to check in the transcript: naming a path
+    is not reading it."""
+    checkout, out = str(EVALS.parent), str(Path(args.out).resolve())
+    marks = re.compile(r"skills/jsmd(?![\w.-])|SKILL\.md|(?<=/)" + re.escape(snapshot_name(args)) + r"(?![\w.-])|"
+                       + re.escape(checkout) + r"(?![\w.-])")
+    for call in tool_inputs(path):
+        for found in marks.finditer(call):
+            start = max(call.rfind(c, 0, found.start()) for c in " \t\n'\"") + 1
+            ends = [i for i in (call.find(c, found.end()) for c in " \t\n'\"") if i >= 0]
+            word = call[start:min(ends, default=len(call))]
+            if found.group(0) != checkout or not (word + "/").startswith(out + "/"):
+                return word
     return None
 
 
@@ -1368,9 +1414,13 @@ def report(args) -> None:
         if reason:
             skipped.append(f"{case['id']} {reason}")
             continue
-        base = run_record(work / f"{case['id']}-base{args.tag}") if agent == "codex" else None
-        if base and base.get("first_skill"):
+        base_dir = work / f"{case['id']}-base{args.tag}"
+        base = run_record(base_dir)
+        named = leak(base_dir / "transcript.jsonl", args)
+        if base and agent == "codex" and base.get("first_skill"):
             leaks.append(f"{case['id']} base read skill {base['first_skill']}")
+        elif named:
+            leaks.append(f"{case['id']} base named {named}")
         if case.get("competitors"):
             record = run_record(work / f"{case['id']}-competitors{args.tag}")
             if record and record["case"] != case_hash(case, agent):
@@ -1414,7 +1464,7 @@ def report(args) -> None:
     for title, lines in (("Reused arms (copied from another round):", reused),
                          ("Not counted, case changed since the run or the grade; run or judge again:", stale),
                          (f"Skipped under {agent}:", skipped),
-                         ("Base arm read a skill (host skills leak):", leaks),
+                         ("Base arm named a skill path (suspected host skills leak; read its transcript):", leaks),
                          ("Failed skill checks:", failed)):
         if lines:
             print("\n".join(["", title, *lines]))

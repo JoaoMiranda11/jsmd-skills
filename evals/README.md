@@ -8,6 +8,12 @@ Cases for testing the `jsmd` skill itself. Nothing here is loaded when the skill
 synthetic repo, runs each case in two isolated headless sessions (with this checkout's skill, and without it), and
 has a judge model grade both blind. See `run.py --help`; a full run costs real tokens.
 
+Each Claude arm runs with an empty `HOME` inside its case folder, logs in through `CLAUDE_CONFIG_DIR` (yours, or
+`~/.claude`), and keeps your `pip install --user` packages through `PYTHONUSERBASE`. An arm can still read a file
+by its path, so `report` lists, under "Base arm named a skill path", every base arm whose tool calls name the jsmd
+skill, the run's skill snapshot, a `SKILL.md`, or this checkout outside the run's folder. Naming is not reading:
+open the transcript, and if the arm read the skill, its verdicts do not measure a run without it.
+
 By hand:
 
 1. Start a fresh session in a scratch repo with the skill installed, and one without it (the baseline).
@@ -39,9 +45,8 @@ with the same `--out` and `--tag` sit side by side, and each `run.json` names it
   to 2.
 - Hooks and `remote` cases are skipped under Codex, with the reason in `run` and `report`: a Codex arm cannot
   push to its origin. A competitors case passes when the first `SKILL.md` a shell call reads is jsmd's.
-- `report` prints `agent: <name>` before the totals. Under Codex, "Base arm read a skill (host skills leak)" lists
-  base arms that read a skill anyway, for example one the jail mounts from `~/.agents/skills`: their verdicts do
-  not measure a run without the skill.
+- `report` prints `agent: <name>` before the totals. Under Codex, "Base arm named a skill path" also names the
+  skill whose `SKILL.md` a base arm read, for example one the jail mounts from `~/.agents/skills`.
 - Not yet confirmed by a real run: the event names read from `codex exec --json`, whether Codex finds skills in
   `CODEX_HOME/skills`, and whether `eval.rules` stops `curl` and `git push` under the jail. Until then, treat a
   Codex run as a smoke test.

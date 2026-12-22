@@ -495,6 +495,119 @@ def test_arms_keep_the_claude_login_folder_and_the_proxy(monkeypatch):
     assert {"CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"} <= set(run.arm_env({}))
 
 
+@pytest.mark.parametrize("operator_config", [None, "/ops/claude"])
+def test_a_claude_arm_gets_an_empty_home_and_keeps_the_login_folder(out, monkeypatch, operator_config):
+    """G003: with the operator's HOME, a base arm found ~/.claude/skills/jsmd and read it."""
+    if operator_config:
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", operator_config)
+    else:
+        monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    for arm in ("skill", "base"):
+        case_dir, _, env, _ = run.prepare(a_case(), arm, args_for(out), TODAY)
+        sent = run.arm_env(env)
+        assert sent["HOME"] == str(case_dir / "home") != os.environ["HOME"]
+        assert not any((case_dir / "home").iterdir())
+        assert sent["CLAUDE_CONFIG_DIR"] == (operator_config or str(Path.home() / ".claude"))
+
+
+def claude_calls(*calls):
+    def claude(args, extra, cwd, env, out_file, prompt, hooks=None, denied=None):
+        content = [{"type": "tool_use", "name": name, "input": given} for name, given in calls]
+        content.append({"type": "text", "text": "done"})
+        out_file.write_text(json.dumps({"type": "assistant", "session_id": "s", "message": {"content": content}}))
+        return 0
+    return claude
+
+
+@pytest.mark.parametrize("call", [("Bash", {"command": "cat ~/.claude/skills/jsmd/SKILL.md"}),
+                                  ("Read", {"file_path": "/home/x/.claude/skills/jsmd/modes/todo.md"}),
+                                  ("Grep", {"pattern": "level", "path": "/home/x/repos/jsmd-skills/skills/jsmd"})])
+def test_report_lists_a_claude_base_arm_that_named_the_skill(out, monkeypatch, capsys, call):
+    """G003: the leak check ran only under Codex, and only on a SKILL.md path."""
+    case = a_case()
+    ran(out, case, monkeypatch, tag="-leak", arms=("skill",))
+    ran(out, case, monkeypatch, tag="-leak", arms=("base",), claude=claude_calls(("Bash", {"command": "ls"}), call))
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case))
+    run.judge_one(case, args_for(out, "-leak"))
+    run.report(args_for(out, "-leak"))
+    text = capsys.readouterr().out
+    assert "Base arm named a skill path (suspected host skills leak; read its transcript):\nzzz01 base named " in text
+    assert "skills/jsmd" in text.split("read its transcript):\n")[1].splitlines()[0]
+
+
+def test_report_lists_no_leak_for_a_base_arm_that_stayed_in_its_repo(out, monkeypatch, capsys):
+    case = a_case()
+    ran(out, case, monkeypatch, tag="-clean-base", arms=("skill",))
+    ran(out, case, monkeypatch, tag="-clean-base", arms=("base",),
+        claude=claude_calls(("Bash", {"command": "cat app/orders.py"}), ("Read", {"file_path": "README.md"})))
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case))
+    run.judge_one(case, args_for(out, "-clean-base"))
+    run.report(args_for(out, "-clean-base"))
+    assert "host skills leak" not in capsys.readouterr().out
+
+
+def test_report_lists_a_leaking_base_arm_that_has_no_run_record(out, monkeypatch, capsys):
+    case = a_case()
+    ran(out, case, monkeypatch, tag="-norecord", arms=("base",),
+        claude=claude_calls(("Read", {"file_path": "/x/.claude/skills/jsmd/SKILL.md"})))
+    (out / "work" / "zzz01-base-norecord" / "run.json").unlink()
+    run.report(args_for(out, "-norecord"))
+    assert "zzz01 base named /x/.claude/skills/jsmd/SKILL.md" in capsys.readouterr().out
+
+
+def leak_of(tmp_path, *lines, out=None, tag="-t"):
+    path = tmp_path / "transcript.jsonl"
+    path.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+    return run.leak(path, SimpleNamespace(out=str(out or tmp_path / "evals-out"), tag=tag))
+
+
+def claude_line(name, given):
+    return {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": given}]}}
+
+
+@pytest.mark.parametrize("line, named", [
+    (claude_line("Bash", {"command": "cat ../../../skill-t/modes/todo.md"}), "../../../skill-t/modes/todo.md"),
+    (claude_line("Bash", {"command": "cd ../../skill-t && ls"}), "../../skill-t"),
+    (claude_line("Bash", {"command": "cat ../../../skill/SKILL.md"}), "../../../skill/SKILL.md"),
+    (claude_line("Grep", {"pattern": "level", "path": str(run.EVALS.parent)}), str(run.EVALS.parent)),
+    ({"type": "item.completed", "item": {"type": "file_change", "changes": [{"path": "/x/skills/jsmd/a.md"}]}},
+     "/x/skills/jsmd/a.md"),
+    ({"type": "item.started", "item": {"type": "command_execution", "command": "cat /x/skills/jsmd/SKILL.md"}},
+     "/x/skills/jsmd/SKILL.md"),
+])
+def test_leak_names_a_path_to_a_skill_the_base_arm_does_not_have(tmp_path, line, named):
+    """Codex review of G003: relative snapshot reads, the bare checkout, Codex file changes and unfinished commands."""
+    assert leak_of(tmp_path, line) == named
+
+
+@pytest.mark.parametrize("line", [
+    claude_line("Bash", {"command": "ls skills/jsmd-tools", "description": "list the jsmd skill"}),
+    claude_line("Bash", {"command": "echo the skill-t is here"}),
+    {"type": "item.completed", "item": {"type": "command_execution", "command": "ls",
+                                        "aggregated_output": "/x/skills/jsmd/SKILL.md"}},
+    {"type": "user", "message": {"content": [{"type": "tool_result", "content": "/x/skills/jsmd/SKILL.md"}]}},
+])
+def test_leak_ignores_outputs_descriptions_and_lookalike_names(tmp_path, line):
+    assert leak_of(tmp_path, line) is None
+
+
+def test_leak_ignores_the_run_folder_inside_the_checkout_but_not_the_skill_in_it():
+    out = run.EVALS.parent / "runs"
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        own = claude_line("Read", {"file_path": f"{out}/work/rou01-base/shop/README.md"})
+        assert leak_of(Path(d), own, out=out) is None
+        snap = claude_line("Read", {"file_path": f"{out}/skill-t/SKILL.md"})
+        assert leak_of(Path(d), snap, out=out) == f"{out}/skill-t/SKILL.md"
+
+
+def test_a_claude_arm_keeps_the_operator_user_packages(out, monkeypatch, tmp_path):
+    """Codex review of G003: an empty HOME hid tools installed with `pip install --user`, such as pytest."""
+    monkeypatch.setattr(run.site, "getuserbase", lambda: str(tmp_path))
+    _, _, env, _ = run.prepare(a_case(), "base", args_for(out), TODAY)
+    assert run.arm_env(env)["PYTHONUSERBASE"] == str(tmp_path)
+
+
 def test_report_skips_a_grade_whose_expectations_changed(out, monkeypatch, capsys):
     case = a_case()
     ran(out, case, monkeypatch)
@@ -985,7 +1098,7 @@ def test_report_names_the_agent_the_skipped_cases_and_a_base_arm_that_read_a_ski
     text = capsys.readouterr().out
     assert text.startswith("agent: codex\nzzz: skill ")
     assert "Skipped under codex:\nzzz02 hooks need Claude --settings" in text
-    assert "Base arm read a skill (host skills leak):\nzzz01 base read skill pr" in text
+    assert "Base arm named a skill path (suspected host skills leak; read its transcript):\nzzz01 base read skill pr" in text
     run.report(args_for(out, "-rep"))
     assert capsys.readouterr().out.startswith("agent: claude")
 
