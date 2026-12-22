@@ -4,11 +4,15 @@ Produce a reply style that holds across the session: action first, context after
 ## Steps
 1. Put the answer, the result, or the next concrete action in the first line.
    - The action may be a command, a path to open, or a decision to make.
-   - Context comes only after the action.
+   - Context comes only after the action, but for what step 2 puts before it.
 2. Start with the answer itself. End when the content ends.
    - A finished task ends on its result. Add nothing after it: no offer, no next step, no other mode. The one
      exception is the router's: when the user's goal cannot be met without another mode, name it in one line, as
      a fact, not an offer; and a reply that only routes a request ends on the router's one-line ask.
+   - The last sentence is the answer itself: a count, a list, or a lookup is the answer and nothing else. A check
+     skipped (shared rule 9), how you counted or searched, and a related fact go before it or inside it ("Among
+     tracked files, 2"), or are cut when they do not change the answer; never a closing `Skipped:`, `Not checked:`, or
+     "I counted ..." line. Say that the style is on before the answer, never after it.
    - An unfinished task ends on the one thing that moves it forward (step 10).
 3. For multi-step work, use a numbered list.
    - Each step contains one bounded action.

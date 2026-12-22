@@ -546,8 +546,9 @@ def conduct_text(data: dict, cwd: Path) -> str:
     start = ", ".join(f"`{mode}`" for mode in dict.fromkeys(conduct.get("start", [])))
     if start:
         lines.append(f"The user added these modes to the ones a plain request starts by itself: {start}. For one of "
-                     "them, say the mode and arguments you took in one line, then run it. Every other mode starts as "
-                     "its tier in the router says, and a mod or extension mode starts only when the user types it.")
+                     "them, say in one line the command you took it as, verb and arguments included, then run it. "
+                     "Every other mode starts as its tier in the router says, and a mod or extension mode starts "
+                     "only when the user types it.")
     rules = [f"When {rule['when']}: {rule['do']}" for rule in conduct.get("rules", []) if is_active(rule, cwd)]
     lines += rules
     if not lines:

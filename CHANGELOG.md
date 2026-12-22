@@ -46,6 +46,14 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   mode's output is routed by that part. `write` keeps to agent-facing text: specs go to `spec`, tickets to `tickets`,
   and a new doc for people to `guide` (onboarding) or plain work, in `drift` too.
 - The skill's description names what to load it for instead of listing the mode names.
+- `focus`: the checks a reply skipped come before its result, so the reply still ends on the answer; `lean` and
+  `minutes` do the same while `focus` is on.
+- `implement revise` drafts a reply for a comment that asks for no change too, a bot's included, and each draft carries
+  the line that says an AI agent wrote it; with nothing to fix it goes straight to the drafts and pushes nothing.
+  `implement` with no ticket says it skipped the comparison with `Touches`.
+- `go-on` and `lead` send an approved message as `comms` says, reply shape included, not as a tracker change.
+- A mode that starts by itself is announced as the command it stands for, verb and arguments included
+  (`/jsmd todo stop T-001`). A count, a list, or a lookup is answered with no line on what was not checked.
 - `roles` at level 5 or with `start --candidates` scores competing plans on a hidden rubric fixed before planning.
 
 ## 0.13.0 (2026-12-21)

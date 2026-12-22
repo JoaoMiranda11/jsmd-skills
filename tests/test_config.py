@@ -716,7 +716,7 @@ def test_conduct_refuses_an_unknown_option(run_script, tmp_path):
 def test_conduct_start_names_the_modes_a_plain_request_starts(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "conduct": {"start": ["comms", "todo", "comms"]}})
     out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
-    assert "to the ones a plain request starts by itself: `comms`, `todo`. For one of them, say the mode" in out
+    assert "to the ones a plain request starts by itself: `comms`, `todo`. For one of them, say in one line the command you took it as, verb and arguments included" in out
     assert "Every other mode starts as its tier in the router says" in out and "never started" not in out
     empty = write(tmp_path, {"version": 1, "conduct": {"start": []}})
     assert run_script("config.py", "--file", empty, "modes", "--cwd", tmp_path).stdout == ""

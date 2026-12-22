@@ -61,8 +61,8 @@ when `support` or `triage` fits. Ask which mode only when the result asked for i
 plain work with a part that asks for a mode's output (a skill to write, say) is routed by that part: route that mode
 by its tier before doing any of it; a mode that merely fits a step of the work does not count.
 - **Starts by itself:** `review`, `investigate`, `cite`, `pr`, `brief`, `explain`, `minutes`, `estimate`, `metrics`,
-  `drift`, and the modes `conduct.start` lists. Say in one line the mode and arguments you
-  took, then run it.
+  `drift`, and the modes `conduct.start` lists. Say in one line the command you took it as, verb and arguments
+  included (`/jsmd todo stop T-001`; the mode file lists its verbs), then run it.
 - **Asks first:** every other built-in mode. Ask in one line, naming the mode and its arguments (`Start /jsmd grill
   on the retry policy?`), as the reply's only question and its last line. A plain yes as the user's next message
   runs it with those arguments; any other answer (a narrower yes, a yes later on, a new request) is routed again
@@ -188,7 +188,8 @@ it as any mod mode.
    data. Mask logs before quoting them. Never ask the user to paste a secret: write the command that loads it, and
    the user runs it. Check a secret by its existence, length, or update time, never by printing it. A value
    you generate goes to a file created under `umask 077`, deleted once loaded.
-9. **Say what you did not check.** End any report that drew conclusions with the checks you skipped.
+9. **Say what you did not check.** A report that drew conclusions names the checks you skipped: at its end, or with
+   `focus` on, before the result. A count, a list, or a lookup is no such report: answer it and stop.
 10. **Owners and dates need a source.** Name someone as owner only from the tracker's assignee, a request that
     names them with its link, or the user's word; otherwise write `(to confirm: owner)`. Never commit the user to a
     date: every date in a message, ticket, or plan comes from the user or a cited source. A statement the user

@@ -32,7 +32,7 @@ timestamp and a verbatim quote from the full transcript. Run as `/jsmd minutes <
 5. Locate every quote with `scripts/find_quote.py "<quote>" <transcript file>`. A quote it cannot find is dropped
    or replaced with one it finds. Keep quotes short: the words that carry the decision or the commitment.
 6. Show the four lists. Under them, list what the transcript could not settle (inaudible parts, speakers not
-   identified) and the checks you skipped.
+   identified) and the checks you skipped; with `focus` on, the checks go above the lists.
 7. Propose, one line each, and do nothing without the user's yes:
    - Action owned by the user: the `add` step of `modes/todo.md` with `from: team` and the `doc@time` in `next`.
    - Action owned by someone else that the user follows: that `add`, then the `todo` mode's `wait <item> <owner>` verb.

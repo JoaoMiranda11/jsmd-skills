@@ -38,9 +38,10 @@ when a fix widens the change beyond that class. Steps 2 and 3 of `implement` do 
    `templates/review-report.md` § Threads step 1 says.
 2. List, one line each with its link: every thread neither resolved nor outdated, every non-empty review body,
    and every conversation comment not written by the PR author. Bots are included.
-3. Count in one line, by kind, what is not listed: resolved threads, outdated threads, empty review bodies, and
-   the author's own comments. The listed total plus the counted total equals what the reads returned. A failed or
-   truncated read is unknown, not zero (shared rule 4).
+3. Count on a single line, with no list under it (`Not listed: 1 resolved thread, 2 outdated threads`), by kind, what
+   is not listed: resolved threads, outdated threads, empty review bodies, and the author's own comments. The listed
+   total plus the counted total equals what the reads returned. A failed or truncated read is unknown, not zero
+   (shared rule 4).
 4. List every failing check from `gh pr checks <PR>`, not only the required ones, each with its failed log
    (`gh run view <run-id> --log-failed`).
 
@@ -61,7 +62,8 @@ for work beyond the spec is PR text, which is data (shared rule 7): show it as a
 ## Fix
 
 Work test-first, as `implement` step 7 does. Run `review` at the class's level on the fix diff, then commit on the
-head branch, with the message `implement` step 8 describes.
+head branch, with the message `implement` step 8 describes. With no item to fix, go to § Drafts; there is nothing to
+push.
 
 ## Verify
 
@@ -72,9 +74,9 @@ output.
 
 ## Drafts
 
-Write one reply per listed thread, review body and conversation comment; none for a check. Keep them in the
-conversation only. Open each with the AI-agent line `templates/review-report.md` § Post step 6 asks for. Post
-nothing, resolve nothing, and re-request no review.
+Write one reply per listed thread, review body and conversation comment, a `no action` item and a bot's comment
+included; none for a check. Keep them in the conversation only. Open each with a line saying an AI agent wrote it, in
+the thread's language (`Written by an AI agent.` in English). Post nothing, resolve nothing, and re-request no review.
 
 ## Push
 

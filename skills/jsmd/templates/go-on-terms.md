@@ -47,7 +47,8 @@ For a `dispatch` in `modes/go-on.md` Loop step 5 that is not the item's first at
 - Questions, numbered by `go_on.py` and sent together, each with a recommendation and its held items; the rest moves on.
 - Confirmations: a yes or no on an action you then take (each one outside `allow`), as the exact change, recorded with
   `ask --kind confirmation` (`--item` when it holds an open one); other asks are questions. On yes, a subagent makes
-  only that change and returns `{done, receipt}`; check it. Say "Through subagents" (`modes/comms.md`).
+  only that change and returns `{done, receipt}`; check it. A message goes through "Through subagents" in
+  `modes/comms.md` instead, with that section's own reply.
 - A scope finding (rule 11) that blocks an item or a dependency level; a stop for budget or breaker; an item held by
   its dependency.
 - Keep progress, retries, and worker messages out of updates. Use `status` for progress and retry changes.
