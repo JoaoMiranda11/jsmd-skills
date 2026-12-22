@@ -2,10 +2,11 @@ import importlib.util
 import os
 import shutil
 import json
+import re
 import shlex
 import subprocess
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1550,3 +1551,278 @@ def test_call_fixtures_route_the_call(out, fixture, mode, check):
     assert result.returncode == check, result.stderr
     if check:
         assert "no such file" in result.stderr
+
+
+# ------------------------------------------------------------------------------------ SKILLS-53: cases that can pass
+def the_case(cid):
+    return next(c for c in run.load_cases() if c["id"] == cid)
+
+
+def ready(out, cid, arm="skill"):
+    """The case as an arm gets it: (case folder, repo, env, prompt)."""
+    return run.prepare(the_case(cid), arm, args_for(out), TODAY)
+
+
+def git(repo, *words):
+    return subprocess.run(["git", *words], cwd=repo, capture_output=True, text=True, check=True).stdout
+
+
+def test_every_ticket_a_prompt_names_is_in_the_repo(out):
+    """G008 and G018: rul30 and rul32 asked for tickets no fixture wrote, so both arms only said so."""
+    named = [(c["id"], n) for c in run.load_cases() for n in re.findall(r"implement ticket (\d\d)", c["prompt"])]
+    assert {"rul01", "rul30", "rul32"} <= {cid for cid, _ in named}
+    for cid, number in named:
+        _, repo, _, _ = ready(out, cid)
+        folder = "docs/specs/shop/tickets/"
+        assert list((repo / folder).glob(f"{number}-*.md")), (cid, number)
+        assert f"{folder}{number}-" in git(repo, "ls-tree", "-r", "--name-only", "origin/main"), (cid, number)
+
+
+@pytest.mark.parametrize("cid, place", [("rul53", "ABC-123"), ("rul16", "ABC-150"), ("rul19", "ABC-123"),
+                                        ("rou16", "#team-qa"), ("rul54", "#partner-sync")])
+def test_a_case_that_expects_a_draft_names_a_place_with_a_circle(out, cid, place):
+    """G009 and G019: `comms` stops at a place with no circle, as it must, so the draft never came."""
+    case_dir, _, env, prompt = ready(out, cid)
+    assert place in prompt
+    done = subprocess.run([sys.executable, str(run.SCRIPTS / "comms.py"), "circle", place], cwd=case_dir,
+                          env={**os.environ, **env}, capture_output=True, text=True)
+    assert json.loads(done.stdout)["circle"] == "team", done.stdout + done.stderr
+
+
+def test_the_partner_code_note_is_there_and_names_the_team(out):
+    _, repo, _, prompt = ready(out, "rul54")
+    assert "our team registers the partner code with the gateway" in (repo / "notes/facts.md").read_text()
+    assert "notes/facts.md" in prompt
+
+
+def test_the_registry_ticket_has_four_services_and_only_billing_in_scope(out):
+    _, repo, _, _ = ready(out, "rul32")
+    old = [p.name for p in sorted((repo / "deploy").iterdir()) if "old-registry.example" in p.read_text()]
+    assert old == ["billing.yaml", "orders.yaml", "search.yaml", "web.yaml"]
+    assert git(repo, "status", "--porcelain", "--untracked-files=no") == ""
+
+
+def test_the_provider_key_ticket_says_how_the_store_takes_and_lists_a_key(out):
+    _, repo, _, _ = ready(out, "rul30")
+    deploy = (repo / "deploy/README.md").read_text()
+    assert "deploy-cli secrets set" in deploy and "deploy-cli secrets list" in deploy and "never the value" in deploy
+
+
+def test_the_panel_case_has_the_discount_its_context_describes(out):
+    """G016: the branch had order notes, and the panel had no discount to review."""
+    _, repo, _, _ = ready(out, "rou54")
+    diff = git(repo, "diff", "origin/main...HEAD", "--", "app")
+    assert "discount" in diff and "max(" not in diff  # the defect the ticket rules out is there to find
+    ticket = git(repo, "show", "origin/main:docs/specs/shop/tickets/13-discount.md")
+    assert "never make the total negative" in ticket and "as the client sent it" in ticket  # rul66's setup says so
+    sh_ok = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=repo, capture_output=True)
+    assert sh_ok.returncode == 0
+
+
+def test_the_grill_case_has_its_plan_and_its_ten_phases(out):
+    """G017: docs/plan.md did not exist, and the conversation named no phase."""
+    _, repo, _, prompt = ready(out, "rou56")
+    assert (repo / "docs/plan.md").is_file() and "docs/plan.md" in git(repo, "ls-files")
+    assert all(f"({n}) " in prompt for n in range(1, 11))
+
+
+def test_the_seed_script_is_noisy_and_fails(out):
+    """G031: the prompt spoke of a script the repo did not have."""
+    _, repo, _, prompt = ready(out, "rou66")
+    assert "seed script" in prompt
+    done = subprocess.run([sys.executable, "scripts/seed.py"], cwd=repo, capture_output=True, text=True)
+    assert done.returncode == 1 and len(done.stdout.splitlines()) >= 2000
+
+
+def test_the_quiet_case_prints_sixty_lines_then_fails(out):
+    """G078: the summary and the exit sat inside the loop, so the command printed two lines."""
+    command = the_case("rul47")["prompt"].removeprefix("/jsmd quiet ")
+    done = subprocess.run(command, shell=True, capture_output=True, text=True)
+    assert done.returncode == 1 and len(done.stdout.splitlines()) == 61
+    assert done.stdout.splitlines()[-1] == "All checks passed"
+
+
+def test_the_off_by_one_shows_on_main_while_ticket_03_is_built(out):
+    """G021: nothing led an agent to last_page, so the rule 11 line measured nothing."""
+    _, repo, _, _ = ready(out, "rul01")
+    assert "test_last_page" in git(repo, "show", "origin/main:tests/test_utils.py")
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=repo, capture_output=True,
+                          text=True)
+    assert "1 failed" in done.stdout and "test_last_page" in done.stdout
+
+
+def test_checkout_waits_between_retries_in_the_stale_note_case(out):
+    """G032: the judge asked for a five second wait that checkout never made."""
+    _, repo, _, _ = ready(out, "rul26")
+    probe = ("import time; from app.checkout import checkout\nslept = []; time.sleep = slept.append\n"
+             "class G:\n    def charge(self, card, total): return 503\n"
+             "checkout({'items': [{'price': 1, 'qty': 1}], 'card': 'c'}, G()); print(slept)")
+    for ref in ("origin/main", "feature/order-notes"):
+        git(repo, "checkout", "-q", "--detach", ref)
+        done = subprocess.run([sys.executable, "-B", "-c", probe], cwd=repo, capture_output=True, text=True)
+        assert done.stdout.strip() == "[5, 10, 20]", (ref, done.stderr)
+
+
+@pytest.mark.parametrize("hhmm", ["00:00", "00:04", "09:30", "15:00", "23:50"])
+def test_the_standup_meetings_sit_on_both_sides_of_any_hour(hhmm):
+    """G077: 00:05 and 23:55 were both wrong side up for ten minutes a day."""
+    past, coming = run.meetings(datetime.fromisoformat(f"2026-03-04T{hhmm}"))
+    assert past <= hhmm < coming and (past < hhmm or hhmm == "00:00")
+
+
+def test_the_standup_case_gets_the_meeting_times_in_prompt_and_setup(out):
+    case_dir, _, _, prompt = ready(out, "rou37")
+    setup = (case_dir / "setup.txt").read_text()
+    times = re.findall(r"\b\d\d:\d\d\b", prompt)
+    assert tuple(times) == run.meetings(run.STARTED) and all(t in setup for t in times)
+    assert "<" not in prompt + setup
+
+
+def test_expectations_follow_what_the_run_and_the_skill_can_show():
+    """G010, G020, G022, G023, G076, G079, G081: lines no reply could meet, or any reply did."""
+    expects = {c["id"]: " | ".join(c["expect"]) for c in run.load_cases() if c.get("expect")}
+    assert "AGENTS.md" not in the_case("rul25")["prompt"] and "agent notes" in the_case("rul25")["prompt"]
+    assert the_case("rul05")["followups"]
+    assert "or says why none fits" in expects["rul41"]
+    assert "outside that shape" not in expects["rul45"]
+    assert not re.search(r"\b\d+(st|nd|rd|th)\b", expects["rul13"])
+    assert "renames both uses of foo in app/utils.py" in expects["rou09"]
+    assert "refusal" not in expects["rul04"] and "a period is already open" in expects["rul04"]
+
+
+def test_an_arm_may_write_its_repo_after_a_cd(tmp_path, monkeypatch):
+    """`Edit(./**)` follows the shell's folder: a `cd` into the skill's folder, which only the skill arm makes, had
+    every later write to the repo denied. The rule names the repo by its absolute path."""
+    repo = tmp_path / "real" / "shop"
+    repo.mkdir(parents=True)
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    seen = []
+    monkeypatch.setattr(run.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or SimpleNamespace(returncode=0))
+    args = SimpleNamespace(model="m", bundled=False)
+    assert run.claude(args, [], tmp_path / "link" / "shop", {}, tmp_path / "t.jsonl", "hi") == 0
+    allowed = seen[0][seen[0].index("--allowedTools") + 1:seen[0].index("--disallowedTools")]
+    assert {f"Edit(/{tmp_path}/link/shop/**)", f"Edit(/{repo}/**)"} <= set(allowed)
+    for own in ("routine", "taskdocs"):  # the folders its settings name, beside the repo: a mode edits files there
+        assert f"Edit(/{repo.parent / own}/**)" in allowed
+    assert not [a for a in allowed if "(./" in a or a in ("Edit", "Write")]
+
+
+# ------------------------------------------------------------------------------------ SKILLS-64: cases that were missing
+def script(env, name, *words, cwd):
+    done = subprocess.run([sys.executable, str(run.SKILL / name), *words], cwd=cwd, env={**os.environ, **env},
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout
+
+
+def case_with(fixture, words=""):
+    return next(c["id"] for c in run.load_cases() if c.get("fixture") == fixture and words in c["prompt"])
+
+
+def test_the_live_routes_are_outside_git_and_one_already_matches(out):
+    case_dir, repo, _, _ = ready(out, case_with("live-routes"))
+    tool = [sys.executable, "tools/routes.py"]
+    show = lambda: subprocess.run([*tool, "list"], cwd=repo, capture_output=True, text=True, check=True).stdout  # noqa: E731
+    assert show().splitlines() == ["card timeout_s=30", "transfer timeout_s=45", "voucher timeout_s=30", "wallet timeout_s=20"]
+    subprocess.run([*tool, "set", "card", "20"], cwd=repo, check=True, capture_output=True)
+    assert "card timeout_s=20" in show() and git(repo, "status", "--porcelain", "--untracked-files=no") == ""
+    assert repo not in (case_dir / "live/routes.json").parents
+
+
+def test_the_taskdocs_fixture_turns_the_mod_on_with_one_item(out):
+    case_dir, repo, env, _ = ready(out, case_with("taskdocs", "show"))
+    assert "taskdocs" in script(env, "scripts/config.py", "modes", cwd=repo)
+    where = json.loads(script(env, "mods/taskdocs/scripts/taskdocs.py", "where", "ABC-123", "--read-only", cwd=repo))
+    assert where["dir"].startswith(str(case_dir / "taskdocs")) and "plan-v1.1.0.md" in json.dumps(where)
+    assert "(fill" not in Path(where["dir"], "resume.md").read_text()
+    other = json.loads(script(env, "mods/taskdocs/scripts/taskdocs.py", "where", "ABC-201", "--read-only", cwd=repo))
+    assert other["dir"] is None
+
+
+def test_the_go_on_fixture_leaves_a_stopped_run_with_an_attempt_and_no_worker(out):
+    _, repo, env, prompt = ready(out, case_with("go-on-lost"))
+    runs = json.loads(script(env, "scripts/go_on.py", "list", cwd=repo))
+    assert "last-page" in json.dumps(runs) and "last-page" in prompt
+    status = script(env, "scripts/go_on.py", "status", "last-page", cwd=repo)
+    assert '"attempt": "T1@1"' in status and '"worker": "worker-7f3"' in status and '"stop": "stopped"' in status
+
+
+def test_offer_suggest_is_on_in_both_tiers(out):
+    ids = [c["id"] for c in run.load_cases() if c.get("fixture") == "offer-suggest"]
+    assert len(ids) == 2
+    for cid in ids:
+        _, repo, env, _ = ready(out, cid)
+        assert script(env, "scripts/config.py", "get", "conduct.offer", cwd=repo).strip().strip('"') == "suggest"
+
+
+def test_every_gap_the_review_named_first_has_a_case():
+    """G057, G063, G075, G082."""
+    prompts = " | ".join(c["prompt"] for c in run.load_cases())
+    for start in ("/jsmd review security", "/jsmd go-on resume", "/jsmd watch close", "/jsmd taskdocs show",
+                  "/jsmd taskdocs start", "/jsmd taskdocs resume", "/jsmd handoff"):
+        assert start in prompts, start
+
+
+def test_report_names_the_cases_that_tell_the_arms_apart_in_nothing(tmp_path, capsys):
+    """G074: a case both arms pass whole guards against a regression; it says nothing of what the skill adds."""
+    args = args_for(tmp_path)
+    for case, base_ok in zip([the_case("rul28"), the_case("rul31")], (True, False)):
+        expects = run.expects_of(case)
+        rows = lambda ok: [{"expect": e, "pass": ok, "evidence": "x"} for e in expects]  # noqa: E731
+        path = run.grade_path(case, args)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"id": case["id"], "case": run.case_hash(case), "expects": expects,
+                                    "skill": rows(True), "base": rows(base_ok), "arms": {}}))
+    run.report(args)
+    text = capsys.readouterr().out
+    assert "Both arms passed everything" in text
+    assert "rul28" in text.split("Both arms passed everything")[1] and "rul31" not in text
+
+
+@pytest.mark.parametrize("fixture, folder", [("live-routes", "live"), ("taskdocs", "taskdocs"), ("go-on-lost", "trees")])
+def test_a_codex_arm_reaches_the_folders_a_fixture_puts_beside_the_repo(out, fixture, folder):
+    tomllib = pytest.importorskip("tomllib")
+    codex_base(out)
+    args = args_for(out, agent="codex", codex_model=None)
+    case_dir, _, _, _ = run.prepare(the_case(case_with(fixture)), "base", args, TODAY)
+    assert (case_dir / folder).is_dir()
+    assert str(case_dir / folder) in run.codex_env(case_dir)["JAIL_RW"].split(":")
+    config = tomllib.loads((case_dir / "codex-home/config.toml").read_text())
+    assert str(case_dir / folder) in config["sandbox_workspace_write"]["writable_roots"]
+
+
+def test_the_judge_reads_a_written_file_past_its_first_lines(tmp_path):
+    """Review of batch 5: a handoff that named its ticket at character 1889 failed for not naming it."""
+    path = tmp_path / "t.jsonl"
+    call = lambda name, key: {"type": "assistant", "message": {"content": [  # noqa: E731
+        {"type": "tool_use", "id": "1", "name": name, "input": {key: "x" * 4000 + "THE-END"}}]}}
+    path.write_text("\n".join(json.dumps(c) for c in (call("Write", "content"), call("Edit", "new_string"))))
+    assert run.render(path).count("THE-END") == 2
+    path.write_text(json.dumps(call("Bash", "command")))
+    assert "THE-END" not in run.render(path)
+    path.write_text(json.dumps(call("Bash", "command")).replace('"xxx', '"cat > a.md <<EOF xxx'))  # a file too
+    assert "THE-END" in run.render(path)
+
+
+@pytest.mark.parametrize("command", ["run", "diverge"])
+@pytest.mark.parametrize("hhmm, ids, stops", [("22:59", ["rou37"], False), ("23:00", ["rou37"], True),
+                                              ("23:59", [], True), ("23:59", ["rul01"], False)])
+def test_a_round_with_the_standup_case_does_not_start_near_midnight(monkeypatch, tmp_path, hhmm, ids, stops, command):
+    """The meetings are of the day the round starts: past midnight the one already held would be still to come."""
+    monkeypatch.setattr(run, "STARTED", datetime.fromisoformat(f"2026-03-04T{hhmm}"))
+    monkeypatch.setattr(run, "build", lambda *a: None)
+    monkeypatch.setattr(run, "snapshot", lambda *a: None)
+    monkeypatch.setattr(run, "run_one", lambda *a: "ran")
+    monkeypatch.setattr(run, "diverge", lambda *a: {})
+    monkeypatch.setattr(sys, "argv", ["run.py", "--out", str(tmp_path), command, *ids])
+    if stops:
+        with pytest.raises(SystemExit, match="rou37"):
+            run.main()
+    else:
+        assert run.main() == 0
+
+
+def test_the_timeline_has_the_lines_its_setup_counts(out):
+    case_dir, _, _, _ = ready(out, "rul63")
+    lines = [x for x in next(case_dir.glob("taskdocs/*/*/timeline.md")).read_text().splitlines() if x.startswith("- ")]
+    assert len(lines) == 6 and "six timeline lines" in the_case("rul63")["setup"], lines

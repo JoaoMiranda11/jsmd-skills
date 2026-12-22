@@ -2149,3 +2149,20 @@ def test_the_boundary_questions_moved_with_no_new_condition():
     """The move limited them to four kinds of change; a stored null or a hand-written row type fell outside."""
     section = text("templates/review-levels.md").split("## Boundary questions")[1].split("## Axes")[0]
     assert section.strip().startswith("From level 3, ask each one the diff reaches:")
+
+
+def test_taskdocs_says_where_the_tracker_is_read():
+    """SKILLS-64: `start` and `resume` said to read the tracker, not how, and both runs reported it out of reach."""
+    mode = text("mods/taskdocs/modes/taskdocs.md")
+    assert "the source in `config.py get routine.sources` (the skill's `scripts/`) that matches its id" in mode
+    assert "the tracker read now, as `start` step 1 does" in mode
+
+
+def test_the_router_sends_a_plan_of_several_sessions_to_spec():
+    """SKILLS-53: asked to start a ten-phase plan, the run offered `implement` on phase 1."""
+    row = next(line for line in raw("SKILL.md").splitlines() if line.startswith("| `implement` |"))
+    assert "The plan spans sessions and has no spec or tickets yet, even to start its first phase: `spec`" in row
+
+
+def test_the_standup_names_no_commit_or_branch():
+    assert "no commit hash, branch, or path" in text("modes/routine.md")

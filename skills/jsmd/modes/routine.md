@@ -97,10 +97,10 @@ means it; its day file is `days/<date>.md`.
 
 Any time of day. Read the clock first, and today's meetings from the `calendar` source, else ask the user for them.
 Cover what happened since the last day file, today's plan, and blockers, with only tracker ids and the user's own
-words. Mark what is already past (a meeting that has happened, a deadline gone) as such, never as still to come.
-When the user pastes or names the board's columns, order the items by those columns, left to right, with one short
-spoken line per item. Work not on the board comes after, then the plan and the questions for the meeting. With no
-order given, group by topic; a standing preference belongs in a `conduct.rules` entry.
+words: no commit hash, branch, or path. Mark what is already past (a meeting that has happened, a deadline gone) as
+such, never as still to come. When the user pastes or names the board's columns, order the items by those columns,
+left to right, with one short spoken line per item. Work not on the board comes after, then the plan and the questions
+for the meeting. With no order given, group by topic; a standing preference belongs in a `conduct.rules` entry.
 
 ## Stop when
 
