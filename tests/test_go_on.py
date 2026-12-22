@@ -190,6 +190,7 @@ def test_an_item_waits_until_every_lower_dependency_level_has_its_check_note(go,
     assert rows["T2"]["state"] == "waiting" and "dependency level 0" in rows["T2"]["reason"]
     assert out["ready"] == ["T4"]
     assert "T2 is waiting" in go("claim", "r1", "T2")[2] and "dependency level 0" in go("claim", "r1", "T2")[2]
+    done_plain(go, plain, "T4")
     go("note", "r1", "--item", "T1", "--text", "dependency level 0 on track at abc123")
     assert go.states()["T2"] == "waiting", "a note on an item is not the level's note"
     go("note", "r1", "--text", "dependency level 0 check started")
@@ -210,18 +211,40 @@ def test_each_level_result_note_opens_the_next_level(go, plain, result):
     assert go.states()["T2"] == "ready"
 
 
-def test_a_level_needs_every_lower_level_checked_not_only_the_one_below(go, plain):
+def test_a_level_result_note_is_refused_until_the_level_is_closed(go, plain, repo):
     go.start(plan(item("T1"), item("T2", after=["T1"]), item("T3", after=["T2"])))
+    err = go("note", "r1", "--text", "dependency level 0 on track at abc123")[2]
+    assert "dependency level 0 is not closed yet (T1)" in err
+    assert "no dependency level 9" in go("note", "r1", "--text", "dependency level 9 on track at abc123")[2]
     done_plain(go, plain, "T1")
-    go("note", "r1", "--text", "dependency level 1 on track at abc123")
-    assert go.states()["T2"] == "waiting"
-    go("note", "r1", "--text", "dependency level 0 on track at abc123")
+    assert "dependency level 1 is not closed yet (T2)" in go("note", "r1", "--text",
+                                                             "dependency level 1 on track at abc123")[2]
+    assert go("note", "r1", "--text", "dependency level 0 on track at abc123")[0] == 0
+    assert go("note", "r1", "--item", "T3", "--text", "dependency level 2 on track: an item's note is free")[0] == 0
     done_plain(go, plain, "T2")
+    assert go.states()["T3"] == "waiting"
+    assert go("note", "r1", "--text", "dependency level 1 on track at abc123")[0] == 0
     assert go.states()["T3"] == "ready"
 
 
+def test_a_done_item_in_git_keeps_its_level_open_until_merged(go, repo, tmp_path):
+    go.start(plan(item("T1", dir=str(repo)), item("T2", dir=str(repo), after=["T1"])))
+    git(repo, "branch", "go-on/r1/run")
+    go("claim", "r1", "T1", "--from", "go-on/r1/run")
+    side = tmp_path / "side"
+    git(repo, "worktree", "add", "-q", "-b", "go-on/r1/T1-1", str(side), "go-on/r1/run")
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
+    commit(side, "work")
+    go("check", "r1", "T1@1")
+    assert "dependency level 0 is not closed yet (T1)" in go("note", "r1", "--text",
+                                                             "dependency level 0 on track at x")[2]
+    git(repo, "branch", "-f", "go-on/r1/run", "go-on/r1/T1-1")
+    go("merged", "r1", "T1")
+    assert go("note", "r1", "--text", "dependency level 0 on track at x")[0] == 0
+
+
 def test_a_blocking_level_ask_holds_every_item_until_answered(go, plain):
-    go.start(plan(item("T1"), item("T2", after=["T1"]), item("T3")))
+    go.start(plan(item("T1"), item("T2", after=["T1"]), item("T3"), item("T4", after=["T2"])))
     done_plain(go, plain, "T1")
     assert "--level needs an ask without --item" in go("ask", "r1", "--item", "T3", "--level", "0",
                                                          "--text", "widen?")[2]
@@ -233,9 +256,16 @@ def test_a_blocking_level_ask_holds_every_item_until_answered(go, plain):
     assert rows["T3"]["state"] == "waiting" and "Q1" in rows["T3"]["reason"]
     assert "T3 is waiting" in go("claim", "r1", "T3")[2]
     go("answer", "r1", "Q1", "--text", "go on")
-    assert go.states() == {"T1": "done", "T2": "waiting", "T3": "ready"}
+    assert go.states() == {"T1": "done", "T2": "waiting", "T3": "ready", "T4": "waiting"}
+    done_plain(go, plain, "T3")
     go("note", "r1", "--text", "dependency level 0 checked by the user at abc123")
-    assert go.states() == {"T1": "done", "T2": "ready", "T3": "ready"}
+    assert go.states() == {"T1": "done", "T2": "ready", "T3": "done", "T4": "waiting"}
+    done_plain(go, plain, "T2")
+    assert go("ask", "r1", "--level", "1", "--text", "level 1 drifts: widen?")[1]["q"] == "Q2"
+    assert go.states()["T4"] == "waiting"
+    go("answer", "r1", "Q2", "--text", "go on")
+    go("note", "r1", "--text", "dependency level 1 checked by the user at abc123")
+    assert go.states()["T4"] == "ready"
 
 
 def session_file(tmp_path, monkeypatch, sid="0b1c2d3e-aaaa-bbbb-cccc-000000000001"):

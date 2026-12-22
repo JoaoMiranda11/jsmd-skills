@@ -19,7 +19,8 @@ user` note (§ Reply).
 
 `go_on.py` holds an item `waiting`, out of `ready`, while a lower dependency level has no result note on no item (`on
 track`, `drift noted`, `checked by the user`, or `merged nothing`, each as `dependency level <n> <result> at ...`), and
-holds every item while an `ask --level` is open: write those notes and asks exactly as this file words them. A
+holds every item while an `ask --level` is open: write those notes and asks exactly as this file words them. It
+refuses a result note for a level that is not closed yet. A
 `related` confirmation holds no dispatch, only the run's end.
 
 Loop step 5 drops a `ready` item, before counting `slots`, while it holds:
@@ -72,17 +73,17 @@ run branch's tip now. Classes are rule 11's: `blocking` when the goal cannot be 
 ## Reply
 
 A reply outside the shape is rerun once: ask the same checker again with `SendMessage`, not a new agent. Off shape
-again: `ask --level <n>` the user, naming the dependency level, and dispatch nothing of a higher one until
-answered. On the answer (go on, or stop the run), `note <run> --text "dependency level <n> checked by the user at
-<tip per repo>"`: that note counts as checked. No second checker, no review loop. An answered ask on a level with no
-result note yet: write that note now, before anything else.
+again: `ask --level <n>` the user, naming the dependency level; `go_on.py` holds every item until it is answered. On the
+answer (go on, or stop the run), `note <run> --text "dependency level <n> checked by the user at <tip per repo>"`: that
+note counts as checked. No second checker, no review loop. An answered ask on a level with no result note yet: write
+that note now, before anything else.
 
 ## After
 
 - `on track`: `note <run> --text "dependency level <n> on track at <tip per repo>"`, nothing to the user, go on.
 - `drift`, by rule 11:
-  - `blocking`: `ask --level <n>` whether to widen or change the scope, and dispatch nothing of a higher
-    dependency level until answered.
+  - `blocking`: `ask --level <n>` whether to widen or change the scope; `go_on.py` holds every item until it is
+    answered.
   - `related`: search the tracker, draft the ticket or link the duplicate, send it as `ask --kind confirmation`,
     create it only on yes, and carry on. `next` holds the final check while it is open: once it is all that is left,
     ask it again, saying that the run's end waits on it.

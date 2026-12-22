@@ -95,7 +95,8 @@ and exits 1):
                                          one is read from the item's dir with --item, else from the current dir)
                                          and is kept resolved, with its :LINE. A note changes no state,
                                          except a dependency level's result note on no item, which opens the
-                                         levels above it
+                                         levels above it and is refused until that level is closed (each item
+                                         done and merged, failed, skipped, or held)
   skip RUN ITEM [--reason TEXT]          drop an item; its dependents become held
   stop RUN [--reason TEXT]               refuse claims until resume
   resume RUN --ack [--minutes N] [--transcript FILE]
@@ -630,6 +631,14 @@ class State:
         nothing."""
         return {int(found.group(1)) for note in self.notes if note["item"] is None
                 for found in [LEVEL_RESULT.match(note["text"])] if found}
+
+    def open_items(self, level: int) -> list[str]:
+        """The items of a dependency level that keep it from being closed: not done, failed, skipped, or held, or
+        done in git and not merged into the run branch."""
+        return [iid for iid, depth in self.depth.items() if depth == level
+                and (self.states[iid][0] not in TERMINAL
+                     or self.states[iid][0] == "done" and (self.passed(iid) or {}).get("sha")
+                     and iid not in self.merged)]
 
     def gate(self, iid: str) -> str | None:
         """Why a ready item may not be dispatched yet: an open ask on a dependency level, or a lower level with no
@@ -1674,6 +1683,14 @@ def change(run: Run, plan: dict, args, now: datetime, *, catch_up: bool = False)
             item = state.item(args.item) if args.item is not None else None
             if not is_text(args.text):
                 raise Refused("--text must say the decision")
+            result = LEVEL_RESULT.match(args.text) if args.item is None else None
+            if result:
+                level = int(result.group(1))
+                if level not in state.depth.values():
+                    raise Refused(f"no dependency level {level} in the plan (levels: 0 to {max(state.depth.values())})")
+                if state.open_items(level):
+                    raise Refused(f"dependency level {level} is not closed yet ({', '.join(state.open_items(level))}): "
+                                  "its result note opens the levels above it")
             path = note_path(args.path, item) if args.path is not None else None
             run.append(now, "note", {"item": args.item, "text": args.text, "path": path})
             return {"note": len(state.notes) + 1, "item": args.item, "path": path}
