@@ -97,12 +97,29 @@ Commands (all but check print JSON; errors go to stderr with exit 1; nothing is 
                        show prints them, or null when not ok]}; exit 1 when not ok
                        (each profile command also takes --map PATH)
 
+Competing plans:
+  On plan only, set rubric and judge to distinct role ids outside roles, candidates to 2 or 3 (default 2
+  at level 5), and optionally candidate_models to distinct authorized alternatives. start --candidates N
+  overrides the count on levels with those roles. The optional competition state holds candidates (override
+  or null), gen (generation from 1), and competed (null or the published plan's gen and scope_n).
+  next gives phase (rubric, plan, judge, merged or diverged), candidates, gen and saved. In phase plan each
+  pending row adds candidate and same_model. Use brief --gen G --sources JSON (1 to 30 paths relative to
+  the item or absolute, or HTTP links) and reply --n N --gen G. Add --candidate I to both for a planner
+  and to done --fail --kind schema --role plan for its strikes. Replies stay in compete/<n>-g<G>/ until
+  done plan publishes the merged reply under stages/. On divergence reopen scope. A base or scope change
+  starts a new generation. relevel keeps an override inactive without plan and reopens a single author's
+  plan when competition becomes required. With no pipeline, use --var and reply --check as usual.
+  For a competing stage, reply never replaces a saved role or candidate. models.json records the picks at
+  the first candidate save. The judge's summary adds merged (a path) or diverged (the scope conflict).
+  Schema strikes append @gG to the role, or @cIgG for a planner. A planner stop includes candidate I.
+  next and pipeline writes also reopen a published plan if its generation or scope reply changed.
+
 An item's pipeline (each of these takes [--dir PATH] [--map PATH] [--profile NAME]; all but status, align, reply,
 and confidence print what next prints, and all but start, status, and reply --check refuse an item with no
 pipeline, saying to run start). The item runs with the profile its state records, read from the settings at every
 call: one the settings no longer have is refused, and so is a --profile that is not the state's (but on start and
 relevel, and but next and status of a dropped item, which read neither the map nor the profile):
-  start ITEM --level N [--text-only] [--profile NAME]
+  start ITEM --level N [--text-only] [--profile NAME] [--candidates N]
                        create the item's state, with the profile to run with (default when left out); refused
                        when it has one (use next, or relevel)
   next ITEM            what the item does now, from the map read at this call:
@@ -154,8 +171,8 @@ relevel, and but next and status of a dropped item, which read neither the map n
                                      has no plan, as reopen does; refused on a stage before that one
   reply ITEM STAGE ROLE --n N < reply.json
                        check a role's reply, one JSON object on stdin, and save it as it came to
-                       stages/<N>-<STAGE>-<ROLE>.json in the item's folder, replacing one saved for that N; the
-                       state changes only as every pipeline command but start may forget a stale alignment page
+                       stages/<N>-<STAGE>-<ROLE>.json in the item's folder, replacing one saved for that N
+                       (except competing plans). Every pipeline command but start may forget a stale alignment page
                        (below), even when the reply is then refused. Refused, under the lock and before stdin is
                        read as JSON: an N that is not the n of next (another session recorded something), a STAGE
                        next does not run, a ROLE that run does not list. Then each problem of the reply on its own
@@ -186,7 +203,8 @@ relevel, and but next and status of a dropped item, which read neither the map n
                        with the same n and round. Refused when nothing is stopped and during a limit wait. Logged
   relevel ITEM [--level N] [--text-only | --code] [--more-rounds N] [--profile NAME]
                        change the level, the kind of item, or the profile (done stages and gates are kept by
-                       name), or give N (1 to 5) more review rounds, at most 20 in all; at least one of them.
+                       name except as described under Competing plans), or give N (1 to 5) more review rounds,
+                       at most 20 in all. Give at least one option.
                        Each change is logged. A limit wait on a stage the new level has not goes, with its strikes
   status ITEM [--read-only]
                        {"item", "started": false, "file"} when the item has no pipeline (nothing is made);
@@ -322,6 +340,8 @@ Prompt variables: brief fills these itself:
   {item} {level} {stage} {role} {display}
   {peers}              the display names of the other roles of the same stage (with --text-only, of its
                        text-only set), each once, joined with ", "; "none" when the role is alone
+For a competition brief fills {request_source} from --sources, and for the judge {plans} (the ordered list
+of candidate paths) and {rubric} (the criteria file).
 Every other {name} in a prompt comes from --var, and brief refuses a missing or blank one, a --var the prompt does
 not use, a --var given twice, and a --var for a name it fills. Substitution is one pass: a value holding {x}
 stays as typed. Write a literal brace as {{ or }}. The shipped prompts take:
@@ -379,7 +399,17 @@ ROLE_KEYS = {"display", "model", "effort", "prompt", "returns", "writes"}
 # fields a role's reply rule needs: a map whose role of that id lacks one would brief a reply reply refuses
 REQUIRED_RETURNS = {"refine": ("readiness", "checks", "needs", "constraints", "verdict", "not_checked")}
 LEVEL_KEYS = {"stages", "gates", "review_rounds", "after_last_round"}
-STAGE_KEYS = {"stage", "roles", "text_only", "panel"}
+PLAN_KEYS = {"candidates", "rubric", "judge", "candidate_models"}
+STAGE_KEYS = {"stage", "roles", "text_only", "panel", *PLAN_KEYS}
+PLAN_INPUTS = {"request_source", "plans", "rubric"}
+CANDIDATE_TEXT = (
+    "Other planners work independently. Read only repository code, rule files and the listed sources. "
+    "Never open, list or search neighboring files, parent folders, other item records or another planner's work. "
+    "Use lists for steps, files, rests_on, risks, checks, signals and questions. "
+    "Each step is an object with n (from 1 in order), title, files (non-empty list of "
+    "repository paths) and check. Include every step path in files. Each risk is an object with exactly text and "
+    "guarded_by (a non-empty list of step numbers)."
+)
 GATE_KEYS = {"after", "who"}
 AFTER_LAST = ("ask-user", "stop")
 MAX_ROUNDS = 5  # the most scripts/go_on.py takes for limits.review_rounds
@@ -615,6 +645,26 @@ def check_stage(where: str, stage: dict, roles: dict) -> tuple[list[str], list[s
                 errors.append(f"{where}.text_only: {rid} is not in the stage's roles")
     if "panel" in stage and not isinstance(stage["panel"], bool):
         errors.append(f"{where}.panel: must be true or false")
+    if PLAN_KEYS.intersection(stage):
+        if stage.get("stage") != "plan":
+            errors.append(f"{where}: {', '.join(sorted(PLAN_KEYS.intersection(stage)))} only allowed on plan")
+        elif "plan" not in named:
+            errors.append(f"{where}.roles: competition needs the plan role")
+        if not {"rubric", "judge"} <= stage.keys():
+            errors.append(f"{where}: competition needs rubric and judge together")
+        for key in ("rubric", "judge"):
+            rid = stage.get(key)
+            if not is_text(rid) or rid not in roles:
+                errors.append(f"{where}.{key}: no role {shown(rid)}")
+            elif rid in named:
+                errors.append(f"{where}.{key}: {rid} is in the stage's roles")
+        if stage.get("rubric") == stage.get("judge"):
+            errors.append(f"{where}: rubric and judge must differ")
+        if "candidates" in stage and not valid_count(stage["candidates"]):
+            errors.append(f"{where}.candidates: must be 2 or 3")
+        if "candidate_models" in stage:
+            errors += check_list(f"{where}.candidate_models", stage["candidate_models"], "model names",
+                                 lambda m: not text_problem(m, NAME_MAX), "must be a model name", False)
     return errors, [rid for rid in named if is_text(rid) and rid in roles]
 
 
@@ -960,6 +1010,11 @@ def pick(role: dict, dispatch: dict, risk: str | None, chosen: dict | None = Non
     return values, source
 
 
+def role_row(data, rid, dispatch, risk, chosen):
+    values, source = pick(data["roles"][rid], dispatch, risk, chosen)
+    return {"role": rid, "display": data["roles"][rid]["display"], **values, "source": source}
+
+
 def describe_level(data: dict, level: int, risk: str | None, text_only: bool, dispatch: dict,
                    profile: dict) -> dict:
     entry = data["levels"][str(level)]
@@ -968,12 +1023,14 @@ def describe_level(data: dict, level: int, risk: str | None, text_only: bool, di
     stages = []
     for stage in entry["stages"]:
         reduced = stage.get("text_only", stage["roles"])
-        rows = []
-        for rid in (reduced if text_only else stage["roles"]):
-            values, source = pick(data["roles"][rid], dispatch, risk, chosen[stage["stage"]])
-            rows.append({"role": rid, "display": data["roles"][rid]["display"], **values, "source": source})
+        model = chosen[stage["stage"]]
+        rows = [role_row(data, rid, dispatch, risk, model) for rid in (reduced if text_only else stage["roles"])]
         stages.append({"stage": stage["stage"], "roles": rows, "text_only": list(reduced),
                        "panel": stage.get("panel", False)})
+        if "judge" in stage:
+            stages[-1]["competition"] = {
+                "candidates": stage.get("candidates"), "candidate_models": stage.get("candidate_models", []),
+                **{key: role_row(data, stage[key], dispatch, risk, model) for key in ("rubric", "judge")}}
     aligning = alignment_gate(entry)
     gates = [{**gate, "alignment": (gate["after"], gate["who"]) == aligning} for gate in entry["gates"]]
     return {"level": level, "class": risk, "stages": stages, "gates": gates,
@@ -1028,9 +1085,16 @@ def parse_vars(pairs: list[str]) -> dict[str, str]:
     return values
 
 
+def stage_members(stage, text_only=False):
+    members = stage.get("text_only", stage["roles"]) if text_only else stage["roles"]
+    return members + [stage[key] for key in ("rubric", "judge") if key in stage]
+
+
 def peers_of(data: dict, stage: dict, role: str, text_only: bool) -> str:
     """The display names of the stage's other roles, each once, or none."""
     members = stage.get("text_only", stage["roles"]) if text_only else stage["roles"]
+    if role not in members:
+        return "none"
     names = dict.fromkeys(data["roles"][rid]["display"] for rid in members if rid != role)
     return ", ".join(names) or "none"
 
@@ -1039,7 +1103,7 @@ def stage_of(data: dict, level: int, role: str, name: str | None, text_only: boo
     """The stage of the level where the role runs: the one named, or the only one naming the role; refused when the
     level, the stage, or its text-only set does not hold the role."""
     stages = data["levels"][str(level)]["stages"]
-    named = list(dict.fromkeys(rid for stage in stages for rid in stage["roles"]))
+    named = list(dict.fromkeys(rid for stage in stages for rid in stage_members(stage)))
     if role not in named:
         raise Refused(f"roles: level {level} has no role {role}; its roles: {', '.join(named)}")
     if name is not None:
@@ -1047,16 +1111,16 @@ def stage_of(data: dict, level: int, role: str, name: str | None, text_only: boo
         if not found:
             raise Refused(f"roles: level {level} has no stage {name}; its stages: "
                           f"{', '.join(stage['stage'] for stage in stages)}")
-        if role not in found[0]["roles"]:
+        if role not in stage_members(found[0]):
             raise Refused(f"roles: stage {name} of level {level} does not name {role}")
         stage = found[0]
     else:
-        found = [stage for stage in stages if role in stage["roles"]]
+        found = [stage for stage in stages if role in stage_members(stage)]
         if len(found) > 1:
             raise Refused(f"roles: {role} runs in more than one stage of level {level} "
                           f"({', '.join(stage['stage'] for stage in found)}); pass --stage")
         stage = found[0]
-    if text_only and role not in stage.get("text_only", stage["roles"]):
+    if text_only and role not in stage_members(stage, True):
         raise Refused(f"roles: stage {stage['stage']} of level {level} leaves {role} out for text-only items")
     return stage
 
@@ -1066,34 +1130,118 @@ def returns_of(role: dict) -> list[str]:
     return role["returns"] + ([] if SCOPE_CHECK in role["returns"] else [SCOPE_CHECK])
 
 
+def no_competition_flags(args):
+    if args.gen is not None or args.candidate is not None or getattr(args, "sources", None) is not None:
+        raise Refused("roles: --gen, --candidate and --sources require a competing plan pipeline")
+
+
+def pending_role(args, step, stage):
+    if args.gen != step["gen"]:
+        raise Refused(f"roles: expected --gen {step['gen']}, got {args.gen}; nothing was saved")
+    if args.role == "plan":
+        if args.candidate is None or not 1 <= args.candidate <= step["candidates"]:
+            raise Refused(f"roles: --candidate must be 1 to {step['candidates']}; nothing was saved")
+        name = f"c{args.candidate}"
+    else:
+        if args.candidate is not None:
+            raise Refused("roles: --candidate is only for plan; nothing was saved")
+        name = next((k for k in ("rubric", "judge") if stage[k] == args.role), None)
+    if name in step["saved"]:
+        raise Refused(f"roles: {name} already saved for generation {args.gen}")
+    for row in step["roles"]:
+        if row["role"] == args.role and row.get("candidate") == args.candidate:
+            return name, row
+    raise Refused(f"roles: phase {step['phase']} does not run {args.role}; nothing was saved")
+
+
+def private_text(text, root):
+    if str(root.parent.resolve()) in text or re.search(r"compete/[0-9]+-g[0-9]+", text):
+        return True
+    path = root / "rubric.json"
+    return path.is_file() and any(c["text"] in text for c in read_reply(path)["rubric"])
+
+
+def plan_sources(raw, folder, root):
+    try:
+        entries = json.loads(raw or "")
+    except (ValueError, RecursionError):
+        raise Refused("roles: --sources needs a JSON list of references")
+    if (not isinstance(entries, list) or not 1 <= len(entries) <= 30
+            or any(text_problem(s, ENTRY_MAX) for s in entries)):
+        raise Refused("roles: --sources needs 1 to 30 one-line strings")
+    sources = []
+    try:
+        private = root.parent.resolve()
+        notes = {(folder / "stages" / name).resolve() for name in ("notes.md", "decisions.md")}
+        for ref in entries:
+            if re.fullmatch(r"https?://\S+", ref):
+                sources.append(ref)
+                continue
+            if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", ref):
+                raise Refused("roles: --sources accepts only http(s) links or local paths")
+            path = (folder / Path(ref).expanduser()).resolve(strict=True)
+            if path.is_relative_to(private) or private.is_relative_to(path):
+                raise Refused(f"roles: --sources cannot expose competition files via {ref}")
+            if path in notes and private_text(path.read_text(encoding="utf-8"), root):
+                raise Refused(f"roles: --sources: {ref} contains a competition path or criterion")
+            sources.append(str(path))
+    except (OSError, RuntimeError, ValueError) as error:
+        raise Refused(f"roles: --sources: {error}")
+    if len(set(sources)) != len(sources):
+        raise Refused("roles: --sources must be distinct")
+    return sources
+
+
 def command_brief(args) -> dict:
     data, path, profiles = read_map(args.map)
     if level_arg(args.level) is None:
         raise Refused("roles: brief needs --level")
     if not ITEM_ID.fullmatch(args.item):
         raise Refused(f"roles: {args.item!r} is not an item id")
-    state = read_state(item_folder(args.item, args.dir, create=False), args.item)
+    folder = item_folder(args.item, args.dir, create=False)
+    state = read_state(folder, args.item)
+    raw = data
     if state is not None:  # the item runs with the profile its state records
         data, profile = item_profile(args, data, profiles, state, path.parent)
     else:
         data, profile = use_profile(data, profiles, args.profile, path.parent)
     given = parse_vars(args.var)
     stage = stage_of(data, args.level, args.role, args.stage, args.text_only)
+    extra, filled, pending = {}, {}, None
+    if state and stage["stage"] == "plan" and planners(data["levels"][str(state["level"])], state) > 1:
+        if state["level"] != args.level:
+            raise Refused(f"roles: expected --level {state['level']}")
+        step = next_step(data, raw, path.parent, state, folder, profile)
+        if "phase" not in step:
+            raise Refused("roles: no plan competition is running now")
+        name, pending = pending_role(args, step, stage)
+        root = contest_folder(folder, step)
+        extra["sources"] = plan_sources(args.sources, folder, root)
+        filled["request_source"] = json.dumps(extra["sources"], ensure_ascii=False)
+        if name == "judge":
+            plans = [str(root / f"c{i}.json") for i in range(1, step["candidates"] + 1)]
+            filled.update(plans=json.dumps(plans, ensure_ascii=False), rubric=str(root / "rubric.json"))
+    else:
+        no_competition_flags(args)
+        if state and args.role in (stage.get("rubric"), stage.get("judge")):
+            raise Refused("roles: this plan runs one planner")
     role = data["roles"][args.role]
     text, problem = read_prompt(path.parent, role["prompt"])
     if problem:
         raise Refused(f"roles: roles.{args.role}.prompt: {problem}")
     used, _ = placeholders(text)
-    errors = [f"roles: --var {key} is filled by brief itself; drop it" for key in given if key in FILLED]
+    automatic = set(FILLED) | (PLAN_INPUTS if pending else set())
+    errors = [f"roles: --var {key} is filled by brief itself; drop it" for key in given if key in automatic]
     errors += [f"roles: --var {key} is not used by {role['prompt']}" for key in given
-               if key not in FILLED and key not in used]
-    missing = [name for name in used if name not in FILLED and not given.get(name, "").strip()]
+               if key not in automatic and key not in used]
+    missing = [name for name in used if name not in FILLED and not (filled.get(name) or given.get(name, "")).strip()]
     if missing:
         errors.append(f"roles: {role['prompt']} needs --var for: {', '.join(missing)} (an empty or blank value "
                       f"is missing)")
     if errors:
         raise Refused("\n".join(errors))
-    values = {**given, "item": args.item, "level": str(args.level), "stage": stage["stage"], "role": args.role,
+    values = {**given, **filled, "item": args.item, "level": str(args.level), "stage": stage["stage"],
+              "role": args.role,
               "display": role["display"], "peers": peers_of(data, stage, args.role, args.text_only)}
     writes = (f"You may write: {', '.join(role['writes'])}. Nothing else." if role["writes"]
               else "Read only: change nothing.")
@@ -1102,12 +1250,22 @@ def command_brief(args) -> dict:
     guidance = "".join(f"\n- {line}" for line in profile.get("tendencies", []))
     guidance = f"Standing guidance from the user, for every role:{guidance}\n\n" if guidance else ""
     chosen = stage_models(data["levels"][str(args.level)], profile)[stage["stage"]]
-    picked, source = pick(role, config_get("dispatch") or {}, class_of(data, args.level), chosen)
+    description = f"{args.role}: {args.item}"
+    body = fill(text, values).rstrip()
+    if pending:
+        picked = {k: v for k, v in pending.items() if k not in ("role", "display", "vars", "source")}
+        source = pending["source"]
+        if args.candidate:
+            description += f" #{args.candidate}"
+            body += f"\n\n{CANDIDATE_TEXT}"
+    else:
+        picked, source = pick(role, config_get("dispatch") or {}, class_of(data, args.level), chosen)
+    prompt = f"{body}\n\n{guidance}{writes}\n\n{SCOPE_TEXT}\n\n{reply}\n"
+    if args.candidate and private_text(prompt, root):
+        raise Refused("roles: candidate brief contains a competition path or criterion")
     return {"role": args.role, "display": role["display"], "level": args.level, "stage": stage["stage"], **picked,
-            "source": source, "description": f"{args.role}: {args.item}",
-            "prompt": f"{fill(text, values).rstrip()}\n\n{guidance}{writes}\n\n{SCOPE_TEXT}\n\n{reply}\n",
-            "returns": returns,
-            "writes": role["writes"]}
+            "source": source, "description": description, **extra,
+            "prompt": prompt, "returns": returns, "writes": role["writes"]}
 
 
 # An item's pipeline state: only what happened to it. What comes next is computed from the map at every call.
@@ -1115,7 +1273,7 @@ def command_brief(args) -> dict:
 STATE_FILE = "pipeline.json"
 LOCK_FILE = ".pipeline.lock"
 STATE_KEYS = {"version", "item", "level", "text_only", "rounds", "extra_rounds", "seq", "done", "gates", "log",
-              "sent_back", "alignment", "profile", "confidence", "cleared", "hold", "strikes", "dropped"}
+              "sent_back", "alignment", "profile", "confidence", "cleared", "hold", "strikes", "dropped", "competition"}
 # keys a state written before them lacks, and what that state reads as (a copy of it: no two states share a list)
 LATER_KEYS = {"profile": None, "confidence": None, "cleared": [], "hold": None, "strikes": {}, "dropped": None}
 ENTRY_KEYS = {"done": ({"stage", "at"}, {"note"}), "gates": ({"after", "by", "at"}, {"passed_by"}),
@@ -1216,12 +1374,91 @@ def state_lock(folder: Path, name: str = LOCK_FILE):
         os.close(handle)
 
 
+def valid_count(n):
+    return is_int(n) and n in (2, 3)
+
+
+def competition_problems(value):
+    if not isinstance(value, dict) or set(value) != {"candidates", "gen", "competed"}:
+        return ["competition must hold candidates, gen and competed"]
+    if value["candidates"] is not None and not valid_count(value["candidates"]):
+        return ["competition.candidates must be null, 2 or 3"]
+    if not is_int(value["gen"]) or value["gen"] < 1:
+        return ["competition.gen must be a positive integer"]
+    done = value["competed"]
+    if done is not None:
+        if not isinstance(done, dict) or set(done) != {"gen", "scope_n"}:
+            return ["competition.competed must be null or hold gen and scope_n"]
+        for key in ("gen", "scope_n"):
+            if key == "scope_n" and done[key] is None:
+                continue
+            if not is_int(done[key]) or done[key] < 1:
+                return [f"competition.competed.{key} must be a positive integer"]
+    return []
+
+
+def plan_stage(entry):
+    return next((s for s in entry["stages"] if s["stage"] == "plan"), None)
+
+
+def planners(entry, state):
+    stage = plan_stage(entry)
+    if not stage:
+        return 0
+    if "judge" not in stage:
+        return 1
+    return state.get("competition", {}).get("candidates") or stage.get("candidates", 1)
+
+
+def generation(state):
+    return state.get("competition", {}).get("gen", 1)
+
+
+def new_generation(state, why):
+    gen = generation(state) + 1
+    state["competition"] = {"gen": gen, "candidates": state.get("competition", {}).get("candidates"),
+                            "competed": None}
+    forget_holds(state, {"plan"})
+    log(state, f"plan generation {gen}: {why}")
+
+
+def scope_number(folder, entry):
+    latest = latest_replies(folder, entry, "scope")
+    return latest[0] if latest else None
+
+
+def stale_plan(data, state, folder):
+    competed = state.get("competition", {}).get("competed")
+    if not competed or not any(d["stage"] == "plan" for d in state["done"]):
+        return False
+    entry = data["levels"][str(state["level"])]
+    return (competed["gen"] != generation(state) or
+            ("scope" in stage_names(entry) and competed["scope_n"] != scope_number(folder, entry)))
+
+
+def invalidate_plan(data, raw, state, why):
+    full = full_names(raw, state["level"])
+    if "plan" not in full:
+        # The level may omit planning altogether. Use the same cross-level dependency rule as reopen.
+        full = ["plan", *full[full.index("build"):]]
+    reopen_from(state, full, "plan", raw)
+    drop_stale_alignment(data, raw, state)
+    log(state, f"plan reopened: {why}")
+
+
+def refresh_state(data, raw, state, profile, folder):
+    stale = stale_plan(data, state, folder)
+    if stale:
+        invalidate_plan(data, raw, state, "scope or generation changed")
+    return forget_stale_alignment(data, raw, state, profile) or stale
+
+
 def state_problems(state, item: str) -> list[str]:
     """What is wrong with a parsed state file for this item; empty when it can be used."""
     if not isinstance(state, dict):
         return ["not a JSON object"]
     errors = [f"unknown key {key}" for key in sorted(set(state) - STATE_KEYS)]
-    errors += [f"{key} is missing" for key in sorted(STATE_KEYS - set(state) - set(LATER_KEYS))]
+    errors += [f"{key} is missing" for key in sorted(STATE_KEYS - set(state) - set(LATER_KEYS) - {"competition"})]
     if errors:
         return errors
     if not (is_int(state["version"]) and state["version"] == 1):
@@ -1230,6 +1467,8 @@ def state_problems(state, item: str) -> list[str]:
         return [f"it is the state of {shown(state['item'])}, not of {item}"]
     if not (is_int(state["level"]) and str(state["level"]) in LEVELS):
         return [f"level {shown(state['level'])} is not one of 1 to 5"]
+    if "competition" in state:
+        errors += competition_problems(state["competition"])
     if not isinstance(state["text_only"], bool):
         errors.append("text_only is not true or false")
     for key in ("rounds", "seq"):
@@ -1278,7 +1517,7 @@ def hold_problems(value) -> list[str]:
     if value is None:
         return []
     if not isinstance(value, dict) or not {"stage", "class", "at"} <= set(value) <= {
-            "stage", "class", "at", "role", "until"}:
+            "stage", "class", "at", "role", "until", "candidate"}:
         return ["hold is neither null nor an object with stage, class and at, and optionally role or until"]
     if value["class"] not in HOLDS:
         return [f"hold.class {shown(value['class'])} is not one of {', '.join(HOLDS)}"]
@@ -1287,6 +1526,9 @@ def hold_problems(value) -> list[str]:
                if key in value and not is_moment(value[key])]
     if ("role" in value) != (value["class"] == "schema") or ("role" in value and not is_text(value["role"])):
         errors.append("hold.role is needed with class schema, and only with it")
+    if "candidate" in value and (value["class"] != "schema" or not is_int(value["candidate"])
+                                 or not 1 <= value["candidate"] <= 3):
+        errors.append("hold.candidate must be 1 to 3 with class schema")
     if "until" in value and value["class"] != "limit":
         errors.append("hold.until is only for class limit")
     return errors
@@ -1310,6 +1552,8 @@ def strike_stage(key: str) -> str | None:
     if key.startswith("limit:") and key != "limit:":
         return key.removeprefix("limit:")
     stage, _, role = key.removeprefix("schema:").rpartition(":")
+    if stage == "plan":
+        role = re.sub(r"@(?:c[1-3])?g[1-9][0-9]*$", "", role)
     return stage if key.startswith("schema:") and stage and ROLE_ID.fullmatch(role) else None
 
 
@@ -1453,6 +1697,39 @@ def dropped_step(state: dict, folder: Path) -> dict:
             "note": state["dropped"]["note"], "file": str(folder / STATE_FILE)}
 
 
+def contest_folder(folder, step):
+    return folder.resolve() / "compete" / f"{step['n']}-g{step['gen']}"
+
+
+def candidate_rows(row, stage, count):
+    own = [row["model"]] if row["model"] else []
+    others = [] if row["source"]["model"] == "profile" else stage.get("candidate_models", [])
+    pool = list(dict.fromkeys(own + others)) or [None]
+    models = [pool[i % len(pool)] for i in range(count)]
+    for i, model in enumerate(models, 1):
+        source = row["source"] if model == row["model"] else {**row["source"], "model": "candidates"}
+        yield {**row, "candidate": i, "model": model, "source": source, "same_model": models.count(model) > 1}
+
+
+def competition_step(folder, state, stage, count, row):
+    gen = generation(state)
+    root = contest_folder(folder, {"n": state["seq"] + 1, "gen": gen})
+    candidates = [f"c{i}" for i in range(1, count + 1)]
+    saved = [s for s in ("rubric", *candidates, "judge") if (root / f"{s}.json").is_file()]
+    extra = {"gen": gen, "candidates": count, "saved": saved}
+    if "rubric" not in saved:
+        return [row(stage["rubric"])], dict(extra, phase="rubric")
+    if any(c not in saved for c in candidates):
+        rows = candidate_rows(row("plan"), stage, count)
+        return [r for r in rows if f"c{r['candidate']}" not in saved], dict(extra, phase="plan")
+    if "judge" not in saved:
+        return [row(stage["judge"])], dict(extra, phase="judge")
+    verdict = read_reply(root / "judge.json")
+    if not verdict["combinable"]:
+        return [], dict(extra, phase="diverged", divergence=verdict["divergence"])
+    return [], dict(extra, phase="merged")
+
+
 def next_step(data: dict, raw: dict, base: Path, state: dict, folder: Path, profile: dict) -> dict:
     """What the item does now, from the map as it is with the item's profile applied (data), the map without it
     (raw), and that profile: run a stage, pass a gate, ask past the last review round, or nothing left. base is
@@ -1482,7 +1759,7 @@ def next_step(data: dict, raw: dict, base: Path, state: dict, folder: Path, prof
     hold = state["hold"]  # a stop comes before every other action, the confidence check included
     if hold is not None and "until" not in hold:
         return {"action": "stopped", **head, "class": hold["class"], "stage": hold["stage"],
-                **({"role": hold["role"]} if "role" in hold else {}), "at": hold["at"], **tail}
+                **{k: hold[k] for k in ("role", "candidate", "at") if k in hold}, **tail}
 
     def gate(found: dict) -> dict:
         return {"action": "gate", **head, "after": found["after"], "who": found["who"],
@@ -1508,13 +1785,20 @@ def next_step(data: dict, raw: dict, base: Path, state: dict, folder: Path, prof
             return check
         members = stage.get("text_only", stage["roles"]) if state["text_only"] else stage["roles"]
         dispatch = config_get("dispatch") or {}
-        rows = []
-        for rid in members:
-            values, source = pick(data["roles"][rid], dispatch, class_of(data, level), chosen[stage["stage"]])
-            rows.append({"role": rid, "display": data["roles"][rid]["display"], **values, "source": source,
-                         "vars": needs_from_var(data, base, rid)})
-        reviewed = reviewed_stage(stage["stage"])
-        extra = {"sent_back": state["sent_back"].get(reviewed, 0)} if reviewed is not None else {}
+        count = planners(entry, state) if stage["stage"] == "plan" else 0
+
+        def row(rid):
+            names = needs_from_var(data, base, rid)
+            if count > 1:
+                names = [key for key in names if key not in PLAN_INPUTS]
+            return {**role_row(data, rid, dispatch, class_of(data, level), chosen[stage["stage"]]), "vars": names}
+
+        if count > 1:
+            rows, extra = competition_step(folder, state, stage, count, row)
+        else:
+            rows = [row(rid) for rid in members]
+            reviewed = reviewed_stage(stage["stage"])
+            extra = {"sent_back": state["sent_back"].get(reviewed, 0)} if reviewed is not None else {}
         if hold is not None and hold["stage"] == stage["stage"]:
             extra["wait_until"] = hold["until"]
         return {"action": "run", **head, "text_only": state["text_only"], "stage": stage["stage"], "roles": rows,
@@ -1611,7 +1895,7 @@ def changing(args, switching: bool = False):
             raise Refused(f"roles: {args.item} was dropped at {state['dropped']['at']} ({state['dropped']['note']}); "
                           f"a dropped item stays closed: take it up again as a new item")
         data, profile = item_profile(args, raw, profiles, state, path.parent, switching)
-        if not switching and forget_stale_alignment(data, raw, state, profile):
+        if not switching and refresh_state(data, raw, state, profile, folder):
             write_state(folder, state)
         yield data, raw, path.parent, folder, state, profile
 
@@ -1620,14 +1904,14 @@ def reading(args, raw: dict, path: Path, profiles: dict, folder: Path, state: di
     """For a command that only reads the state (next, status): the profiled map, the profile, and the state, after
     a stale alignment page was forgotten and the state written under the lock; no lock when nothing is stale."""
     data, profile = item_profile(args, raw, profiles, state, path.parent)
-    if stale_alignment(data, raw, state, profile) is None:
+    if not stale_plan(data, state, folder) and stale_alignment(data, raw, state, profile) is None:
         return data, profile, state
     with state_lock(folder):
         state = read_state(folder, args.item)
         if state is None:
             raise no_pipeline(args.item)
         data, profile = item_profile(args, raw, profiles, state, path.parent)
-        if forget_stale_alignment(data, raw, state, profile):
+        if refresh_state(data, raw, state, profile, folder):
             write_state(folder, state)
     return data, profile, state
 
@@ -1654,6 +1938,8 @@ def reopen_from(state: dict, full: list[str], stage: str, raw: dict) -> None:
     state["done"] = [entry for entry in state["done"] if entry["stage"] not in dropped]
     state["gates"] = [entry for entry in state["gates"] if entry["after"] not in dropped]
     forget_holds(state, dropped)
+    if "plan" in dropped and ("competition" in state or planners(raw["levels"][str(state["level"])], state) > 1):
+        new_generation(state, f"back to {stage}")
 
 
 def forget_holds(state: dict, stages: set[str]) -> None:
@@ -1688,6 +1974,15 @@ def command_start(args) -> dict:
                  "extra_rounds": 0, "seq": 0, "done": [], "gates": [], "log": [], "sent_back": {}, "alignment": None,
                  "profile": profile_name(args.profile), "confidence": None, "cleared": [], "hold": None,
                  "strikes": {}, "dropped": None}
+        if args.candidates is not None:
+            if not valid_count(args.candidates):
+                raise Refused("roles: --candidates must be 2 or 3")
+            plan = plan_stage(data["levels"][str(args.level)])
+            if not plan:
+                raise Refused(f"roles: --candidates: level {args.level} has no plan stage")
+            if "judge" not in plan:
+                raise Refused("roles: --candidates needs a plan stage with a judge")
+            state["competition"] = {"candidates": args.candidates, "gen": 1, "competed": None}
         log(state, f"started at level {args.level}" + (", text-only" if args.text_only else "")
             + (f", profile {state['profile']}" if state["profile"] else ""))
         write_state(folder, state)
@@ -1735,7 +2030,7 @@ def command_status(args) -> dict:
     if args.read_only:
         data, profile = item_profile(args, raw, profiles, state, path.parent)
         state = copy.deepcopy(state)
-        forget_stale_alignment(data, raw, state, profile)
+        refresh_state(data, raw, state, profile, folder)
     else:
         data, profile, state = reading(args, raw, path, profiles, folder, state)
     return {**state, "started": True, "file": str(folder / STATE_FILE),
@@ -1750,6 +2045,8 @@ def one_line(note: str | None) -> str | None:
 
 def kind_args(args) -> None:
     """Refuse a --kind, --role, or --wait that does not fit, before anything is read or written."""
+    if args.candidate is not None and (args.kind != "schema" or args.role != "plan"):
+        raise Refused("roles: --candidate needs --kind schema --role plan")
     if args.kind is not None and args.kind not in KINDS:
         raise Refused(f"roles: --kind must be one of {', '.join(KINDS)}")
     if args.kind is not None and not args.fail:
@@ -1778,9 +2075,19 @@ def failed_for(args, data: dict, raw: dict, state: dict, step: dict, note: str |
             raise Refused(f"roles: stage {stage} of {args.item} does not run {args.role}; it runs: "
                           f"{', '.join(running)}")
         key = f"schema:{stage}:{args.role}"
+        if step.get("phase") == "plan":
+            if args.candidate not in [row["candidate"] for row in step["roles"]]:
+                raise Refused("roles: --candidate must name a pending planner")
+            key += f"@c{args.candidate}g{step['gen']}"
+        elif args.candidate is not None:
+            raise Refused("roles: --candidate is only for competing planners")
+        elif "phase" in step:
+            key += f"@g{step['gen']}"
         strike = state["strikes"][key] = state["strikes"].get(key, 0) + 1
         if strike >= 2:
             state["hold"] = {"stage": stage, "class": "schema", "role": args.role, "at": now()}
+            if args.candidate is not None:
+                state["hold"]["candidate"] = args.candidate
         log(state, f"{stage} {'stopped' if strike >= 2 else 'failed'} (class schema, role {args.role}, strike "
                    f"{strike})", note)
     elif args.kind == "limit":
@@ -1803,6 +2110,8 @@ def failed_for(args, data: dict, raw: dict, state: dict, step: dict, note: str |
         if names.index(stage) < names.index(target):
             raise Refused(f"roles: --kind base-moved goes back to {target}, and {stage} comes before it; run "
                           f"{stage} again")
+        if target == "build" and state.get("competition", {}).get("competed"):
+            invalidate_plan(data, raw, state, "base moved")
         reopen_from(state, full_names(raw, state["level"]), target, raw)
         drop_stale_alignment(data, raw, state)
         log(state, f"{stage} failed (class base-moved), back to {target}", note)
@@ -1858,7 +2167,8 @@ def command_done(args) -> dict:
         else:
             clear_stage(state, args.stage)
             state["done"].append({"stage": args.stage, "at": now(), **({"note": note} if note else {})})
-            log(state, f"done {args.stage}", note)
+            detail = publish_plan(folder, data["levels"][str(state["level"])], step, state) if "phase" in step else ""
+            log(state, f"done {args.stage}{detail}", note)
         write_state(folder, state)
     return next_step(data, raw, base, state, folder, profile)
 
@@ -1953,7 +2263,18 @@ def command_relevel(args) -> dict:
                 or (args.profile is not None and profile_name(args.profile) != before["profile"])):
             state["alignment"] = None  # the page was approved for another level or profile
             log(state, "alignment page forgotten: the level or the profile changed")
-        forget_stale_alignment(data, raw, state, profile)
+        old = planners(raw["levels"][str(before["level"])], state)
+        new = planners(data["levels"][str(state["level"])], state)
+        if any(d["stage"] == "plan" for d in state["done"]):
+            if new > 1 and not state.get("competition", {}).get("competed"):
+                invalidate_plan(data, raw, state, f"level {state['level']} runs competing plans and the plan "
+                                "was made by one planner")
+        elif old != new and max(old, new) > 1:
+            new_generation(state, "planner count changed")
+        count = state.get("competition", {}).get("candidates")
+        if count and old and not new:
+            log(state, f"candidates {count} inactive: level {state['level']} has no plan stage")
+        refresh_state(data, raw, state, profile, folder)
         names = set(stage_names(data["levels"][str(state["level"])]))
         gone = {strike_stage(key) for key in state["strikes"]} - names
         if state["hold"] is not None and "until" in state["hold"] and state["hold"]["stage"] not in names:
@@ -2316,8 +2637,59 @@ def reply_summary(path: Path | None, reply: dict) -> dict:
                for name in FINDING_CLASSES}}
 
 
+def save_competition_reply(args, step, folder, data, raw):
+    stage = plan_stage(data["levels"][str(step["level"])])
+    name, row = pending_role(args, step, stage)
+    root = contest_folder(folder, step)
+    target = root / f"{name}.json"
+    reply, text = checked_reply(raw, args.role, data["roles"][args.role]["returns"])
+    rule = {"rubric": rubric_problems, "judge": judge_shape}.get(name, candidate_problems)
+    if rule != REPLY_RULES.get(args.role) and (errors := rule(reply)):
+        reject_plan(errors[0])
+    summary = reply_summary(target, reply)
+    texts = {}
+    if args.candidate:
+        path = root / "models.json"
+        if path.exists():
+            models = read_reply(path)
+            if name not in models or models[name] != row["model"]:
+                reject_plan("map or profile changed mid-generation, reopen scope to restart")
+        else:
+            models = {f"c{r['candidate']}": r["model"] for r in step["roles"]}
+            texts[path.name] = json.dumps(models, indent=2) + "\n"
+    elif name == "judge":
+        merged = merge_plans(root, step["candidates"], reply)
+        if merged is None:
+            summary["diverged"] = reply["divergence"]
+        else:
+            texts["merged.json"] = json.dumps(merged, indent=2) + "\n"
+            summary["merged"] = str(root / "merged.json")
+    make_folder(root, "the competition folder")
+    write_pair(root, {**texts, target.name: text})
+    return summary
+
+
+def publish_plan(folder, entry, step, state):
+    if step["phase"] == "diverged":
+        raise Refused(f"roles: plans diverged; run roles.py reopen {state['item']} scope --note REASON")
+    if step["phase"] != "merged":
+        raise Refused(f"roles: done plan needs a merged plan, still in phase {step['phase']}")
+    root = contest_folder(folder, step)
+    verdict = read_reply(root / "judge.json")
+    models = read_reply(root / "models.json")
+    picks = ", ".join(c + " " + (m or "conductor's pick") for c, m in models.items())
+    gen = step["gen"]
+    competition = state.setdefault("competition", {"gen": gen, "candidates": None})
+    competition["competed"] = {"gen": gen, "scope_n": scope_number(folder, entry)}
+    path = reply_file(folder, step["n"], "plan", "plan")
+    make_folder(path.parent, "the item's stages folder")
+    write_pair(path.parent, {path.name: (root / "merged.json").read_text(encoding="utf-8")})
+    return f" (generation {gen}, base c{verdict['base']}, {len(verdict['grafts'])} grafts; models: {picks})"
+
+
 def command_reply(args) -> dict:
     if args.check:
+        no_competition_flags(args)
         if args.n is not None:
             raise Refused("roles: --n is not taken with --check, which saves nothing")
         if args.level is None:
@@ -2343,6 +2715,9 @@ def command_reply(args) -> dict:
             raise Refused(f"roles: --n {args.n} is not {state['seq'] + 1}: another session already recorded "
                           f"something for {args.item}; run next again")
         step = next_step(data, raw_map, base, state, folder, profile)
+        if args.stage == "plan" and "phase" in step:
+            return save_competition_reply(args, step, folder, data, raw)
+        no_competition_flags(args)
         if step["action"] != "run" or step["stage"] != args.stage:
             raise Refused(f"roles: {expected(step)}, not reply {args.stage}")
         running = [row["role"] for row in step["roles"]]
@@ -2519,6 +2894,158 @@ def refine_problems(reply: dict) -> list[str]:
     return errors
 
 
+# Only competing proposals use structured steps and risks. Ordinary plans keep their existing contract.
+
+GRAFT_FIELDS = ("steps", "risks", "checks", "signals", "questions")
+
+
+def rubric_problems(reply):
+    criteria = reply.get("rubric")
+    if not isinstance(criteria, list) or not 3 <= len(criteria) <= 6:
+        return ["rubric needs 3 to 6 criteria"]
+    seen = set()
+    for i, c in enumerate(criteria):
+        if (not isinstance(c, dict) or set(c) != {"id", "text"} or not is_text(c["id"])
+                or not ANSWER_ID.fullmatch(c["id"]) or c["id"] in seen):
+            return [f"rubric.{i} needs a unique id and text"]
+        if text_problem(c["text"], ENTRY_MAX) or len(c["text"]) < 20:
+            return [f"rubric.{i}.text must be one line of 20 to {ENTRY_MAX} characters"]
+        seen.add(c["id"])
+    return []
+
+
+def repo_path(value):
+    return relative_path(value) and ".." not in Path(value).parts and not LINE_BREAKS.intersection(value)
+
+
+def candidate_problems(reply):
+    errors = plan_problems(reply)
+    if errors:
+        return errors
+    for field in (*GRAFT_FIELDS, "files", "rests_on"):
+        if not isinstance(reply.get(field), list):
+            return [f"{field} must be a list"]
+    steps = reply["steps"]
+    if not steps or not all(repo_path(f) for f in reply["files"]):
+        return ["give at least one step and repository paths in files"]
+    files = set(reply["files"])
+    for i, step in enumerate(steps):
+        if (not isinstance(step, dict) or not is_int(step.get("n")) or step["n"] != i + 1
+                or not is_text(step.get("title")) or not is_text(step.get("check"))):
+            return [f"steps.{i} needs n {i + 1}, title and check"]
+        paths = step.get("files")
+        if not isinstance(paths, list) or not paths or not all(repo_path(p) and p in files for p in paths):
+            return [f"steps.{i}.files must name repository paths in files"]
+    for i, risk in enumerate(reply["risks"]):
+        if not isinstance(risk, dict) or set(risk) != {"text", "guarded_by"} or not is_text(risk["text"]):
+            return [f"risks.{i} needs text and guarded_by"]
+        guards = risk["guarded_by"]
+        if not isinstance(guards, list) or not guards or not all(is_int(g) and 1 <= g <= len(steps) for g in guards):
+            return [f"risks.{i}.guarded_by must list existing step numbers"]
+    if any(r["step"] > len(steps) for r in reply["rests_on"]):
+        return ["rests_on names a missing step"]
+    return []
+
+
+def judge_shape(reply):
+    if not {"scores", "combinable", "base", "grafts", "divergence"} <= reply.keys():
+        return ["judge requires scores, combinable, base, grafts and divergence"]
+    if not isinstance(reply["scores"], list) or not isinstance(reply["grafts"], list):
+        return ["scores and grafts must be lists"]
+    if reply["combinable"] is True:
+        if not is_int(reply["base"]) or reply["divergence"] is not None:
+            return ["a merge needs a base plan number and null divergence"]
+    elif reply["combinable"] is False:
+        if reply["base"] is not None or reply["grafts"] or text_problem(reply["divergence"], ENTRY_MAX):
+            return ["incompatible plans need null base, empty grafts and one line of divergence"]
+    else:
+        return ["combinable must be true or false"]
+    for i, s in enumerate(reply["scores"]):
+        if (not isinstance(s, dict) or set(s) != {"plan", "criterion", "score", "reason"}
+                or not is_int(s["plan"]) or not is_text(s["criterion"]) or not ANSWER_ID.fullmatch(s["criterion"])
+                or not is_int(s["score"]) or not 1 <= s["score"] <= 5 or text_problem(s["reason"], ENTRY_MAX)):
+            return [f"scores.{i} needs plan, criterion, score from 1 to 5 and one line of reason"]
+    for i, g in enumerate(reply["grafts"]):
+        if (not isinstance(g, dict) or set(g) != {"from", "field", "index", "why"} or not is_int(g["from"])
+                or g["field"] not in GRAFT_FIELDS or not is_int(g["index"]) or g["index"] < 0
+                or text_problem(g["why"], ENTRY_MAX)):
+            return [f"grafts.{i} needs from, field, zero-based index and one line of why"]
+    return []
+
+
+def reject_plan(problem):
+    raise Refused(f"roles: {problem}; nothing was saved")
+
+
+def merge_plans(root, count, verdict):
+    ids = [c["id"] for c in read_reply(root / "rubric.json")["rubric"]]
+    numbers = range(1, count + 1)
+    missing = {(p, cid) for p in numbers for cid in ids}
+    for s in verdict["scores"]:
+        pair = (s["plan"], s["criterion"])
+        if pair not in missing:
+            reject_plan(f"unknown or duplicate score {pair}")
+        missing.remove(pair)
+    if missing:
+        reject_plan(f"missing scores: {sorted(missing)}")
+    if not verdict["combinable"]:
+        return None
+    if verdict["base"] not in numbers:
+        reject_plan("base must name a candidate")
+    plans = {p: read_reply(root / f"c{p}.json") for p in numbers}
+    for p, plan in plans.items():
+        if problems := candidate_problems(plan):
+            reject_plan(f"plan {p}: {problems[0]}")
+    merged = copy.deepcopy(plans[verdict["base"]])
+    seen, positions = set(), {}
+    # Resolve every destination first: a risk may depend on a later graft.
+    for j, g in enumerate(verdict["grafts"]):
+        p, field, i = g["from"], g["field"], g["index"]
+        if p not in plans or p == verdict["base"] or i >= len(plans[p][field]):
+            reject_plan(f"grafts.{j}: name an existing entry of another candidate")
+        if (p, field, i) in seen:
+            reject_plan(f"grafts.{j}: duplicate graft")
+        seen.add((p, field, i))
+        if field == "steps":
+            positions[p, i + 1] = len(merged["steps"]) + len(positions) + 1
+
+    risks = set()
+
+    def add_risk(p, index, origin):
+        if (p, index) in risks:
+            return
+        risk = plans[p]["risks"][index]
+        for guard in risk["guarded_by"]:
+            if (p, guard) not in positions:
+                reject_plan(f"graft steps.{guard - 1} of plan {p} too, or leave {origin} out")
+        guards = [positions[p, guard] for guard in risk["guarded_by"]]
+        merged["risks"].append(dict(risk, guarded_by=guards))
+        risks.add((p, index))
+
+    for g in verdict["grafts"]:
+        p, field, i = g["from"], g["field"], g["index"]
+        source = plans[p]
+        part = source[field][i]
+        if field == "steps":
+            n = positions[p, i + 1]
+            merged["steps"].append(dict(part, n=n))
+            merged["files"] = list(dict.fromkeys(merged["files"] + part["files"]))
+            merged["rests_on"].extend(dict(r, step=n) for r in source["rests_on"] if r["step"] == i + 1)
+            for index, risk in enumerate(source["risks"]):
+                if i + 1 in risk["guarded_by"]:
+                    add_risk(p, index, f"steps.{i}")
+        elif field == "risks":
+            add_risk(p, i, f"risks.{i}")
+        else:
+            merged[field].append(part)
+    errors = reply_problems("plan", [], merged) + candidate_problems(merged)
+    if errors:
+        reject_plan(f"merged plan: {errors[0]}")
+    return merged
+
+
+REPLY_RULES["plan_rubric"] = rubric_problems
+REPLY_RULES["plan_judge"] = judge_shape
 REPLY_RULES["situate"] = situate_problems
 REPLY_RULES["plan"] = plan_problems
 REPLY_RULES["refine"] = refine_problems
@@ -3383,6 +3910,9 @@ def main(argv: list[str] | None = None) -> int:
     listing.add_argument("--class", dest="risk", metavar="CLASS")
     listing.add_argument("--text-only", action="store_true", help="keep each stage's text_only roles")
     brief = commands.add_parser("brief", parents=[profiled], help="print one role's brief for an item")
+    brief.add_argument("--sources", metavar="JSON", help="competition inputs as one JSON list of paths or URLs")
+    brief.add_argument("--gen", type=int, help="competition generation from next")
+    brief.add_argument("--candidate", type=int, help="planner number from next")
     brief.add_argument("role")
     brief.add_argument("--level", type=int, required=True)
     brief.add_argument("--item", required=True)
@@ -3394,10 +3924,12 @@ def main(argv: list[str] | None = None) -> int:
     item.add_argument("item", metavar="ITEM")
     item.add_argument("--dir", help="the item's folder, instead of one under state_dir")
     start = commands.add_parser("start", parents=[item], help="start the item's pipeline at a level")
+    start.add_argument("--candidates", type=int, help="run 2 or 3 independent planners at plan")
     start.add_argument("--level", type=int, required=True)
     start.add_argument("--text-only", action="store_true", help="the item changes only text, no code")
     commands.add_parser("next", parents=[item], help="print what the item does now")
     done = commands.add_parser("done", parents=[item], help="record that the stage next named has run")
+    done.add_argument("--candidate", type=int, help="planner number for --kind schema --role plan")
     done.add_argument("stage", metavar="STAGE")
     done.add_argument("--fail", action="store_true", help="the stage failed: on review build runs again, on "
                       "<x>-review <x> does; with --kind, any stage, as the failure class says")
@@ -3435,7 +3967,9 @@ def main(argv: list[str] | None = None) -> int:
                              "output only, and nothing is locked or written")
     commands.add_parser("align", parents=[item], help="write the item's alignment page from JSON on stdin")
     answer = commands.add_parser("reply", parents=[item], help="check a role's reply on stdin for scope_check and "
-                                                               "save it under stages/")
+                                                               "save it under stages/ or compete/")
+    answer.add_argument("--gen", type=int, help="competition generation from next")
+    answer.add_argument("--candidate", type=int, help="planner number from next")
     answer.add_argument("stage", metavar="STAGE")
     answer.add_argument("role", metavar="ROLE")
     answer.add_argument("--n", type=int, metavar="N", help="the n next gave; refused when the item moved on since")

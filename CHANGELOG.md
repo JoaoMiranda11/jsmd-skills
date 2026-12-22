@@ -33,6 +33,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   mode's output is routed by that part. `write` keeps to agent-facing text: specs go to `spec`, tickets to `tickets`,
   and a new doc for people to `guide` (onboarding) or plain work, in `drift` too.
 - The skill's description names what to load it for instead of listing the mode names.
+- `roles` at level 5 or with `start --candidates` scores competing plans on a hidden rubric fixed before planning.
 
 ## 0.13.0 (2026-12-21)
 

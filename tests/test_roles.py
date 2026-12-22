@@ -83,7 +83,7 @@ def refused(result, text):
 def test_check_passes_on_the_shipped_map(roles):
     result = roles("check")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == f"ok: 12 roles, levels 1-5, map {MOD / 'roles.json'}"
+    assert result.stdout.strip() == f"ok: 14 roles, levels 1-5, map {MOD / 'roles.json'}"
 
 
 def test_check_fails_on_a_role_with_no_prompt_file(roles, copy):
@@ -1018,8 +1018,9 @@ def test_more_rounds_never_takes_rounds_below_0(team):
 def test_more_rounds_count_from_where_the_item_stands_after_a_level_was_lowered(team):
     walk(team, "ABC-12", ("start", "--level", 5), ("done", "situate"), ("done", "scope"),
          ("done", "refine"), ("gate", "refine", "--by", "user", "--who", "refine"),
-         ("gate", "refine", "--by", "user", "--who", "user"), ("done", "plan"), ("done", "plan-review"),
-         ("gate", "plan-review", "--by", "user"))
+         ("gate", "refine", "--by", "user", "--who", "user"))
+    competed_plan(team, "ABC-12")
+    walk(team, "ABC-12", ("done", "plan"), ("done", "plan-review"), ("gate", "plan-review", "--by", "user"))
     for _ in range(3):
         walk(team, "ABC-12", ("done", "build"), ("done", "review", "--fail"))
     assert out(team("relevel", "ABC-12", "--level", 1))["action"] == "rounds-exhausted"
@@ -1526,6 +1527,8 @@ def test_team_md_walk_of_level_5_runs_every_stage_once_per_round_and_never_repea
             break
         assert out(team("next", "ABC-12")) == step
         if step["action"] == "run":
+            if step["stage"] == "plan":
+                competed_plan(team, "ABC-12")
             ran.append((step["stage"], step["n"]))
             fail = (step["stage"] == "review" and fails > 0) or step.get("sent_back") == 0
             fails -= step["stage"] == "review" and fail
@@ -2109,8 +2112,10 @@ def plan_review_of(team, item="ABC-12", level=3):
     stages = [("done", "situate")] * (level >= 4) + [("done", "scope")]
     stages += [("done", "refine")] * (level >= 4)
     stages += [("gate", "refine", "--by", "user", "--who", who) for who in ("refine", "user")[:max(level - 3, 0)]]
-    stages += [("done", "plan")]
-    return walk(team, item, ("start", "--level", level), *stages)
+    walk(team, item, ("start", "--level", level), *stages)
+    if level == 5:
+        competed_plan(team, item)
+    return out(team("done", item, "plan"))
 
 
 def test_check_refuses_a_review_stage_whose_stage_is_not_before_it(roles, copy):
@@ -2172,8 +2177,9 @@ def test_only_the_alignment_gate_is_marked_alignment(team):
     assert (step["after"], step["who"], step["alignment"]) == ("refine", "refine", False)
     step = walk(team, "ABC-12", ("gate", "refine", "--by", "user", "--who", "refine"))
     assert (step["after"], step["who"], step["alignment"]) == ("refine", "user", False)
-    step = walk(team, "ABC-12", ("gate", "refine", "--by", "user", "--who", "user"), ("done", "plan"),
-                ("done", "plan-review"))
+    walk(team, "ABC-12", ("gate", "refine", "--by", "user", "--who", "user"))
+    competed_plan(team, "ABC-12")
+    step = walk(team, "ABC-12", ("done", "plan"), ("done", "plan-review"))
     assert (step["after"], step["alignment"]) == ("plan-review", True)
 
 
@@ -5085,3 +5091,483 @@ def test_the_state_keeps_no_dropped_key_until_drop_sets_it(team):
     assert out(team("status", "ABC-12"))["dropped"] is None
     out(team("drop", "ABC-12", "--note", "not needed"))
     assert json.loads(path.read_text(encoding="utf-8"))["dropped"]["note"] == "not needed"
+
+# Competing plans
+
+def rubric(count=3):
+    return {"rubric": [{"id": f"T{i}", "text": f"Demonstrate acceptance condition number {i}."}
+                       for i in range(count)], "scope_check": IN_SCOPE}
+
+
+def proposal(label="base", n=1):
+    files = [f"{label}{i}.py" for i in range(1, n + 1)]
+    return {**planned([]), "files": files, "checks": [label],
+            "steps": [{"n": i, "title": f"edit {f}", "files": [f], "check": f"test {f}"}
+                      for i, f in enumerate(files, 1)]}
+
+
+def verdict_for(count=2, **changes):
+    return {"scores": [{"plan": p, "criterion": c["id"], "score": 4, "reason": "covered by tests"}
+                       for p in range(1, count + 1) for c in rubric()["rubric"]],
+            "combinable": True, "base": 2, "grafts": [], "divergence": None, "scope_check": IN_SCOPE, **changes}
+
+
+def contest_reply(team, step, role, data, *flags):
+    return reply(team, step["item"], "plan", role, data, "--n", step["n"], "--gen", step["gen"], *flags)
+
+
+def submit_plans(team, step, *plans):
+    saved(contest_reply(team, step, "plan_rubric", rubric()))
+    for i, plan in enumerate(plans, 1):
+        saved(contest_reply(team, step, "plan", plan, "--candidate", i))
+
+
+def competed_plan(team, item):
+    step = out(team("next", item))
+    count = step["candidates"]
+    submit_plans(team, step, *(proposal(f"plan{i}") for i in range(count)))
+    return saved(contest_reply(team, step, "plan_judge", verdict_for(count)))
+
+
+def competition(team, item="X", level=5, *options):
+    steps = [("start", "--level", level, *options)]
+    if level >= 4:
+        steps.append(("done", "situate"))
+    steps.append(("done", "scope"))
+    if level >= 4:
+        steps += [("done", "refine"), ("gate", "refine", "--by", "refine")]
+    if level == 5:
+        steps.append(("gate", "refine", "--by", "user", "--who", "user"))
+    return walk(team, item, *steps)
+
+
+def contest_brief(team, step, role, *flags, sources=None):
+    refs = sources if sources is not None else ["https://example.org/request"]
+    return team("brief", role, "--item", step["item"], "--level", step["level"], "--gen", step["gen"],
+                "--sources", json.dumps(refs), "--var", "rules=none", *flags)
+
+
+def contest_dir(step):
+    return Path(step["file"]).parent / "compete" / f"{step['n']}-g{step['gen']}"
+
+
+def test_candidate_map(roles):
+    module = load_roles_module()
+    data = shipped_map()
+    stage = module.plan_stage(data["levels"]["5"])
+    for change, message in [
+        ({"stage": "build"}, "only allowed on plan"), ({"candidates": 4}, "must be 2 or 3"),
+        ({"candidates": 2.0}, "must be 2 or 3"), ({"judge": "missing"}, "no role"),
+        ({"judge": "plan"}, "stage's roles"), ({"judge": stage["rubric"]}, "must differ"),
+        ({"candidate_models": []}, "non-empty"), ({"candidate_models": ["m", "m"]}, "listed twice"),
+        ({"candidate_models": ["a\nb"]}, "model name")
+    ]:
+        errors, _ = module.check_stage("plan", {**stage, **change}, data["roles"])
+        assert message in str(errors)
+    for keys in (["judge"], ["rubric"], ["judge", "rubric"]):
+        broken = {k: v for k, v in stage.items() if k not in keys}
+        errors, _ = module.check_stage("plan", dict(broken, candidate_models=["a"]), data["roles"])
+        assert "rubric and judge" in str(errors)
+    assert [module.planners(entry, {}) for entry in data["levels"].values()] == [0, 0, 1, 1, 2]
+    assert module.planners(data["levels"]["2"], {"competition": {"candidates": 3}}) == 0
+    found = module.plan_stage(out(roles("list", "--level", 5)))
+    assert found["competition"]["judge"]["display"] == "Plan judge"
+    assert found["competition"]["rubric"]["display"] == "Rubric writer"
+    assert [r["role"] for r in found["roles"]] == ["plan"]
+    assert "competition" not in roles("list", "--level", 1).stdout
+
+
+def test_candidate_state(team, copy):
+    refused(team("start", "X", "--level", 2, "--candidates", 2), "level 2 has no plan stage")
+    refused(team("start", "X", "--level", 3, "--candidates", 4), "2 or 3")
+    module = load_roles_module()
+    path = copy(lambda d: [module.plan_stage(d["levels"]["3"]).pop(k) for k in ("judge", "rubric")])
+    refused(team("start", "X", "--level", 3, "--candidates", 2, "--map", path), "judge")
+    assert not out(team("status", "X"))["started"]
+    state_file = Path(out(team("start", "X", "--level", 3, "--candidates", 2))["file"])
+    state = json.loads(state_file.read_text())
+    assert state["competition"] == {"candidates": 2, "gen": 1, "competed": None}
+    state["competition"]["gen"] = 0
+    state_file.write_text(json.dumps(state))
+    refused(team("next", "X"), "competition.gen")
+    refused(team("done", "X", "scope"), "competition.gen")
+    assert state_file.read_text() == json.dumps(state)
+
+
+def test_candidate_flags_without_pipeline(team):
+    for role, extra, payload in [("plan_rubric", [], rubric()),
+                                 ("plan_judge", ["--var", "plans=a", "--var", "rubric=r"], verdict_for())]:
+        args = ["brief", role, "--level", 5, "--stage", "plan", "--item", "X", "--text-only", *VARS, *extra]
+        assert out(team(*args))["role"] == role
+        for option, value in [("--gen", 1), ("--sources", "[]"), ("--candidate", 1)]:
+            refused(team(*args, option, value), "pipeline")
+        assert saved(reply(team, "X", "plan", role, payload, "--check", "--level", 5))["file"] is None
+        reply_refused(reply(team, "X", "plan", role, payload, "--check", "--level", 5, "--gen", 1), "pipeline")
+
+
+def test_single_planner_without_candidates(team):
+    step = competition(team, "X", 3)
+    assert "phase" not in step and [r["role"] for r in step["roles"]] == ["plan"]
+    data = {**planned(), "risks": ["old format"]}
+    reply_refused(reply(team, "X", "plan", "plan", data, "--n", 2, "--gen", 1), "pipeline")
+    path = Path(saved(reply(team, "X", "plan", "plan", data, "--n", 2))["file"])
+    assert path.name == "2-plan-plan.json"
+    assert out(team("done", "X", "plan"))["stage"] == "plan-review"
+    walk(team, "X", ("done", "plan-review", "--fail", "--kind", "base-moved"), ("reopen", "scope"),
+         ("relevel", "--level", 4), ("relevel", "--level", 1))
+    assert "competition" not in out(team("status", "X"))
+    assert not (path.parents[1] / "compete").exists()
+
+
+def test_rubric_and_three_candidates(team):
+    step = competition(team, "X", 3, "--candidates", 3)
+    assert (step["phase"], step["saved"], step["gen"]) == ("rubric", [], 1)
+    assert step["roles"][0]["vars"] == ["rules"]
+    assert out(contest_brief(team, step, "plan_rubric"))["role"] == "plan_rubric"
+    refused(contest_brief(team, step, "plan", "--candidate", 1), "phase rubric")
+    criteria = rubric()["rubric"]
+    for invalid in (rubric(2), rubric(7), {**rubric(), "rubric": [criteria[0]] * 3},
+                    {**rubric(), "rubric": [*criteria[:2], {"id": "Z", "text": "too short"}]}):
+        reply_refused(contest_reply(team, step, "plan_rubric", invalid), "nothing was saved")
+    root = contest_dir(step)
+    assert not root.exists()
+    assert Path(saved(contest_reply(team, step, "plan_rubric", rubric()))["file"]) == root / "rubric.json"
+    assert stat.S_IMODE(root.stat().st_mode) == 0o700
+    reply_refused(contest_reply(team, step, "plan", proposal()), "--candidate")
+    reply_refused(contest_reply(team, dict(step, gen=2), "plan", proposal(), "--candidate", 1), "nothing was saved")
+    refused(contest_brief(team, dict(step, gen=2), "plan", "--candidate", 1), "--gen")
+    refused(contest_brief(team, step, "plan", "--candidate", 1, "--var", "request_source=x"), "filled")
+    for i in range(1, 4):
+        pending = out(team("next", "X"))
+        assert [r["candidate"] for r in pending["roles"]] == list(range(i, 4))
+        brief = out(contest_brief(team, step, "plan", "--candidate", i))
+        assert brief["description"] == f"plan: X #{i}"
+        assert brief["model"] is None and brief["same_model"]
+        assert "guarded_by" in brief["prompt"] and "Read only repository" in brief["prompt"]
+        assert not any(s in brief["prompt"] for s in ["compete", "rubric.json", *(c["text"] for c in criteria)])
+        saved(contest_reply(team, step, "plan", proposal(str(i)), "--candidate", i))
+        reply_refused(contest_reply(team, step, "plan", proposal(), "--candidate", i), "already saved")
+    assert out(team("next", "X"))["phase"] == "judge"
+    prompt = out(contest_brief(team, step, "plan_judge"))["prompt"]
+    assert all(str(root / f"{s}.json") in prompt for s in ("rubric", "c1", "c2", "c3"))
+    result = saved(contest_reply(team, step, "plan_judge", verdict_for(3)))
+    assert json.loads(Path(result["merged"]).read_text()) == proposal("2")
+    assert out(team("next", "X"))["phase"] == "merged"
+    assert not (root.parents[1] / "stages").exists()
+
+
+def test_candidate_sources(team):
+    step = competition(team, "X", 3, "--candidates", 2)
+    submit_plans(team, step, proposal())
+    root = contest_dir(step)
+    folder = root.parents[1]
+    stages = folder / "stages"
+    stages.mkdir()
+    refs = ["stages/my notes.md", "stages/a,b.md", "stages/1-scope-scope.json"]
+    for ref in refs:
+        (folder / ref).write_text(rubric()["rubric"][0]["text"])
+    link = "https://example.org/a,b"
+    brief = out(contest_brief(team, step, "plan", "--candidate", 2, sources=[*refs, link]))
+    assert brief["sources"] == [*(str(folder / ref) for ref in refs), link]
+    assert json.dumps(brief["sources"]) in brief["prompt"]
+    (stages / "hidden").symlink_to(root / "c1.json")
+    (stages / "up").symlink_to(folder)
+    for bad in ([], {}, ["."], [".."], ["stages/hidden"], ["stages/up"], ["file:///x"], ["missing"],
+                ["stages/../compete/2-g1/rubric.json"], [link, link], ["stages/../compete"]):
+        refused(contest_brief(team, step, "plan", "--candidate", 2, sources=bad), "--sources")
+    for filename in ("notes.md", "decisions.md"):
+        for leak in ("compete/1-g2", rubric()["rubric"][0]["text"], str(root.parent)):
+            (stages / filename).write_text("safe\n" + leak)
+            refused(contest_brief(team, step, "plan", "--candidate", 2, sources=[f"stages/{filename}"]), "--sources")
+
+
+def test_candidate_models_and_resume(team, settings, copy):
+    def configure(own=None, dispatch=None, pin=None, pool=("m2", "m3")):
+        def change(data):
+            data["roles"]["plan"]["model"] = own
+            for stage in data["levels"]["3"]["stages"]:
+                if stage["stage"] == "plan":
+                    stage["candidate_models"] = list(pool)
+        profile = {"models": {"plan": {"model": pin, "effort": "high"}}} if pin else {}
+        config = {"map": str(copy(change)), "state_dir": str(team.state), "profiles": {"work": profile}}
+        settings({"mods": {"roles": {"settings": config}},
+                  **({"dispatch": {"standard": {"model": dispatch}}} if dispatch else {})})
+
+    configure()
+    step = competition(team, "X", 3, "--candidates", 3, "--profile", "work")
+    submit_plans(team, step)
+    for options, expected, source, repeated in [
+        ({}, ["m2", "m3", "m2"], "candidates", [True, False, True]),
+        ({"dispatch": "m1"}, ["m1", "m2", "m3"], "dispatch", [False] * 3),
+        ({"own": "m2", "dispatch": "m1"}, ["m2", "m3", "m2"], "map", [True, False, True]),
+        ({"own": "m1", "pin": "m9"}, ["m9"] * 3, "profile", [True] * 3)
+    ]:
+        configure(**options)
+        rows = out(team("next", "X"))["roles"]
+        assert [r["model"] for r in rows] == expected
+        assert [r["same_model"] for r in rows] == repeated
+        assert rows[0]["source"]["model"] == source
+        brief = out(contest_brief(team, step, "plan", "--candidate", 2))
+        assert brief["model"] == expected[1] and brief["same_model"] == repeated[1]
+    saved(contest_reply(team, step, "plan", proposal(), "--candidate", 1))
+    path = contest_dir(step) / "models.json"
+    assert json.loads(path.read_text()) == {"c1": "m9", "c2": "m9", "c3": "m9"}
+    before = path.read_bytes()
+    configure(pin="m8")
+    reply_refused(contest_reply(team, step, "plan", proposal(), "--candidate", 2), "map or profile changed")
+    configure(pin="m9")
+    resumed = walk(team, "X", ("done", "plan", "--fail", "--kind", "auth"), ("resume",))
+    assert resumed["gen"] == 1 and [r["model"] for r in resumed["roles"]] == ["m9", "m9"]
+    saved(contest_reply(team, step, "plan", proposal(), "--candidate", 2))
+    assert path.read_bytes() == before
+
+
+def test_candidate_strikes(team):
+    step = competition(team, "X", 3, "--candidates", 2)
+    schema = ["done", "X", "plan", "--fail", "--kind", "schema", "--role"]
+    refused(team(*schema, "plan_rubric", "--candidate", 1), "--candidate")
+    refused(team("done", "X", "plan", "--fail", "--kind", "limit", "--candidate", 1), "--candidate")
+    out(team(*schema, "plan_rubric"))
+    submit_plans(team, step)
+    refused(team(*schema, "plan"), "--candidate")
+    for i in (1, 2):
+        assert out(team(*schema, "plan", "--candidate", i))["phase"] == "plan"
+    assert state_of(team, "X")["strikes"] == {
+        "schema:plan:plan_rubric@g1": 1, "schema:plan:plan@c1g1": 1, "schema:plan:plan@c2g1": 1}
+    path = Path(saved(contest_reply(team, step, "plan", proposal(), "--candidate", 2))["file"])
+    before = path.read_bytes()
+    refused(team(*schema, "plan", "--candidate", 2), "pending")
+    stop = out(team(*schema, "plan", "--candidate", 1))
+    assert (stop["action"], stop["role"], stop["candidate"]) == ("stopped", "plan", 1)
+    resumed = out(team("resume", "X"))
+    assert resumed["gen"] == 1 and [r["candidate"] for r in resumed["roles"]] == [1]
+    assert before == path.read_bytes()
+    assert out(team(*schema, "plan", "--candidate", 1))["phase"] == "plan"
+    moved = out(team("done", "X", "plan", "--fail", "--kind", "base-moved"))
+    assert (moved["phase"], moved["gen"], moved["saved"]) == ("rubric", 2, [])
+    assert not state_of(team, "X")["strikes"]
+
+
+def graft(field, i, source=1):
+    return {"field": field, "index": i, "from": source, "why": "covers a gap"}
+
+
+def test_judge_and_shared_risk_grafts(team, repo):
+    step = out(team("start", "X", "--level", 5))
+    saved(reply(team, "X", "situate", "situate", situated(ask=[guessed("A"), guessed("B")]), "--n", step["n"]))
+    step = walk(team, "X", ("done", "situate"), ("done", "scope"), ("done", "refine"),
+                ("gate", "refine", "--by", "refine"), ("gate", "refine", "--by", "user", "--who", "user"))
+    root = contest_dir(step)
+    submit_plans(team, step)
+    for invalid in ({"risks": ["risk"]}, {"risks": [{"text": "risk", "guarded_by": [2]}]},
+                    {"steps": ["step"]}, {"steps": [{**proposal()["steps"][0], "check": ""}]},
+                    {"steps": [{**proposal()["steps"][0], "files": []}]}, {"rests_on": [{"step": 2, "ids": ["B"]}]}):
+        reply_refused(contest_reply(team, step, "plan", proposal() | invalid, "--candidate", 1), "nothing was saved")
+    first = proposal("other", 3)
+    first.update(risks=[{"text": "loss", "guarded_by": [2, 1]}], questions=["excluded"],
+                 rests_on=[{"step": 2, "ids": ["A"]}, {"step": 3, "ids": ["B"]}])
+    saved(contest_reply(team, step, "plan", first, "--candidate", 1))
+    saved(contest_reply(team, step, "plan", proposal("base", 3), "--candidate", 2))
+    refused(team("done", "X", "plan"), "merged")
+    out(team("done", "X", "plan", "--fail", "--kind", "schema", "--role", "plan_judge"))
+    assert state_of(team, "X")["strikes"] == {"schema:plan:plan_judge@g1": 1}
+    scores = verdict_for()["scores"]
+    bad = [verdict_for(scores=scores[:-1]), verdict_for(scores=scores + scores[:1]), verdict_for(base=4),
+           verdict_for(scores=[dict(scores[0], criterion="U"), *scores[1:]]), verdict_for(base=None)]
+    bad += [{k: v for k, v in verdict_for().items() if k != field} for field in ("base", "grafts", "scores")]
+    bad += [verdict_for(grafts=[g]) for g in (graft("steps", 1, 2), graft("steps", 3), graft("risks", 0),
+                                               graft("steps", 0, 3), graft("files", 1))]
+    bad.append(verdict_for(grafts=[graft("checks", 0)] * 2))
+    for data in bad:
+        reply_refused(contest_reply(team, step, "plan_judge", data), "nothing was saved")
+    partial = verdict_for(grafts=[graft("steps", 1)])
+    reply_refused(contest_reply(team, step, "plan_judge", partial), "graft steps.0 of plan 1 too, or leave steps.1 out")
+    assert not (root / "judge.json").exists() and not (root / "merged.json").exists()
+    grafts = [graft("steps", 1), graft("checks", 0), graft("steps", 0), graft("risks", 0)]
+    result = saved(contest_reply(team, step, "plan_judge", verdict_for(grafts=grafts)))
+    merged = json.loads(Path(result["merged"]).read_text())
+    assert merged["checks"] == ["base", "other"] and merged["questions"] == []
+    assert merged["steps"][3] == dict(first["steps"][1], n=4)
+    assert merged["risks"] == [{"text": "loss", "guarded_by": [4, 5]}]
+    assert merged["rests_on"] == [{"step": 4, "ids": ["A"]}]
+    folder = root.parents[1]
+    path = folder / "stages" / "4-plan-plan.json"
+    assert not path.exists()
+    assert out(team("done", "X", "plan"))["stage"] == "plan-review"
+    assert path.read_bytes() == Path(result["merged"]).read_bytes()
+    assert "models: c1 conductor's pick" in state_of(team, "X")["log"][-1]["what"]
+    check = out(team("done", "X", "plan-review"))
+    assert (check["action"], check["plan_n"]) == ("confidence", 4)
+    module = load_roles_module()
+    assert module.latest_replies(folder, shipped_map()["levels"]["5"], "plan") == (4, [merged])
+    judged = module.judge(folder, shipped_map()["levels"]["5"], repo, state_of(team, "X"))
+    assert [b["id"] for b in judged["blocking"]] == ["A"]
+    out(team("confidence", "X", "--repo", repo, "--clear", "A", "--by", "user", "--note", "confirmed"))
+    assert out(team("gate", "X", "plan-review", "--by", "user"))["stage"] == "build"
+    files, error = module.item_files(folder, shipped_map(), None)
+    assert not error and set(files) == {"base1.py", "base2.py", "base3.py", "other1.py", "other2.py"}
+    rerun = out(team("done", "X", "build", "--fail", "--kind", "base-moved"))
+    assert (rerun["phase"], rerun["gen"]) == ("rubric", 2)
+    assert state_of(team, "X")["competition"]["competed"] is None
+
+
+def test_divergence_and_private_findings(team):
+    step = competition(team)
+    submit_plans(team, step, proposal(), proposal())
+    root = contest_dir(step)
+    line = "Choose between local storage and a shared store."
+    finding = {"class": "related", "what": rubric()["rubric"][0]["text"], "where": str(root / "c1.json") + ":3"}
+    data = verdict_for(combinable=False, base=None, divergence=line,
+                       scope_check={"in_scope": True, "findings": [finding]})
+    summary = saved(contest_reply(team, step, "plan_judge", data))
+    assert summary["diverged"] == line and not (root / "merged.json").exists()
+    assert not (root.parents[1] / "stages" / "4-plan-plan.json").exists()
+    found = out(team("next", "X"))
+    assert (found["phase"], found["roles"], found["divergence"]) == ("diverged", [], line)
+    refused(team("done", "X", "plan"), "roles.py reopen X scope")
+    private = "plan_judge g1 " + json.dumps(finding)
+    (root / "findings.md").write_text(private)
+    notes = root.parents[1] / "stages" / "notes.md"
+    notes.parent.mkdir(exist_ok=True)
+    notes.write_text(line)
+    assert out(team("reopen", "X", "scope", "--note", line))["stage"] == "scope"
+    step = walk(team, "X", ("done", "scope"), ("done", "refine"), ("gate", "refine", "--by", "refine"),
+                ("gate", "refine", "--by", "user", "--who", "user"))
+    assert (step["phase"], step["gen"], step["saved"]) == ("rubric", 2, [])
+    state = state_of(team, "X")
+    assert state["rounds"] == 0 and state["sent_back"] == {}
+    submit_plans(team, step)
+    for i in (1, 2):
+        brief = out(contest_brief(team, step, "plan", "--candidate", i, sources=[str(notes)]))
+        assert [Path(p).read_text() for p in brief["sources"]] == [line]
+    notes.write_text(line + "\n" + private)
+    refused(contest_brief(team, step, "plan", "--candidate", 1, sources=[str(notes)]), "competition path")
+
+
+@pytest.mark.parametrize("reason", ["base-moved", "plan-review", "scope", "blocking"])
+def test_generation_changes(team, reason):
+    step = competition(team, "X", 3, "--candidates", 2)
+    if reason == "blocking":
+        submit_plans(team, step, {**proposal(), "scope_check": {"in_scope": False, "findings": FINDINGS[:1]}})
+    else:
+        submit_plans(team, step, proposal(), proposal())
+    root = contest_dir(step)
+    before = (root / "c1.json").read_bytes()
+    if reason == "plan-review":
+        saved(contest_reply(team, step, "plan_judge", verdict_for()))
+        again = walk(team, "X", ("done", "plan"), ("done", "plan-review", "--fail"))
+    elif reason == "base-moved":
+        again = out(team("done", "X", "plan", "--fail", "--kind", "base-moved"))
+        assert again["n"] == step["n"]
+    else:
+        again = walk(team, "X", ("reopen", "scope", "--note", "wider scope"), ("done", "scope"))
+    assert (again["phase"], again["gen"], again["saved"]) == ("rubric", 2, [])
+    assert (root / "c1.json").read_bytes() == before
+    reply_refused(contest_reply(team, dict(again, gen=1), "plan", proposal(), "--candidate", 2), "--gen")
+    if again["n"] != step["n"]:
+        reply_refused(contest_reply(team, step, "plan", proposal(), "--candidate", 2), "--n")
+
+
+def test_relevel_into_competition(team):
+    competition(team, "X", 3)
+    walk(team, "X", ("done", "plan"), ("done", "plan-review"), ("gate", "plan-review", "--by", "user"),
+         ("relevel", "--level", 5))
+    state = state_of(team, "X")
+    assert [d["stage"] for d in state["done"]] == ["scope"] and not state["gates"]
+    assert "plan reopened" in state["log"][-1]["what"]
+    step = walk(team, "X", ("done", "situate"), ("done", "refine"), ("gate", "refine", "--by", "refine"),
+                ("gate", "refine", "--by", "user", "--who", "user"))
+    assert step["gen"] == 2 and step["phase"] == "rubric"
+
+
+def test_relevel_inactive_candidates(team):
+    step = competition(team, "X", 5, "--candidates", 3)
+    submit_plans(team, step, proposal())
+    assert out(team("relevel", "X", "--level", 2))["stage"] == "build"
+    assert state_of(team, "X")["competition"] == {"gen": 2, "candidates": 3, "competed": None}
+    again = out(team("relevel", "X", "--level", 5))
+    assert (again["gen"], again["phase"], again["saved"]) == (3, "rubric", [])
+
+
+@pytest.mark.parametrize("lower", [2, 3])
+def test_relevel_competed_scope_and_resume(team, lower):
+    walk(team, "X", ("start", "--level", 5), ("done", "situate"))
+    saved(reply(team, "X", "scope", "scope", {"scope_check": IN_SCOPE}, "--n", 2))
+    step = walk(team, "X", ("done", "scope"), ("done", "refine"), ("gate", "refine", "--by", "refine"),
+                ("gate", "refine", "--by", "user", "--who", "user"))
+    competed_plan(team, "X")
+    walk(team, "X", ("done", "plan"), ("done", "plan-review"), ("gate", "plan-review", "--by", "user"))
+    expected = {"gen": 1, "candidates": None, "competed": {"gen": 1, "scope_n": 2}}
+    assert state_of(team, "X")["competition"] == expected
+    out(team("relevel", "X", "--level", lower))
+    if lower == 2:
+        scope = out(team("reopen", "X", "scope"))
+        assert [d["stage"] for d in state_of(team, "X")["done"]] == ["situate"]
+        saved(reply(team, "X", "scope", "scope", {"scope_check": IN_SCOPE}, "--n", scope["n"]))
+        out(team("done", "X", "scope"))
+    back = walk(team, "X", ("done", "build", "--fail", "--kind", "auth"), ("resume",), ("relevel", "--level", 5))
+    reply_refused(contest_reply(team, step, "plan", proposal(), "--candidate", 1), "--n")
+    if lower == 2:
+        assert back["stage"] == "refine"
+        new = walk(team, "X", ("done", "refine"), ("gate", "refine", "--by", "refine"),
+                   ("gate", "refine", "--by", "user", "--who", "user"))
+        assert new["phase"] == "rubric" and new["gen"] > 1 and new["saved"] == []
+    else:
+        assert back["stage"] == "build" and state_of(team, "X")["competition"] == expected
+        scope = Path(step["file"]).parent / "stages" / "7-scope-scope.json"
+        scope.write_text(json.dumps({"scope_check": IN_SCOPE}))
+        refused(team("done", "X", "build"), "stage plan")
+        assert out(team("next", "X"))["gen"] == 2
+
+
+def test_candidate_contract_boundaries():
+    module = load_roles_module()
+    assert not module.rubric_problems(rubric(6))
+    for guards in ([True], ["1"], [], [1, 0], [1, 2]):
+        assert module.candidate_problems(dict(proposal(), risks=[{"text": "bad guard", "guarded_by": guards}]))
+    for guards in ([1], [1, 2]):
+        data = dict(proposal(n=2), risks=[{"text": "shared", "guarded_by": guards}])
+        assert not module.candidate_problems(data)
+    for path in ("/etc", "~/file", "../other", "src/../../other", ""):
+        assert module.candidate_problems(dict(proposal(), files=[path]))
+    for value in (0, True, 6, 3.5, "2"):
+        verdict = verdict_for()
+        verdict["scores"][0]["score"] = value
+        assert module.judge_shape(verdict)
+    for field in ("plan", "reason", "criterion"):
+        verdict = verdict_for()
+        del verdict["scores"][0][field]
+        assert module.judge_shape(verdict)
+    for bad in ({"base": 1}, {"divergence": " "}, {"grafts": [graft("checks", 0)]}):
+        assert module.judge_shape(verdict_for(combinable=False, **({"divergence": "gap", "base": None} | bad)))
+    for bad in ({"gen": True}, {"candidates": 4}, {"competed": 1}, {"competed": {"gen": 1, "scope_n": False}}):
+        assert module.competition_problems({"gen": 1, "candidates": 2, "competed": None} | bad)
+
+
+def test_candidate_two_models_and_level_four(team, copy, settings):
+    def change(data):
+        stage = next(s for s in data["levels"]["4"]["stages"] if s["stage"] == "plan")
+        stage["candidate_models"] = ["small", "large"]
+    with_profiles(settings, team, {}, map=str(copy(change)))
+    step = competition(team, "X", 4, "--candidates", 2)
+    submit_plans(team, step, proposal())
+    path = contest_dir(step) / "models.json"
+    assert json.loads(path.read_text()) == {"c1": "small", "c2": "large"}
+    brief = out(contest_brief(team, step, "plan", "--candidate", 2))
+    assert brief["model"] == "large" and not brief["same_model"]
+    assert out(team("done", "X", "plan", "--fail", "--kind", "limit"))["saved"] == ["rubric", "c1"]
+    saved(contest_reply(team, step, "plan", proposal(), "--candidate", 2))
+    saved(contest_reply(team, step, "plan_judge", verdict_for()))
+    assert out(team("done", "X", "plan"))["stage"] == "plan-review"
+    assert "models: c1 small, c2 large" in state_of(team, "X")["log"][-1]["what"]
+
+
+def test_candidate_help_and_attribution():
+    help_text = run("--help").stdout
+    for name in ("--candidates", "--sources", "--gen", "--candidate I", "compete/", "{plans}", "{rubric}"):
+        assert name in help_text
+    root = SKILL.parents[1]
+    unreleased = (root / "CHANGELOG.md").read_text().split("## Unreleased")[1].split("\n## ")[0]
+    assert any("competing plans" in line and "--candidates" in line for line in unreleased.splitlines())
+    assert any(line.startswith("| pstack |") and "roles plan stage" in line and "skills/arena" in line
+               for line in (root / "refs/REFS.md").read_text().splitlines())

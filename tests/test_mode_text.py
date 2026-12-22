@@ -1961,3 +1961,16 @@ def test_team_sends_every_gate_after_refine_to_its_template():
                  "Never drop an item without the user's word, whatever the readiness.",
                  "`roles.py reopen <item> plan` first, so the plan runs again after this gate"):
         assert part in refine, part
+
+
+def test_team_competing_plans():
+    pointer = "For `candidates: n` at start or a `plan` with a `phase` in `next`, follow `templates/plan-candidates.md`"
+    assert pointer in text(TEAM_MD)
+    template = text("mods/roles/templates/plan-candidates.md")
+    for phrase in ("--candidates n", "opening lines", "same_model", "one authorized model for all",
+                   "--gen G --sources", "one fresh rubric writer", "start all listed planners together",
+                   "brief plan --candidate I", "one fresh judge", "Never reuse a planner's session",
+                   "blocking findings", "compete/<n>-g<G>/findings.md", "private to the conductor",
+                   "Never copy competition paths, criterion text or candidate content", "only the divergence line",
+                   "reopen ITEM scope", "only the merged plan's questions", "stages/<n>-plan-plan.json"):
+        assert phrase in template
