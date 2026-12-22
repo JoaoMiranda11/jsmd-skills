@@ -41,6 +41,12 @@ any axis is also a finding of severity `high`.
 4. A candidate of yours that a thread already raised is not a new finding: point to the thread (`see T3`). An
    `open` thread counts in the verdict at its severity, like a finding.
 
+## Re-review
+
+One line per earlier finding, in the earlier report's numbering, never grouped by theme: number · `fixed`, `open`,
+or `refuted` · current `file:line` (for `fixed`, the line of the fix). The count of lines equals the count of
+earlier findings. Findings the fix diff introduces come after, numbered on from the last.
+
 ## Verdict
 
 One line after the findings, for a PR only. A finding here includes each `open` thread, at its severity:

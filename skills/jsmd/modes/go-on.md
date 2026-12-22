@@ -7,12 +7,8 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
    read `--help` for the plan shape. On `failed:`, run the release command it prints, if any.
 2. In each git repo, use a local `go-on/<run>/run` worktree from `config.py git --cwd <repo>` or the default branch.
    Start `go-on/<run>/<id>-<n>` at its tip. Merge to the run branch without confirmation. Ask to merge elsewhere.
-3. Read `scripts/config.py get go_on`; missing keys take the defaults named below. Workers, by `go_on.workers`:
-   - `subagent` (default): use `Agent` with `run_in_background: true`, the attempt's model and effort (the row's, or
-     what `dispatch --model`/`--effort` gave a retry; when the tool refuses one, `note` on the item what ran), and
-     `dispatch`'s `description`. Its final message is its report. Use `SendMessage` to reach it.
-   - `session`: `dispatch --no-worktree`, then `modes/lead.md` Setup steps 3 and 4 with the `lead` settings, the id
-     `<run>-<id>-<n>` in `{worktree}`, the name `go-on <run> <attempt>`. Its worktree: `git -C <dir> worktree list`.
+3. Read `scripts/config.py get go_on`; missing keys take the defaults named below. Open and reach workers as
+   `templates/go-on-terms.md` § Workers says for `go_on.workers`.
 4. End the turn after dispatch. Use replies, notices, and a harness check-in every `go_on.check` minutes (default 30)
    to wake up. Run long checks in the background. Wait without sleeping or polling.
 5. Read `templates/go-on-terms.md` § What reaches the user before any message to the user.
@@ -30,10 +26,9 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
      rewrite of one, is shown, not run, until step 5 runs it. No check: the user gives one or the item leaves.
    - `judge`: any review that must pass before the merge, not only what no command shows: a code review, test quality,
      wording, a design fit. A reviewer other than the worker confirms it, never you.
-   - Class as `modes/implement.md` step 1 rates it; model and effort from `dispatch.<class>`, else your pick. The
-     worker brief is the `brief` step 3 there asks of `standard`; a `critical` item joins once step 3 is met.
-     A ticket's `suggestions` entry is shown beside them in step 4's table and enters the row only when the user
-     picks it.
+   - Class as `modes/implement.md` step 1 rates it; model and effort from `dispatch.<class>`, else your pick. The worker
+     brief is the `brief` step 3 there asks of `standard`; a `critical` item joins once step 3 is met. A ticket's
+     `suggestions` entry is shown beside them in step 4's table and enters the row only when the user picks it.
    - An item that needs another's result, or edits the same files, gets an `after` on it.
 3. Always have one fresh read-only subagent (`Agent`) review the plan as `templates/go-on-plan-review.md` says, even
    for a short list you read yourself. Fix the rows it proves wrong; the questions and what you leave go to step 4.

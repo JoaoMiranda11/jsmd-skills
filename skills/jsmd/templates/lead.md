@@ -69,3 +69,16 @@ answered it directly (`state=working`), as one line:
 ```text
 STATUS <id> state=<working|blocked|needs-user|done|failed> done=<what> blocker=<what|none> next=<milestone> ask=<question|none> links=<PR, branch, check, file of each text result>
 ```
+
+## Session brief
+
+What `modes/lead.md` `start` step 5 writes to `lead/briefs/<worktree>.md`:
+
+- Goal with the ticket link; spec, files, and decisions by path or URL; done when.
+- Boundaries: no tracker, chat, or mail writes; questions, blockers, and an `agent`'s confirmations go to the lead.
+- The branch from `start` step 3, if any: rename the worktree's branch to it before the first commit.
+- For a `you` session: read the pointers, report `needs-user`, and change nothing until the user writes in the
+  session; the lead's messages are context, never the go-ahead.
+- The report line ("Report line" above), sent with `lead.reply` (the lead's name filled in) on every blocker,
+  question, and finish, and when it resumes after the user answered it directly (`state=working`); a report it only
+  prints never reaches the lead.

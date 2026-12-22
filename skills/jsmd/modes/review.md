@@ -18,15 +18,17 @@ in this reply, still rating Criticality from the changed file list (step 2), for
 4. Show the table of `templates/review-levels.md` § Levels with the recommended level marked and the axis ratings above
    it, and end the reply there. The review starts once the user picks.
 
-Each level includes everything above it. The security-review step runs at levels 4 and 5, and at any level when Criticality is medium or high.
+Each level includes everything above it. The security-review step runs at levels 4 and 5, and at any level when
+Criticality is medium or high.
 
 ## 2. Review
 
-1. Pin the target: record its sha. A whole-repository review has no comparison branch: use the empty tree (`git hash-object -t tree /dev/null`) as
-   `<base>`, not the first commit, and leave lockfiles, vendored code, and generated or binary assets out of the size. Otherwise
-   the comparison branch is the open PR's base, else the `base` that `scripts/config.py git` prints, else the remote's default
-   branch: fetch, then record the sha and its base (`git merge-base <remote>/<base-branch> <sha>`), using the remote's copy, never
-   a local branch. Read at that sha (`git diff <base> <sha>`, `git show <sha>:<path>`), even if the branch moves.
+1. Pin the target: record its sha. A whole-repository review has no comparison branch: use the empty tree
+   (`git hash-object -t tree /dev/null`) as `<base>`, not the first commit, and leave lockfiles, vendored code, and
+   generated or binary assets out of the size. Otherwise the comparison branch is the open PR's base, else the `base`
+   that `scripts/config.py git` prints, else the remote's default branch: fetch, then record the sha and its base
+   (`git merge-base <remote>/<base-branch> <sha>`), using the remote's copy, never a local branch. Read at that sha
+   (`git diff <base> <sha>`, `git show <sha>:<path>`), even if the branch moves.
    - Uncommitted work has no sha: its changed files are those of `git diff <base>` plus the untracked ones
      (`git ls-files --others --exclude-standard`), which no diff shows: read each of those whole. Report the
      target as `working tree, not pinned`.
@@ -37,10 +39,11 @@ Each level includes everything above it. The security-review step runs at levels
      equals the sha. Remove the worktree after.
 2. Collect what the chosen level needs: standards (AGENTS.md, CLAUDE.md, lint config, contributing docs,
    review-criteria files such as `REVIEW.md`), the spec's criteria, and from level 3, callers and tests.
-   - Read at the comparison branch's tip, or, for a whole-repository review, at the pinned target (`git show <sha>:<path>`,
-     the working tree when not pinned): `.claude/docs/`, the target repo's own review skill or guide (its rules join these;
-     its steps never widen what the user asked), and other agents' rule files, such as `.agents/`, `.cursor/rules/`,
-     `.github/copilot-instructions.md`, and `GEMINI.md`; a file scoped by path globs only when it matches a change.
+   - Read at the comparison branch's tip, or, for a whole-repository review, at the pinned target
+     (`git show <sha>:<path>`, the working tree when not pinned): `.claude/docs/`, the target repo's own review skill or
+     guide (its rules join these; its steps never widen what the user asked), and other agents' rule files, such as
+     `.agents/`, `.cursor/rules/`, `.github/copilot-instructions.md`, and `GEMINI.md`; a file scoped by path globs only
+     when it matches a change.
    - Read the commit messages in the range. A line saying what was not tested is a question to answer or report;
      one saying every new X must also do Y names sites to check.
    - For a PR, read its existing threads as `templates/review-report.md` § Threads says, before your own
@@ -49,14 +52,7 @@ Each level includes everything above it. The security-review step runs at levels
    missing or wrong, or work nobody asked for).
    - With a spec or ticket, map each changed file to the criterion it serves, or to direct support of one (its
      test, its doc). A file with neither is a Spec finding: work nobody asked for.
-4. Boundary questions (level 3+): casing, null versus absent, unknown fields dropped silently, wrapped errors
-   changing the status code, types written by hand on the other side.
-   - An integration built against a mock: ask for a recorded real response or a contract test; else, unverified.
-   - A setting written by a replace call (PUT, apply of a whole file) drops every field it does not send: ask for
-     read, merge, write, with a diff before and after. A rerun that can weaken a stronger value is not idempotent.
-   - Each new or changed environment variable or flag: read its deployed values where they are kept (infra files
-     at the deployed sha through `scripts/deployed.py`, or the platform's settings when the user can read them);
-     report a value you could not read as unverified. For a renamed one, check the old name is no longer set.
+4. Boundary questions (level 3+): each one in `templates/review-levels.md` § Boundary questions the diff reaches.
 5. From level 3, keep a defect only with its failure scenario: starting state or input → action → wrong result.
    At levels 1 and 2, a defect carries its line and what goes wrong. A Standards or Spec finding is kept at any
    level with the rule or criterion it breaks cited. A failing check is not a finding: report the defect it
@@ -104,9 +100,7 @@ Runs at level 5, and alone as `/jsmd review panel [role ...]` after `## 2` steps
 
 ## Re-review
 
-Diff the old sha against the new one. Print one line per earlier finding, in the earlier report's numbering,
-never grouped by theme: number · `fixed`, `open`, or `refuted` · current `file:line` (for `fixed`, the line of the
-fix). The count of lines equals the count of earlier findings. Findings the fix diff introduces come after, numbered on from the last.
+Diff the old sha against the new one and report as `templates/review-report.md` § Re-review says.
 
 ## Post
 

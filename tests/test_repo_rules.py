@@ -45,6 +45,25 @@ def test_mode_file_has_the_agents_md_shape(path):
     assert last_paragraph.startswith("Next:"), "the mode must end with a 'Next:' line"
 
 
+@pytest.mark.parametrize("path", MODE_FILES, ids=lambda p: str(p.relative_to(SKILL)))
+def test_mode_prose_lines_fit_in_120_columns(path):
+    wide = [n for n, line in enumerate(lines(path), 1) if len(line) > 120 and not line.lstrip().startswith("|")]
+    assert not wide, f"lines over 120 columns: {wide}"
+
+
+TEMPLATES = sorted(SKILL.glob("templates/**/*.md")) + sorted(SKILL.glob("mods/*/templates/**/*.md"))
+# Checklists a mode reads by section, never whole (AGENTS.md); every other template keeps a mode's 120 lines.
+LONG_CHECKLISTS = {"templates/security-review.md"}
+
+
+@pytest.mark.parametrize("path", TEMPLATES, ids=lambda p: str(p.relative_to(SKILL)))
+def test_a_template_keeps_the_mode_limits(path):
+    text = lines(path)
+    if str(path.relative_to(SKILL)) not in LONG_CHECKLISTS:
+        assert len(text) <= 120, f"{len(text)} lines, the limit is 120"
+    assert not [line for line in text if line.startswith("Next:")], "a template has no `Next:` line"
+
+
 def test_router_table_and_mode_files_match():
     listed = table_modes(SKILL / "SKILL.md")
     assert len(listed) == len(set(listed)), "a mode is listed twice in the router table"
@@ -119,7 +138,7 @@ def test_router_rules_and_unreleased_notes_wrap_at_120():
 
 
 COMMANDS = SKILL / "templates" / "commands.md"
-# The only verb sections that are not verbs of their row: review.md:81 is invoked as `/jsmd review security`, and
+# The only verb sections that are not verbs of their row: review.md's `## security-review` is invoked as `/jsmd review security`, and
 # routine's `week` is a section `start` runs, not a command.
 VERB_MAP = {"security-review": "security"}
 INTERNAL_SECTIONS = {"week"}

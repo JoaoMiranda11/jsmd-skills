@@ -3,12 +3,12 @@ Produce and maintain durable notes in `.memory/` or an ai-memory server, with pr
 
 ## Steps
 1. Read the requested action: add, update, read, revoke, or prune.
-   - A request to record what a round produced: fill `templates/summary.md` § Format per objective (Objective,
-     Facts, Decisions, Open) and show it as the answer. Store each Facts or Decisions line that passes the
-     template's § What memory stores as its own note through steps 3 to 5; the fact text is the line without its
-     ` · <status>` suffix, plus `PR #N` when that status names one and the line has no other pointer; the status
-     never goes into the note's `status` field. A line marked `planned` is shown, not stored: it is not yet true, and Open
-     carries it. Objective and Open are shown, not stored.
+   - A request to record what a round produced: fill `templates/summary.md` § Format per objective (Objective, Facts,
+     Decisions, Open) and show it as the answer. Store each Facts or Decisions line that passes the template's § What
+     memory stores as its own note through steps 3 to 5; the fact text is the line without its ` · <status>` suffix,
+     plus `PR #N` when that status names one and the line has no other pointer; the status never goes into the note's
+     `status` field. A line marked `planned` is shown, not stored: it is not yet true, and Open carries it. Objective
+     and Open are shown, not stored.
 2. Pick the store with `scripts/aimem.py ping`.
    - Exit 0: use ai-memory, only through `aimem.py` (see "With ai-memory").
    - Exit 3 saying "use .memory/ files": store one markdown file per fact under `.memory/`.

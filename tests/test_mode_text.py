@@ -74,6 +74,7 @@ def test_skill_files_list_names_the_new_templates():
     assert "go-on level check" in files
     assert "number check," in files
     assert "run report and its audit" in files
+    assert "voice samples" in files
 
 
 def test_number_check_template_asks_the_claim_first_and_ends_in_one_verdict():
@@ -395,7 +396,7 @@ def test_implement_step_5_points_to_the_ticket_and_adds_no_wait():
 
 def test_implement_compares_its_work_with_touches_before_review():
     implement = raw("modes/implement.md")
-    step7_mode = text_of(implement, "7. For a single ticket", "8. For `implement revise <PR>`")
+    step7_mode = text_of(implement, "7. For a single ticket", "8. Write the commit")
     assert "`templates/implement-reference.md` § Touches comparison" in step7_mode
     step7 = step7_mode + " " + text("templates/implement-reference.md").split("## Touches comparison")[1]
     assert step7.index("compare your work with the ticket's `Touches`") < step7.index("Run `review`")
@@ -420,12 +421,12 @@ def test_implement_push_checks_live_in_the_default_branch_template():
 
 def test_implement_folds_the_worker_report_and_skipped_test_rules():
     implement = text("modes/implement.md")
-    assert "10. A worker reports done with the test command and its output, never with a marker string." in implement
-    assert "11. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run." in implement
+    assert "9. A worker reports done with the test command and its output, never with a marker string." in implement
+    assert "10. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run." in implement
 
 
 def test_implement_runs_typecheck_and_lint_apart_from_the_suite_once_at_the_end():
-    step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. For `implement revise <PR>`")
+    step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. Write the commit")
     assert "Run typecheck and lint; once at the end, run the full relevant suite." in step7
 
 def test_todo_add_writes_a_missing_next_id_marker_as_the_first_line():
@@ -466,14 +467,16 @@ Run `review` alone, with no second agent and no install: the run's own check and
 """
 
 
-def test_implement_revise_is_step_8_that_a_go_on_worker_never_runs():
+def test_implement_revise_is_its_own_section_that_a_go_on_worker_never_runs():
     implement = raw("modes/implement.md")
     assert not (SKILL / "modes" / "revise.md").exists()
-    revise = text_of(implement, "8. For `implement revise <PR>`", "9. Write the commit")
+    revise = text_of(implement, "## revise", "## Stop when")
+    assert revise.startswith("## revise `implement revise <PR>`: follow `templates/implement-revise.md`;")
+    assert "`## Steps` still holds wherever it does not say otherwise" in revise
     assert "For `implement graph`:" not in implement and "integration branch" not in implement
     assert implement.index(IMPLEMENT_GRAPH_REDIRECT) < implement.index(GO_ON_PREAMBLE) < implement.index("1. Classify")
     assert re.findall(r"^(\d+)\. ", implement.split("## Steps")[1].split("## Stop when")[0], re.MULTILINE) == [
-        str(n) for n in range(1, 12)]
+        str(n) for n in range(1, 11)]
     assert "follow `templates/implement-revise.md`" in revise
     assert "Never inside a `go-on` worker: report `needs-user` instead." in revise
     assert GO_ON_PREAMBLE in implement
@@ -528,7 +531,7 @@ def test_implement_revise_template_triages_drafts_and_writes_only_after_the_push
                    "no action"):
         assert phrase in triage, phrase
     assert "test-first" in section["Fix"] and "Run `review` at the class's level" in section["Fix"]
-    assert "`implement` step 9" in section["Fix"]
+    assert "`implement` step 8" in section["Fix"]
     assert "with its output" in section["Verify"] and "shared rule 4" in section["Verify"]
     drafts = section["Drafts"]
     assert "one reply per listed thread, review body and conversation comment; none for a check" in drafts
@@ -769,8 +772,10 @@ def test_orchestrate_differences_name_team_md_and_the_default_profile_without_ov
     covers = next(line for line in table.splitlines() if "`alignment_covers_pr`" in line)
     assert "the `default` profile" in covers
     page = next(line for line in table.splitlines() if "`alignment: true`" in line)
-    assert "with no page is gone" in page and "(1-2 in the shipped map" in page
+    assert "with no page is gone" not in page and "(1-2 in the shipped map" in page
     assert "`team`" not in orchestrate
+    assert "pointing to `lead`" not in table and "pointing to `lead`" not in raw("mods/roles/templates/team.md")
+    assert "is answered from `todo.md` and each item's `status`" in text("mods/roles/templates/team.md")
 
 
 def test_readme_skill_md_and_the_unreleased_changelog_name_no_team_command():
@@ -1614,7 +1619,9 @@ def test_go_on_shows_a_ticket_suggestion_and_moves_up_only_for_a_reason():
     assert "A ticket's `suggestions` entry is shown beside them in step 4's table" in step2
     assert "enters the row only when the user picks it" in step2
     setup3 = text_of(go_on, "3. Read `scripts/config.py get go_on`", "4. End the turn")
-    assert "the attempt's model and effort" in setup3 and "`dispatch --model`" in setup3
+    assert "`templates/go-on-terms.md` § Workers" in setup3
+    workers = " ".join(raw("templates/go-on-terms.md").split("## Workers")[1].split("## Plan terms")[0].split())
+    assert "the attempt's model and effort" in workers and "`dispatch --model`" in workers
     assert "a retry as `templates/go-on-terms.md` § Retries says" in text_of(go_on, "5. Take `ready` in order", "6. Fill")
     loop5 = " ".join(raw("templates/go-on-terms.md").split("## Retries")[1].split("## What reaches")[0].split())
     assert "Move a retry to a costlier model with `dispatch --model --effort` only when the user asks" in loop5
