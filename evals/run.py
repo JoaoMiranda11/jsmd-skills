@@ -545,6 +545,7 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
         plan.write_text(json.dumps({
             "change": "https://tracker.example/ABC-160 checkout_v2 flag on for 100%",
             "rollback": "Dev Two (tech lead) decides; turning checkout_v2 off in config/flags.json",
+            "rollback_to": {"audience": "dev", "place": "#team-checkout"},
             "sources": [{"name": "errors", "kind": "command", "how": f"cat {repo}/ops/errors.txt", "metric": "error rate %"},
                         {"name": "conversion", "kind": "mcp", "metric": "conversion %",
                          "how": "analytics connector: conversion_rate for checkout_v2, last 15 min"}],

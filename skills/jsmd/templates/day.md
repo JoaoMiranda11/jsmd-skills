@@ -11,7 +11,7 @@ First action: <under two minutes>
 <the lines `todo.py done` moved here from todo.md, one item each, with their notes>
 
 ## End
-Clock: <h:mm from metrics.py> · <group: h:mm, ...>
+Clock: <`clock` from metrics.py> · <group: its time in `groups_clock`, ...>
 Done: <item · evidence link>
 Partial / not started: <item · why>
 Tracker fixes to make: <id · what>

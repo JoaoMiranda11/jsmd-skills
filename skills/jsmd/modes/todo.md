@@ -62,6 +62,8 @@ So does a `wait` on the same person or a `block` for the same reason, keeping si
 
 ## add <text or id>
 
+When another mode sends you here with some of these values, use them and ask only for what is missing.
+
 1. Ask which section.
 2. Ask `from` in one line, offering `team`, `personal`, `other-team`. With no answer, write `to-confirm`.
 3. With a tracker id, store only the fields the tracker lacks.

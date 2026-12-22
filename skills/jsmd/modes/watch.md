@@ -15,6 +15,10 @@ their colours from `scripts/watch.py`, and a close that checks the plan's end co
    - `baseline`: read each source once now, before or right after the change, and record the values.
    - `rounds`: offsets such as `+15m`, `+1h`, `+4h`, `+1d`.
    - `rollback`: who decides and how, as text. Not something this mode runs.
+   - `rollback_to`: the `comms` audience and the place that reach that person, asked now, so a red round can draft at
+     once; leave the key out when the user decides. Run `comms.py circle <place>`; when it prints null, ask the user
+     for the circle and offer the rule, as `modes/comms.md` `<audience>` step 2 does. Keep the answer as `circle` when
+     they do not save the rule.
    - `done_when`: `all-green`, `no-red`, or `last-green`.
 2. Show the plan and wait for the user's yes. That yes covers every planned round and its scheduling.
 3. Write the plan to a file in the system temp dir and run `watch.py start <slug> --plan <file>`. On `refused:`,
@@ -33,8 +37,11 @@ their colours from `scripts/watch.py`, and a close that checks the plan's end co
    recommendation:
    - green: carry on to the next planned round.
    - yellow: name the source that is not green; offer a re-read in 15 minutes.
-   - red: read `modes/comms.md` and draft through it a message for whoever `rollback` names. The decision is
-     theirs.
+   - red: read `modes/comms.md` and draft through it, for the audience and place in `rollback_to` (its `circle`, if
+     any, as `--dest-circle`), a message asking whoever `rollback` names to decide on the rollback; show the draft in
+     this reply. The decision is theirs. With no `rollback_to`: when the user is who decides, ask the user for the
+     decision here, with no draft; else show what the message would say and ask for the audience and the place, and
+     run `comms` once they answer.
 4. On the last planned round, when the plan has a chat source, search it for mentions of the change and list
    them with links.
 5. Schedule the next round.
