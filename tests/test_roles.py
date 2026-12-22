@@ -11,8 +11,11 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 
 import pytest
+
+from conftest import InProcess, time_limit
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "jsmd"
 MOD = SKILL / "mods" / "roles"
@@ -25,11 +28,31 @@ DEV_VARS = [*VARS, "--var", "workdir=/work/item"]  # the dev prompt also takes t
 sys.path.insert(0, str(SKILL / "scripts"))
 import metrics  # noqa: E402
 
+script = InProcess(SCRIPT, CONFIG)
+
 
 def run(*args, settings=None):
     """roles.py with a settings file of its own: never the user's."""
-    return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, encoding="utf-8",
-                          env={**os.environ, "JSMD_CONFIG": str(settings)}, timeout=20)
+    return script(*args, env={**os.environ, "JSMD_CONFIG": str(settings)})
+
+
+def test_a_script_that_hangs_fails_the_test_that_ran_it():
+    with pytest.raises(pytest.fail.Exception, match="did not end in 1 s"), time_limit(1):
+        time.sleep(5)
+
+
+def test_a_run_in_this_process_answers_as_one_of_its_own(tmp_path):
+    """Most tests here call main() to save the start of an interpreter: hold the two to the same answer."""
+    env = {**os.environ, "JSMD_CONFIG": str(tmp_path / "none.json"), "XDG_STATE_HOME": str(tmp_path / "xdg"),
+           "HOME": str(tmp_path), "COLUMNS": "80"}
+    page = json.dumps({"summary": ["é"]})
+    for args in (["check"], ["list", "--level", "3"], ["list", "9"], ["nothing"], ["check", "--map", tmp_path / "none"],
+                 ["check", "--map", "/nope/a\rb"], ["check", "--map", "/nope/\udce9x"],
+                 ["next", "ABC-1"], ["align", "ABC-1"]):
+        real = subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, encoding="utf-8",
+                              env=env, input=page, timeout=20)
+        here = script(*args, env=env, input=page)
+        assert (here.returncode, here.stdout, here.stderr) == (real.returncode, real.stdout, real.stderr), args
 
 
 @pytest.fixture
@@ -859,8 +882,7 @@ def team(tmp_path, settings):
     def call(*args, env=None, replies=True):
         if replies:
             save_review_replies(call, [str(arg) for arg in args], env)
-        return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, encoding="utf-8",
-                              env={**call.env, **(env or {})}, timeout=20)
+        return script(*args, env={**call.env, **(env or {})})
     call.state = state
     call.env = {**os.environ, "JSMD_CONFIG": str(path), "XDG_STATE_HOME": str(tmp_path / "xdg"),
                 "HOME": str(tmp_path / "home")}
@@ -879,8 +901,7 @@ def save_review_replies(team, args, env):
     options = [part for index, arg in enumerate(args) if arg in ITEM_OPTIONS for part in args[index:index + 2]]
     options += [arg for arg in args if isinstance(arg, str) and arg.split("=", 1)[0] in ITEM_OPTIONS and "=" in arg]
     run_env = {**team.env, **(env or {})}
-    step = subprocess.run([sys.executable, str(SCRIPT), "next", args[1], *options], capture_output=True,
-                          encoding="utf-8", env=run_env, timeout=20)
+    step = script("next", args[1], *options, env=run_env)
     if step.returncode != 0:
         return
     step = json.loads(step.stdout)
@@ -890,9 +911,7 @@ def save_review_replies(team, args, env):
     for row in step["roles"]:
         data = json.dumps({"findings": [], "verdict": verdict, "not_checked": [],
                            "scope_check": {"in_scope": True, "findings": []}})
-        saved = subprocess.run([sys.executable, str(SCRIPT), "reply", args[1], "review", row["role"], "--n",
-                                str(step["n"]), *options], input=data, capture_output=True, encoding="utf-8",
-                               env=run_env, timeout=20)
+        saved = script("reply", args[1], "review", row["role"], "--n", step["n"], *options, input=data, env=run_env)
         assert saved.returncode == 0, f"reply {row['role']} refused: {saved.stderr}"
 
 

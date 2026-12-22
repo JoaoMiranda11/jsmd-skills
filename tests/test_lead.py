@@ -1,9 +1,12 @@
+import functools
 import json
 import os
 from pathlib import Path
 import subprocess
 
 import pytest
+
+from conftest import InProcess
 
 HEADER = "| Session | Dir | Model · effort | Kind | State | Blocker | Next | Last contact | Nudges | Links |\n"
 RULE = "|---|---|---|---|---|---|---|---|---|---|\n"
@@ -19,10 +22,11 @@ def lead(run_script, tmp_path):
                       encoding="utf-8")
 
     def run(*args, at="2026-12-14T09:30:00-03:00"):
-        result = run_script("lead.py", "--config", config, "--now", at, *args)
+        result = (run.script or functools.partial(run_script, "lead.py"))("--config", config, "--now", at, *args)
         out = json.loads(result.stdout) if result.stdout.strip() else None
         return result.returncode, out, result.stderr
 
+    run.script = None
     run.config = config
     run.file = tmp_path / "routine" / "lead" / "2026-12-14.md"
     return run
@@ -461,8 +465,10 @@ def test_refusals_from_the_shared_write_path_say_ledger_not_board(lead, tmp_path
 
 
 @pytest.mark.skipif(os.name != "posix", reason="needs flock")
-def test_a_lock_held_too_long_is_refused(lead):
+def test_a_lock_held_too_long_is_refused(lead, script_command):
     import fcntl
+    lead.script = InProcess(script_command("lead.py")[-1])
+    lead.script.module.todo.LOCK_WAIT = 0.2  # in place of 5
     write(lead, EMPTY)
     with (lead.file.parent / ".todo.lock").open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)

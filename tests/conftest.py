@@ -1,8 +1,14 @@
+import contextlib
+import importlib.util
+import io
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
+import traceback
+from unittest import mock
 
 import pytest
 
@@ -12,6 +18,76 @@ def no_session(monkeypatch):
     """Scripts that record the managing session's transcript read these: keep the real session out of every test."""
     for name in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"):
         monkeypatch.delenv(name, raising=False)
+
+
+@contextlib.contextmanager
+def time_limit(seconds):
+    """Fail the test by name when a script hangs, as the timeout of a process does. Past an `except Exception`:
+    pytest's failure is a BaseException."""
+    if not hasattr(signal, "SIGALRM"):
+        yield
+        return
+
+    def stop(*_):
+        pytest.fail(f"the script did not end in {seconds} s")
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
+
+
+class InProcess:
+    """A script's main(), run in this process: the exit code, stdout, and stderr a run of its own gives, without the
+    start of an interpreter. Not for a test about the process itself (a signal, two runs at once, `--help`)."""
+
+    def __init__(self, path, *children):
+        """`children` are scripts it runs as processes of their own: they run in this one too."""
+        spec = importlib.util.spec_from_file_location(f"in_process_{Path(path).stem}", path)
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        self.module.__spec__ = None  # as in a script: argparse takes the program's name from argv[0]
+        if children:
+            self.module.subprocess = mock.Mock(wraps=subprocess, run=self.run_child)
+            self.children = {str(child): InProcess(child) for child in children}
+
+    def run_child(self, command, **options):
+        child = self.children.get(command[1]) if command[0] == sys.executable else None
+        if child is None or set(options) - {"capture_output", "encoding", "timeout"}:
+            return subprocess.run(command, **options)
+        return child(*command[2:])
+
+    def __call__(self, *args, env=None, input=None):
+        args = list(map(str, args))
+        streams = {"stdin": io.BytesIO((input or "").encode("utf-8")), "stdout": io.BytesIO(), "stderr": io.BytesIO()}
+        texts = {name: io.TextIOWrapper(raw, encoding="utf-8", write_through=True,
+                                        errors="backslashreplace" if name == "stderr" else "strict")
+                 for name, raw in streams.items()}
+        for value in list(vars(self.module).values()):  # a new process starts with no cache
+            if hasattr(value, "cache_clear"):
+                value.cache_clear()
+        env = {**(os.environ if env is None else env), "COLUMNS": "80"}  # argparse wraps to it, as when piped
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.dict(os.environ, env, clear=True))
+            stack.enter_context(mock.patch.object(sys, "argv", [self.module.__file__, *args]))
+            stack.enter_context(mock.patch.dict(sys.modules, {"__main__": self.module}))
+            for name, stream in texts.items():
+                stack.enter_context(mock.patch.object(sys, name, stream))
+            stack.enter_context(time_limit(20))
+            try:
+                code = self.module.main(args)
+            except SystemExit as stop:
+                code = stop.code
+                if isinstance(code, str):  # what the interpreter does with sys.exit("message")
+                    print(code, file=sys.stderr)
+                    code = 1
+            except Exception:  # a crash is an exit 1 with its traceback, as it is for the test's reader
+                traceback.print_exc()
+                code = 1
+        out, err = (re.sub("\r\n?", "\n", streams[name].getvalue().decode("utf-8")) for name in ("stdout", "stderr"))
+        return subprocess.CompletedProcess(args, code or 0, out, err)
 
 
 @pytest.fixture
