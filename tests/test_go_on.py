@@ -1213,7 +1213,7 @@ def test_status_lists_the_answered_questions(go):
     go("answer", "r1", "Q1", "--text", "SQLite")
     out = go("status", "r1")[1]
     assert out["asks"] == [] and out["answered"] == [
-        {"q": "Q1", "item": None, "kind": "question", "text": "Which database?", "answer": "SQLite"}]
+        {"q": "Q1", "item": None, "level": None, "kind": "question", "text": "Which database?", "answer": "SQLite"}]
 
 
 def test_status_carries_the_open_asks_with_item_and_kind(go):
