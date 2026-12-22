@@ -20,6 +20,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go-on`: `go_on.py` now holds the dependency level gate itself. An item stays `waiting` while a lower level has no
   result note, and `ask --level <n>`, for a blocking drift or an off-shape check, holds every item until you answer it.
   `claim` and `dispatch` refuse a held item.
+- `go-on` and `orchestrate go`: the run records the managing session's transcript (`go_on.py start`, `resume`, and
+  `transcript`; `roles.py go open` and `go transcript`), found in Claude Code from the session id or given with
+  `--transcript`/`--path`. The report's audit reads it from `status` or `go show`, so `transcript: unavailable` appears
+  only when no recorded file exists.
 
 ## 0.13.0 (2026-12-21)
 

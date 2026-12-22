@@ -7,6 +7,13 @@ import sys
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def no_session(monkeypatch):
+    """Scripts that record the managing session's transcript read these: keep the real session out of every test."""
+    for name in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def script_command():
     scripts = Path(__file__).resolve().parents[1] / "skills" / "jsmd" / "scripts"

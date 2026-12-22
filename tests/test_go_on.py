@@ -238,6 +238,60 @@ def test_a_blocking_level_ask_holds_every_item_until_answered(go, plain):
     assert go.states() == {"T1": "done", "T2": "ready", "T3": "ready"}
 
 
+def session_file(tmp_path, monkeypatch, sid="0b1c2d3e-aaaa-bbbb-cccc-000000000001"):
+    """A Claude Code transcript for session sid under a fake config dir, with the session's env set."""
+    config = tmp_path / "claude-config"
+    path = config / "projects" / "-work-repo" / f"{sid}.jsonl"
+    path.parent.mkdir(parents=True)
+    path.write_text("{}\n", encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid)
+    return path
+
+
+def test_start_records_the_managing_session_transcript_and_status_shows_it(go, tmp_path, monkeypatch):
+    path = session_file(tmp_path, monkeypatch)
+    go.start(plan())
+    shown = go("status", "r1")[1]["transcripts"]
+    assert shown == [{"at": T0.isoformat(), "path": str(path), "exists": True}]
+    path.unlink()
+    assert go("status", "r1")[1]["transcripts"][0]["exists"] is False
+
+
+def test_no_session_records_no_transcript_and_the_verb_takes_a_path(go, tmp_path):
+    go.start(plan())
+    assert go("status", "r1")[1]["transcripts"] == []
+    code, _, err = go("transcript", "r1")
+    assert code == 1 and "no transcript found" in err and "--path" in err
+    assert "no such file" in go("transcript", "r1", "--path", tmp_path / "missing.jsonl")[2]
+    given = tmp_path / "session.jsonl"
+    given.write_text("{}\n", encoding="utf-8")
+    assert go("transcript", "r1", "--path", given, m=1)[1] == {"path": str(given), "recorded": True}
+    assert go("transcript", "r1", "--path", given, m=2)[1] == {"path": str(given), "recorded": False}
+    assert [t["path"] for t in go("status", "r1")[1]["transcripts"]] == [str(given)]
+
+
+def test_a_resume_from_another_session_adds_its_transcript(go, tmp_path, monkeypatch):
+    first = session_file(tmp_path, monkeypatch)
+    go.start(plan())
+    go("stop", "r1", m=1)
+    go("resume", "r1", "--ack", m=2)
+    assert [t["path"] for t in go("status", "r1")[1]["transcripts"]] == [str(first)]
+    second = first.with_name("0b1c2d3e-aaaa-bbbb-cccc-000000000002.jsonl")
+    second.write_text("{}\n", encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "0b1c2d3e-aaaa-bbbb-cccc-000000000002")
+    go("stop", "r1", m=3)
+    go("resume", "r1", "--ack", m=4)
+    assert [t["path"] for t in go("status", "r1")[1]["transcripts"]] == [str(first), str(second)]
+
+
+def test_a_session_id_that_matches_no_file_or_a_pattern_records_nothing(go, tmp_path, monkeypatch):
+    session_file(tmp_path, monkeypatch)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "*")
+    go.start(plan())
+    assert go("status", "r1")[1]["transcripts"] == []
+
+
 def test_claim_refusals(go):
     go.start(plan(item("T1"), item("T2", after=["T1"]), item("T3"), limits={"parallel": 1}))
     assert "no item 'T9'" in go("claim", "r1", "T9")[2]

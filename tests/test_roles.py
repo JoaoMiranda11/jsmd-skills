@@ -3182,6 +3182,35 @@ def test_go_show_with_no_run_open_is_empty_and_makes_nothing(team):
         refused(go(team, *verb), "roles: --run ID names the run; open runs: none")
 
 
+def test_go_open_keeps_the_session_transcript_and_go_transcript_adds_another(team, tmp_path):
+    sid = "0b1c2d3e-aaaa-bbbb-cccc-000000000001"
+    config = tmp_path / "claude-config"
+    first = config / "projects" / "-work-repo" / f"{sid}.jsonl"
+    first.parent.mkdir(parents=True)
+    first.write_text("{}\n", encoding="utf-8")
+    session = {"CLAUDE_CONFIG_DIR": str(config), "CLAUDE_CODE_SESSION_ID": sid, "JSMD_ROLES_NOW": minute(0)}
+    found = out(team("go", "open", "ABC-1", env=session))
+    assert found["run"]["transcripts"] == [{"path": str(first), "at": minute(0)}]
+    assert found["transcripts"] == [{"path": str(first), "at": minute(0), "exists": True}]
+    again = out(team("go", "transcript", "--run", RUN, env={**session, "JSMD_ROLES_NOW": minute(1)}))
+    assert again["recorded"] is False and len(again["run"]["transcripts"]) == 1
+    second = tmp_path / "codex-session.jsonl"
+    second.write_text("{}\n", encoding="utf-8")
+    added = out(go(team, "transcript", "--path", second, "--run", RUN, at=2))
+    assert added["recorded"] is True
+    assert [t["path"] for t in added["transcripts"]] == [str(first), str(second)]
+    first.unlink()
+    assert [t["exists"] for t in out(go(team, "show", "--run", RUN, at=3))["transcripts"]] == [False, True]
+
+
+def test_go_without_a_session_keeps_no_transcript_and_refuses_the_verb(team, tmp_path):
+    found = out(go(team, "open", "ABC-1"))
+    assert "transcripts" not in found and "transcripts" not in found["run"]
+    refused(go(team, "transcript", "--run", RUN), "roles: no transcript found for this session: pass --path")
+    refused(go(team, "transcript", "--path", tmp_path / "missing.jsonl", "--run", RUN), "no such file")
+    refused(go(team, "open", "ABC-2", "--transcript", tmp_path / "missing.jsonl"), "no such file")
+
+
 def test_go_open_records_the_run_and_lets_others_open_beside_it(settings, team):
     with_profiles(settings, team, {"work": WORK})
     found = out(go(team, "open", "ABC-1", "ABC-2", "--profile", "work"))
@@ -3591,7 +3620,7 @@ def test_list_show_and_try_mark_only_the_alignment_gate(settings, team):
 def test_help_of_profile_and_go_names_every_verb():
     profile = " ".join((run("profile", "--help").stdout + run("--help").stdout).split())
     assert "list, show, pick, or try the profiles" in profile
-    assert "open, add, wait, resume, result, unpark, overlap, ask, answer, extend, show, or close" in profile
+    assert "open, add, wait, resume, result, unpark, overlap, ask, answer, extend, transcript, show, or close" in profile
 
 
 # confidence: situate labels each answer, roles.py checks each quote, and the build waits on what is still open

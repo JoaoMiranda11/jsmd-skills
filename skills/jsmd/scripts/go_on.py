@@ -36,7 +36,10 @@ or a dependency level gate: an open `ask --level`, or a lower dependency level w
 
 Commands (all print JSON; a refusal prints "refused: <reason>" on stderr, records no event, leaves no receipt,
 and exits 1):
-  start RUN --plan FILE                  validate the plan and open the run
+  start RUN --plan FILE [--transcript FILE]
+                                         validate the plan and open the run; records the managing session's
+                                         transcript: FILE, else Claude Code's, found by the exact
+                                         CLAUDE_CODE_SESSION_ID under $CLAUDE_CONFIG_DIR (default ~/.claude)/projects
   next RUN                               what to do now, including last_attempts (by item, with review bases)
   claim RUN ITEM [--from SHA] [--base COMMIT] [--change TEXT]
                                          open the next attempt of a ready item at --from (default: HEAD of the
@@ -95,11 +98,16 @@ and exits 1):
                                          levels above it
   skip RUN ITEM [--reason TEXT]          drop an item; its dependents become held
   stop RUN [--reason TEXT]               refuse claims until resume
-  resume RUN --ack [--minutes N]         clear a stop, reset the breaker, add N minutes to the budget; the event
-                                         keeps the stop it cleared
+  resume RUN --ack [--minutes N] [--transcript FILE]
+                                         clear a stop, reset the breaker, add N minutes to the budget; the event
+                                         keeps the stop it cleared; records this session's transcript as start
+                                         does, when it is not recorded yet
+  transcript RUN [--path FILE]           record the managing session's transcript (found as start does); refused
+                                         when none is found; {path, recorded: false} when it is already recorded
   status RUN                             next, plus from and to (the first and last event's time), one entry per
                                          item with its send_backs (failing verdicts), last change, and notes, the
-                                         answered questions, and the notes on no item
+                                         answered questions, the notes on no item, and transcripts: [{at, path,
+                                         exists}], the managing sessions' transcripts, oldest first
   list                                   every run: name, goal, stop, reached_user total (or error for a run that
                                          cannot be read)
   leftovers RUN --in REF                 read-only: every branch go-on/RUN/* in each repository of the run's items
@@ -243,6 +251,7 @@ except ImportError:
     fcntl = None
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
 ITEM_ID = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?!\.))*")  # names a branch: no leading dot, no ".."
 TOP_KEYS = ("goal", "items", "allow", "limits", "final_check", "worktree_setup")
 ITEM_KEYS = ("id", "title", "dir", "check", "after", "judge", "class", "model", "effort")
@@ -429,6 +438,22 @@ def cut_out(begin, end, holes: list[tuple]) -> list[tuple]:
     return pieces
 
 
+def session_transcript(given: Path | None) -> str | None:
+    """The managing session's transcript: --transcript/--path when given (it must exist), else Claude Code's, found by
+    the exact CLAUDE_CODE_SESSION_ID under $CLAUDE_CONFIG_DIR (default ~/.claude)/projects; None when neither."""
+    if given is not None:
+        path = given.expanduser().resolve()
+        if not path.is_file():
+            raise Refused(f"{given}: no such file")
+        return str(path)
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if not SESSION_ID.fullmatch(sid):
+        return None
+    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "projects"
+    found = [path for path in root.glob(f"*/{sid}.jsonl") if path.is_file()]
+    return str(found[0].resolve()) if len(found) == 1 else None
+
+
 class Run:
     def __init__(self, root: Path, name: str):
         if not NAME.fullmatch(name):
@@ -508,6 +533,7 @@ class State:
         self.send_backs = {iid: 0 for iid in self.items}  # failing verdicts, in old runs and new
         self.skips, self.asks, self.finals, self.merged = {}, {}, [], {}
         self.notes, self.cleared = [], []  # cleared: the stop each resume cleared (None when not recorded)
+        self.transcripts = []  # the managing sessions' transcripts, oldest first
         self.stopped, self.breaker, self.extra, self.claims, self.first, self.last = None, 0, 0, 0, None, None
         self.tripped = False
         self.depth = {}
@@ -586,6 +612,8 @@ class State:
             self.stopped, self.breaker, self.tripped = None, 0, False
             self.extra += event.get("minutes") or 0
             self.cleared.append(event.get("was"))
+        elif kind == "transcript":
+            self.transcripts.append({"at": event["at"], "path": event["path"]})
         elif kind == "note":
             self.notes.append({"at": event["at"], "item": event.get("item"), "text": event["text"],
                                "path": event.get("path")})
@@ -779,7 +807,9 @@ class State:
         answered = [{"q": q["q"], "item": q["item"], "kind": q["kind"], "text": q["text"], "answer": q["answer"]}
                     for q in self.asks.values() if q["answer"] is not None]
         window = {"from": stamp(self.first) if self.first else None, "to": stamp(self.last) if self.last else None}
-        return {**self.next(name), **window, "items": rows, "answered": answered, "notes": self.notes_on(None)}
+        transcripts = [{**t, "exists": Path(t["path"]).is_file()} for t in self.transcripts]
+        return {**self.next(name), **window, "items": rows, "answered": answered, "notes": self.notes_on(None),
+                "transcripts": transcripts}
 
     def notes_on(self, iid: str | None) -> list[dict]:
         """The notes on item iid (None: on no item), oldest first."""
@@ -1441,9 +1471,10 @@ def started(run: Run) -> bool:
     return run.dir.exists() and (not run.dir.is_dir() or any(run.dir.iterdir()))
 
 
-def start(run: Run, plan_file: Path, now: datetime) -> dict:
+def start(run: Run, plan_file: Path, now: datetime, transcript: Path | None = None) -> dict:
     if started(run):
         raise Refused(f"run {run.name!r} already exists; use status, or pick another name")
+    session = session_transcript(transcript)
     try:
         plan = json.loads(plan_file.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
@@ -1461,6 +1492,8 @@ def start(run: Run, plan_file: Path, now: datetime) -> dict:
         (aside.dir / "plan.json").write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n",
                                              encoding="utf-8")
         aside.append(now, "start", {"run": run.name})
+        if session:
+            aside.append(now, "transcript", {"path": session})
         os.rename(aside.dir, run.dir)  # replaces an empty dir left by a crash, never a started run
     except OSError:
         shutil.rmtree(aside.dir, ignore_errors=True)
@@ -1690,8 +1723,20 @@ def change(run: Run, plan: dict, args, now: datetime, *, catch_up: bool = False)
         elif verb == "resume":
             if args.minutes < 0:
                 raise Refused("--minutes must not be negative")
+            session = session_transcript(args.transcript)
             run.append(now, "resume", {"minutes": args.minutes, "was": state.stop()})
+            if session and session not in [t["path"] for t in state.transcripts]:
+                run.append(now, "transcript", {"path": session})
             return run.state(plan, now).next(run.name)
+        elif verb == "transcript":
+            session = session_transcript(args.path)
+            if session is None:
+                raise Refused("no transcript found for this session: pass --path, the path your harness gives for "
+                              "its own transcript")
+            if session in [t["path"] for t in state.transcripts]:
+                return {"path": session, "recorded": False}
+            run.append(now, "transcript", {"path": session})
+            return {"path": session, "recorded": True}
         after = run.state(plan, now)
         return {"attempt": args.attempt, "state": after.attempts[args.attempt]["state"],
                 "item_state": after.states[found["item"]][0]}
@@ -2125,6 +2170,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = commands.add_parser("start", help="open a run from a plan file")
     sub.add_argument("run")
     sub.add_argument("--plan", type=Path, required=True)
+    sub.add_argument("--transcript", type=Path, metavar="FILE",
+                     help="this session's transcript, when it is not found from CLAUDE_CODE_SESSION_ID")
     for name in ("next", "status"):
         commands.add_parser(name, help=f"{name} of a run").add_argument("run")
     sub = commands.add_parser("claim", help="open the next attempt of a ready item")
@@ -2230,6 +2277,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("run")
     sub.add_argument("--ack", action="store_true", required=True, help="the user confirmed going on")
     sub.add_argument("--minutes", type=int, default=0, help="minutes to add to the budget")
+    sub.add_argument("--transcript", type=Path, metavar="FILE",
+                     help="this session's transcript, when it is not found from CLAUDE_CODE_SESSION_ID")
+    sub = commands.add_parser("transcript", help="record the managing session's transcript for the report's audit")
+    sub.add_argument("run")
+    sub.add_argument("--path", type=Path, metavar="FILE",
+                     help="the transcript file (default: found from CLAUDE_CODE_SESSION_ID)")
     commands.add_parser("list", help="every run")
     sub = commands.add_parser("plan", help="draft the plan's items from a folder of tickets (no run, writes nothing)")
     sub.add_argument("--tickets", type=Path, required=True, metavar="DIR", help="the folder of ticket files")
@@ -2266,7 +2319,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             run = Run(root, args.run)
             if args.command == "start":
-                result = start(run, args.plan, now)
+                result = start(run, args.plan, now, args.transcript)
             else:
                 plan = run.plan()
                 if args.command == "next":

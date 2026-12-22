@@ -1529,7 +1529,7 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
             "When the harness offers another model, use it",
             "another provider only when the project's rules on sending code allow it",
             "never one guessed by name or date",
-            "write `unavailable: <reason>`",
+            "Write `unavailable: <reason>`",
             "An action a note or report claims (a push, a pull request, a merge, a check, a `done`) with no receipt, "
             "delivery entry, or transcript line for it is weak evidence.",
             "With TRANSCRIPT unavailable, put in `weak_evidence` every note and REPORT claim that no receipt or review "
@@ -1546,7 +1546,10 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
             "The reply changes no run state: no `fail`, `reopen`, `merged`, `dispatch`, `go result`, `go close`, "
             "merge, or push comes from it, and a flagged item stays as the run left it.",
             "`<model>` is the model that ran it, so a same-model audit names your own model.",
-            "TRANSCRIPT: <the path of your own session's transcript that the harness gives you"):
+            "TRANSCRIPT: <the `transcripts` paths whose `exists` is true, oldest first, from `go_on.py status <run>`",
+            "With none recorded, first record your own session's with `go_on.py transcript <run>` or `roles.py go "
+            "transcript --run <id>`",
+            "never one guessed by name or date. Write `unavailable: <reason>` only when no recorded file exists"):
         assert part in audit, part
     for part in ("`receipts/<attempt>.json`", "`receipts/final.json`", "notes.md`", "decisions.md`", "`pipeline.json`",
                  "build.json`", "delivery.json`", "-findings.md`", "-review-panel.md`", "`events.jsonl`",

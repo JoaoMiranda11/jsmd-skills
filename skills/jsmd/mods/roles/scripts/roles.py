@@ -237,10 +237,16 @@ Go runs: what /jsmd orchestrate go runs, several open at once (one per chat), ea
 <state_dir>/go/<id>.json, written as pipeline.json is; a go.json left there by an older version is one of them.
 An item is in at most one open run. Every verb but open and show takes --run ID, the id open printed; every verb
 but open, show and overlap prints what go show --run prints:
-  go open ITEM... [--profile NAME] [--max-minutes N]
+  go open ITEM... [--profile NAME] [--max-minutes N] [--transcript FILE]
                        start a run of these items with this profile (default when left out); its id is opened_at
                        with the colons left out, and -2, -3... when taken; refused when an item is in an open run.
-                       --max-minutes N (1 or more) is the run's own limit, kept as max_minutes in its record
+                       --max-minutes N (1 or more) is the run's own limit, kept as max_minutes in its record. The
+                       managing session's transcript (FILE, else Claude Code's, found by the exact
+                       CLAUDE_CODE_SESSION_ID under $CLAUDE_CONFIG_DIR (default ~/.claude)/projects) is kept as
+                       transcripts: [{path, at}]; none found, no transcripts key
+  go transcript [--path FILE] --run ID
+                       keep this session's transcript (found as open does) in transcripts, as a session that resumes
+                       the run must; refused when none is found; recorded: false when it is already kept
   go add ITEM --run ID put one more item in the run; refused when the item is in an open run
   go wait --run ID     the run waits on the user from now; refused while a wait is open
   go resume --run ID   the wait on the user ends now
@@ -283,7 +289,8 @@ but open, show and overlap prints what go show --run prints:
                        with --run, {"id", "run": {items, profile, opened_at, waits: [{start, end (null while
                        open)}], failures_in_row, results: {item: ok|failed|dropped}, asks: [{n, item, box, text,
                        asked_at, answer, answered_at}], parked: {item: reason}, max_minutes (only when open gave
-                       it), builds (only once overlap recorded one): {item: {dir, request, at}}}, "minutes_worked"
+                       it), builds (only once overlap recorded one): {item: {dir, request, at}}, transcripts (only
+                       once one is kept)}, "transcripts" (only then): [{path, at, exists}], "minutes_worked"
                        (whole minutes from opened_at to now, less every wait, an open one counted to now),
                        "waiting" (a wait is open), "stop": "minutes" past the max_minutes of the run, else
                        go_on.limits.max_minutes of the settings (240 when unset), "breaker" once failures_in_row
@@ -2811,7 +2818,8 @@ BOXES = ("plan", "refine", "review")  # the box of a question a run keeps with g
 ASK_KEYS = {"n", "item", "box", "text", "asked_at", "answer", "answered_at"}
 # keys a run written before them lacks, and what that run reads as (a copy of it: no two runs share a list)
 GO_LATER = {"asks": [], "parked": {}}
-GO_OPTIONAL = {"builds", "max_minutes", *GO_LATER}
+GO_OPTIONAL = {"builds", "max_minutes", "transcripts", *GO_LATER}
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
 BUILD_KEYS = {"dir", "request", "at"}  # a claim in builds: the item's --dir, its --request, and when it was granted
 TAG = re.compile(r"\[(NEW|MODIFY|DELETE)\]")  # the tag a ticket's ## Touches puts before a path
 TOUCHES = "## Touches"
@@ -2979,6 +2987,11 @@ def go_problems(record) -> list[str]:
             errors.append(f"asks.{index} is not {{n, item, box, text, asked_at, answer, answered_at}} numbered "
                           f"{index + 1} from 1, for an item id or null and a box of {', '.join(BOXES[:-1])} or "
                           f"{BOXES[-1]}, answered_at a time exactly when answer is set")
+    transcripts = record.get("transcripts", [])
+    if not isinstance(transcripts, list) or not all(
+            isinstance(entry, dict) and set(entry) == {"path", "at"} and is_time(entry["at"])
+            and is_text(entry["path"]) and Path(entry["path"]).is_absolute() for entry in transcripts):
+        errors.append("transcripts is not a list of {path, at} with absolute paths and times")
     parked = record.get("parked", {})
     if not isinstance(parked, dict) or not all(item in items and is_text(reason) for item, reason in parked.items()):
         errors.append("parked is not an object from the run's items to non-blank reasons")
@@ -3053,6 +3066,22 @@ def go_limits() -> dict:
     return limits
 
 
+def session_transcript(given: str | None) -> str | None:
+    """The managing session's transcript: --transcript/--path when given (it must exist), else Claude Code's, found by
+    the exact CLAUDE_CODE_SESSION_ID under $CLAUDE_CONFIG_DIR (default ~/.claude)/projects; None when neither."""
+    if given is not None:
+        path = Path(given).expanduser().resolve()
+        if not path.is_file():
+            raise Refused(f"roles: {given}: no such file")
+        return str(path)
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if not SESSION_ID.fullmatch(sid):
+        return None
+    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "projects"
+    found = [path for path in root.glob(f"*/{sid}.jsonl") if path.is_file()]
+    return str(found[0].resolve()) if len(found) == 1 else None
+
+
 def go_shown(rid: str, record: dict) -> dict:
     """What go show --run prints for the run."""
     at = moment(now())
@@ -3066,8 +3095,11 @@ def go_shown(rid: str, record: dict) -> dict:
     stop = ("minutes" if minutes > most
             else "breaker" if record["failures_in_row"] >= limits["breaker"] else None)
     waiting = bool(record["waits"]) and record["waits"][-1]["end"] is None
-    return {"id": rid, "run": record, "minutes_worked": minutes, "waiting": waiting, "stop": stop,
-            "limit": {"max_minutes": most, "from": "run" if own is not None else "settings"}}
+    shown = {"id": rid, "run": record, "minutes_worked": minutes, "waiting": waiting, "stop": stop,
+             "limit": {"max_minutes": most, "from": "run" if own is not None else "settings"}}
+    if record.get("transcripts"):
+        shown["transcripts"] = [{**entry, "exists": Path(entry["path"]).is_file()} for entry in record["transcripts"]]
+    return shown
 
 
 def named_run(runs: dict, rid: str | None) -> str:
@@ -3181,6 +3213,7 @@ def command_go(args) -> dict:
             raise Refused(f"roles: {twice(args.items)[0]!r} is given twice")
         if args.max_minutes is not None and args.max_minutes < 1:
             raise Refused(f"roles: --max-minutes must be an integer of 1 or more, not {args.max_minutes}")
+        session = session_transcript(args.transcript)
         make_folder(folder / GO_DIR, "the go runs folder")
     else:
         if args.verb == "add" and not ITEM_ID.fullmatch(args.item):
@@ -3203,6 +3236,8 @@ def command_go(args) -> dict:
                       "failures_in_row": 0, "results": {}, "asks": [], "parked": {}}
             if args.max_minutes is not None:
                 record["max_minutes"] = args.max_minutes
+            if session:
+                record["transcripts"] = [{"path": session, "at": record["opened_at"]}]
             rid = new_run_id(folder, record["opened_at"], runs)
             path = folder / GO_DIR / f"{rid}.json"
         else:
@@ -3256,6 +3291,16 @@ def command_go(args) -> dict:
             if asks[args.n - 1]["answer"] is not None:
                 raise Refused(f"roles: question {args.n} is already answered")
             asks[args.n - 1].update(answer=args.text, answered_at=now())
+        elif args.verb == "transcript":
+            session = session_transcript(args.path)
+            if session is None:
+                raise Refused("roles: no transcript found for this session: pass --path, the path your harness gives "
+                              "for its own transcript")
+            if session in [entry["path"] for entry in record.get("transcripts", [])]:
+                return {**go_shown(rid, record), "recorded": False}
+            record.setdefault("transcripts", []).append({"path": session, "at": now()})
+            write_go(path, record)
+            return {**go_shown(rid, record), "recorded": True}
         elif args.verb == "unpark":
             run_item(record, args.item)
             if args.item not in record["parked"]:
@@ -3411,8 +3456,8 @@ def main(argv: list[str] | None = None) -> int:
         "--cwd", default=".", metavar="DIR", help="the folder to match (default: the current one)")
     verbs.add_parser("try", parents=[shared], help="check a candidate profile read on stdin, saving nothing"
                      ).add_argument("name", metavar="NAME")
-    go = commands.add_parser("go", help="open, add, wait, resume, result, unpark, overlap, ask, answer, extend, show, "
-                             "or close: the record of a go run")
+    go = commands.add_parser("go", help="open, add, wait, resume, result, unpark, overlap, ask, answer, extend, "
+                             "transcript, show, or close: the record of a go run")
     runs = go.add_subparsers(dest="verb", required=True)
     which = argparse.ArgumentParser(add_help=False)
     which.add_argument("--run", metavar="ID", help="the run's id, as go open printed it")
@@ -3420,6 +3465,11 @@ def main(argv: list[str] | None = None) -> int:
     opening.add_argument("items", nargs="+", metavar="ITEM")
     opening.add_argument("--max-minutes", type=int, metavar="N", help="the run's own limit of minutes worked, "
                          "instead of go_on.limits.max_minutes")
+    opening.add_argument("--transcript", metavar="FILE", help="this session's transcript, when it is not found from "
+                         "CLAUDE_CODE_SESSION_ID")
+    runs.add_parser("transcript", parents=[which], help="record the managing session's transcript for the report's "
+                    "audit").add_argument("--path", metavar="FILE", help="the transcript file (default: found from "
+                                          "CLAUDE_CODE_SESSION_ID)")
     runs.add_parser("add", parents=[which], help="put an item in the open run").add_argument("item", metavar="ITEM")
     runs.add_parser("wait", parents=[which], help="the run waits on the user from now")
     runs.add_parser("resume", parents=[which], help="the wait on the user ends now")
