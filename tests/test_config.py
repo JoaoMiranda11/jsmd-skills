@@ -1589,3 +1589,69 @@ def test_commands_prints_the_template_table_unchanged_when_nothing_applies(run_s
     printed = [line for line in commands(run_script, tmp_path).stdout.splitlines() if line.startswith("|")]
     assert [line.split("|", 2)[2] for line in printed] == [line.split("|", 2)[2] for line in block]
     assert "| **Run without me** | `/jsmd go-on start`" in "\n".join(printed)  # the label moved to the next kept row
+
+
+def repo_with_a_commit(path):
+    path.mkdir(parents=True)
+    for args in (["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q",
+                                                "--allow-empty", "-m", "first"]):
+        subprocess.run(["git", "-C", str(path), *args], check=True)
+    return path
+
+
+def test_modes_names_the_deployed_ref_of_the_repo_it_runs_in(run_script, tmp_path):
+    """G006: rule 3 hangs on whether the repo is under `deployed`, and nothing an agent runs said so."""
+    shop, other = repo_with_a_commit(tmp_path / "shop"), repo_with_a_commit(tmp_path / "other")
+    (shop / "app").mkdir()
+    subprocess.run(["git", "-C", str(shop), "worktree", "add", "-q", str(tmp_path / "wt")], check=True)
+    nested = repo_with_a_commit(shop / "vendor" / "lib")
+    path = write(tmp_path, {"version": 1, "deployed": {"repos": [
+        {"path": str(tmp_path / "gone"), "ref": "origin/main"}, {"path": str(shop), "ref": "origin/release"},
+        {"path": str(shop), "ref": "v2", "name": "shop-eu"}]}})
+    for cwd in (shop, shop / "app", tmp_path / "wt"):
+        out = run_script("config.py", "--file", path, "modes", "--cwd", cwd)
+        assert out.returncode == 0 and "Deployed: `shop` at `origin/release`, `shop-eu` at `v2`." in out.stdout, cwd
+        assert "deployed.py" in out.stdout and "gone" not in out.stdout
+    for cwd in (other, nested, tmp_path):
+        assert run_script("config.py", "--file", path, "modes", "--cwd", cwd).stdout == "", cwd
+
+
+def test_the_deployed_line_names_a_repo_as_deployed_py_finds_it(run_script, tmp_path):
+    """Codex review: two clones called `api` got one name, and deployed.py read the first for both."""
+    first, second = repo_with_a_commit(tmp_path / "a" / "api"), repo_with_a_commit(tmp_path / "b" / "api")
+    path = write(tmp_path, {"version": 1, "deployed": {"repos": [
+        {"path": str(first), "ref": "main"}, {"path": str(second), "ref": "HEAD"}, {"path": str(first), "ref": "v2"}]}})
+    said = {cwd: run_script("config.py", "--file", path, "modes", "--cwd", cwd).stdout for cwd in (first, second)}
+    assert "Deployed: `api` at `main`." in said[first]  # its second entry has no name deployed.py could tell apart
+    assert f"Deployed: `{second}` at `HEAD`." in said[second]
+    found = run_script("deployed.py", "--config", path, "ref", second)
+    assert found.returncode == 0 and json.loads(found.stdout)["ref"] == "HEAD"
+
+
+def test_a_deployed_repo_that_cannot_be_read_costs_no_other_line(run_script, tmp_path):
+    """Codex review: `~nobody/repo` raised, and the conduct settings went with it."""
+    shop = repo_with_a_commit(tmp_path / "shop")
+    path = write(tmp_path, {"version": 1, "conduct": {"asks": "thread"}, "deployed": {"repos": [
+        {"path": "~no-such-user-here/repo", "ref": "origin/main"}, {"path": str(shop), "ref": "origin/main"}]}})
+    out = run_script("config.py", "--file", path, "modes", "--cwd", shop).stdout
+    assert "Deployed: `shop` at `origin/main`." in out and "conduct settings" in out
+
+
+def test_a_plain_clone_under_deployed_costs_no_git_call(tmp_path, monkeypatch):
+    """Codex review: one git call, of up to ten seconds, per listed repo at every mode start."""
+    clones = [repo_with_a_commit(tmp_path / name) for name in ("one", "two", "three")]
+    calls, real = [], subprocess.run
+    monkeypatch.setattr(config.subprocess, "run", lambda *a, **k: calls.append(k["timeout"]) or real(*a, **k))
+    data = {"deployed": {"repos": [{"path": str(clone), "ref": "main"} for clone in clones]}}
+    assert "`three` at `main`" in config.deployed_text(data, clones[2]) and calls == []
+    (clones[2] / "app").mkdir()
+    assert "`three` at `main`" in config.deployed_text(data, clones[2] / "app")
+    assert len(calls) == 1 and calls[0] <= 2  # the folder it runs in; never one per listed repo
+
+
+def test_modes_keeps_the_other_lines_beside_the_deployed_one(run_script, tmp_path):
+    shop = repo_with_a_commit(tmp_path / "shop")
+    path = write(tmp_path, {"version": 1, "conduct": {"asks": "thread"},
+                            "deployed": {"repos": [{"path": str(shop), "ref": "origin/main"}]}})
+    out = run_script("config.py", "--file", path, "modes", "--cwd", shop).stdout
+    assert "Deployed: `shop` at `origin/main`." in out and "conduct settings" in out

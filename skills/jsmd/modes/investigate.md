@@ -9,7 +9,8 @@ Produce the cause of a failure with evidence, a mitigation, and a fix plan.
 4. List hypotheses.
    - Order by cost to check times likelihood: cheapest first.
 5. For each hypothesis, name the one discriminating observation that confirms it and rules out the others.
-6. Read configuration and flags before any code file.
+6. Read configuration and flags before any code file. For a failure in production, resolve the deployed ref first
+   (shared rule 3) and read the configuration kept in the repo at that sha, never the working tree.
    - Compare default in code with value in environment.
    - Identify which config source wins.
    - Check cache TTLs and config frozen in a session.

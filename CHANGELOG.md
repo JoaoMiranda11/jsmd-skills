@@ -38,6 +38,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `parallel_minutes`, the time two or more sessions ran at once. The mode says sessions ran in parallel only when that
   is above zero, never because minutes rounded per session add up to more than the clock. With `--from` and `--to`, a
   session active across the whole window with no message in it now counts.
+- `config.py modes` prints a `Deployed:` line, with the name and ref, in a repo listed under `deployed`, so every mode
+  knows to read production through `deployed.py`. `investigate` resolves that ref before it reads configuration, and
+  `support` reads the repo's configuration at it too.
 - Router: a failure someone else reported goes by the result asked for (an answer to them is `support`, sorting issues
   is `triage`, a cause with no requester is `investigate`), and a request that mixes plain work with a part asking for a
   mode's output is routed by that part. `write` keeps to agent-facing text: specs go to `spec`, tickets to `tickets`,

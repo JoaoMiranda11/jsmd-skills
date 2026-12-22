@@ -19,9 +19,10 @@ Pick one mode, read its file in `modes/`, follow it. Run one mode at a time.
 ## Routing
 
 First run `scripts/config.py modes` (for `/jsmd` alone or `/jsmd help`, see the paragraph after this list). It
-prints the mod and extension modes active in this directory, their rules, and the user's conduct settings; empty
-output means none. Follow the conduct settings in every mode. A mod is an optional mode in this skill's `mods/`
-folder that the user turned on; an extension is a folder of their own.
+prints the mod and extension modes active in this directory, their rules, a `Deployed:` line when this repo is
+under `deployed` in the settings (shared rule 3), and the user's conduct settings; empty output means none. Follow the
+conduct settings in every mode. A mod is an optional mode in this skill's `mods/` folder that the user turned on; an
+extension is a folder of their own.
 - Mod and extension modes join the table below. Read one from the file path its row prints. Never start one
   unasked, even when it is the only fit: on a request to execute, ask the four-option question of the never-unasked
   tier; otherwise suggest it in one line.
@@ -145,13 +146,15 @@ it as any mod mode.
    each match with its own file; a result merged from several files is not a citation of any one of them.
 2. **Code beats docs.** When a doc, ADR, wiki page, or AGENTS.md disagrees with the code, follow the code and
    report the drift as "`doc` says X, `code` does Y", with both locations.
-3. **Read the ref that runs.** For behaviour in production, read the deployed branch, not the working tree. For a
-   repo under `deployed` in the settings, read through `scripts/deployed.py`: run `ref <repo> --fetch` once and pass
-   its sha as `--sha` to every `show`, `grep`, and `log`. Otherwise fetch first when the ref is a remote one
-   (`origin/<branch>`), then resolve it once (`git rev-parse <ref>`) and read `git show <sha>:<path>`. When a fetch
-   fails, read the ref as it is and say it may be stale. Either way one answer never mixes two commits. Say which
-   ref and sha you read. A claim read at an older sha, in this session or in a note, ticket, or handoff, is stale:
-   before repeating it, run `git diff --stat <old sha>..<sha> -- <its files>` and re-read every file that changed.
+3. **Read the ref that runs.** For behaviour in production, read the deployed branch, code and configuration, not the
+   working tree. A repo is under `deployed` when the `Deployed:` line of `config.py modes` names it; for a repo other
+   than this directory's, check `config.py get deployed.repos`. Read such a repo through `scripts/deployed.py`: run
+   `ref <repo> --fetch` once and pass its sha as `--sha` to every `show`, `grep`, and `log`. Otherwise fetch first
+   when the ref is a remote one (`origin/<branch>`), then resolve it once (`git rev-parse <ref>`) and read
+   `git show <sha>:<path>`. When a fetch fails, read the ref as it is and say it may be stale. Either way one answer
+   never mixes two commits. Say which ref and sha you read. A claim read at an older sha, in this session or in a
+   note, ticket, or handoff, is stale: before repeating it, run `git diff --stat <old sha>..<sha> -- <its files>` and
+   re-read every file that changed.
 4. **Done means verified.** Report done only after running the check and reading its output. A completion marker,
    a cached test run, a skipped suite, or a check you did not see is not evidence. "It did not happen" (not sent,
    not pushed, not run) needs the same: the effect checked where it would land, never a screen or an input line.

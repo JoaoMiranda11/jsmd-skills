@@ -2008,3 +2008,18 @@ def test_metrics_shows_the_printed_clock_and_says_parallel_only_when_it_was():
     assert "`groups_clock`" in metrics and "`groups_clock`" in text("templates/day.md")
     assert "say sessions ran in parallel only when `parallel_minutes` is above zero" in metrics
     assert "When `agent_minutes` is above the clock, show both and say" not in metrics
+
+
+def test_the_router_and_rule_3_say_how_to_know_a_repo_is_under_deployed():
+    router = text("SKILL.md")
+    rule3 = router[router.index("3. **Read the ref that runs.**"):router.index("4. **Done means verified.**")]
+    assert "`Deployed:` line" in router[:router.index("- Mod and extension modes join")]
+    assert "the `Deployed:` line of `config.py modes`" in rule3 and "`config.py get deployed.repos`" in rule3
+    assert "configuration" in rule3
+
+
+def test_investigate_pins_the_deployed_ref_before_it_reads_configuration():
+    """G004: step 6 read the local configuration, and the ref came only in step 7."""
+    step6 = text_of(raw("modes/investigate.md"), "6. Read configuration", "7. Check each hypothesis")
+    assert "resolve the deployed ref first (shared rule 3)" in step6 and "never the working tree" in step6
+    assert "the configuration kept in the repo" in text("modes/support.md")

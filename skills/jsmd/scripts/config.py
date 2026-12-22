@@ -36,8 +36,9 @@ Commands:
   modes [--cwd DIR]    print the mod and extension modes and rules, and the conduct settings, active
                        in DIR (default: the current directory), and with lead.call set a `Call:` line: the
                        mode a message opening with it names (lead, or orchestrate with the roles mod on, per
-                       lead.call_mode) and the check that route waits on; skips a broken mod or extension
-                       with a one-line warning, never fails
+                       lead.call_mode) and the check that route waits on, and when DIR is in a repo under
+                       deployed.repos (a linked worktree counts) a `Deployed:` line: its name for deployed.py
+                       and its ref; skips a broken mod or extension with a one-line warning, never fails
   commands [--cwd DIR] print the command table (templates/commands.md): every mode and its verbs by
                        moment of the work, how each starts with the conduct settings applied, the
                        active mods, and each extension mode under its Group or under Your modes;
@@ -679,6 +680,46 @@ def call_text(route: dict) -> str:
                    f"error and take `lead` ({LEAD_FILE}), saying why")
 
 
+def git_common_dir(folder: Path) -> Path | None:
+    """The git dir every worktree of folder's repository shares: the same for two folders only in one repository.
+    A plain clone's root costs no git call; any other folder costs one, short, since `modes` waits on it."""
+    if (folder / ".git").is_dir():
+        return (folder / ".git").resolve()
+    if not folder.is_dir():
+        return None
+    try:
+        result = subprocess.run(["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, encoding="utf-8", timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return Path(result.stdout.strip()).resolve() if result.returncode == 0 and result.stdout.strip() else None
+
+
+def deployed_text(data: dict, cwd: Path) -> str:
+    """The Deployed line of `modes`, empty when cwd is in no repo under deployed.repos. The ref is not resolved:
+    `deployed.py ref` does that, and this runs at every mode start. An entry is named by the first of its names that
+    deployed.py resolves to it, since that script takes the first entry a name fits; one with none is left out, and
+    so is one whose path cannot be read."""
+    entries = []
+    for entry in data.get("deployed", {}).get("repos", []):
+        with contextlib.suppress(OSError, RuntimeError, ValueError):  # expanduser: no such user
+            path = Path(entry["path"]).expanduser()
+            entries.append((entry, path, (entry.get("name"), path.name, entry["path"], str(path))))
+    here = git_common_dir(cwd) if entries else None
+    found = []
+    for index, (entry, path, names) in enumerate(entries):
+        with contextlib.suppress(OSError, RuntimeError, ValueError):
+            if here and git_common_dir(path) == here:
+                taken = {name for _, _, earlier in entries[:index] for name in earlier}
+                name = next((name for name in names if name and name not in taken), None)
+                if name:
+                    found.append(f"`{name}` at `{entry['ref']}`")
+    if not found:
+        return ""
+    return (f"Deployed: {', '.join(found)}. Read what runs in production, code and configuration, through "
+            "`scripts/deployed.py` (shared rule 3), never from the working tree.")
+
+
 def command_modes(path: Path, cwd: Path) -> int:
     try:
         data, loaded, problems, invalid = active(path, cwd)
@@ -691,6 +732,9 @@ def command_modes(path: Path, cwd: Path) -> int:
         route = call_route(data or {}, loaded, cwd, path)
         if route:
             parts.append(call_text(route))
+        deployed = deployed_text(data or {}, cwd)
+        if deployed:
+            parts.append(deployed)
         conduct = conduct_text(data or {}, cwd)
         if conduct:
             parts.append(conduct)

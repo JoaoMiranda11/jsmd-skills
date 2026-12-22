@@ -24,8 +24,8 @@ the requester confirms. Run as `/jsmd support <id or link>` or `/jsmd support qu
 3. When the ask lacks what any check needs (an id, a time, an environment), go to the `need-info` outcome now.
 4. List at most three hypotheses, cheapest to check first, each with the one observation that would confirm it.
 5. Check each one.
-   - Production code: `scripts/deployed.py` (shared rule 3), or, when it is installed and the user says yes, the
-     `investigator` subagent, given the repo and the sha you read at.
+   - Production code and the configuration kept in the repo: `scripts/deployed.py` (shared rule 3), or, when it is
+     installed and the user says yes, the `investigator` subagent, given the repo and the sha you read at.
    - Business rules and docs: as `cite` does, with every quote located.
    - A negative claim ("does not exist", "is not recorded", "does not send") reaches the reply only after a search
      where it would show: the deployed code and the live data (events, logs, records). Without that search, write
