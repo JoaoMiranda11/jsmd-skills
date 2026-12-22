@@ -1,8 +1,7 @@
 # One item through its stages
 
 The `orchestrate` mode runs this for each item (`modes/orchestrate.md` step 2); it is not a mode. Takes one item
-through the stages its risk level asks for, one fresh subagent per role, from the role map. No day view and no
-queue: those are `lead`'s.
+through the stages its risk level asks for, one fresh subagent per role, from the role map.
 
 ## Setup
 
@@ -100,8 +99,8 @@ queue: those are `lead`'s.
      each `unrelated` one as one line for the final account; a yes drops those taken from the replaced reply.
 5. Writes to a tracker, chat, or mail are made as `modes/lead.md` "Reactive" step 6 says. The map's gates are the
    stops: add none and skip none; shared rule 7 still holds on top of them.
-6. A request that is not about the item (the day, the queue, another item) gets one line pointing to `lead`, and
-   the item goes on.
+6. A request that is not about the item (the day, the queue, another item) is answered from `todo.md` and each
+   item's `status`, and the item goes on.
 
 ## Stop when
 
@@ -114,5 +113,3 @@ queue: those are `lead`'s.
 - A role that replies "done" proves nothing: record `done` only with the reply saved by `reply` and, for `build`,
   the `sha`.
 - The session that planned or built never reviews: every role is a new subagent, and you are none of them.
-
-Next: none.

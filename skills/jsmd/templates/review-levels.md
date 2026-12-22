@@ -1,6 +1,6 @@
 # Review levels
 
-The axes `review` rates in `## 1` step 2, and the levels it offers in step 4.
+The axes `review` rates in `## 1` step 2, the levels it offers in step 4, and the boundary questions of `## 2` step 4.
 
 ## Levels
 
@@ -11,6 +11,19 @@ The axes `review` rates in `## 1` step 2, and the levels it offers in step 4.
 | 3 Standard | Read callers and tests; boundary questions; a failure scenario per defect |
 | 4 Strict | Runs twice, out of order, concurrently; duplicated rules in other layers or repos; cost and performance of the changed paths; a rollback step that works |
 | 5 Maximum | The panel (`## panel`): reviewers in roles, one given the item's context, and a refuter for each finding; full suite and benchmarks; re-review after fixes |
+
+## Boundary questions
+
+From level 3, ask each one the diff reaches:
+
+- Casing, null versus absent, unknown fields dropped silently, wrapped errors changing the status code, types
+  written by hand on the other side.
+- An integration built against a mock: ask for a recorded real response or a contract test; else, unverified.
+- A setting written by a replace call (PUT, apply of a whole file) drops every field it does not send: ask for
+  read, merge, write, with a diff before and after. A rerun that can weaken a stronger value is not idempotent.
+- Each new or changed environment variable or flag: read its deployed values where they are kept (infra files at
+  the deployed sha through `scripts/deployed.py`, or the platform's settings when the user can read them); report
+  a value you could not read as unverified. For a renamed one, check the old name is no longer set.
 
 ## Axes
 

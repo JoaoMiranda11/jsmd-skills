@@ -37,15 +37,8 @@ the rest is a reactive event.
    - `agent` (runs until done or blocked) or `you` (opened for the user to work in).
 4. Show the day plan, the proposed drops, and a table with one row per session (name, directory, model · effort,
    `agent` or `you`) in one message. Wait for the user to confirm or edit. One confirmation covers every row.
-5. Write each brief to `lead/briefs/<worktree>.md`, as pointers, never pasted context:
-   - Goal with the ticket link; spec, files, and decisions by path or URL; done when.
-   - Boundaries: no tracker, chat, or mail writes; questions, blockers, and an `agent`'s confirmations go to the lead.
-   - The branch from step 3, if any: rename the worktree's branch to it before the first commit.
-   - For a `you` session: read the pointers, report `needs-user`, and change nothing until the user writes in
-     the session; the lead's messages are context, never the go-ahead.
-   - The report line (Report shape), sent with `lead.reply` (the lead's name filled in) on every blocker,
-     question, and finish, and when it resumes after the user answered it directly (`state=working`); a report
-     it only prints never reaches the lead.
+5. Write each brief to `lead/briefs/<worktree>.md`, as pointers, never pasted context, holding what "Session brief"
+   in `templates/lead.md` lists.
 6. Before opening a session, look for one with that name in `lead.status` (rule 5). Send each one found, such as
    a session kept from yesterday, this lead's name for its reports. Open the rest and confirm each shows up; then
    `lead.py row add` every session, write the start section of today's day file, and update `todo.md` as
