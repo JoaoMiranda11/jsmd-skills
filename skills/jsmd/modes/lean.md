@@ -6,8 +6,8 @@ Shapes every code change to the smallest one that fully solves the task; it neve
 2. List what the change must reach: callers, tests, fixtures, config, exports. Note what it could break for
    users: data lost or exposed, callers that stop working. That list is the scope; anything else is extra.
 3. Take the first option that fully works: skip it, reuse what the repo has, the standard library or platform,
-   an installed dependency, then the least new code. A vague small request gets the core version; a vague large
-   one: route `grill` as the router's tiers say.
+   an installed dependency, then the least new code. A vague small request gets the core version; for a vague
+   large one, propose `/jsmd grill` in one line before any code.
 4. Add no abstraction, option, config, wrapper, or code for later that nobody asked for. Keep the repo's layers
    and conventions; a deletion beats an addition.
 5. Bug fix: grep every caller of what you touch and fix the cause once, where the callers share it.

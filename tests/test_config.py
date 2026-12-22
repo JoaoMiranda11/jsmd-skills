@@ -124,6 +124,22 @@ def test_session_hook_output_carries_focus_rules_only(run_script, tmp_path):
     assert "Reply in pt-BR." in text
     assert "## Steps" in text and "## Pitfalls" in text
     assert "## Stop when" not in text and "## Turning it on" not in text
+    # The hook runs without the router: the injected rules must not point at it (G113).
+    rules = text[text.index("## Steps"):text.index("## Routing")]
+    assert "shared rule" not in rules and "the router" not in rules
+
+
+def test_session_hook_keeps_each_part_out_of_the_one_before(run_script, tmp_path, monkeypatch):
+    """G114: the routing line read as one more pitfall of focus, and so did the line that turns lean on."""
+    path = write(tmp_path, {"version": 1, "reply": {"focus": True, "lean": True}})
+    text = run_script("config.py", "--file", path, "session").stdout
+    assert "\n\n## Lean\n\n- Lean is on" in text and "\n\n## Routing\n\n- Before answering a request" in text
+    monkeypatch.setenv("JSMD_REMOTE", "1")
+    path = write(tmp_path, {"version": 1, "reply": {"focus": True}, "conduct": {"offer": "suggest"}, "mods": {"remote": {}}})
+    assert "\n\n## Rules of the jsmd remote mod\n\n" in run_script("config.py", "--file", path, "session").stdout
+    monkeypatch.delenv("JSMD_REMOTE")
+    plain = write(tmp_path, {"version": 1, "reply": {"language": "pt-BR"}})
+    assert "##" not in run_script("config.py", "--file", plain, "session").stdout
 
 
 def test_session_hook_carries_lean_rules_apart_from_focus(run_script, tmp_path):
@@ -134,6 +150,7 @@ def test_session_hook_carries_lean_rules_apart_from_focus(run_script, tmp_path):
     assert "Focus rules" not in text and "## Turning it on" not in text and "Next:" not in text
     # The hook runs without the router, so the injected rules must not lean on its shared rules.
     assert "shared rule" not in text.lower() and "rule 9" not in text and "rule 11" not in text
+    assert "router's" not in text  # the last line may say that loading the skill brings one
     both = write(tmp_path, {"version": 1, "reply": {"lean": True, "focus": True}})
     text = run_script("config.py", "--file", both, "session").stdout
     assert text.count("## Steps") == 2 and text.index("Focus rules") < text.index("Lean rules")

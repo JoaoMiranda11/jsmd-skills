@@ -272,7 +272,7 @@ def test_focus_keeps_full_tables_and_estimates_only_timed_work():
     focus = text("modes/focus.md")
     assert "Give concrete time estimates" not in focus
     assert "When the reply proposes work that takes time, estimate that work in minutes" in focus
-    assert "never commit the user to a date (shared rule 10)" in focus
+    assert "never commit the user to a date." in focus
     assert "the review findings list" in focus and "prints it whole" in focus
     assert "\"Soon\" and \"a bit\" are not estimates: when step 6 calls for one, give minutes." in focus
 
@@ -2042,7 +2042,7 @@ def test_focus_puts_the_skipped_checks_before_the_result():
     step2 = " ".join(text_of(raw("modes/focus.md"), "2. Start with the answer", "3. For multi-step work").split())
     assert "Asked for a count, a list, or a lookup, write that and stop" in step2
     assert "goes before the answer or inside it" in step2 and "never after it" in step2
-    for before in ("a check skipped (shared rule 9)", "how you counted", "that the style is on"):
+    for before in ("(a check skipped, ", "how you counted", "that the style is on"):
         assert before in step2, before
     rule9 = text("SKILL.md").split("9. **Say what you did not check.**")[1].split("10. **Owners")[0]
     assert "at its end, or with `focus` on, before the result" in rule9
@@ -2300,3 +2300,12 @@ def test_taskdocs_can_stop_after_a_read():
     """G112: `list` and `show` write no file, and the only end was a written one."""
     stop = text("mods/taskdocs/modes/taskdocs.md").split("## Stop when")[1].split("## Pitfalls")[0]
     assert "`list` and `show`: the output is shown" in stop
+
+
+def test_the_router_lets_a_mode_send_you_to_another_file():
+    """G089: "Read only the one you run" went against the modes that say to read another."""
+    router = text("SKILL.md")
+    assert "Read only the one you run" not in router
+    assert "Read the one you run, and another only where it sends you." in router
+    design = (SKILL.parents[1] / "docs/DESIGN.md").read_text(encoding="utf-8")
+    assert "or when the mode that runs sends it there" in " ".join(design.split())

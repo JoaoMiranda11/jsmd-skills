@@ -339,7 +339,7 @@ def session_mod_rules(data: dict, cwd: Path) -> list[str]:
         rules = MODS_DIR / name / "rules.md"
         if entry is None or not SESSION_MODS[name]() or not is_active(entry, cwd) or not rules.is_file():
             continue
-        lines += ["", f"Rules of the jsmd {name} mod ({rules}), on top of the shared rules, in every reply:", "",
+        lines += ["", f"## Rules of the jsmd {name} mod", "", f"From {rules}, on top of the shared rules, in every reply:", "",
                   rules.read_text(encoding="utf-8").strip()]
     return lines
 
@@ -876,6 +876,7 @@ def session_text(data: dict, path: Path, cwd: Path | None = None) -> str:
             session_rules("focus"),
         ]
     if reply.get("lean"):
+        lines += ["", "## Lean", ""] if reply.get("focus") else []  # else it reads as one more pitfall of focus
         lines += [
             "- Lean is on for every code change. 'stop lean' turns it off for this session only;",
             "  `reply.lean: false` in the settings turns it off for good.",
@@ -885,6 +886,7 @@ def session_text(data: dict, path: Path, cwd: Path | None = None) -> str:
             session_rules("lean"),
         ]
     if data.get("conduct", {}).get("offer") != "suggest":
+        lines += ["", "## Routing", ""] if reply.get("focus") or reply.get("lean") else []
         lines.append("- Before answering a request that one of the jsmd skill's modes covers (a review, a failure to "
                      "find, a meeting transcript, a date to estimate, a message of yours the user did not follow, a "
                      "plan to grill, tickets, a backlog item, a message to draft, the day), load the jsmd skill with "

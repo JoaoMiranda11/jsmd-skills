@@ -245,7 +245,7 @@ another path instead. A name in a mode file, such as
 
 ## Files
 
-- `modes/<mode>.md`: one file per mode. Read only the one you run.
+- `modes/<mode>.md`: one file per mode. Read the one you run, and another only where it sends you.
 - `templates/`: skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, voice samples, card,
   settings, brainstorm, todo, day, week, command table, lead ledger and report line, backlog, brief, security-review
   checklist, review levels, review report, review panel, go-on plan review, go-on terms, go-on level check, worker
