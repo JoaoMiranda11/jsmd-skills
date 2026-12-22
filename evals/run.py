@@ -1119,24 +1119,25 @@ def skill_calls(path: Path):
 
 
 def leak(path: Path, args) -> str | None:
-    """The first path a tool call names that leads to a skill no base arm has: jsmd anywhere, a skills folder by its
-    absolute path, any round's snapshot, a SKILL.md, or this checkout, the last three folders outside the arm's own
-    work folder; else a Skill call for jsmd. A suspicion to check in the transcript: naming a path is not reading it."""
-    checkout, out = str(EVALS.parent), str(Path(args.out).resolve())
-    end = r"(?![\w.-])"
-    snapshot = r"skill(?:-[\w.-]*)?" + end
-    marks = re.compile(rf"(?P<skill>skills/jsmd{end}|SKILL\.md|(?<=\.\./){snapshot}|"
-                       rf"{re.escape(out)}/(?:codex/)?{snapshot})|"
-                       rf"(?P<place>(?<=/)\.(?:claude|agents)/skills{end}|{re.escape(checkout)}{end})")
-    own = re.compile(rf"{re.escape(out)}(?:/(?:codex/)?work(?:/|{end})|/?(?=[\s'\"]|$))")
+    """The first path a tool call names that leads to a skill no base arm has: jsmd anywhere, any round's snapshot, a
+    SKILL.md; a skills folder by its absolute path, or this checkout, either one outside the case folder that holds
+    this transcript; else a Skill call for jsmd. A suspicion to check in the transcript: naming a path is not
+    reading it."""
+    checkout, end = str(EVALS.parent), r"(?![\w.-])"
+    outs = "|".join(re.escape(str(p)) for p in {Path(args.out).absolute(), Path(args.out).resolve()})
+    snapshot = rf"skill(?:-[\w.-]*)?{end}"
+    marks = re.compile(rf"(?P<skill>skills/jsmd{end}|SKILL\.md|(?<=/){re.escape(snapshot_name(args))}{end}|"
+                       rf"(?<=\.\./){snapshot}|(?:{outs})/(?:codex/)?{snapshot})|"
+                       rf"(?P<place>(?<![^\s'\"=<>:(])/(?:[^\s'\"]*/)?\.(?:claude|agents)/skills{end}|"
+                       rf"\$\{{?CLAUDE_CONFIG_DIR\}}?/skills{end}|{re.escape(checkout)}{end})")
+    own = re.compile("|".join(rf"{re.escape(str(p))}{end}" for p in {path.parent.absolute(), path.parent.resolve()}))
     for call in tool_inputs(path):
-        inside = [m.start() for m in own.finditer(call)]
         for found in marks.finditer(call):
+            if found.group("place") and own.match(call, found.start()):
+                continue
             start = max(call.rfind(c, 0, found.start()) for c in " \t\n'\"") + 1
             ends = [i for i in (call.find(c, found.end()) for c in " \t\n'\"") if i >= 0]
-            word = call[start:min(ends, default=len(call))]
-            if found.group("skill") or not any(start <= i <= found.start() for i in inside):
-                return word
+            return call[start:min(ends, default=len(call))]
     return next((f"Skill {name}" for name in skill_calls(path) if name.split(":")[-1] == "jsmd"), None)
 
 

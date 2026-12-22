@@ -574,10 +574,13 @@ def test_report_lists_a_leaking_base_arm_that_has_no_run_record(out, monkeypatch
     assert "zzz01 base named /x/.claude/skills/jsmd/SKILL.md" in capsys.readouterr().out
 
 
-def leak_of(tmp_path, *lines, out=None, tag="-t"):
-    path = tmp_path / "transcript.jsonl"
+def leak_of(tmp_path, *lines, out=None, tag="-t", arm=None):
+    """leak() on a transcript in the case folder of `arm`, else in a folder that is no part of `out`."""
+    out = Path(out or tmp_path / "evals-out")
+    path = (out / "work" / arm if arm else tmp_path) / "transcript.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
-    return run.leak(path, SimpleNamespace(out=str(out or tmp_path / "evals-out"), tag=tag))
+    return run.leak(path, SimpleNamespace(out=str(out), tag=tag))
 
 
 def claude_line(name, given):
@@ -611,6 +614,7 @@ def test_leak_names_a_path_to_a_skill_the_base_arm_does_not_have(tmp_path, line,
     claude_line("Bash", {"command": "ls skills/jsmd-tools", "description": "list the jsmd skill"}),
     claude_line("Bash", {"command": "echo the skill-t is here"}),
     claude_line("Bash", {"command": "ls .claude/skills ../skills ../skillset"}),
+    claude_line("Bash", {"command": "ls ~/.claude/skills ./.claude/skills shop/.claude/skills"}),  # its own HOME or repo
     claude_line("Skill", {"skill": "pr"}),
     {"type": "item.completed", "item": {"type": "command_execution", "command": "ls",
                                         "aggregated_output": "/x/skills/jsmd/SKILL.md"}},
@@ -620,22 +624,28 @@ def test_leak_ignores_outputs_descriptions_and_lookalike_names(tmp_path, line):
     assert leak_of(tmp_path, line) is None
 
 
-def test_leak_ignores_the_run_folder_inside_the_checkout_but_not_the_skill_in_it():
-    out = run.EVALS.parent / "runs"
-    import tempfile
-    with tempfile.TemporaryDirectory() as d:
-        own = claude_line("Read", {"file_path": f"{out}/work/rou01-base/shop/README.md"})
-        assert leak_of(Path(d), own, out=out) is None
-        snap = claude_line("Read", {"file_path": f"{out}/skill-t/SKILL.md"})
-        assert leak_of(Path(d), snap, out=out) == f"{out}/skill-t/SKILL.md"
-
-
 @pytest.mark.parametrize("command", ["git --git-dir={own}/.git log", "ls >{own}/x", "ls\n{own}/run.sh", "ls {own}",
-                                     "ls {own}/.claude/skills"])
-def test_leak_ignores_the_arms_own_folder_wherever_the_path_starts_in_a_word(tmp_path, command):
-    out = run.EVALS.parent / "runs"
-    line = claude_line("Bash", {"command": command.format(own=f"{out}/work/a/shop")})
-    assert leak_of(tmp_path, line, out=out) is None
+                                     "ls {own}/.claude/skills", "cat {own}/README.md"])
+def test_leak_ignores_only_the_arms_own_folder_when_out_is_in_the_checkout(tmp_path, monkeypatch, command):
+    """Review of #123: the exemption covered every work folder, a sibling skill arm's included."""
+    monkeypatch.setattr(run, "EVALS", tmp_path / "evals")
+    out = tmp_path / "runs"
+    for folder, named in (("rou01-base-t", False), ("rou01-skill-t", True), ("rou01-base-t2", True)):
+        line = claude_line("Bash", {"command": command.format(own=f"{out}/work/{folder}/shop")})
+        assert bool(leak_of(tmp_path, line, out=out, arm="rou01-base-t")) is named, folder
+    snap = claude_line("Read", {"file_path": f"{out}/skill-t/SKILL.md"})
+    assert leak_of(tmp_path, snap, out=out, arm="rou01-base-t") == f"{out}/skill-t/SKILL.md"
+
+
+@pytest.mark.parametrize("command", ["cd ../../.. && cat ./skill-t/modes/todo.md", "D=../../..; cat $D/skill-t/modes/a.md",
+                                     "cat {link}/skill-t/modes/a.md", "ls --dir=/home/x/.claude/skills",
+                                     "ls $CLAUDE_CONFIG_DIR/skills", 'ls "${{CLAUDE_CONFIG_DIR}}/skills"'])
+def test_leak_names_a_snapshot_or_skills_folder_reached_another_way(tmp_path, command):
+    """Review of #123: a variable, `./`, or an --out given as a symlink hid the read."""
+    (tmp_path / "real").mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "real")
+    assert leak_of(tmp_path, claude_line("Bash", {"command": command.format(link=link)}), out=link)
 
 
 def test_leak_names_another_rounds_snapshot_by_its_full_path(tmp_path):
@@ -648,7 +658,8 @@ def test_leak_names_another_rounds_snapshot_by_its_full_path(tmp_path):
 def test_leak_finds_a_checkout_whose_path_has_an_accent(tmp_path, monkeypatch):
     checkout = tmp_path / "Área" / "jsmd-skills"
     monkeypatch.setattr(run, "EVALS", checkout / "evals")
-    assert leak_of(tmp_path, claude_line("Grep", {"pattern": "a", "path": str(checkout)})) == str(checkout)
+    assert leak_of(tmp_path, claude_line("Grep", {"pattern": "a", "path": str(checkout)}),
+                   arm="rou01-base-t") == str(checkout)
 
 
 def test_a_claude_arm_keeps_the_operator_user_packages(out, monkeypatch, tmp_path):

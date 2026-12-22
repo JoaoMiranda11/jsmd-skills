@@ -11,8 +11,8 @@ has a judge model grade both blind. See `run.py --help`; a full run costs real t
 Each Claude arm runs with an empty `HOME` inside its case folder, logs in through `CLAUDE_CONFIG_DIR` (yours, or
 `~/.claude`), and keeps your `pip install --user` packages through `PYTHONUSERBASE`. An arm can still read a file
 by its path, so `report` lists, under "Base arm named a skill path", every base arm whose tool calls name the jsmd
-skill, a skills folder by its full path, any round's skill snapshot, a `SKILL.md`, or this checkout outside the arms'
-work folder. Naming is not reading: open the transcript, and if the arm read the skill, its verdicts do not measure a
+skill, a skills folder by its full path, any round's skill snapshot, a `SKILL.md`, or this checkout outside the arm's
+case folder. Naming is not reading: open the transcript, and if the arm read the skill, its verdicts do not measure a
 run without it. The arms and the judge load no `CLAUDE.md` and no saved memory
 (`CLAUDE_CODE_DISABLE_CLAUDE_MDS`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`): `--setting-sources project` alone still loads
 yours when `--out` is under your home.
