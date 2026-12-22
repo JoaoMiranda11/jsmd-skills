@@ -65,13 +65,16 @@ Run `review` alone, with no second agent and no install: the run's own check and
    - Run `review` at the class's level on the diff, then commit.
    - When a step needs something only the user can do and the repo has a backlog (`scripts/config.py backlog`
      shows a file as `ours`), record it with the `need` steps of `modes/backlog.md`.
-8. For `implement revise <PR>`: follow `templates/implement-revise.md`. Never inside a `go-on` worker: report
-   `needs-user` instead.
-9. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
+8. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
    Without it, use a conventional summary.
    - Add decision trailers when useful: `Constraint:`, `Rejected:`, `Not-tested:`.
-10. A worker reports done with the test command and its output, never with a marker string.
-11. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run.
+9. A worker reports done with the test command and its output, never with a marker string.
+10. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run.
+
+## revise
+
+`implement revise <PR>`: follow `templates/implement-revise.md`; `## Steps` still holds wherever it does not say
+otherwise. Never inside a `go-on` worker: report `needs-user` instead.
 
 ## Stop when
 

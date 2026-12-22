@@ -19,7 +19,8 @@ Produce or review an agent-facing document: skill, AGENTS.md, CLAUDE.md, or prom
    - No-ops: lines with no behavioural effect.
    - Loose premises: claims nobody verified are shown as facts.
 6. For a skill description, write the trigger in the user's words.
-   - Match the form to the failure: a prohibition when the agent skips a rule, a recipe when the output has the wrong shape.
+   - Match the form to the failure: a prohibition when the agent skips a rule, a recipe when the output has the wrong
+     shape.
    - State what the skill does.
    - State when to use it.
 7. Generalize when the source material is a single run.
@@ -40,7 +41,7 @@ Produce or review an agent-facing document: skill, AGENTS.md, CLAUDE.md, or prom
 ## Pitfalls
 - Do not recast a mechanical rule as prose an agent must remember.
 - Do not replace a broad rule with examples from one run.
-- Do not assume the steps of a skill share shell variables across tool calls: a value a later step needs goes to a file, or
-  the steps go into one script.
+- Do not assume the steps of a skill share shell variables across tool calls: a value a later step needs goes to a file,
+  or the steps go into one script.
 
 Next: none.

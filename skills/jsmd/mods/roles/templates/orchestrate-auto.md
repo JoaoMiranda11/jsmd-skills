@@ -111,5 +111,3 @@ under way end and record its reply as `team.md` says, and delete the check-in. T
 conditions hold; else `go wait` (unless already waiting) and leave the run open with its asks, gates, and parked
 items, saying what stays open. Item states stay in `roles.py`: a later `auto` (step 1) or `orchestrate <item>`
 resumes them with `next`, never `start`.
-
-Next: none.

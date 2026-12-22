@@ -1,6 +1,16 @@
-# go-on: plan terms, retries, and what reaches the user
+# go-on: workers, plan terms, retries, and what reaches the user
 
 Used by `modes/go-on.md` `start` step 4 and the rest of the run.
+
+## Workers
+
+By `go_on.workers` (`modes/go-on.md` Setup step 3):
+
+- `subagent` (default): use `Agent` with `run_in_background: true`, the attempt's model and effort (the row's, or
+  what `dispatch --model`/`--effort` gave a retry; when the tool refuses one, `note` on the item what ran), and
+  `dispatch`'s `description`. Its final message is its report. Use `SendMessage` to reach it.
+- `session`: `dispatch --no-worktree`, then `modes/lead.md` Setup steps 3 and 4 with the `lead` settings, the id
+  `<run>-<id>-<n>` in `{worktree}`, the name `go-on <run> <attempt>`. Its worktree: `git -C <dir> worktree list`.
 
 ## Plan terms
 

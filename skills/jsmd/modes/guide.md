@@ -12,7 +12,8 @@ Produce an onboarding guide for a codebase, from zero to first PR, anchored to a
    - State "paths relative to repo root".
    - Add a warning box listing which existing docs are out of date.
 4. Choose levels 0 to 100 in steps of 10, or chapters if that fits better.
-   - Candidate levels: product, system map, running locally, internals of each layer, data model, main user journey, hardest domain core, a second domain area, integrations/legacy, delivery and operations, how the team works.
+   - Candidate levels: product, system map, running locally, internals of each layer, data model, main user journey,
+     hardest domain core, a second domain area, integrations/legacy, delivery and operations, how the team works.
    - Rename or reorder levels to fit the codebase.
 5. For each level fill the template sections.
    - Write a "By the end you will..." line.

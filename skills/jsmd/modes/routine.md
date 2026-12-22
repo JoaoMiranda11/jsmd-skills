@@ -35,13 +35,13 @@ here.
    Before listing again an entry of that day file that only the user can do (a first action, a carry-over, a
    tracker fix), check where its effect would land: drop it when done, and show one you cannot read as
    `not checked`, never as pending. State the time of that read.
-2. Read every source (Setup step 3). List as proposed drops, for step 5, the `todo.md` items whose tracker says
-   done and those whose change is already on its base branch (a merged PR or commit that names the id, even one
-   a bot or a colleague made); remove none yet. For each of the user's open PRs in a repo cloned here, fetch its
-   head and run the checks of `modes/pr.md` step 1 (Pre-flight) on it, against the PR's own base and with that
-   head in place of `HEAD`, without writing a body; list its blockers, and a PR with no clone as not checked.
-   Call a PR ready to merge only with the approvals it needs, no change requests, no conflicts, and passing checks on its
-   current head commit; otherwise list it as `fix first: <step>`.
+2. Read every source (Setup step 3). List as proposed drops, for step 5, the `todo.md` items whose tracker says done and
+   those whose change is already on its base branch (a merged PR or commit that names the id, even one a bot or a
+   colleague made); remove none yet. For each of the user's open PRs in a repo cloned here, fetch its head and run the
+   checks of `modes/pr.md` step 1 (Pre-flight) on it, against the PR's own base and with that head in place of `HEAD`,
+   without writing a body; list its blockers, and a PR with no clone as not checked. Call a PR ready to merge only with
+   the approvals it needs, no change requests, no conflicts, and passing checks on its current head commit; otherwise
+   list it as `fix first: <step>`.
 3. Propose **Now** within `todo.py limits` (default three items, one P1), ordered by: a deadline or a promise to
    someone today → work that blocks someone else (reviews requested, people waiting) → work already in progress
    (finish before starting) → tracker priority → fit with the free time between today's meetings. One line per
