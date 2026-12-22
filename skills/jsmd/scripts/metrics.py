@@ -6,6 +6,8 @@ Active time: consecutive messages of one session (the user's, the agent's, and i
 metrics.idle_minutes apart (default 10) form an active period; longer gaps are idle and do not count.
   clock      the union of every session's periods: wall-clock time, parallel sessions counted once
   agent      every session's periods summed: above the clock when sessions ran in parallel
+  parallel   the time two or more sessions ran at once, from the periods before any rounding; agent minutes can pass
+             the clock by rounding alone, so only this says that sessions ran in parallel
   per item   each session's periods summed into its item: agent time, parallel sessions each counted
 
 A session's item is the first metrics.id_pattern match (default [A-Z][A-Z0-9]*-\\d+, case-insensitive) in its git
@@ -17,6 +19,8 @@ project. Clock groups are the item's `from` in the routine's todo.md, else `unkn
 Commands (all print JSON):
   day [YYYY-MM-DD]       one day (default today)
   range FROM TO          FROM to TO inclusive, with the clock per day
+                         (both print the clock, the agent time, and each group in minutes and, to show, as h:mm:
+                         clock, agent, groups_clock, and days_clock in range)
   item ID                every session of one item, all time, with `by_agent`: one row per subagent that replied,
                          plus `lead` for the main transcript (tokens, first and last reply, wall_minutes = last - first)
 Options of every command:
@@ -207,8 +211,31 @@ def union(spans: list[tuple[datetime, datetime]]) -> list[tuple[datetime, dateti
     return merged
 
 
+def seconds(spans) -> float:
+    return sum((b - a).total_seconds() for a, b in spans)
+
+
 def minutes(spans) -> int:
-    return round(sum((b - a).total_seconds() for a, b in spans) / 60)
+    return round(seconds(spans) / 60)
+
+
+def hours(total: int) -> str:
+    """Minutes as h:mm, so the agent shows a clock without converting one."""
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def parallel(span_lists: list[list[tuple[datetime, datetime]]]) -> list[tuple[datetime, datetime]]:
+    """The spans in which two or more sessions ran, given each session's own periods (which never overlap)."""
+    # at one instant an end comes before a start, so sessions that only touch are not parallel
+    edges = sorted(edge for spans in span_lists for a, b in spans for edge in ((a, 1), (b, -1)))
+    out, running, since = [], 0, None
+    for when, step in edges:
+        running += step
+        if running == 2 and step == 1:
+            since = when
+        elif running == 1 and step == -1:
+            out.append((since, when))
+    return out
 
 
 ROLE = re.compile(r"[A-Za-z][\w-]{0,23}")
@@ -234,7 +261,7 @@ def role_of(description: str | None) -> str:
 
 
 def load_sessions(root: Path, start: datetime | None, end: datetime | None, projects: list[str],
-                  needle: str | None = None) -> list[Session]:
+                  idle: timedelta, needle: str | None = None) -> list[Session]:
     if not root.is_dir():
         raise Refused(f"no transcripts at {root}")
     since = start.timestamp() if start else 0
@@ -264,6 +291,8 @@ def load_sessions(root: Path, start: datetime | None, end: datetime | None, proj
     prefixes = [str(Path(p).expanduser()) for p in projects]
     kept = []
     for session in sessions.values():
+        if not session.stamps:  # active across the window with no message in it: it counts from edge to edge
+            session.stamps = [edge for span in session.periods(idle) for edge in span]
         if not session.stamps or not session.cwd:
             continue
         if prefixes and not in_projects(session.cwd, prefixes):
@@ -433,7 +462,7 @@ def report(sessions: list[Session], cfg: dict, routine_dir: Path | None) -> dict
     all_spans, group_spans = [], defaultdict(list)
     for session in sessions:
         spans = session.periods(idle)
-        all_spans += spans
+        all_spans.append(spans)
         item = session.item(pattern)
         if item:
             by_item[item].append(session)
@@ -442,20 +471,28 @@ def report(sessions: list[Session], cfg: dict, routine_dir: Path | None) -> dict
             project = Path(session.cwd).name
             unassigned[project].append(session)
             group_spans[f"project:{project}"] += spans
-    clock = minutes(union(all_spans))
-    groups = {name: minutes(union(spans)) for name, spans in sorted(group_spans.items())}
+    once = union([span for spans in all_spans for span in spans])
+    clock = minutes(once)
+    by_group = {name: union(spans) for name, spans in sorted(group_spans.items())}
+    groups = {name: minutes(spans) for name, spans in by_group.items()}
 
     def row(key: str, items: list[Session], label: str) -> dict:
-        return {label: key, "minutes": sum(minutes(s.periods(idle)) for s in items),
+        spans = [s.periods(idle) for s in items]
+        return {label: key, "minutes": sum(map(minutes, spans)), "parallel_minutes": minutes(parallel(spans)),
                 "sessions": len(items), "tokens": tokens_of(items, prices)}
 
     items = sorted((row(k, v, "item") for k, v in by_item.items()), key=lambda r: -r["minutes"])
     loose = sorted((row(k, v, "project") for k, v in unassigned.items()), key=lambda r: -r["minutes"])
+    agent = sum(r["minutes"] for r in items + loose)
     return {
         "clock_minutes": clock,
-        "agent_minutes": sum(r["minutes"] for r in items + loose),
+        "clock": hours(clock),
+        "agent_minutes": agent,
+        "agent": hours(agent),
+        "parallel_minutes": minutes(parallel(all_spans)),
         "groups": groups,
-        "overlap_minutes": sum(groups.values()) - clock,
+        "groups_clock": {name: hours(total) for name, total in groups.items()},
+        "overlap_minutes": round((seconds([s for spans in by_group.values() for s in spans]) - seconds(once)) / 60),
         "items": items,
         "unassigned": loose,
         "tokens": tokens_of(sessions, prices),
@@ -521,21 +558,21 @@ def main(argv: list[str] | None = None) -> int:
         routine = cfg.get("routine", {}).get("dir")
         routine_dir = Path(routine).expanduser() if routine else None
         projects = metrics.get("projects", [])
+        idle = timedelta(minutes=metrics.get("idle_minutes", 10))
         if args.command == "day":
             chosen = args.date or date.today()
             start, end = narrow(*day_bounds(chosen), args)
             overlaps(start, end, chosen, chosen)
-            sessions = load_sessions(root, start, end, projects)
+            sessions = load_sessions(root, start, end, projects, idle)
             result = {"date": chosen.isoformat(), **report(sessions, cfg, routine_dir)}
         elif args.command == "range":
             if args.end < args.start:
                 raise Refused("TO is before FROM")
             start, end = narrow(day_bounds(args.start)[0], day_bounds(args.end)[1], args)
             overlaps(start, end, args.start, args.end)
-            sessions = load_sessions(root, start, end, projects)
+            sessions = load_sessions(root, start, end, projects, idle)
             result = {"from": args.start.isoformat(), "to": args.end.isoformat(),
                       **report(sessions, cfg, routine_dir), "days": {}}
-            idle = timedelta(minutes=metrics.get("idle_minutes", 10))
             spans = union([p for s in sessions for p in s.periods(idle)])
             current = args.start
             while current <= args.end:
@@ -543,13 +580,13 @@ def main(argv: list[str] | None = None) -> int:
                 clipped = [(max(a, lo), min(b, hi)) for a, b in spans if b > lo and a < hi]
                 result["days"][current.isoformat()] = minutes(clipped)
                 current += timedelta(days=1)
+            result["days_clock"] = {day: hours(total) for day, total in result["days"].items()}
         else:
             wanted = args.id.upper()
             pattern = re.compile(metrics.get("id_pattern", DEFAULT_PATTERN), re.IGNORECASE)
             start, end = narrow(None, None, args)
-            sessions = [s for s in load_sessions(root, start, end, projects, needle=wanted.lower())
+            sessions = [s for s in load_sessions(root, start, end, projects, idle, needle=wanted.lower())
                         if s.item(pattern) == wanted]
-            idle = timedelta(minutes=metrics.get("idle_minutes", 10))
             rows = [{"session": s.id, "start": min(s.stamps).isoformat(timespec="minutes"),
                      "end": max(s.stamps).isoformat(timespec="minutes"), "minutes": minutes(s.periods(idle)),
                      "branch": next((b for b in s.branches if wanted.lower() in b.lower()), None),

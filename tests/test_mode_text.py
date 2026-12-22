@@ -1999,3 +1999,12 @@ def test_watch_settles_at_start_who_a_red_round_writes_to():
                  "ask for the audience and the place"):
         assert part in red, part
     assert "else the one the place gives" in text("modes/comms.md")
+
+
+def test_metrics_shows_the_printed_clock_and_says_parallel_only_when_it_was():
+    """G002 and G041: the mode asked for a conversion it forbids, and called rounding parallel work."""
+    metrics = text("modes/metrics.md")
+    assert "The clock as `clock` prints it (h:mm)" in metrics and "`days_clock`" in metrics
+    assert "`groups_clock`" in metrics and "`groups_clock`" in text("templates/day.md")
+    assert "say sessions ran in parallel only when `parallel_minutes` is above zero" in metrics
+    assert "When `agent_minutes` is above the clock, show both and say" not in metrics

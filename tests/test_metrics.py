@@ -77,7 +77,8 @@ def test_clock_is_the_union_and_idle_gaps_do_not_count(world):
     items = {row["item"]: row for row in out["items"]}
     assert items["ABC-12"]["minutes"] == 13
     assert items["XYZ-7"]["minutes"] == 10
-    assert out["unassigned"] == [{"project": "hobby", "minutes": 5, "sessions": 1, "tokens": out["unassigned"][0]["tokens"]}]
+    assert out["unassigned"] == [{"project": "hobby", "minutes": 5, "parallel_minutes": 0, "sessions": 1,
+                                  "tokens": out["unassigned"][0]["tokens"]}]
 
 
 def test_groups_use_todo_origin_then_project_and_report_overlap(world):
@@ -301,8 +302,10 @@ def team(world, tmp_path):
 
 
 TEAM_TOKENS = {"input": 100, "output": 900, "cache_read": 10000, "cache_write": 0}
-TEAM_DAY = {"date": DAY, "clock_minutes": 20, "agent_minutes": 20, "groups": {"unknown": 20}, "overlap_minutes": 0,
-            "items": [{"item": "T-5", "minutes": 20, "sessions": 1, "tokens": TEAM_TOKENS}], "unassigned": [],
+TEAM_DAY = {"date": DAY, "clock_minutes": 20, "clock": "0:20", "agent_minutes": 20, "agent": "0:20",
+            "parallel_minutes": 0, "groups": {"unknown": 20}, "groups_clock": {"unknown": "0:20"}, "overlap_minutes": 0,
+            "items": [{"item": "T-5", "minutes": 20, "parallel_minutes": 0, "sessions": 1, "tokens": TEAM_TOKENS}],
+            "unassigned": [],
             "tokens": TEAM_TOKENS, "rework": []}
 TEAM_ITEM = {"item": "T-5", "minutes": 20,
              "sessions": [{"session": "ttt", "start": f"{DAY}T14:00+00:00", "end": f"{DAY}T14:20+00:00",
@@ -311,7 +314,8 @@ TEAM_ITEM = {"item": "T-5", "minutes": 20,
 
 
 def test_subagents_change_no_existing_output(team):
-    """Captured from the script before per-agent rows existed: totals with subagents, forks, and bad meta files."""
+    """Captured from the script before per-agent rows existed: totals with subagents, forks, and bad meta files. The
+    h:mm and parallel_minutes fields came later (G002, G041)."""
     assert team("day", DAY, metrics=ONLY_TEAM, raw=True) == json.dumps(TEAM_DAY, indent=2) + "\n"
     out = team("item", "t-5")
     assert {key: value for key, value in out.items() if key != "by_agent"} == TEAM_ITEM
@@ -515,3 +519,65 @@ def test_sessions_in_one_cwd_resolve_its_places_once(tmp_path, monkeypatch):
     for _ in range(2):
         assert metrics.in_projects(str(tmp_path), [str(tmp_path / "other")]) is False
     assert calls == [tmp_path]
+
+
+def burst(name, start, seconds, branch="main"):
+    """A session of two messages, `seconds` apart, starting `start` seconds after 10:00."""
+    def at(offset):
+        return f"{DAY}T10:{offset // 60:02d}:{offset % 60:02d}.000Z"
+    common = {"cwd": "/w/" + name, "gitBranch": branch, "sessionId": name}
+    return [json.dumps({"type": "user", "timestamp": at(start), **common, "message": {"role": "user", "content": "go"}}),
+            json.dumps({"type": "assistant", "timestamp": at(start + seconds), **common,
+                        "message": {"role": "assistant", "id": name, "model": "m", "usage": {"output_tokens": 1}}})]
+
+
+def test_two_short_sessions_in_a_row_are_not_parallel(world, tmp_path):
+    """G041: each rounds up to one minute and their union rounds down to one, so agent time passed the clock."""
+    write(tmp_path / "projects" / "w-p" / "p1.jsonl", burst("p1", 0, 40))
+    write(tmp_path / "projects" / "w-p" / "p2.jsonl", burst("p2", 45, 40))
+    out = world("day", DAY, metrics={"projects": ["/w/p1", "/w/p2"]})
+    assert (out["agent_minutes"], out["clock_minutes"]) == (2, 1)
+    assert (out["parallel_minutes"], out["overlap_minutes"]) == (0, 0)
+
+
+def test_parallel_minutes_count_the_time_two_or_more_sessions_ran_at_once(world, tmp_path):
+    for name, start in (("p1", 0), ("p2", 120), ("p3", 180)):  # 0-5, 2-7, 3-8 minutes
+        write(tmp_path / "projects" / "w-p" / f"{name}.jsonl", burst(name, start, 300, "feature/abc-12"))
+    out = world("day", DAY, metrics={"projects": ["/w/p1", "/w/p2", "/w/p3"]})
+    assert (out["clock_minutes"], out["agent_minutes"], out["parallel_minutes"]) == (8, 15, 5)
+    assert out["items"][0]["parallel_minutes"] == 5
+
+
+def test_two_sessions_at_once_on_different_items_are_parallel_for_neither_item(world, tmp_path):
+    write(tmp_path / "projects" / "w-p" / "p1.jsonl", burst("p1", 0, 300, "feature/abc-12"))
+    write(tmp_path / "projects" / "w-p" / "p2.jsonl", burst("p2", 0, 300, "feature/xyz-7"))
+    out = world("day", DAY, metrics={"projects": ["/w/p1", "/w/p2"]})
+    assert out["parallel_minutes"] == 5 and [i["parallel_minutes"] for i in out["items"]] == [0, 0]
+
+
+def test_the_clock_is_printed_in_hours_and_minutes_too(world):
+    """G002: the mode shows hours and minutes, and forbids the agent to convert the minutes itself."""
+    out = world("range", DAY, "2026-12-01")
+    assert out["clock"] == "0:22" and out["days_clock"] == {DAY: "0:22", "2026-12-01": "0:00"}
+    assert out["agent"] == f"0:{out['agent_minutes']:02d}"
+    assert {name: f"0:{m:02d}" for name, m in out["groups"].items()} == out["groups_clock"]
+
+
+def test_overlap_minutes_are_rounded_once(world, tmp_path):
+    """Codex review: two sessions of 29 seconds at once gave groups of 0, a clock of 0, and an overlap of 1."""
+    write(tmp_path / "projects" / "w-p" / "p1.jsonl", burst("p1", 0, 29))
+    write(tmp_path / "projects" / "w-p" / "p2.jsonl", burst("p2", 0, 29))
+    out = world("day", DAY, metrics={"projects": ["/w/p1", "/w/p2"]})
+    assert (out["clock_minutes"], out["overlap_minutes"], out["parallel_minutes"]) == (0, 0, 0)
+
+
+def test_a_session_active_across_a_window_with_no_message_in_it_counts(world, tmp_path):
+    """Codex review: 10:00-10:10 was dropped from 10:03-10:07, and the session beside it did not look parallel."""
+    write(tmp_path / "projects" / "w-p" / "p1.jsonl", burst("p1", 0, 600, "feature/abc-12"))
+    write(tmp_path / "projects" / "w-p" / "p2.jsonl", burst("p2", 240, 120))
+    window = ("--from", f"{DAY}T10:03:00+00:00", "--to", f"{DAY}T10:07:00+00:00")
+    only = {"projects": ["/w/p1", "/w/p2"]}
+    out = world("day", DAY, *window, metrics=only)
+    assert (out["clock_minutes"], out["agent_minutes"], out["parallel_minutes"]) == (4, 6, 2)
+    item = world("item", "ABC-12", *window, metrics=only)
+    assert [(s["minutes"], s["start"]) for s in item["sessions"]] == [(4, f"{DAY}T10:03+00:00")]
