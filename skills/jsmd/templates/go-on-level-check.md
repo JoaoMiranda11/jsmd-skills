@@ -23,17 +23,16 @@ holds every item while an `ask --level` is open: write those notes and asks exac
 refuses a result note for a level that is not closed yet. A
 `related` confirmation holds no dispatch, only the run's end.
 
-Loop step 5 drops a `ready` item, before counting `slots`, while it holds:
-- The item has a `condition: <line>` note (`start` step 5) with no `condition met: <line>` note for that same line.
-  Before its first dispatch, test each such line with a read-only command that shows it (a deploy's status, an
-  environment's version). Met: `note <run> --item <id> --text "condition met: <line>"`.
-- Not met, or no command shows it, with no `condition wait: <line>` note: `ask --item <id>` once, naming the line, and,
+It also holds an item `waiting` while it has a `condition: <line>` note (`start` step 5) with no `condition met: <line>`
+note for that same line, word for word; `next` lists it under `conditions` once nothing else holds it. Loop step 5 tests
+the `conditions`: for each entry, test each of its `lines` with a read-only command that shows it (a deploy's status, an
+environment's version).
+- Met: `note <run> --item <id> --text "condition met: <line>"`.
+- Not met, or no command shows it, and the line is not under `asked`: `ask --item <id>` once, naming the line, and,
   when its blocker is an item of this run, that the run never deploys it: met now, wait, skip, or stop. On met, the
   `condition met` note; on wait, `note <run> --item <id> --text "condition wait: <line>"`, ask no more on it, and test
   it again at each check-in (with no command, until the user says it is met: then the `condition met` note); on skip,
   `skip <run> <id>`; on stop, `modes/go-on.md` § stop.
-
-A dropped item takes no slot: a `ready` item behind it that § Gate lets through still goes out.
 
 ## Checker
 

@@ -9,7 +9,8 @@ The marker line is the first line of the file, above any title, and holds the ne
 ## Now
 ```
 
-`<prefix>` is `routine.todo.local_prefix` (default `L`). Raise the marker in the same write that adds a local item.
+`<prefix>` is `routine.todo.local_prefix` (default `L`). `todo.py add --name`
+raises it in the same write that adds a local item, and writes it when it is missing.
 
 ## Now
 ## Next

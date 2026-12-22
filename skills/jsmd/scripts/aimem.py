@@ -2,7 +2,8 @@
 """Keep `memory` notes in an ai-memory server instead of .memory/ files, with the same ids, provenance and
 staleness rules. The agent writes the fact text; this script derives the id, date, path and metadata.
 
-Used only when the settings say "memory": {"backend": "ai-memory"}. Optional keys: "url" (default
+Used only when the settings say "memory": {"backend": "ai-memory"}, but for `add`: without that setting it writes the
+note as a .memory/<id>.md file at the top of the repository, and its line in .memory/INDEX.md. Optional keys: "url" (default
 http://127.0.0.1:49374, or $AI_MEMORY_SERVER_URL), "workspace" (default "default"), "project" (default: the
 name of the git top-level directory). The token, when the server needs one, comes from $AI_MEMORY_AUTH_TOKEN.
 
@@ -47,6 +48,11 @@ import sys
 import urllib.error
 import urllib.request
 
+try:
+    import fcntl
+except ImportError:  # no flock on this system: two adds at once may leave the index in either order
+    fcntl = None
+
 DEFAULT_URL = "http://127.0.0.1:49374"
 PREFIX = "jsmd/"
 INDEX = PREFIX + "INDEX.md"
@@ -66,6 +72,10 @@ class Refused(Exception):
 
 class Unavailable(Exception):
     """No ai-memory backend to talk to."""
+
+
+class FileStore(Unavailable):
+    """The settings name no server, so notes are .memory/ files."""
 
 
 class RpcError(Exception):
@@ -108,7 +118,7 @@ def settings(config_file: Path | None) -> dict:
         raise Unavailable(f"settings at {path} are invalid; run config.py check")
     memory = (data or {}).get("memory", {})
     if memory.get("backend") != "ai-memory":
-        raise Unavailable("settings do not set memory.backend to ai-memory; use .memory/ files")
+        raise FileStore("settings do not set memory.backend to ai-memory; use .memory/ files")
     try:
         project = memory.get("project") or Path(git("rev-parse", "--show-toplevel")).name
     except (subprocess.CalledProcessError, FileNotFoundError):
@@ -225,7 +235,7 @@ def read_index(client: Client) -> tuple[str | None, list[str], bool]:
 
 
 def index_line(note: dict) -> str:
-    first = note["fact"].strip().split("\n")[0]
+    first = note["fact"].strip().splitlines()[0]
     return f"{note['id']} · {note['subject']} · {first}" + (" · revoked" if note["status"] == "revoked" else "")
 
 
@@ -290,13 +300,63 @@ def check(client: Client, ident: str) -> dict:
     return {"id": ident, "stale": bool(changed), "changed": changed, "unknown": unknown}
 
 
+def scalar(value: str) -> str:
+    """The value as YAML reads it back: plain when it is words and paths, else a JSON string, which is a YAML one."""
+    plain = (re.fullmatch(r"[A-Za-z_/][\w ./@,()+~-]*", value)
+             and value.lower() not in ("true", "false", "yes", "no", "on", "off", "null", "y", "n"))
+    return value if plain else json.dumps(value, ensure_ascii=False)
+
+
+def add_file(args, today: str) -> dict:
+    """`add` with the file store: .memory/<id>.md at the top of the repository, and its line in INDEX.md, under a lock
+    on the index. A fact already stored is refused, but for one whose index line is missing, which gets it."""
+    fact = args.fact.strip()
+    for field, value in (("fact", fact), ("subject", args.subject), ("source", args.source)):
+        if not value.strip() or (field != "fact" and len(value.splitlines()) != 1):
+            raise Refused(f"--{field} must be {'given' if field == 'fact' else 'one line of text'}")
+    try:
+        folder = Path(git("rev-parse", "--show-toplevel")) / ".memory"
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        raise Refused("run add inside the repository the note is about") from None
+    needs = [f"  - {scalar(d['path'] + '@' + d['commit'][:12])}" for d in depends(args.depends)]
+    ident = note_id(fact)
+    out = {"id": ident, "path": f".memory/{ident}.md", "backend": "files"}
+    text = "\n".join(["---", f"id: {json.dumps(ident) if re.fullmatch('[0-9]+(e[0-9]+)?', ident) else ident}", f"observed: {today}", f"source: {scalar(args.source.strip())}",
+                      f"trust: {args.trust}", *(["depends_on:", *needs] if needs else ["depends_on: []"]),
+                      "status: active", "---", fact]) + "\n"
+    folder.mkdir(exist_ok=True)
+    with (folder / "INDEX.md").open("a+", encoding="utf-8") as index:
+        if fcntl is not None:
+            fcntl.flock(index, fcntl.LOCK_EX)  # held until the file closes: one add at a time
+        index.seek(0)
+        before = index.read()
+        note, status = folder / f"{ident}.md", "active"
+        stored = note.read_text(encoding="utf-8") if note.exists() else ""
+        if stored.strip():
+            if any(line.startswith(f"{ident} · ") for line in before.splitlines()):
+                raise Refused(f"{out['path']} already exists: the same fact is stored; update that note")
+            if stored.split("\n---\n", 1)[-1].strip().splitlines() != fact.splitlines():
+                raise Refused(f"{out['path']} holds another text and has no index line: add the line for it by hand")
+            out["note"] = "already stored; its index line was missing and is back"
+            status = "revoked" if "\nstatus: revoked\n" in stored.split("\n---\n", 1)[0] + "\n" else status
+        else:
+            draft = note.with_suffix(".tmp")
+            draft.write_text(text, encoding="utf-8")
+            os.replace(draft, note)  # whole or not there: a stopped add leaves no half note
+            if any(line.startswith(f"{ident} · ") for line in before.splitlines()):
+                return {**out, "note": "its index line was there; the note was missing or empty and is back"}
+        line = index_line({"id": ident, "subject": args.subject.strip(), "fact": fact, "status": status})
+        index.write(("\n" if before and not before.endswith("\n") else "") + line + "\n")
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--config", type=Path, help="settings file (default: config.py's path)")
-    parser.add_argument("--today", help="YYYY-MM-DD to record as observed, instead of the clock (for tests)")
+    parser.add_argument("--today", type=date.fromisoformat, help="YYYY-MM-DD to record as observed, instead of the clock (for tests)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("ping", help="is the backend set and answering")
     add_cmd = commands.add_parser("add", help="create a note")
@@ -322,10 +382,16 @@ def main(argv: list[str] | None = None) -> int:
     revoke_cmd.add_argument("id")
     revoke_cmd.add_argument("--reason", required=True)
     args = parser.parse_args(argv)
-    today = args.today or date.today().isoformat()
+    today = (args.today or date.today()).isoformat()
 
     try:
-        cfg = settings(args.config)
+        try:
+            cfg = settings(args.config)
+        except FileStore:
+            if args.command != "add":
+                raise
+            print(json.dumps(add_file(args, today), indent=2, ensure_ascii=False))
+            return 0
         client = Client(cfg)
         if args.command == "ping":
             _, _, scope_exists = read_index(client)

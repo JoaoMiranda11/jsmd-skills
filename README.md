@@ -200,7 +200,7 @@ asks to build what it decided, and you start it.
 
 `skills/jsmd/SKILL.md` routes to one file per mode in `skills/jsmd/modes/` and holds the rules every mode shares.
 The thirteen scripts in `skills/jsmd/scripts/` need only Python 3.10+, plus `git` for `deployed.py`, `drift.py`,
-`go_on.py`, `config.py`, and `aimem.py`. `aimem.py` runs only when the settings point `memory` at an ai-memory
+`go_on.py`, `config.py`, and `aimem.py`. `aimem.py` needs a server only when the settings point `memory` at an ai-memory
 server.
 
 ## Extensions

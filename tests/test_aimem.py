@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -315,3 +316,114 @@ def test_check_from_a_subfolder_and_a_path_with_spaces(aimem, server, repo):
     repo.git("commit", "-qam", "guide two")
     code, out, _ = aimem("check", added["id"], cwd=repo.path / "docs")
     assert code == 0 and out["stale"] is True
+
+
+FILES = {"backend": "files"}
+
+
+def test_add_writes_a_note_file_and_its_index_line(aimem, repo):
+    """G096: with files, the agent hashed the fact, read the date, and wrote the INDEX line by hand."""
+    code, out, err = aimem("add", "--fact", "Retries stop at 5\nsince the outage", "--subject", "retries", "--trust", "code",
+                           "--source", f"code at a.py@{repo.head[:7]}", "--depends", f"a.py@{repo.head[:7]}",
+                           settings=FILES, cwd=repo.path)
+    ident = hashlib.sha256(b"Retries stop at 5\nsince the outage").hexdigest()[:12]
+    assert (code, err) == (0, "") and out == {"id": ident, "path": f".memory/{ident}.md", "backend": "files"}
+    assert (repo.path / out["path"]).read_text(encoding="utf-8") == (
+        f"---\nid: {ident}\nobserved: 2026-11-30\nsource: code at a.py@{repo.head[:7]}\ntrust: code\ndepends_on:\n"
+        f"  - a.py@{repo.head[:12]}\nstatus: active\n---\nRetries stop at 5\nsince the outage\n")
+    assert (repo.path / ".memory/INDEX.md").read_text(encoding="utf-8") == f"{ident} · retries · Retries stop at 5\n"
+
+
+def test_a_second_note_file_from_a_subfolder_keeps_the_first(aimem, repo):
+    (repo.path / ".memory").mkdir()
+    (repo.path / ".memory/INDEX.md").write_text("aaaaaaaaaaaa · old · old fact", encoding="utf-8")  # no final newline
+    (repo.path / "sub").mkdir()
+    args = ("add", "--fact", "f", "--subject", "s", "--trust", "user", "--source", "user said")
+    assert aimem(*args, settings=FILES, cwd=repo.path / "sub")[0] == 0
+    lines = (repo.path / ".memory/INDEX.md").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2 and lines[0].endswith("old fact") and lines[1].endswith("· s · f")
+    note = next(p for p in (repo.path / ".memory").glob("*.md") if p.name != "INDEX.md").read_text(encoding="utf-8")
+    assert "depends_on: []\n" in note
+    code, _, err = aimem(*args, settings=FILES)
+    assert code == 1 and "already exists" in err
+    assert len((repo.path / ".memory/INDEX.md").read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_only_add_writes_files_and_never_with_invalid_settings(aimem, run_script, repo, tmp_path, monkeypatch):
+    code, _, err = aimem("revoke", "aaaaaaaaaaaa", "--reason", "r", settings=FILES)
+    assert code == 3 and "use .memory/ files" in err
+    bad = tmp_path / "bad.json"
+    bad.write_text("{", encoding="utf-8")
+    monkeypatch.chdir(repo.path)
+    result = run_script("aimem.py", "--config", bad, "add", "--fact", "f", "--subject", "s", "--trust", "user",
+                        "--source", "user said")
+    assert result.returncode == 3 and not (repo.path / ".memory").exists()
+
+
+@pytest.mark.parametrize(("field", "value"), [("--subject", "a\nb"), ("--source", "a\nstatus: revoked"), ("--fact", " ")])
+def test_a_note_file_refuses_a_field_that_would_break_it(aimem, repo, field, value):
+    fields = {"--fact": "f", "--subject": "s", "--trust": "user", "--source": "user said", field: value}
+    code, _, err = aimem("add", *[x for pair in fields.items() for x in pair], settings=FILES)
+    assert code == 1 and field[2:] in err and not (repo.path / ".memory").exists()
+
+
+def test_a_note_left_out_of_the_index_is_indexed_by_the_next_add(aimem, repo):
+    """Review of batch 6: a run killed between the two files left a note no reader finds, and refused every retry."""
+    args = ("add", "--fact", "one\rtwo", "--subject", "s", "--trust", "user", "--source", "user said")
+    ident = aimem(*args, settings=FILES)[1]["id"]
+    index = repo.path / ".memory/INDEX.md"
+    assert index.read_text(encoding="utf-8") == f"{ident} · s · one\n"
+    index.unlink()
+    code, out, err = aimem(*args, settings=FILES)
+    assert (code, err) == (0, "") and out["note"] == "already stored; its index line was missing and is back"
+    assert index.read_text(encoding="utf-8") == f"{ident} · s · one\n"
+    assert aimem(*args, settings=FILES)[0] == 1
+
+
+@pytest.mark.parametrize("source", ["user said: keep this", "doc docs/a #1.md", "- item", "[x]", "it's \"so\"", "true", "doc a\tb", ".inf", "12"])
+def test_a_note_file_keeps_a_source_yaml_would_misread(aimem, repo, source):
+    out = aimem("add", "--fact", "f", "--subject", "s", "--trust", "user", "--source", source, settings=FILES)[1]
+    line = (repo.path / out["path"]).read_text(encoding="utf-8").split("\n")[3]
+    assert line == "source: " + json.dumps(source, ensure_ascii=False)  # a JSON string is a YAML one
+
+
+def test_a_date_that_is_not_one_is_refused(aimem):
+    assert aimem("--today", "2026-11-30\nstatus: revoked", "ping", settings=FILES)[0] == 2
+
+
+def test_an_empty_note_a_stopped_add_left_is_written_again(aimem, repo):
+    args = ("add", "--fact", "one", "--subject", "s", "--trust", "user", "--source", "user said")
+    out = aimem(*args, settings=FILES)[1]
+    note, index = repo.path / out["path"], repo.path / ".memory/INDEX.md"
+    whole = note.read_text(encoding="utf-8")
+    note.write_text("", encoding="utf-8")
+    index.unlink()
+    assert aimem(*args, settings=FILES)[0] == 0
+    assert note.read_text(encoding="utf-8") == whole and index.read_text(encoding="utf-8").count(out["id"]) == 1
+    assert sorted(p.name for p in note.parent.iterdir()) == sorted([note.name, "INDEX.md"])
+
+
+def test_a_note_edited_since_is_not_indexed_under_the_old_fact(aimem, repo):
+    args = ("add", "--fact", "one", "--subject", "s", "--trust", "user", "--source", "user said")
+    out = aimem(*args, settings=FILES)[1]
+    note = repo.path / out["path"]
+    note.write_text(note.read_text(encoding="utf-8").replace("\none\n", "\ntwo\n"), encoding="utf-8")
+    (repo.path / ".memory/INDEX.md").unlink()
+    code, _, err = aimem(*args, settings=FILES)
+    assert code == 1 and "holds another text" in err
+
+
+def test_an_id_yaml_reads_as_a_number_is_quoted(aimem, repo):
+    fact = next(f"fact {n}" for n in range(100000) if hashlib.sha256(f"fact {n}".encode()).hexdigest()[:12].isdigit())
+    out = aimem("add", "--fact", fact, "--subject", "s", "--trust", "user", "--source", "x", settings=FILES)[1]
+    assert f'\nid: "{out["id"]}"\n' in (repo.path / out["path"]).read_text(encoding="utf-8")
+
+
+def test_a_revoked_note_goes_back_to_the_index_as_revoked(aimem, repo):
+    args = ("add", "--fact", "one", "--subject", "s", "--trust", "user", "--source", "user said")
+    out = aimem(*args, settings=FILES)[1]
+    note, index = repo.path / out["path"], repo.path / ".memory/INDEX.md"
+    note.write_text(note.read_text(encoding="utf-8").replace("status: active", "status: revoked"), encoding="utf-8")
+    index.unlink()
+    assert aimem(*args, settings=FILES)[0] == 0
+    assert index.read_text(encoding="utf-8") == f"{out['id']} · s · one · revoked\n"

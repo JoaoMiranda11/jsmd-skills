@@ -82,6 +82,14 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   default branch's tip.
 - Session start: the `focus` and `lean` rules no longer point at the router, which is not loaded then, and the `lean`
   and routing parts have their own headings.
+- `todo add`: `todo.py add --name <name> --section <section>` writes a local item's line with the next id and raises
+  the marker in one step, so two sessions never take the same id; and two `start`s at once record one. An item moved
+  to an empty section goes after the text that opens it, and a second `wait` keeps the section to go back to while the
+  line is still in Waiting.
+- `go-on`: `go_on.py` holds an item with a `condition:` note until that condition is noted as met; `next` lists what to
+  test under `conditions`, and `claim` and `dispatch` refuse the item until then. `go-on resume` shows
+  the run's state and asks before it starts workers again.
+- `memory`: with `.memory/` files, `aimem.py add` now writes the note and its index line.
 
 ## 0.13.0 (2026-12-21)
 
