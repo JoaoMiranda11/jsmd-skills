@@ -2131,3 +2131,9 @@ def test_overview_loads_the_roles_block_only_with_the_mod_on():
     assert ("- When the roles mod is on (`SKILL.md`, after the main chain), also its runs, as "
             "`mods/roles/templates/overview.md` says.") in overview
     assert "`stages/decisions.md`" not in overview
+
+
+def test_the_boundary_questions_moved_with_no_new_condition():
+    """The move limited them to four kinds of change; a stored null or a hand-written row type fell outside."""
+    section = text("templates/review-levels.md").split("## Boundary questions")[1].split("## Axes")[0]
+    assert section.strip().startswith("From level 3, ask each one the diff reaches:")
