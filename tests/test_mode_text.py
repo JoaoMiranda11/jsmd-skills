@@ -1983,3 +1983,9 @@ def test_team_competing_plans():
                    "Never copy competition paths, criterion text or candidate content", "only the divergence line",
                    "reopen ITEM scope", "only the merged plan's questions", "stages/<n>-plan-plan.json"):
         assert phrase in template
+
+
+def test_the_boundary_questions_moved_with_no_new_condition():
+    """The move limited them to four kinds of change; a stored null or a hand-written row type fell outside."""
+    section = text("templates/review-levels.md").split("## Boundary questions")[1].split("## Axes")[0]
+    assert section.strip().startswith("From level 3, ask each one the diff reaches:")

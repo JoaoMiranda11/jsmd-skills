@@ -14,7 +14,7 @@ The axes `review` rates in `## 1` step 2, the levels it offers in step 4, and th
 
 ## Boundary questions
 
-From level 3, for each change that crosses a boundary (an API, a queue, a file another program reads, a setting):
+From level 3, ask each one the diff reaches:
 
 - Casing, null versus absent, unknown fields dropped silently, wrapped errors changing the status code, types
   written by hand on the other side.
