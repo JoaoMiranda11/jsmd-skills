@@ -40,6 +40,5 @@ Produce an answer where every claim has an openable source, or state not found.
 
 ## Pitfalls
 - Do not quote from memory and then locate it later; locate first.
-- Do not keep an item that is only loosely related.
 
 Next: none.

@@ -10,11 +10,14 @@ A watch lives in <dir>/<slug>/ (default dir: ${XDG_STATE_HOME:-~/.local/state}/j
 Plan file given to `start` (JSON):
   {"change": "<link>", "rollback": "<who decides and how; never run by the agent>",
    "rollback_to": {"audience": "dev", "place": "#team-ops", "circle": "team"},
-   "sources": [{"name": "errors", "kind": "mcp|command|paste", "how": "<how to read it>", "metric": "<what number>"}],
+   "sources": [{"name": "errors", "kind": "command", "how": "<how to read it>", "metric": "<what number>"},
+               {"name": "conversion", "kind": "mcp", "how": "<how to read it>", "metric": "<what number>"}],
    "thresholds": {"errors": {"green_below": 1, "red_above": 3}, "conversion": {"green_above": 20, "red_below": 15}},
    "baseline": {"errors": 0.4},
    "rounds": ["+15m", "+1h", "+4h", "+1d"],
-   "done_when": "all-green | no-red | last-green"}
+   "done_when": "all-green"}
+
+A source's `kind` is mcp, command, or paste; `done_when` is all-green, no-red, or last-green.
 
 `rollback_to` is where a red round's message to whoever `rollback` names goes: the `comms` audience, the place, and
 `circle` (me, team, org, or external) only when no rule in comms.places gives the place's circle. Leave the key out

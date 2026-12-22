@@ -98,8 +98,6 @@ script each time; this file holds no copy. `## Profile` does not run for `who`: 
 
 ## Pitfalls
 
-- A second copy of `lead`, `routine`, or `team.md` kept here drifts: this file changes only when a row of the table
-  does.
 - The page is for the user to understand before saying yes, not a record: what happened is in `pipeline.json`.
 
 Next: none.

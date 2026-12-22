@@ -79,8 +79,4 @@ means no note exists yet; the first `add` creates the scope.
 ## Stop when
 - The requested memory operation is complete and any stale notes used are flagged.
 
-## Pitfalls
-- Do not create a second note for the same subject and claim.
-- Do not delete a note that should be revoked.
-
 Next: usually none. To check a note against the code, `cite`.
