@@ -86,7 +86,7 @@ by its tier before doing any of it; a mode that merely fits a step of the work d
 | `wayfind` | The effort spans sessions and the route is unknown | It fits one session: `grill` |
 | `spec` | Decisions are made and the build spans sessions | Still deciding: `grill`. Fits one session: `implement` |
 | `tickets` | A spec or agreed plan must become independent slices | The work fits one session |
-| `implement` | Build something already decided, with rigor sized to its risk: one ticket | Anything is still undecided |
+| `implement` | Build something already decided, with rigor sized to its risk: one ticket | Anything is still undecided. The plan spans sessions and has no spec or tickets yet, even to start its first phase: `spec` |
 | `review` | Judge a diff, at a rigor level 1–5 the user picks (`/jsmd review 4`); `review panel` has reviewers in roles (dev, QA, tech lead, team lead, product, and one with the item's context) and refuters judge it; `review post` posts it on someone else's PR | Writing the PR body: `pr` |
 | `pr` | Write a branch's PR body; an unreviewed branch gets it marked as such | Judging the code: `review` |
 | `retro` | A session was harder than it should have been | Judging the code: `review` |

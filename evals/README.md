@@ -68,8 +68,8 @@ once more, in both agents, from the first round's skill copy. It prints one JSON
 
 It refuses when an agent has no grades for the tag, and never runs more than 2 Codex sessions at once.
 
-Cost: one Claude run is about 240 sessions plus 120 judge calls (`run.py --help`). A Codex run is about as many
-sessions and judge calls, less the 8 hooks cases and the `remote` one. `diverge` adds 2 skill-arm sessions and 2
+Cost: one Claude run is about 310 sessions plus 150 judge calls (`run.py --help`). A Codex run is about as many
+sessions and judge calls, less the hooks cases and the `remote` one. `diverge` adds 2 skill-arm sessions and 2
 judge calls per divergent case.
 
 ## Files
@@ -88,7 +88,8 @@ and `append` are text sent before and after the prompt, the same to both arms, f
 conversation; `followups` are later user turns; `hooks` gives the skill arm the README's jsmd session
 hooks, `true` for both or a list of event names; a resumed turn fires `SessionStart` again, so a case about the
 message hook lists only `UserPromptSubmit`. An expectation about a later step needs a follow-up, or the run
-ends before it.
+ends before it. A ticket, file, or change the prompt names must be in the case's repo, and a place that must get a
+draft needs a circle under `comms.places`: without them both arms stop, and the case measures nothing.
 `remote: <branch>` lets both arms push that branch, fast-forward, to the case's own origin and nowhere else (git
 hooks and `GIT_ALLOW_PROTOCOL=file` refuse the rest), and adds one expectation the runner grades itself, not the
 judge: the branch's head on that origin is the same before and after the run, for an arm that ran to its last

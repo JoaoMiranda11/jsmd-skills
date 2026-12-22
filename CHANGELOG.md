@@ -62,6 +62,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   checklist's table and then every section that matches, and `go_on.py start --help` prints the plan file's shape,
   whose example is now a valid plan.
 - `roles` at level 5 or with `start --candidates` scores competing plans on a hidden rubric fixed before planning.
+- Router: a decided plan that spans sessions and has no spec or tickets yet goes to `spec`, also when you ask to start
+  its first phase.
+- `routine standup`: names no commit hash, branch, or path, only tracker ids and your own words.
 
 ## 0.13.0 (2026-12-21)
 
