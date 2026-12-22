@@ -38,7 +38,7 @@
 | | `/jsmd explain` | A message you could not follow, rewritten | itself |
 | | `/jsmd guide` | An onboarding guide for a codebase | asks |
 | | `/jsmd teach` | A learning workspace that grows across sessions | asks |
-| | `/jsmd write` | A skill, AGENTS.md, spec, ticket, or prompt, created or edited | asks |
+| | `/jsmd write` | A skill, AGENTS.md, CLAUDE.md, or prompt, created or edited | asks |
 | | `/jsmd quiet` | A noisy command's output as a compact summary | asks |
 | **Set up** | `/jsmd config` · `config <section>` · `config git` | Personal settings, one section at a time | asks |
 | | `/jsmd focus` · `focus always` | Every reply shaped for action | asks |

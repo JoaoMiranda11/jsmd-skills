@@ -46,8 +46,9 @@ REVIEWS: <go-on: the `verdict` events in `events.jsonl`, and `reviews/<attempt>.
 TRANSCRIPT: <the `transcripts` paths whose `exists` is true, oldest first, from `go_on.py status <run>` (go-on) or
   `roles.py go show --run <id>` (orchestrate go). With none recorded, first record your own session's with
   `go_on.py transcript <run>` or `roles.py go transcript --run <id>`, adding `--path` with the path the harness gives
-  you when the script finds none; never one guessed by name or date. Write `unavailable: <reason>` only when no
-  recorded file exists, a file is truncated, or the project's rules forbid sending it to the auditor's model.>
+  you when the script finds none; never one guessed by name or date. Pass every usable one. Write `unavailable:
+  <reason>` only when none is usable: no recorded file exists, each is truncated, or the project's rules forbid
+  sending them to the auditor's model.>
 RULES: <paths of the project's rule files, or `none`>
 REPORT: <the drafted report without its closing block: go-on, items 1 to 6; orchestrate go, step 5's report>
 

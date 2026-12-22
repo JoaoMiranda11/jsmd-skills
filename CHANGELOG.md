@@ -23,7 +23,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go-on` and `orchestrate go`: the run records the managing session's transcript (`go_on.py start`, `resume`, and
   `transcript`; `roles.py go open` and `go transcript`), found in Claude Code from the session id or given with
   `--transcript`/`--path`. The report's audit reads it from `status` or `go show`, so `transcript: unavailable` appears
-  only when no recorded file exists.
+  only when no recorded file is usable.
 - Router: a request to execute whose mode never starts unasked (`go-on`, `lead`, `comms`, `watch`, `validate`,
   `support`, a mod or extension mode) ends the reply with one question of four options: type the mode with its
   arguments, do it without the mode, delegate it to another agent, or cancel. Nothing is written before the answer, and

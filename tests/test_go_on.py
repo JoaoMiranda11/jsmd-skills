@@ -211,6 +211,27 @@ def test_each_level_result_note_opens_the_next_level(go, plain, result):
     assert go.states()["T2"] == "ready"
 
 
+def test_a_level_result_note_without_a_tip_does_not_open_the_next_level(go, plain):
+    go.start(plan(item("T1"), item("T2", after=["T1"])))
+    done_plain(go, plain, "T1")
+    go("note", "r1", "--text", "dependency level 0 on track at ")
+    assert go.states()["T2"] == "waiting"
+    go("note", "r1", "--text", "dependency level 0 on track at abc123")
+    assert go.states()["T2"] == "ready"
+
+
+def test_status_keeps_the_level_of_an_ask_open_and_answered(go, plain):
+    go.start(plan(item("T1"), item("T2", after=["T1"])))
+    done_plain(go, plain, "T1")
+    go("ask", "r1", "--level", "0", "--text", "widen the scope?")
+    go("ask", "r1", "--text", "a run-wide question?")
+    asks = {q["text"]: q for q in go("status", "r1")[1]["asks"]}
+    assert asks["widen the scope?"]["level"] == 0 and asks["a run-wide question?"]["level"] is None
+    go("answer", "r1", "Q1", "--text", "go on")
+    answered = go("status", "r1")[1]["answered"]
+    assert [(q["q"], q["level"], q["item"]) for q in answered] == [("Q1", 0, None)]
+
+
 def test_a_level_result_note_is_refused_until_the_level_is_closed(go, plain, repo):
     go.start(plan(item("T1"), item("T2", after=["T1"]), item("T3", after=["T2"])))
     err = go("note", "r1", "--text", "dependency level 0 on track at abc123")[2]

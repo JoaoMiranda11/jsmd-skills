@@ -105,7 +105,8 @@ Competing plans:
   next gives phase (rubric, plan, judge, merged or diverged), candidates, gen and saved. In phase plan each
   pending row adds candidate and same_model. Use brief --gen G --sources JSON (1 to 30 paths relative to
   the item or absolute, or HTTP links) and reply --n N --gen G. Add --candidate I to both for a planner
-  and to done --fail --kind schema --role plan for its strikes. Replies stay in compete/<n>-g<G>/ until
+  and to done --fail --kind schema --role plan for its strikes; done --kind schema in a competition takes
+  --gen G too. Replies stay in compete/<n>-g<G>/ until
   done plan publishes the merged reply under stages/. On divergence reopen scope. A base or scope change
   starts a new generation. relevel keeps an override inactive without plan and reopens a single author's
   plan when competition becomes required. With no pipeline, use --var and reply --check as usual.
@@ -408,7 +409,7 @@ CANDIDATE_TEXT = (
     "Use lists for steps, files, rests_on, risks, checks, signals and questions. "
     "Each step is an object with n (from 1 in order), title, files (non-empty list of "
     "repository paths) and check. Include every step path in files. Each risk is an object with exactly text and "
-    "guarded_by (a non-empty list of step numbers)."
+    "guarded_by (a non-empty list of step numbers). Each check, signal and question is one non-blank string."
 )
 GATE_KEYS = {"after", "who"}
 AFTER_LAST = ("ask-user", "stop")
@@ -718,6 +719,10 @@ def check_level(name: str, level, roles: dict) -> list[str]:
         errors.append(f"{at}.stages: no stage named review; every level has one, after build")
     elif "build" in seen and seen.index("review") < seen.index("build"):
         errors.append(f"{at}.stages: review must come after build")
+    competing = [stage for stage in stages if isinstance(stage, dict) and stage.get("stage") == "plan"
+                 and "judge" in stage]
+    if competing and ("scope" not in seen or seen.index("scope") > seen.index("plan")):
+        errors.append(f"{at}.stages.plan: competing plans need a scope stage before plan, where divergence goes back")
     for index, title in enumerate(seen):
         reviewed = reviewed_stage(title)
         if reviewed is not None and reviewed not in seen[:index]:
@@ -1161,6 +1166,25 @@ def private_text(text, root):
     return path.is_file() and any(c["text"] in text for c in read_reply(path)["rubric"])
 
 
+def names_contest(value, folder, root):
+    """Whether a --var value points into the competition folder or at a folder holding it, however spelled."""
+    private = root.parent.resolve()
+    for token in re.split(r"[\s,;\"'`()\[\]<>]+", value):
+        if not token or re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*://", token):
+            continue
+        if "compete" in Path(os.path.normpath(token)).parts:
+            return True
+        for start in (folder, Path.cwd()):
+            try:
+                path = (start / Path(token).expanduser()).resolve()
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if path.is_relative_to(private) or (private.is_relative_to(path) and path != Path(path.anchor)
+                                                 and len(path.parts) > 2):
+                return True
+    return False
+
+
 def plan_sources(raw, folder, root):
     try:
         entries = json.loads(raw or "")
@@ -1180,6 +1204,8 @@ def plan_sources(raw, folder, root):
             if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", ref):
                 raise Refused("roles: --sources accepts only http(s) links or local paths")
             path = (folder / Path(ref).expanduser()).resolve(strict=True)
+            if not path.is_file():
+                raise Refused(f"roles: --sources takes files, not a folder: {ref}")
             if path.is_relative_to(private) or private.is_relative_to(path):
                 raise Refused(f"roles: --sources cannot expose competition files via {ref}")
             if path in notes and private_text(path.read_text(encoding="utf-8"), root):
@@ -1216,6 +1242,9 @@ def command_brief(args) -> dict:
             raise Refused("roles: no plan competition is running now")
         name, pending = pending_role(args, step, stage)
         root = contest_folder(folder, step)
+        for key, value in given.items():
+            if names_contest(value, folder, root):
+                raise Refused(f"roles: --var {key} points into the competition files; give project files only")
         extra["sources"] = plan_sources(args.sources, folder, root)
         filled["request_source"] = json.dumps(extra["sources"], ensure_ascii=False)
         if name == "judge":
@@ -1387,13 +1416,16 @@ def competition_problems(value):
         return ["competition.gen must be a positive integer"]
     done = value["competed"]
     if done is not None:
-        if not isinstance(done, dict) or set(done) != {"gen", "scope_n"}:
-            return ["competition.competed must be null or hold gen and scope_n"]
+        if not isinstance(done, dict) or set(done) != {"gen", "scope_n", "scope_sha"}:
+            return ["competition.competed must be null or hold gen, scope_n and scope_sha"]
         for key in ("gen", "scope_n"):
             if key == "scope_n" and done[key] is None:
                 continue
             if not is_int(done[key]) or done[key] < 1:
                 return [f"competition.competed.{key} must be a positive integer"]
+        if done["scope_sha"] is not None and not (isinstance(done["scope_sha"], str)
+                                                  and re.fullmatch(r"[0-9a-f]{64}", done["scope_sha"])):
+            return ["competition.competed.scope_sha must be null or a sha256 hex digest"]
     return []
 
 
@@ -1427,13 +1459,41 @@ def scope_number(folder, entry):
     return latest[0] if latest else None
 
 
+def scope_digest(folder, entry):
+    """A digest of the latest scope replies' files, so a reply replaced at the same n counts as a change."""
+    n = scope_number(folder, entry)
+    if n is None:
+        return None
+    digest = hashlib.sha256()
+    for role in stage_roles(entry, "scope") or []:
+        path = reply_file(folder, n, "scope", role)
+        if path.is_file():
+            digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def scope_print(folder, entry):
+    return {"scope_n": scope_number(folder, entry), "scope_sha": scope_digest(folder, entry)}
+
+
+def contest_scope_moved(data, state, folder):
+    """Whether the competition under way began on scope replies that changed since (a new or replaced reply)."""
+    if "competition" not in state and planners(data["levels"][str(state["level"])], state) < 2:
+        return False
+    path = folder.resolve() / "compete" / f"{state['seq'] + 1}-g{generation(state)}" / "scope.json"
+    if not path.is_file():
+        return False
+    return json.loads(path.read_text(encoding="utf-8")) != scope_print(folder, data["levels"][str(state["level"])])
+
+
 def stale_plan(data, state, folder):
     competed = state.get("competition", {}).get("competed")
     if not competed or not any(d["stage"] == "plan" for d in state["done"]):
         return False
     entry = data["levels"][str(state["level"])]
     return (competed["gen"] != generation(state) or
-            ("scope" in stage_names(entry) and competed["scope_n"] != scope_number(folder, entry)))
+            ("scope" in stage_names(entry)
+             and {k: competed[k] for k in ("scope_n", "scope_sha")} != scope_print(folder, entry)))
 
 
 def invalidate_plan(data, raw, state, why):
@@ -1450,6 +1510,9 @@ def refresh_state(data, raw, state, profile, folder):
     stale = stale_plan(data, state, folder)
     if stale:
         invalidate_plan(data, raw, state, "scope or generation changed")
+    elif contest_scope_moved(data, state, folder):
+        new_generation(state, "the scope changed during the competition")
+        stale = True
     return forget_stale_alignment(data, raw, state, profile) or stale
 
 
@@ -1904,7 +1967,8 @@ def reading(args, raw: dict, path: Path, profiles: dict, folder: Path, state: di
     """For a command that only reads the state (next, status): the profiled map, the profile, and the state, after
     a stale alignment page was forgotten and the state written under the lock; no lock when nothing is stale."""
     data, profile = item_profile(args, raw, profiles, state, path.parent)
-    if not stale_plan(data, state, folder) and stale_alignment(data, raw, state, profile) is None:
+    if (not stale_plan(data, state, folder) and not contest_scope_moved(data, state, folder)
+            and stale_alignment(data, raw, state, profile) is None):
         return data, profile, state
     with state_lock(folder):
         state = read_state(folder, args.item)
@@ -1965,6 +2029,14 @@ def command_start(args) -> dict:
     level_arg(args.level)
     raw, path, profiles = read_map(args.map)
     data, profile = use_profile(raw, profiles, args.profile, path.parent)
+    if args.candidates is not None:
+        if not valid_count(args.candidates):
+            raise Refused("roles: --candidates must be 2 or 3")
+        plan = plan_stage(data["levels"][str(args.level)])
+        if not plan:
+            raise Refused(f"roles: --candidates: level {args.level} has no plan stage")
+        if "judge" not in plan:
+            raise Refused("roles: --candidates needs a plan stage with a judge")
     folder = item_folder(args.item, args.dir, create=True)
     with state_lock(folder):
         if read_state(folder, args.item) is not None:
@@ -1975,13 +2047,6 @@ def command_start(args) -> dict:
                  "profile": profile_name(args.profile), "confidence": None, "cleared": [], "hold": None,
                  "strikes": {}, "dropped": None}
         if args.candidates is not None:
-            if not valid_count(args.candidates):
-                raise Refused("roles: --candidates must be 2 or 3")
-            plan = plan_stage(data["levels"][str(args.level)])
-            if not plan:
-                raise Refused(f"roles: --candidates: level {args.level} has no plan stage")
-            if "judge" not in plan:
-                raise Refused("roles: --candidates needs a plan stage with a judge")
             state["competition"] = {"candidates": args.candidates, "gen": 1, "competed": None}
         log(state, f"started at level {args.level}" + (", text-only" if args.text_only else "")
             + (f", profile {state['profile']}" if state["profile"] else ""))
@@ -2047,6 +2112,8 @@ def kind_args(args) -> None:
     """Refuse a --kind, --role, or --wait that does not fit, before anything is read or written."""
     if args.candidate is not None and (args.kind != "schema" or args.role != "plan"):
         raise Refused("roles: --candidate needs --kind schema --role plan")
+    if args.gen is not None and args.kind != "schema":
+        raise Refused("roles: --gen on done needs --kind schema")
     if args.kind is not None and args.kind not in KINDS:
         raise Refused(f"roles: --kind must be one of {', '.join(KINDS)}")
     if args.kind is not None and not args.fail:
@@ -2075,6 +2142,10 @@ def failed_for(args, data: dict, raw: dict, state: dict, step: dict, note: str |
             raise Refused(f"roles: stage {stage} of {args.item} does not run {args.role}; it runs: "
                           f"{', '.join(running)}")
         key = f"schema:{stage}:{args.role}"
+        if "phase" in step and args.gen != step["gen"]:
+            raise Refused(f"roles: expected --gen {step['gen']}, got {args.gen}: the competition moved on; run next")
+        if "phase" not in step and args.gen is not None:
+            raise Refused("roles: --gen is only for a competing plan")
         if step.get("phase") == "plan":
             if args.candidate not in [row["candidate"] for row in step["roles"]]:
                 raise Refused("roles: --candidate must name a pending planner")
@@ -2136,6 +2207,7 @@ def review_replies(data: dict, folder: Path, step: dict, failed: bool) -> None:
 def command_done(args) -> dict:
     note = one_line(args.note)
     kind_args(args)
+    published = None
     with changing(args) as (data, raw, base, folder, state, profile):
         if args.n is not None and args.n != state["seq"] + 1:
             raise Refused(f"roles: --n {args.n} is not {state['seq'] + 1}: another session already recorded "
@@ -2167,9 +2239,19 @@ def command_done(args) -> dict:
         else:
             clear_stage(state, args.stage)
             state["done"].append({"stage": args.stage, "at": now(), **({"note": note} if note else {})})
-            detail = publish_plan(folder, data["levels"][str(state["level"])], step, state) if "phase" in step else ""
-            log(state, f"done {args.stage}{detail}", note)
-        write_state(folder, state)
+            published = publish_plan(folder, data["levels"][str(state["level"])], step, state) \
+                if "phase" in step else None
+            log(state, f"done {args.stage}{published[0] if published else ''}", note)
+        try:
+            write_state(folder, state)
+        except BaseException:
+            if published:  # the state still says plan is pending: take back the plan it would not record
+                _, path, before = published
+                if before is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(before)
+            raise
     return next_step(data, raw, base, state, folder, profile)
 
 
@@ -2648,6 +2730,8 @@ def save_competition_reply(args, step, folder, data, raw):
         reject_plan(errors[0])
     summary = reply_summary(target, reply)
     texts = {}
+    if not (root / "scope.json").is_file():
+        texts["scope.json"] = json.dumps(scope_print(folder, data["levels"][str(step["level"])])) + "\n"
     if args.candidate:
         path = root / "models.json"
         if path.exists():
@@ -2680,11 +2764,13 @@ def publish_plan(folder, entry, step, state):
     picks = ", ".join(c + " " + (m or "conductor's pick") for c, m in models.items())
     gen = step["gen"]
     competition = state.setdefault("competition", {"gen": gen, "candidates": None})
-    competition["competed"] = {"gen": gen, "scope_n": scope_number(folder, entry)}
+    competition["competed"] = {"gen": gen, **scope_print(folder, entry)}
     path = reply_file(folder, step["n"], "plan", "plan")
+    before = path.read_bytes() if path.is_file() else None
     make_folder(path.parent, "the item's stages folder")
     write_pair(path.parent, {path.name: (root / "merged.json").read_text(encoding="utf-8")})
-    return f" (generation {gen}, base c{verdict['base']}, {len(verdict['grafts'])} grafts; models: {picks})"
+    return (f" (generation {gen}, base c{verdict['base']}, {len(verdict['grafts'])} grafts; models: {picks})",
+            path, before)
 
 
 def command_reply(args) -> dict:
@@ -2717,9 +2803,9 @@ def command_reply(args) -> dict:
         step = next_step(data, raw_map, base, state, folder, profile)
         if args.stage == "plan" and "phase" in step:
             return save_competition_reply(args, step, folder, data, raw)
-        no_competition_flags(args)
         if step["action"] != "run" or step["stage"] != args.stage:
             raise Refused(f"roles: {expected(step)}, not reply {args.stage}")
+        no_competition_flags(args)
         running = [row["role"] for row in step["roles"]]
         if args.role not in running:
             raise Refused(f"roles: stage {args.stage} of {args.item} does not run {args.role}; it runs: "
@@ -2944,6 +3030,9 @@ def candidate_problems(reply):
             return [f"risks.{i}.guarded_by must list existing step numbers"]
     if any(r["step"] > len(steps) for r in reply["rests_on"]):
         return ["rests_on names a missing step"]
+    for field in ("checks", "signals", "questions"):
+        if not all(is_text(entry) for entry in reply[field]):
+            return [f"{field} entries must be non-blank strings"]
     return []
 
 
@@ -3038,9 +3127,18 @@ def merge_plans(root, count, verdict):
             add_risk(p, i, f"risks.{i}")
         else:
             merged[field].append(part)
+    check = merged.get("scope_check")
+    if isinstance(check, dict) and isinstance(check.get("findings"), list):
+        # findings that name competition files stay in the conductor's findings.md, never in the published plan
+        kept = [f for f in check["findings"] if not private_text(json.dumps(f, ensure_ascii=False), root)]
+        merged["scope_check"] = dict(check, findings=kept,
+                                     in_scope=not any(isinstance(f, dict) and f.get("class") == "blocking"
+                                                      for f in kept))
     errors = reply_problems("plan", [], merged) + candidate_problems(merged)
     if errors:
         reject_plan(f"merged plan: {errors[0]}")
+    if private_text(json.dumps(merged, ensure_ascii=False), root):
+        reject_plan("the merged plan names a competition file or criterion")
     return merged
 
 
@@ -3930,6 +4028,7 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("next", parents=[item], help="print what the item does now")
     done = commands.add_parser("done", parents=[item], help="record that the stage next named has run")
     done.add_argument("--candidate", type=int, help="planner number for --kind schema --role plan")
+    done.add_argument("--gen", type=int, help="competition generation from next, for --kind schema")
     done.add_argument("stage", metavar="STAGE")
     done.add_argument("--fail", action="store_true", help="the stage failed: on review build runs again, on "
                       "<x>-review <x> does; with --kind, any stage, as the failure class says")

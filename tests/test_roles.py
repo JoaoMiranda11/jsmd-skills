@@ -1,4 +1,5 @@
 import datetime
+import hashlib
 import html
 import importlib.util
 import io
@@ -5175,6 +5176,9 @@ def test_candidate_map(roles):
     assert found["competition"]["rubric"]["display"] == "Rubric writer"
     assert [r["role"] for r in found["roles"]] == ["plan"]
     assert "competition" not in roles("list", "--level", 1).stdout
+    unscoped = {**data["levels"]["5"], "stages": [s for s in data["levels"]["5"]["stages"] if s["stage"] != "scope"]}
+    assert "competing plans need a scope stage before plan" in str(module.check_level("5", unscoped, data["roles"]))
+    assert not module.check_level("5", data["levels"]["5"], data["roles"])
 
 
 def test_candidate_state(team, copy):
@@ -5324,7 +5328,7 @@ def test_candidate_models_and_resume(team, settings, copy):
 
 def test_candidate_strikes(team):
     step = competition(team, "X", 3, "--candidates", 2)
-    schema = ["done", "X", "plan", "--fail", "--kind", "schema", "--role"]
+    schema = ["done", "X", "plan", "--gen", 1, "--fail", "--kind", "schema", "--role"]
     refused(team(*schema, "plan_rubric", "--candidate", 1), "--candidate")
     refused(team("done", "X", "plan", "--fail", "--kind", "limit", "--candidate", 1), "--candidate")
     out(team(*schema, "plan_rubric"))
@@ -5339,6 +5343,9 @@ def test_candidate_strikes(team):
     refused(team(*schema, "plan", "--candidate", 2), "pending")
     stop = out(team(*schema, "plan", "--candidate", 1))
     assert (stop["action"], stop["role"], stop["candidate"]) == ("stopped", "plan", 1)
+    late = contest_reply(team, step, "plan", proposal(), "--candidate", 1)
+    err = late.stderr.decode() if isinstance(late.stderr, bytes) else late.stderr
+    assert late.returncode == 1 and "stopped" in err and "require a competing plan" not in err
     resumed = out(team("resume", "X"))
     assert resumed["gen"] == 1 and [r["candidate"] for r in resumed["roles"]] == [1]
     assert before == path.read_bytes()
@@ -5369,7 +5376,7 @@ def test_judge_and_shared_risk_grafts(team, repo):
     saved(contest_reply(team, step, "plan", first, "--candidate", 1))
     saved(contest_reply(team, step, "plan", proposal("base", 3), "--candidate", 2))
     refused(team("done", "X", "plan"), "merged")
-    out(team("done", "X", "plan", "--fail", "--kind", "schema", "--role", "plan_judge"))
+    out(team("done", "X", "plan", "--gen", 1, "--fail", "--kind", "schema", "--role", "plan_judge"))
     assert state_of(team, "X")["strikes"] == {"schema:plan:plan_judge@g1": 1}
     scores = verdict_for()["scores"]
     bad = [verdict_for(scores=scores[:-1]), verdict_for(scores=scores + scores[:1]), verdict_for(base=4),
@@ -5497,7 +5504,9 @@ def test_relevel_competed_scope_and_resume(team, lower):
                 ("gate", "refine", "--by", "user", "--who", "user"))
     competed_plan(team, "X")
     walk(team, "X", ("done", "plan"), ("done", "plan-review"), ("gate", "plan-review", "--by", "user"))
-    expected = {"gen": 1, "candidates": None, "competed": {"gen": 1, "scope_n": 2}}
+    scope_file = Path(step["file"]).parent / "stages" / "2-scope-scope.json"
+    sha = hashlib.sha256(scope_file.name.encode() + b"\0" + scope_file.read_bytes() + b"\0").hexdigest()
+    expected = {"gen": 1, "candidates": None, "competed": {"gen": 1, "scope_n": 2, "scope_sha": sha}}
     assert state_of(team, "X")["competition"] == expected
     out(team("relevel", "X", "--level", lower))
     if lower == 2:
@@ -5540,7 +5549,12 @@ def test_candidate_contract_boundaries():
         assert module.judge_shape(verdict)
     for bad in ({"base": 1}, {"divergence": " "}, {"grafts": [graft("checks", 0)]}):
         assert module.judge_shape(verdict_for(combinable=False, **({"divergence": "gap", "base": None} | bad)))
-    for bad in ({"gen": True}, {"candidates": 4}, {"competed": 1}, {"competed": {"gen": 1, "scope_n": False}}):
+    for check in ([None], [""], [{"what": "x"}], ["two", 3]):
+        for field in ("checks", "signals", "questions"):
+            assert module.candidate_problems(dict(proposal(), **{field: check})), (field, check)
+    for bad in ({"gen": True}, {"candidates": 4}, {"competed": 1},
+                {"competed": {"gen": 1, "scope_n": False, "scope_sha": None}},
+                {"competed": {"gen": 1, "scope_n": 2}}, {"competed": {"gen": 1, "scope_n": 2, "scope_sha": "abc"}}):
         assert module.competition_problems({"gen": 1, "candidates": 2, "competed": None} | bad)
 
 
@@ -5567,7 +5581,107 @@ def test_candidate_help_and_attribution():
     for name in ("--candidates", "--sources", "--gen", "--candidate I", "compete/", "{plans}", "{rubric}"):
         assert name in help_text
     root = SKILL.parents[1]
-    unreleased = (root / "CHANGELOG.md").read_text().split("## Unreleased")[1].split("\n## ")[0]
-    assert any("competing plans" in line and "--candidates" in line for line in unreleased.splitlines())
+    changelog = (root / "CHANGELOG.md").read_text()
+    assert any("competing plans" in line and "--candidates" in line for line in changelog.splitlines())
     assert any(line.startswith("| pstack |") and "roles plan stage" in line and "skills/arena" in line
                for line in (root / "refs/REFS.md").read_text().splitlines())
+
+
+def contest_var_brief(team, step, value, *flags):
+    return team("brief", "plan", "--item", step["item"], "--level", step["level"], "--gen", step["gen"],
+                "--sources", json.dumps(["https://example.org/request"]), "--var", f"rules={value}", *flags)
+
+
+def test_a_competition_brief_refuses_a_var_that_points_into_the_competition(team):
+    step = competition(team, "X", 3, "--candidates", 2)
+    submit_plans(team, step, proposal())
+    root = contest_dir(step)
+    folder = root.parents[1]
+    (folder / "stages").mkdir()
+    (folder / "stages" / "hidden").symlink_to(root / "c1.json")
+    for value in (f"compete/./{step['n']}-g1/rubric.json", f"./compete//{step['n']}-g1/c1.json",
+                  f"AGENTS.md, {root / 'rubric.json'}", "stages/hidden", str(folder), "stages/../compete"):
+        refused(contest_var_brief(team, step, value, "--candidate", 2), "points into the competition files")
+    assert out(contest_var_brief(team, step, "AGENTS.md", "--candidate", 2))["role"] == "plan"
+
+
+def test_a_scope_change_during_or_after_the_competition_starts_a_new_generation(team):
+    step = out(team("start", "X", "--level", 3, "--candidates", 2))
+    scope = Path(saved(reply(team, "X", "scope", "scope", {"scope_check": IN_SCOPE}, "--n", step["n"]))["file"])
+    step = out(team("done", "X", "scope"))
+    submit_plans(team, step, proposal(), proposal())
+    assert out(team("next", "X"))["gen"] == 1
+    scope.write_text(json.dumps({"scope_check": IN_SCOPE}, indent=1))
+    again = out(team("next", "X"))
+    assert (again["phase"], again["gen"], again["saved"]) == ("rubric", 2, [])
+    assert "the scope changed during the competition" in state_of(team, "X")["log"][-1]["what"]
+    competed_plan(team, "X")
+    assert out(team("done", "X", "plan"))["stage"] == "plan-review"
+    scope.write_text(json.dumps({"scope_check": IN_SCOPE}, indent=2))
+    back = out(team("next", "X"))
+    assert (back["phase"], back["gen"]) == ("rubric", 3)
+
+
+def test_done_schema_in_a_competition_takes_the_generation(team):
+    step = competition(team, "X", 3, "--candidates", 2)
+    schema = ["done", "X", "plan", "--fail", "--kind", "schema", "--role", "plan_rubric"]
+    refused(team(*schema), "expected --gen 1")
+    refused(team("done", "X", "plan", "--gen", 1), "--gen on done needs --kind schema")
+    out(team(*schema, "--gen", 1))
+    moved = out(team("done", "X", "plan", "--fail", "--kind", "base-moved"))
+    assert (moved["gen"], moved["n"]) == (2, step["n"])
+    refused(team(*schema, "--gen", 1), "expected --gen 2")
+    assert not state_of(team, "X")["strikes"]
+    walk(team, "Y", ("start", "--level", 3))
+    refused(team("done", "Y", "scope", "--gen", 1, "--fail", "--kind", "schema", "--role", "scope"),
+            "--gen is only for a competing plan")
+
+
+def test_the_merged_plan_drops_findings_that_name_competition_files(team):
+    step = competition(team, "X", 3, "--candidates", 2)
+    root = contest_dir(step)
+    hidden = {"what": "c2 differs", "class": "blocking", "where": str(root / "c2.json") + ":1"}
+    shown = FINDINGS[1]
+    base = {**proposal("one"), "scope_check": {"in_scope": False, "findings": [hidden, shown]}}
+    submit_plans(team, step, base, proposal("two"))
+    merged = json.loads(Path(saved(contest_reply(team, step, "plan_judge", verdict_for(base=1)))["merged"]).read_text())
+    assert merged["scope_check"] == {"in_scope": True, "findings": [shown]}
+
+
+def test_a_merged_plan_naming_a_competition_file_is_refused(team):
+    step = competition(team, "X", 3, "--candidates", 2)
+    root = contest_dir(step)
+    submit_plans(team, step, {**proposal("one"), "checks": [f"compare with {root / 'c2.json'}"]}, proposal("two"))
+    reply_refused(contest_reply(team, step, "plan_judge", verdict_for(base=1)), "names a competition file")
+    assert not (root / "merged.json").exists()
+
+
+def test_done_plan_takes_back_the_published_plan_when_the_state_is_not_written(team):
+    step = competition(team, "X", 3, "--candidates", 2)
+    competed_plan(team, "X")
+    folder = contest_dir(step).parents[1]
+    (folder / "stages").mkdir(exist_ok=True)
+    published = folder / "stages" / f"{step['n']}-plan-plan.json"
+    folder.chmod(0o500)
+    try:
+        result = team("done", "X", "plan")
+    finally:
+        folder.chmod(0o700)
+    assert result.returncode != 0 and not published.exists()
+    assert out(team("next", "X"))["phase"] == "merged"
+
+
+def test_a_refused_start_with_candidates_leaves_no_item_folder(team):
+    for options in (("--level", 3, "--candidates", 4), ("--level", 2, "--candidates", 2)):
+        refused(team("start", "Z", *options), "--candidates")
+        status = out(team("status", "Z"))
+        assert status["started"] is False and not Path(status["file"]).parent.exists()
+
+
+def test_competition_sources_refuse_a_folder(team):
+    step = competition(team, "X", 3, "--candidates", 2)
+    submit_plans(team, step, proposal())
+    stages = contest_dir(step).parents[1] / "stages"
+    stages.mkdir()
+    (stages / "notes.md").write_text("compete/1-g1 " + rubric()["rubric"][0]["text"])
+    refused(contest_brief(team, step, "plan", "--candidate", 2, sources=["stages"]), "takes files, not a folder")

@@ -1549,7 +1549,8 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
             "TRANSCRIPT: <the `transcripts` paths whose `exists` is true, oldest first, from `go_on.py status <run>`",
             "With none recorded, first record your own session's with `go_on.py transcript <run>` or `roles.py go "
             "transcript --run <id>`",
-            "never one guessed by name or date. Write `unavailable: <reason>` only when no recorded file exists"):
+            "never one guessed by name or date. Pass every usable one.",
+            "Write `unavailable: <reason>` only when none is usable"):
         assert part in audit, part
     for part in ("`receipts/<attempt>.json`", "`receipts/final.json`", "notes.md`", "decisions.md`", "`pipeline.json`",
                  "build.json`", "delivery.json`", "-findings.md`", "-review-panel.md`", "`events.jsonl`",

@@ -19,7 +19,7 @@
 4. Pipe each reply unchanged to `roles.py reply ITEM plan ROLE --n N --gen G`, adding `--candidate I` for a
    planner. Discard late or already saved replies and run `next` again. On a model change restore the selection
    or reopen scope. For a schema refusal with `nothing was saved`, record
-   `done ITEM plan --n N --fail --kind schema --role ROLE`, adding `--candidate I` for a planner. Save the
+   `done ITEM plan --n N --gen G --fail --kind schema --role ROLE`, adding `--candidate I` for a planner. Save the
    others' replies before recording a second refusal. Follow the usual stops, waits and resume rules.
 5. Before moving to another phase or recording done, check saved replies for blocking findings, also on resume.
    Keep every finding with role, candidate if any, generation, class, what and where in

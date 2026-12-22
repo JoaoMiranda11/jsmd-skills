@@ -267,7 +267,7 @@ TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|e2e|testdata|__snapshots__|
                        r"|_test\.(py|go)$|_spec\.rb$|\.(spec|test)\.(ts|tsx|js|jsx|mjs|cjs)$")
 DOC_SUFFIXES = (".md", ".rst")
 ASK_KINDS = ("question", "confirmation")
-LEVEL_RESULT = re.compile(r"dependency level (\d+) (on track|drift noted|checked by the user|merged nothing) at ")
+LEVEL_RESULT = re.compile(r"dependency level (\d+) (on track|drift noted|checked by the user|merged nothing) at \S")
 LINE_SUFFIX = re.compile(r"(.+):(\d+)")
 STATES = ("done", "failed", "skipped", "held", "ready", "running", "judging", "waiting", "needs-user")
 TERMINAL = ("done", "skipped", "failed", "held")
@@ -791,7 +791,8 @@ class State:
             "ready": ready, "slots": max(0, self.limits["parallel"] - len(running) - len(judging)),
             "running": rows, "judging": [a["attempt"] for a in judging], "merge": self.unmerged(),
             "last_attempts": last_attempts,
-            "asks": [{"q": q["q"], "item": q["item"], "kind": q["kind"], "text": q["text"], "since": q["since"]}
+            "asks": [{"q": q["q"], "item": q["item"], "level": q.get("level"), "kind": q["kind"], "text": q["text"],
+                      "since": q["since"]}
                      for q in asks],
             "counts": counts, "final": self.final(),
             "used": {"busy_minutes": int(self.busy_minutes()), "budget_minutes": self.budget(), "claims": self.claims,
@@ -813,7 +814,8 @@ class State:
             if notes:
                 row["notes"] = notes
             rows.append(row)
-        answered = [{"q": q["q"], "item": q["item"], "kind": q["kind"], "text": q["text"], "answer": q["answer"]}
+        answered = [{"q": q["q"], "item": q["item"], "level": q.get("level"), "kind": q["kind"], "text": q["text"],
+                     "answer": q["answer"]}
                     for q in self.asks.values() if q["answer"] is not None]
         window = {"from": stamp(self.first) if self.first else None, "to": stamp(self.last) if self.last else None}
         transcripts = [{**t, "exists": Path(t["path"]).is_file()} for t in self.transcripts]
