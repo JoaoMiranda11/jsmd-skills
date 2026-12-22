@@ -702,7 +702,7 @@ def test_team_saves_each_reply_through_roles_reply_and_takes_scope_check_finding
 
 
 def test_go_on_reviewers_check_each_reply_and_take_a_blocking_finding_to_the_user():
-    rules = text("mods/roles/rules.md")
+    rules = text("mods/roles/templates/go-on-reviews.md")
     for line in ("`roles.py reply <item id> review <role> --check --level <n> [--text-only]`",
                  "start that reviewer again once",
                  "start no reviewer for that attempt while the ask is open, after a resume included",
@@ -1291,7 +1291,7 @@ def test_go_on_loop_step_2_tells_a_roles_reply_is_json_and_verdict_is_called_onc
     review = text("templates/go-on-review.md")
     roles = review[review.index("With the `roles` mod on"):]
     assert roles.index("JSON") < roles.index("`VERDICT`") and "not a `VERDICT`" in roles
-    for line in ("`verdict` is called once", "`mods/roles/rules.md`"):
+    for line in ("`verdict` is called once", "`mods/roles/templates/go-on-reviews.md`"):
         assert line in roles, line
 
 
@@ -1837,7 +1837,7 @@ def test_backlog_pick_names_orchestrate_go_beside_implement():
 
 def overview_wait_step():
     body = raw("modes/overview.md")
-    return text_of(body, "7. ", "## Stop when")
+    return text_of(body, "7. ", "## Stop when") + " " + text("mods/roles/templates/overview.md")
 
 
 def test_overview_lists_open_go_on_asks_with_kind_item_and_run():
@@ -1926,7 +1926,7 @@ def test_orchestrate_go_records_its_questions_and_overview_reads_finished_items_
     go = text("mods/roles/templates/orchestrate-go.md")
     assert ("each question in it as `go ask <item> --box <plan before build, else review> --text <question> "
             "--run <id>`; its answer with `go answer <n> --text <reply> --run <id>`, then `go resume`") in go
-    overview = text("modes/overview.md")
+    overview = text("mods/roles/templates/overview.md")
     assert "for each item of the run whose `results` entry is absent or `ok`, `parked` ones included" in overview
 
 
@@ -1944,11 +1944,11 @@ def test_orchestrate_auto_closes_past_refine_asks_and_overview_lists_pauses():
     assert "unless `go show` already holds an open ask with no item, and wait as step 4 says" in nine
     assert "On the reply, answer every open ask with no item; on a yes, `go extend --run <id>`" in nine
     assert "Each item in the run's `parked` is one entry: the item, `parked: <its reason>`, box `<run id> · review`." in (
-        text("modes/overview.md"))
+        text("mods/roles/templates/overview.md"))
     readme = " ".join(Path(__file__).resolve().parent.parent.joinpath("README.md").read_text(encoding="utf-8").split())
     assert ("with `alignment_covers_pr` on, pushing a light item (no alignment gate and no `ship` stage: levels 1-2 "
             "in the shipped map)") in readme
-    overview = text("modes/overview.md")
+    overview = text("mods/roles/templates/overview.md")
     assert ("when it is `stopped` with `class` `auth` or `limit`, one entry: the item, `<class> pause at <stage>`, box "
             "`<run id>`") in overview
 
@@ -2081,3 +2081,53 @@ def test_a_mode_that_starts_by_itself_is_announced_with_its_verb():
     assert "Say in one line the command you took it as, verb and arguments included (`/jsmd todo stop T-001`" in text(
         "SKILL.md")
     assert "says in one line the command it took it as, verb and arguments included" in raw("config.schema.json")
+
+
+def test_the_router_lists_no_script_a_mode_already_names():
+    """G007: 2,900 characters of script inventory loaded at every start; each mode names the scripts it runs."""
+    files = text("SKILL.md").split("## Files")[1]
+    for script in ("aimem.py", "todo.py", "lead.py", "deployed.py", "go_on.py", "watch.py", "comms.py", "drift.py"):
+        assert script not in files, script
+    for named in ("`scripts/config.py`", "`mods/<name>/`", "`config.schema.json`", "--help"):
+        assert named in files, named
+
+
+def test_the_go_on_reviewer_protocol_loads_only_in_go_on():
+    """G027: with the roles mod on, every mode loaded the protocol of go-on's reviewers."""
+    rules = text("mods/roles/rules.md")
+    assert "`mods/roles/templates/go-on-reviews.md`" in rules and "scope_check" not in rules
+    assert "`mods/roles/templates/go-on-reviews.md`" in text("templates/go-on-review.md")
+    for body in (rules, text("mods/roles/templates/go-on-reviews.md")):  # a mod's paths resolve in its own folder
+        for name in re.findall(r"`templates/[\w-]+\.md`(?! \(the skill's folder\))", body):
+            assert (SKILL / "mods" / "roles" / name.strip("`")).is_file(), name
+
+
+def test_orchestrate_reads_the_long_procedures_only_when_it_runs_them():
+    """G028: `who` read three procedures to print a table."""
+    orchestrate = text("mods/roles/modes/orchestrate.md")
+    assert "Read them from disk at the start of every run that opens or ends the day or takes an item" in orchestrate
+    assert "`who`, `status`, `stop`, and `config` need none of them" in orchestrate
+    assert "with a stage under way, `stop` reads `templates/team.md` `<item>` to record its reply" in orchestrate
+
+
+def test_go_on_reads_the_plan_shape_from_the_help_of_start():
+    """G061: 271 lines of help were read for twelve."""
+    assert "`go_on.py start --help` for the plan shape" in text("modes/go-on.md")
+    assert "`go_on.py --help`" not in text("templates/go-on-terms.md")
+
+
+def test_the_security_review_reads_its_table_before_any_section():
+    """G062: the whole checklist was read to pick the sections that apply."""
+    step1 = text_of(raw("modes/review.md").split("## security-review")[1], "1. Read", "2. For each item")
+    assert "only down to the heading of section A" in step1 and "then read only those" in step1
+    assert "every section of every row that matches" in step1 and "never all" not in step1
+    assert raw("templates/security-review.md").index("| The diff touches | Sections |") < raw(
+        "templates/security-review.md").index("## A. ")
+
+
+def test_overview_loads_the_roles_block_only_with_the_mod_on():
+    """G088: a quarter of the mode was about a mod most users leave off."""
+    overview = text("modes/overview.md")
+    assert ("- When the roles mod is on (`SKILL.md`, after the main chain), also its runs, as "
+            "`mods/roles/templates/overview.md` says.") in overview
+    assert "`stages/decisions.md`" not in overview

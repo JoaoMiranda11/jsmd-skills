@@ -249,41 +249,11 @@ another path instead. A name in a mode file, such as
   checklist, review levels, review report, review panel, go-on plan review, go-on terms, go-on level check, worker
   brief, review recipe, run report and its audit, implement revise, implement reference, round summary, number check,
   and default branch) and `agents/investigator.md`, the subagent `investigate` and `support` hand checks to.
-- `scripts/aimem.py`: the optional ai-memory backend for `memory`; `ping` says which store to use.
-- `scripts/todo.py`: records todo events, moves an item or sets its next step in `todo.md` under a lock (a done
-  item to the day file), and prints states, working days, nudge steps, limits, and the overview rows, with which
-  items need the user and why, as JSON.
-- `scripts/lead.py`: the `lead` ledger: adds a session's row, replaces cells of the row a session name keys, adds
-  a decision, and prints the day's ledger as JSON, with whether a check-in is still needed and which earlier day
-  was left open, under `todo.py`'s lock.
-- `scripts/deployed.py`: reads code at the deployed sha only (`ref`, `show`, `grep`, `log`), cited as
-  `path:line@sha`; `lock` is the hook in `templates/agents/investigator.md` that holds that subagent to it.
-- `scripts/metrics.py`: the user's clock, time and tokens per item, subagent, and role, and rework, read from
-  session transcripts.
-- `scripts/estimate.py`: p50 and p85 dates for ready and in production, from a delivery history, in working days.
-- `scripts/drift.py`: which docs the commits that reached production touched, by each doc's Source of truth globs.
-- `scripts/go_on.py`: a `go-on` run's frozen plan, attempts, check receipts, asks, budgets, and breaker; no task
-  becomes done without a receipt from a check it ran. `dispatch` claims, adds the worktree, runs its setup, and
-  writes the brief in one call.
-- `scripts/watch.py`: a rollout watch's plan, round colours from thresholds, the next round's time, and the close
-  check.
-- `scripts/comms.py`: circles of places, the review sample, the decision log, `approved`, which notes a call the
-  user approved, and `guard`, a PreToolUse hook on the tools that send or draft messages.
-- `config.schema.json`: the settings' shape. `scripts/config.py` prints the path, checks the file, reads a key (`get
-  routine`), writes one only when the file stays valid (`set`, `unset`), prints the git habits in effect here and the
-  branch name they give (`git`, `branch`), prints where the repo's backlog files are (`backlog`) and where its glossary,
-  decision records, specs, and rejected ideas go (`artifacts`), prints the always-on reply settings, the lead's call
-  name and the mode it opens (`orchestrate` with the roles mod on), and the line that loads the skill for the
-  session-start hook, with the `remote` mod's rules in a session opened from outside the machine, and with `--event
-  prompt` only the reply language for a hook on every message (`session`), and prints the mod and extension modes,
-  rules, and template replacements active here, with the `Call:` line when `lead.call` is set (`modes`), and prints the
-  command table with the active mods, extensions, and conduct settings applied (`commands`).
+- `scripts/`: each mode names the ones it runs. `scripts/config.py` serves them all: it reads, checks, and writes the
+  settings, whose shape is `config.schema.json`, and prints what is active here (`modes`) and the command table
+  (`commands`).
 - `mods/<name>/`: optional modes, each in the shape of an extension, turned on under `mods` in the settings.
   `mods/remote/` holds only rules, on only in a session opened through Remote Control.
-  `mods/roles/` holds rules, the role map `roles.json`, its `prompts/`, the mode `orchestrate`, whose per-item
-  steps are `templates/team.md`, `scripts/roles.py`, which checks the map, lists a level's stages, prints a role's
-  brief, and keeps an item's pipeline state, and `scripts/threads.py`, the index of chat threads.
-- `scripts/quiet_run.py`: runs a command and prints a compact summary only when it is never worse than the raw output.
-- `scripts/find_quote.py`: finds an exact quote in files and prints `path:line`, or refuses.
+  `mods/roles/` holds rules, the role map `roles.json`, its `prompts/`, and the mode `orchestrate`.
 
 Run scripts with `python3 <skill-dir>/scripts/<name>.py --help`. Resolve `<skill-dir>` from this file's location.

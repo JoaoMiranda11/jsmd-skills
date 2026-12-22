@@ -56,6 +56,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   (`/jsmd todo stop T-001`). A count, a list, or a lookup is answered with no line on what was not checked.
 - The skill's description now claims PR bodies and skill writing over other skills, not only code review, and names a
   command with noisy output, so `quiet` is offered for one.
+- Less is loaded before it is needed: the router no longer lists each script, the roles mod's rules for `go-on` reviews
+  and its part of `overview` load only in those modes, `orchestrate who` reads no procedure, `review` reads the security
+  checklist's table and then every section that matches, and `go_on.py start --help` prints the plan file's shape,
+  whose example is now a valid plan.
 - `roles` at level 5 or with `start --candidates` scores competing plans on a hidden rubric fixed before planning.
 
 ## 0.13.0 (2026-12-21)

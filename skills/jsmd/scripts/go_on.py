@@ -16,7 +16,8 @@ A run lives in <dir>/<run>/ (default dir: ${XDG_STATE_HOME:-~/.local/state}/jsmd
 
 Plan file given to `start` (JSON):
   {"goal": "one line",
-   "items": [{"id": "T1", "title": "...", "dir": "/abs/repo", "check": "<shell command>", "after": ["T0"],
+   "items": [{"id": "T0", "title": "...", "dir": "/abs/repo", "check": "<shell command>"},
+             {"id": "T1", "title": "...", "dir": "/abs/repo", "check": "<shell command>", "after": ["T0"],
               "judge": "<optional criterion a separate reviewer confirms>",
               "class": "...", "model": "...", "effort": "..."}],
    "allow": ["commit", "push", "pr"],
@@ -2186,7 +2187,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dir", type=Path, help="runs directory (default: %(default)s)", default=default_dir())
     parser.add_argument("--now", help="ISO 8601 time to act at, instead of the clock (for tests)")
     commands = parser.add_subparsers(dest="command", required=True)
-    sub = commands.add_parser("start", help="open a run from a plan file")
+    shape = __doc__[__doc__.index("Plan file given to `start`"):__doc__.index("\n\nCommands (")]
+    sub = commands.add_parser("start", help="open a run from a plan file", epilog=shape,
+                              formatter_class=argparse.RawDescriptionHelpFormatter)
     sub.add_argument("run")
     sub.add_argument("--plan", type=Path, required=True)
     sub.add_argument("--transcript", type=Path, metavar="FILE",

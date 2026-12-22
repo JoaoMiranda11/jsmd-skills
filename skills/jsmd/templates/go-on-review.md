@@ -26,7 +26,7 @@ It inspects what the revert does not show, confirms that any failure after the r
 test and not from a missing command or script, and replies with its findings, one per line with `path:line`, then a
 last line `VERDICT <attempt> <sha> pass|fail <reason>`, where `<sha>` is the commit it read (`-` outside git). With
 the `roles` mod on, the reply is the role's JSON, not a `VERDICT` line, and `verdict` is called once
-(`mods/roles/rules.md`, `go-on` reviewers).
+(`mods/roles/templates/go-on-reviews.md`).
 
 Record it: write the findings to `reviews/<attempt>.md` in the run's `dir`, then `verdict <run> <attempt>
 --pass|--fail --by <reviewer> --sha <its sha> --findings <that file> --note <reason>`. A fail needs `--findings`;

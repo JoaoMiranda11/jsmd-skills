@@ -18,7 +18,7 @@ Show each in the message of `start` step 4.
 
 - `allow`: `commit` always; `push` and `pr` if the user ticks them, done by you once the run finishes. Merge
   (outside the run branch), delete, tracker, chat, and mail are each a confirmation during the run.
-- Limits from `go_on.limits`, else `max_minutes` 240 and the defaults `go_on.py --help` shows. When a row runs a
+- Limits from `go_on.limits`, else `max_minutes` 240 and the defaults `go_on.py start --help` shows. When a row runs a
   ticket's suggested model below its `dispatch.<class>` entry, propose `attempts` 3, so a third attempt can move up;
   otherwise an item that fails twice ends `failed`.
 - Agree the integrated check and its directory: any directory when every item is outside git; when some item is in

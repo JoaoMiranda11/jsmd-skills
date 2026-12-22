@@ -4,7 +4,7 @@ Run fixed, checkable tasks with one worker per task and scripted proof. Use `/js
 ## Setup
 
 1. Change the run only via `scripts/go_on.py`. Use its counts, times, slots, and stop reasons. Honor `refused:` and
-   read `--help` for the plan shape. On `failed:`, run the release command it prints, if any.
+   read `go_on.py start --help` for the plan shape. On `failed:`, run the release command it prints, if any.
 2. In each git repo, use a local `go-on/<run>/run` worktree from `config.py git --cwd <repo>` or the default branch.
    Start `go-on/<run>/<id>-<n>` at its tip. Merge to the run branch without confirmation. Ask to merge elsewhere.
 3. Read `scripts/config.py get go_on`; missing keys take the defaults named below. Open and reach workers as
