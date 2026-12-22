@@ -1175,7 +1175,8 @@ def private_text(text, root):
     if str(root.parent.resolve()) in folded or re.search(r"compete/[0-9]+-g[0-9]+", folded):
         return True
     path = root / "rubric.json"
-    forms = [form for c in read_reply(path)["rubric"] for form in (c["text"], json.dumps(c["text"])[1:-1])] \
+    forms = [form for c in read_reply(path)["rubric"]
+             for form in (c["text"], json.dumps(c["text"])[1:-1], json.dumps(c["text"], ensure_ascii=False)[1:-1])] \
         if path.is_file() else []
     return any(form in text or form in folded for form in forms)
 
@@ -1192,25 +1193,41 @@ def private_value(value, root):
     return False
 
 
+WRAPPERS = "\"'`()[]<>{}"
+TRAILING = WRAPPERS + ".,;:!?"
+
+
 def path_spellings(value):
-    """Every way a --var value may name a path: the whole value, its comma or line separated parts, and its words,
-    with a file: URI read as its path and any other URI skipped."""
+    """Every way a text may name a path that could lead into the competition folder: the whole text, its comma or
+    line separated parts, and its words, each also without wrapping quotes and brackets, trailing punctuation, or a
+    path:line@sha citation; a file: URI is read as its path, any other URI skipped. Only spellings with a slash or a
+    leading dot or tilde are kept: a bare word cannot reach a generation folder."""
     parts = {value}
-    for separators in (r"[,;\n]+", r"[\s,;\"'`()\[\]<>]+"):
+    for separators in (r"[,;\n]+", r"[\s,;\"'`()\[\]<>]+", r"[\s,;\"'`]+"):
         parts.update(re.split(separators, value))
+    seen = set()
     for raw in parts:
-        bare = raw.strip().strip("\"'`()[]<>")
-        cited = re.sub(r"(:[0-9]+(-[0-9]+)?)?(@[0-9a-zA-Z]+)?$", "", bare)  # a path:line@sha citation
-        for part in {raw.strip(), bare, cited}:
-            if part.lower().startswith("file:"):
-                try:
-                    part = urllib.parse.unquote(urllib.parse.urlparse(part).path)
-                except ValueError:
-                    continue
-            elif re.match(r"[a-zA-Z][a-zA-Z0-9+.-]+:", part):
+        pending = [raw.strip()]
+        while pending:
+            part = pending.pop()
+            if not part or part in seen or len(seen) > 4096:
                 continue
-            if part:
-                yield part
+            seen.add(part)
+            if part[0] in WRAPPERS:
+                pending.append(part[1:].strip())
+            if part[-1] in TRAILING:
+                pending.append(part[:-1].strip())
+            pending.append(re.sub(r"(:[0-9]+(-[0-9]+)?)?(@[0-9a-zA-Z]+)?$", "", part))
+    for part in seen:
+        if part.lower().startswith("file:"):
+            try:
+                part = urllib.parse.unquote(urllib.parse.urlparse(part).path)
+            except ValueError:
+                continue
+        elif re.match(r"[a-zA-Z][a-zA-Z0-9+.-]+:", part):
+            continue
+        if part and ("/" in part or os.sep in part or part[0] in ".~"):
+            yield part
 
 
 def names_contest(value, folder, root, ancestors=True):

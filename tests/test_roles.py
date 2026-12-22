@@ -5605,7 +5605,8 @@ def test_a_competition_brief_refuses_a_var_that_points_into_the_competition(team
     for value in (f"compete/./{step['n']}-g1/rubric.json", f"./compete//{step['n']}-g1/c1.json",
                   f"AGENTS.md, {root / 'rubric.json'}", "stages/hidden", str(folder), "stages/../compete",
                   "stages/project rules.md", f"file://{root.parent}/./{step['n']}-g1/./rubric.json",
-                  rubric()["rubric"][1]["text"], "stages/rules[1]"):
+                  rubric()["rubric"][1]["text"], "stages/rules[1]", '["AGENTS.md", "stages/rules[1]"]',
+                  "see stages/rules[1]."):
         refused(contest_var_brief(team, step, value, "--candidate", 2), "points into the competition files")
     for value in ("AGENTS.md", "src/compete/AGENTS.md", "compete/AGENTS.md", "https://example.org/rules",
                   "file://[invalid"):
@@ -5663,21 +5664,23 @@ def test_a_merged_plan_naming_a_competition_file_is_refused(team):
     assert not (root / "merged.json").exists()
 
 
-def test_done_plan_takes_back_the_published_plan_when_the_state_is_not_written(team):
+def test_done_plan_takes_back_the_published_plan_when_the_state_is_not_written(team, monkeypatch):
     step = competition(team, "X", 3, "--candidates", 2)
     competed_plan(team, "X")
     folder = contest_dir(step).parents[1]
-    (folder / "stages").mkdir(exist_ok=True)
     published = folder / "stages" / f"{step['n']}-plan-plan.json"
-    if os.geteuid() == 0:
-        pytest.skip("root writes through a read-only folder")
-    folder.chmod(0o500)
-    try:
-        result = team("done", "X", "plan")
-    finally:
-        folder.chmod(0o700)
-    err = result.stderr.decode() if isinstance(result.stderr, bytes) else result.stderr
-    assert result.returncode != 0 and "ermission denied" in err, err
+    for key in ("JSMD_CONFIG", "XDG_STATE_HOME", "HOME"):
+        monkeypatch.setenv(key, team.env[key])
+    module = load_roles_module()
+    seen = []
+
+    def failing_write(where, state):
+        seen.append(published.is_file())
+        raise OSError("disk full")
+
+    monkeypatch.setattr(module, "write_state", failing_write)
+    assert module.main(["done", "X", "plan"]) == 1
+    assert seen == [True], "the plan was published before the state write failed"
     assert not published.exists()
     assert out(team("next", "X"))["phase"] == "merged"
 
@@ -5735,14 +5738,15 @@ def test_a_lost_or_corrupt_scope_record_starts_a_new_generation(team, damage):
 
 def test_a_criterion_with_escaped_characters_still_counts_as_private(team):
     step = competition(team, "X", 3, "--candidates", 2)
-    quoted = 'Must preserve the "saved" flag in every record.'
+    quoted = 'Must preserve the "saved" flag in every récord.'
     criteria = {**rubric(), "rubric": [*rubric()["rubric"][:2], {"id": "Q", "text": quoted}]}
     saved(contest_reply(team, step, "plan_rubric", criteria))
     saved(contest_reply(team, step, "plan", {**proposal("one"), "checks": [quoted]}, "--candidate", 1))
     notes = contest_dir(step).parents[1] / "stages" / "notes.md"
     notes.parent.mkdir(exist_ok=True)
-    notes.write_text(json.dumps({"what": quoted}))
-    refused(contest_brief(team, step, "plan", "--candidate", 2, sources=[str(notes)]), "--sources")
+    for ascii_only in (True, False):
+        notes.write_text(json.dumps({"what": quoted}, ensure_ascii=ascii_only))
+        refused(contest_brief(team, step, "plan", "--candidate", 2, sources=[str(notes)]), "--sources")
     refused(contest_var_brief(team, step, json.dumps(quoted), "--candidate", 2), "points into the competition files")
     saved(contest_reply(team, step, "plan", proposal("two"), "--candidate", 2))
     scores = [{"plan": p, "criterion": c["id"], "score": 4, "reason": "covered by tests"}
@@ -5758,7 +5762,7 @@ def test_a_merged_plan_naming_a_competition_file_through_a_link_is_refused(team)
     (root.parent / "latest").symlink_to(root, target_is_directory=True)
     plan = json.loads((root / "c1.json").read_text())
     plan["scope_check"] = {"in_scope": True, "findings": [{"what": "differs", "class": "related",
-                                                           "where": "compete/latest/c2.json:1"}]}
+                                                           "where": "See compete/latest/c2.json:1."}]}
     (root / "c1.json").write_text(json.dumps(plan))
     merged = json.loads(Path(saved(contest_reply(team, step, "plan_judge", verdict_for(base=1)))["merged"]).read_text())
     assert merged["scope_check"]["findings"] == []
