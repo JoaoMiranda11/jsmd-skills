@@ -28,8 +28,9 @@ with one folder name never share it. Run as `/jsmd taskdocs [verb] [id]`.
 
 ## start
 
-1. Read the item in the tracker: title, link, and parent epic with its title. When no source reaches the tracker,
-   ask the user for them in one line and say the tracker was not read.
+1. Read the item in the tracker, through the source in `config.py get routine.sources` (the skill's `scripts/`)
+   that matches its id: title, link, and parent epic with its title. When no source reaches the tracker, ask the
+   user for them in one line and say the tracker was not read.
 2. Run `taskdocs.py init <id> --title <title> --link <url> [--epic <epic> --epic-title <title>]`. Without an
    epic, leave `--epic` out: the item goes under the `no_epic` folder.
 3. Fill `scope.md` from the ticket: problem, goal, and the acceptance criteria it states, each with its source.
@@ -69,8 +70,8 @@ with one folder name never share it. Run as `/jsmd taskdocs [verb] [id]`.
 
 1. Rewrite `resume.md` whole, for a person with two minutes: state, next step, what it waits on and on whom,
    what was done, what is left, links (tracker, PRs, latest plan, `handoff.md` when `where` lists it).
-2. Build it from `scope.md`, the timeline, the latest plan, and the tracker read now; each state carries its
-   source. A state seen only in the timeline is as of that line's time; say so.
+2. Build it from `scope.md`, the timeline, the latest plan, and the tracker read now, as `start` step 1 does; each
+   state carries its source. A state seen only in the timeline is as of that line's time; say so.
 3. Update the item's row in `epic.md`: state and date.
 
 ## Evidence and drafts

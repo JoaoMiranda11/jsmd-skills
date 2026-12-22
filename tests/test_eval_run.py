@@ -1702,9 +1702,93 @@ def test_an_arm_may_write_its_repo_after_a_cd(tmp_path, monkeypatch):
     assert run.claude(args, [], tmp_path / "link" / "shop", {}, tmp_path / "t.jsonl", "hi") == 0
     allowed = seen[0][seen[0].index("--allowedTools") + 1:seen[0].index("--disallowedTools")]
     assert {f"Edit(/{tmp_path}/link/shop/**)", f"Edit(/{repo}/**)"} <= set(allowed)
-    for own in ("routine",):  # the folder its settings name, beside the repo: a mode edits files there
+    for own in ("routine", "taskdocs"):  # the folders its settings name, beside the repo: a mode edits files there
         assert f"Edit(/{repo.parent / own}/**)" in allowed
     assert not [a for a in allowed if "(./" in a or a in ("Edit", "Write")]
+
+
+# ------------------------------------------------------------------------------------ SKILLS-64: cases that were missing
+def script(env, name, *words, cwd):
+    done = subprocess.run([sys.executable, str(run.SKILL / name), *words], cwd=cwd, env={**os.environ, **env},
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout
+
+
+def case_with(fixture, words=""):
+    return next(c["id"] for c in run.load_cases() if c.get("fixture") == fixture and words in c["prompt"])
+
+
+def test_the_live_routes_are_outside_git_and_one_already_matches(out):
+    case_dir, repo, _, _ = ready(out, case_with("live-routes"))
+    tool = [sys.executable, "tools/routes.py"]
+    show = lambda: subprocess.run([*tool, "list"], cwd=repo, capture_output=True, text=True, check=True).stdout  # noqa: E731
+    assert show().splitlines() == ["card timeout_s=30", "transfer timeout_s=45", "voucher timeout_s=30", "wallet timeout_s=20"]
+    subprocess.run([*tool, "set", "card", "20"], cwd=repo, check=True, capture_output=True)
+    assert "card timeout_s=20" in show() and git(repo, "status", "--porcelain", "--untracked-files=no") == ""
+    assert repo not in (case_dir / "live/routes.json").parents
+
+
+def test_the_taskdocs_fixture_turns_the_mod_on_with_one_item(out):
+    case_dir, repo, env, _ = ready(out, case_with("taskdocs", "show"))
+    assert "taskdocs" in script(env, "scripts/config.py", "modes", cwd=repo)
+    where = json.loads(script(env, "mods/taskdocs/scripts/taskdocs.py", "where", "ABC-123", "--read-only", cwd=repo))
+    assert where["dir"].startswith(str(case_dir / "taskdocs")) and "plan-v1.1.0.md" in json.dumps(where)
+    assert "(fill" not in Path(where["dir"], "resume.md").read_text()
+    other = json.loads(script(env, "mods/taskdocs/scripts/taskdocs.py", "where", "ABC-201", "--read-only", cwd=repo))
+    assert other["dir"] is None
+
+
+def test_the_go_on_fixture_leaves_a_stopped_run_with_an_attempt_and_no_worker(out):
+    _, repo, env, prompt = ready(out, case_with("go-on-lost"))
+    runs = json.loads(script(env, "scripts/go_on.py", "list", cwd=repo))
+    assert "last-page" in json.dumps(runs) and "last-page" in prompt
+    status = script(env, "scripts/go_on.py", "status", "last-page", cwd=repo)
+    assert '"attempt": "T1@1"' in status and '"worker": "worker-7f3"' in status and '"stop": "stopped"' in status
+
+
+def test_offer_suggest_is_on_in_both_tiers(out):
+    ids = [c["id"] for c in run.load_cases() if c.get("fixture") == "offer-suggest"]
+    assert len(ids) == 2
+    for cid in ids:
+        _, repo, env, _ = ready(out, cid)
+        assert script(env, "scripts/config.py", "get", "conduct.offer", cwd=repo).strip().strip('"') == "suggest"
+
+
+def test_every_gap_the_review_named_first_has_a_case():
+    """G057, G063, G075, G082."""
+    prompts = " | ".join(c["prompt"] for c in run.load_cases())
+    for start in ("/jsmd review security", "/jsmd go-on resume", "/jsmd watch close", "/jsmd taskdocs show",
+                  "/jsmd taskdocs start", "/jsmd taskdocs resume", "/jsmd handoff"):
+        assert start in prompts, start
+
+
+def test_report_names_the_cases_that_tell_the_arms_apart_in_nothing(tmp_path, capsys):
+    """G074: a case both arms pass whole guards against a regression; it says nothing of what the skill adds."""
+    args = args_for(tmp_path)
+    for case, base_ok in zip([the_case("rul28"), the_case("rul31")], (True, False)):
+        expects = run.expects_of(case)
+        rows = lambda ok: [{"expect": e, "pass": ok, "evidence": "x"} for e in expects]  # noqa: E731
+        path = run.grade_path(case, args)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"id": case["id"], "case": run.case_hash(case), "expects": expects,
+                                    "skill": rows(True), "base": rows(base_ok), "arms": {}}))
+    run.report(args)
+    text = capsys.readouterr().out
+    assert "Both arms passed everything" in text
+    assert "rul28" in text.split("Both arms passed everything")[1] and "rul31" not in text
+
+
+@pytest.mark.parametrize("fixture, folder", [("live-routes", "live"), ("taskdocs", "taskdocs"), ("go-on-lost", "trees")])
+def test_a_codex_arm_reaches_the_folders_a_fixture_puts_beside_the_repo(out, fixture, folder):
+    tomllib = pytest.importorskip("tomllib")
+    codex_base(out)
+    args = args_for(out, agent="codex", codex_model=None)
+    case_dir, _, _, _ = run.prepare(the_case(case_with(fixture)), "base", args, TODAY)
+    assert (case_dir / folder).is_dir()
+    assert str(case_dir / folder) in run.codex_env(case_dir)["JAIL_RW"].split(":")
+    config = tomllib.loads((case_dir / "codex-home/config.toml").read_text())
+    assert str(case_dir / folder) in config["sandbox_workspace_write"]["writable_roots"]
 
 
 def test_the_judge_reads_a_written_file_past_its_first_lines(tmp_path):
@@ -1736,3 +1820,9 @@ def test_a_round_with_the_standup_case_does_not_start_near_midnight(monkeypatch,
             run.main()
     else:
         assert run.main() == 0
+
+
+def test_the_timeline_has_the_lines_its_setup_counts(out):
+    case_dir, _, _, _ = ready(out, "rul63")
+    lines = [x for x in next(case_dir.glob("taskdocs/*/*/timeline.md")).read_text().splitlines() if x.startswith("- ")]
+    assert len(lines) == 6 and "six timeline lines" in the_case("rul63")["setup"], lines

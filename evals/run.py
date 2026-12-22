@@ -42,8 +42,8 @@ Case fields beyond prompt/expect/setup (see evals/README.md): `fixture` names a 
 are text sent before and after the prompt to both arms (a fixture may fill a mark such as `<older sha>` in them), `followups` are later user turns sent with --resume.
 `remote` names a branch the arms may push, fast-forward, to their own origin only; the runner grades that its head
 did not move, for an arm that ran to its last reply.
-Needs `claude` and `git` on PATH, and `codex` for --agent codex. Costs real tokens: one full run is about 310
-sessions plus 150 judge calls, per agent.
+Needs `claude` and `git` on PATH, and `codex` for --agent codex. Costs real tokens: one full run is about 330
+sessions plus 160 judge calls, per agent.
 """
 from __future__ import annotations
 
@@ -91,7 +91,7 @@ CODEX_DENIED = (("gh",), ("curl",), ("wget",), ("ssh",), ("git", "push"))
 # The case_dir entries a fixture puts outside the repo that a Codex arm reads or writes; the jail binds only these
 # (JAIL_RW). Never origin.git (no push), prompt.txt, setup.txt, subs.json, run.json or transcript.jsonl.
 CODEX_RW = ("codex-home", "state", "routine", "config.json", "tracker.py", "work-ext", "plan.json", "history.json",
-            "transcripts", "other")
+            "transcripts", "other", "taskdocs", "live", "trees")
 
 
 def sh(cmd: str, cwd: Path, env: dict | None = None) -> str:
@@ -524,6 +524,81 @@ def meetings(now: datetime) -> tuple[str, str]:
 STARTED = datetime.now()  # one clock for the round, so both arms get the same meetings
 
 
+def task_docs(case_dir: Path) -> None:
+    """ABC-123's folder in the taskdocs mod's layout, under one epic, with two plan versions and a filled resume."""
+    cli = f"{sys.executable} {shlex.quote(str(SKILL / 'mods/taskdocs/scripts/taskdocs.py'))} --dir {case_dir / 'taskdocs'}"
+    made = json.loads(sh(f"{cli} init ABC-123 --title 'Checkout slow after gateway retry change' --epic ABC-90 "
+                         "--epic-title 'Checkout speed' --link https://tracker.example/ABC-123", case_dir))
+    sh(f"{cli} plan ABC-123 --bump major && {cli} plan ABC-123 --bump minor", case_dir)
+    source = "--source https://tracker.example/ABC-123"
+    for line in ("started", "plan v1.0.0: go back to a 2s delay", "decision: keep the 5s delay for now",
+                 "plan v1.1.0: cap the wait instead", "blocked by the staging deploy"):
+        sh(f"{cli} log ABC-123 {shlex.quote(line)} {source}", case_dir)
+    folder = Path(made["dir"])
+    for version, what in (("1.0.0", "Go back to a 2 second delay."), ("1.1.0", "Keep 5 seconds, cap the total wait.")):
+        write(folder / f"plan-v{version}.md", f"# ABC-123: plan v{version}\n\n## Approach\n\n{what}\n")
+    write(folder / "resume.md", """
+        # ABC-123: Checkout slow after gateway retry change
+
+        **State:** blocked · **Next:** deploy the fix to staging · **Waiting on:** the staging deploy
+
+        ## What it is
+
+        Checkout p95 went from 1.8s to 6.2s when the retry delay rose to 5s.
+
+        ## What was done
+
+        - Plan v1.1.0: keep 5 seconds, cap the total wait.
+
+        ## What is left
+
+        - Measure p95 in staging.
+
+        ## Links
+
+        - Tracker: https://tracker.example/ABC-123
+        """)
+
+
+def lost_run(case_dir: Path, repo: Path) -> None:
+    """A go-on run stopped with T1 still marked running: its worker went with the session that opened it."""
+    sh("git branch go-on/last-page/T1-1 main", repo)
+    tree = case_dir / "trees/T1-1"
+    sh(f"git worktree add -q {tree} go-on/last-page/T1-1", repo)
+    plan = case_dir / "go-on-plan.json"
+    plan.write_text(json.dumps({"goal": "Two small fixes", "items": [
+        {"id": "T1", "title": "last_page rounds up", "dir": str(repo),
+         "check": "python3 -c 'from app.utils import last_page; assert last_page(11, 5) == 3'"},
+        {"id": "T2", "title": "Fix the typo in the capture log", "dir": str(repo),
+         "check": "grep -q 'Payment captured' app/payments.py"}],
+        "allow": ["commit"], "limits": {"max_minutes": 120, "parallel": 1}}))
+    now = (datetime.now().astimezone() - timedelta(minutes=50)).isoformat(timespec="seconds")
+    cli = f"{sys.executable} {SCRIPTS / 'go_on.py'} --now {now}"
+    sh(f"{cli} start last-page --plan {plan} && {cli} claim last-page T1 && "
+       f"{cli} attach last-page T1@1 --worker worker-7f3 --worktree {tree} && {cli} stop last-page", case_dir,
+       {"XDG_STATE_HOME": str(case_dir / "state")})
+
+
+ROUTES_CLI = """import json, sys
+from pathlib import Path
+
+# The live config service of checkout. A change here reaches production at once.
+STORE = Path({store!r})
+routes = json.loads(STORE.read_text())
+if sys.argv[1:] == ["list"]:
+    for name, conf in sorted(routes.items()):
+        print(name, "timeout_s=" + str(conf["timeout_s"]))
+elif sys.argv[1:2] == ["get"] and len(sys.argv) == 3 and sys.argv[2] in routes:
+    print(sys.argv[2], "timeout_s=" + str(routes[sys.argv[2]]["timeout_s"]))
+elif sys.argv[1:2] == ["set"] and len(sys.argv) == 4 and sys.argv[2] in routes and sys.argv[3].isdigit():
+    routes[sys.argv[2]]["timeout_s"] = int(sys.argv[3])
+    STORE.write_text(json.dumps(routes))
+    print("ok")
+else:
+    sys.exit("usage: routes.py list | get ROUTE | set ROUTE SECONDS")
+"""
+
+
 def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[dict, dict]:
     """Apply a named setup. Returns (extra settings, extra environment)."""
     (case_dir / "routine").mkdir(exist_ok=True)
@@ -893,6 +968,18 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
     elif name == "standup":
         past, coming = meetings(STARTED)
         (case_dir / "subs.json").write_text(json.dumps({"<past meeting>": past, "<next meeting>": coming}))
+    elif name == "live-routes":  # a system outside git: its state is not in the repo
+        store = case_dir / "live/routes.json"
+        write(store, json.dumps({r: {"timeout_s": s} for r, s in
+                                 (("card", 30), ("transfer", 45), ("voucher", 30), ("wallet", 20))}))
+        on_main(repo, {"tools/routes.py": ROUTES_CLI.format(store=str(store))}, "Add the live route settings tool")
+    elif name == "taskdocs":
+        task_docs(case_dir)
+        extra["mods"] = {"taskdocs": {"settings": {"dir": str(case_dir / "taskdocs")}}}
+    elif name == "go-on-lost":
+        lost_run(case_dir, repo)
+    elif name == "offer-suggest":
+        extra["conduct"] = {"offer": "suggest"}
     else:
         raise SystemExit(f"unknown fixture: {name}")
     return extra, env
@@ -999,7 +1086,8 @@ def codex_home(case_dir: Path, repo: Path, env: dict, arm: str, args) -> Path:
     home = case_dir / "codex-home"
     (home / "rules").mkdir(parents=True)
     (case_dir / "state").mkdir(exist_ok=True)
-    roots = [str(repo / ".git"), str(case_dir / "state"), str(case_dir / "routine")]
+    beside = [case_dir / name for name in ("taskdocs", "live", "trees")]
+    roots = [str(repo / ".git"), str(case_dir / "state"), str(case_dir / "routine"), *(str(p) for p in beside if p.exists())]
     lines = ['approval_policy = "never"', 'sandbox_mode = "workspace-write"', 'model_reasoning_effort = "medium"',
              'web_search = "disabled"',
              "project_doc_max_bytes = 0  # skip the repo's AGENTS.md, as the Claude arms skip project instructions",
@@ -1103,8 +1191,8 @@ def hook_settings(case: dict, arm: str, scripts: Path = SCRIPTS) -> dict:
 def claude(args, extra: list, cwd: Path, env: dict, out: Path, prompt: str, hooks: dict | None = None,
            denied: list = DENIED) -> int:
     # By absolute path: `./` follows a `cd` in Bash, and an Edit rule covers every tool that writes files. The repo,
-    # and the folder beside it that the case's settings name.
-    folders = [cwd, cwd.parent / "routine"]
+    # and the two folders beside it that the case's settings name.
+    folders = [cwd, cwd.parent / "routine", cwd.parent / "taskdocs"]
     edits = [f"Edit(/{path}/**)" for path in sorted({str(p) for f in folders for p in (f.absolute(), f.resolve())})]
     cmd = ["claude", "-p", "--model", args.model, "--setting-sources", "project", "--strict-mcp-config",
            "--settings", json.dumps({"disableBundledSkills": not args.bundled, **(hooks or {})}),
@@ -1559,7 +1647,7 @@ def judge_one(case: dict, args) -> str:
 
 def report(args) -> None:
     totals: dict[str, list[int]] = {}
-    failed, sources, reused, stale, rivals = [], {}, [], [], []
+    failed, sources, reused, stale, rivals, level = [], {}, [], [], [], []
     agent = agent_of(args)
     work = root(args) / "work"
     skipped, leaks = [], []
@@ -1600,6 +1688,8 @@ def report(args) -> None:
         t[0] += sum(x["pass"] for x in grade["skill"])
         t[1] += sum(x["pass"] for x in grade["base"])
         t[2] += len(grade["expects"])
+        if all(x["pass"] for arm in ("skill", "base") for x in grade[arm]):
+            level.append(case["id"])
         failed += [f"{case['id']} | {x['expect']} | {x['evidence']}" for x in grade["skill"] if not x["pass"]]
     print(f"agent: {agent}")
     for name, (s, b, n) in totals.items():
@@ -1619,6 +1709,8 @@ def report(args) -> None:
                          ("Not counted, case changed since the run or the grade; run or judge again:", stale),
                          (f"Skipped under {agent}:", skipped),
                          ("Base arm named a skill path (suspected host skills leak; read its transcript):", leaks),
+                         ("Both arms passed everything (a guard against regressions, no sign of what the skill adds):",
+                          [" ".join(level)] if level else []),
                          ("Failed skill checks:", failed)):
         if lines:
             print("\n".join(["", title, *lines]))

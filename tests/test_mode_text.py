@@ -2151,6 +2151,13 @@ def test_the_boundary_questions_moved_with_no_new_condition():
     assert section.strip().startswith("From level 3, ask each one the diff reaches:")
 
 
+def test_taskdocs_says_where_the_tracker_is_read():
+    """SKILLS-64: `start` and `resume` said to read the tracker, not how, and both runs reported it out of reach."""
+    mode = text("mods/taskdocs/modes/taskdocs.md")
+    assert "the source in `config.py get routine.sources` (the skill's `scripts/`) that matches its id" in mode
+    assert "the tracker read now, as `start` step 1 does" in mode
+
+
 def test_the_router_sends_a_plan_of_several_sessions_to_spec():
     """SKILLS-53: asked to start a ten-phase plan, the run offered `implement` on phase 1."""
     row = next(line for line in raw("SKILL.md").splitlines() if line.startswith("| `implement` |"))
