@@ -14,10 +14,13 @@ the requester confirms. Run as `/jsmd support <id or link>` or `/jsmd support qu
 
 ## Steps
 
-1. Register it: the `add` step of `modes/todo.md` with `from: other-team`, then `scripts/todo.py start <id>`.
+1. Register it: the `add` step of `modes/todo.md`, given section Now, `from: other-team`, the request's tracker id
+   (without one, a name in the requester's words), `next: check the first hypothesis`, and no optional field; then
+   `scripts/todo.py start <id>`. Taking the request is the yes for these: ask the user none of them. A request
+   already in `todo.md` is not added again: `todo.py move <id> now`, then the same `next` and `start`.
    When `todo.py limits` reports `from other-team` over its cap, say so and ask which request waits.
-2. Run `brief <id>`. From it, write the ask in one line, in the requester's terms: what they see, where, since
-   when, and what they expected.
+2. Run steps 1 to 5 of `modes/brief.md` on it. The screen is your context, never the end of the reply. From it,
+   write the ask in one line, in the requester's terms: what they see, where, since when, and what they expected.
 3. When the ask lacks what any check needs (an id, a time, an environment), go to the `need-info` outcome now.
 4. List at most three hypotheses, cheapest to check first, each with the one observation that would confirm it.
 5. Check each one.

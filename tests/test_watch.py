@@ -49,6 +49,10 @@ def test_start_opens_the_watch_and_refuses_a_second_start(watch):
     ({"rounds": ["+15m\n"]}, "must look like +15m"),
     ({"done_when": "looks fine"}, "done_when: one of"),
     ({"rollback": ""}, "rollback: required text"),
+    ({"rollback_to": "#team-ops"}, "rollback_to: needs audience and place, as text"),
+    ({"rollback_to": {"place": "#team-ops"}}, "rollback_to: needs audience and place, as text"),
+    ({"rollback_to": {"audience": "dev", "place": "#ops", "circle": "public"}}, "rollback_to/circle: one of me, team"),
+    ({"rollback_to": {"audience": "dev", "place": "#ops", "channel": "x"}}, "rollback_to/channel: unknown field"),
     ({"sources": [{"name": "x", "kind": "web", "how": "h", "metric": "m"}], "thresholds": {}, "baseline": {}},
      "kind must be mcp, command, or paste"),
 ])
@@ -178,3 +182,13 @@ def test_a_plan_written_before_the_floor_with_seconds_is_floored_when_read(watch
     (folder / "plan.json").write_text(json.dumps({**PLAN, "started": "2026-11-30T10:00:30-03:00"}), encoding="utf-8")
     assert watch("round", "checkout-v2", "--value", "errors=0.1", at="2026-11-30T10:15:00-03:00")[0] == 0
     assert watch("next", "checkout-v2", at="2026-11-30T10:15:10-03:00")[1]["next"] == "2026-11-30T11:00-03:00"
+
+
+@pytest.mark.parametrize("to", [{"audience": "dev", "place": "#team-ops"},
+                                {"audience": "dev", "place": "#ops", "circle": "org"}])
+def test_the_plan_keeps_where_the_rollback_owner_is_reached(watch, to):
+    """G005: a red round had nobody to address, because the plan held only who decides."""
+    assert watch.start({**PLAN, "rollback_to": to})[0] == 0
+    assert watch("status", "checkout-v2")[1]["plan"]["rollback_to"] == to
+    code, _, err = watch.start({**PLAN, "rollback_to": {**to, "circle": "everyone"}}, slug="other")
+    assert code == 1 and "rollback_to/circle" in err

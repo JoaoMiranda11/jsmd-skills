@@ -9,11 +9,16 @@ A watch lives in <dir>/<slug>/ (default dir: ${XDG_STATE_HOME:-~/.local/state}/j
 
 Plan file given to `start` (JSON):
   {"change": "<link>", "rollback": "<who decides and how; never run by the agent>",
+   "rollback_to": {"audience": "dev", "place": "#team-ops", "circle": "team"},
    "sources": [{"name": "errors", "kind": "mcp|command|paste", "how": "<how to read it>", "metric": "<what number>"}],
    "thresholds": {"errors": {"green_below": 1, "red_above": 3}, "conversion": {"green_above": 20, "red_below": 15}},
    "baseline": {"errors": 0.4},
    "rounds": ["+15m", "+1h", "+4h", "+1d"],
    "done_when": "all-green | no-red | last-green"}
+
+`rollback_to` is where a red round's message to whoever `rollback` names goes: the `comms` audience, the place, and
+`circle` (me, team, org, or external) only when no rule in comms.places gives the place's circle. Leave the key out
+when the user decides the rollback.
 
 Colours: green, yellow, red; a source with no value or no threshold is unknown. The round's overall colour is the
 worst source, with unknown counted as yellow.
@@ -37,6 +42,7 @@ import re
 import sys
 
 COLOURS = ["green", "yellow", "red"]
+CIRCLES = ["me", "team", "org", "external"]  # as in comms.py
 DONE_WHEN = ["all-green", "no-red", "last-green"]
 OFFSET = re.compile(r"^\+(\d+)([mhd])$")
 UNITS = {"m": "minutes", "h": "hours", "d": "days"}
@@ -62,11 +68,22 @@ def is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def check_rollback_to(to) -> list[str]:
+    if not isinstance(to, dict) or not all(isinstance(to.get(k), str) and to[k].strip() for k in ("audience", "place")):
+        return ["rollback_to: needs audience and place, as text"]
+    errors = [f"rollback_to/{key}: unknown field" for key in to if key not in ("audience", "place", "circle")]
+    if "circle" in to and to["circle"] not in CIRCLES:
+        errors.append(f"rollback_to/circle: one of {', '.join(CIRCLES)}")
+    return errors
+
+
 def check_plan(plan: dict) -> list[str]:
     errors = []
     for key in ("change", "rollback"):
         if not isinstance(plan.get(key), str) or not plan.get(key):
             errors.append(f"{key}: required text")
+    if "rollback_to" in plan:
+        errors += check_rollback_to(plan["rollback_to"])
     sources = plan.get("sources")
     if not isinstance(sources, list) or not sources:
         errors.append("sources: at least one")

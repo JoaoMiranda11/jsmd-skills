@@ -1976,3 +1976,26 @@ def test_team_competing_plans():
                    "Never copy competition paths, criterion text or candidate content", "only the divergence line",
                    "reopen ITEM scope", "only the merged plan's questions", "stages/<n>-plan-plan.json"):
         assert phrase in template
+
+
+def test_support_gives_the_todo_add_step_what_it_would_ask():
+    """G001: `add` asked for the section, so a support request was never registered."""
+    step1 = text_of(raw("modes/support.md"), "1. Register it", "2. Run steps")
+    for given in ("section Now", "`from: other-team`", "`next: ", "no optional field", "already in `todo.md`",
+                  "`todo.py move <id> now`"):
+        assert given in step1, given
+    step2 = text_of(raw("modes/support.md"), "2. Run steps 1 to 5 of `modes/brief.md`", "3. When the ask lacks")
+    assert "never the end of the reply" in step2
+    add = text_of(raw("modes/todo.md"), "## add <text or id>", "## review")
+    assert "ask only for what is missing" in add and add.index("ask only for") < add.index("1. Ask which section")
+
+
+def test_watch_settles_at_start_who_a_red_round_writes_to():
+    """G005: `comms` stopped at the missing place and circle, and the draft never came."""
+    start = text_of(raw("modes/watch.md"), "## start", "## round")
+    assert "`rollback_to`" in start and "`comms.py circle <place>`" in start
+    red = text_of(raw("modes/watch.md"), "   - red:", "4. On the last planned round")
+    for part in ("`rollback_to`", "`--dest-circle`", "show the draft in this reply", "ask the user for the decision here",
+                 "ask for the audience and the place"):
+        assert part in red, part
+    assert "else the one the place gives" in text("modes/comms.md")

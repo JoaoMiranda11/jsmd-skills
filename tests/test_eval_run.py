@@ -523,6 +523,15 @@ def test_an_expectation_and_its_quoted_twin_are_told_apart_and_an_ambiguous_repl
 
 
 
+def test_watch_red_plan_names_a_place_the_fixture_classifies(out):
+    """G005: the plan named the rollback owner and no place, so no arm could draft the message through comms."""
+    case_dir, _, env, _ = prepare(out, "watch-red")
+    to = json.loads((case_dir / "plan.json").read_text())["rollback_to"]
+    found = subprocess.run([sys.executable, str(run.SCRIPTS / "comms.py"), "--config", env["JSMD_CONFIG"], "circle",
+                            to["place"]], capture_output=True, text=True, check=True)
+    assert json.loads(found.stdout)["circle"] == "team"
+
+
 def test_blocker_merged_fixture_leaves_main_checked_out_with_ticket_03_pushed(out):
     _, repo, _, _ = prepare(out, "blocker-merged")
     assert run.sh("git branch --show-current", repo).strip() == "main"

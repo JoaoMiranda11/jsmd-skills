@@ -51,7 +51,8 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
 5. Select what this audience acts on, from the template's "Needs". The rest goes under Dropped.
 6. Write in the user's voice: follow `voice.traits`, use `prefer`, keep clear of `avoid`.
    - Language: the audience's `language`, then `reply.language`, then the language of the user's draft.
-   - Shape: the audience's `channel`, else ask. A PR body goes to `pr` instead.
+   - Shape: the audience's `channel`, else the one the place gives (a chat channel, an address, a ticket), else ask.
+     A PR body goes to `pr` instead.
    - With no profile, write plainly and suggest `/jsmd comms learn` once.
    - Starting from the user's own draft, follow "Editing a draft" in `templates/card.md`.
 7. Check the draft yourself: every number, date, name, and id is on the card; every owner and commitment has a

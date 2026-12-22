@@ -28,6 +28,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `support`, a mod or extension mode) ends the reply with one question of four options: type the mode with its
   arguments, do it without the mode, delegate it to another agent, or cancel. Nothing is written before the answer, and
   a plain yes picks the first. Any other request, and `conduct.offer: suggest`, keeps the one-line suggestion.
+- `support`: the request goes on your list at once, in Now with its origin and next step, instead of stopping to ask
+  which section, and a request already on it is not added twice.
+- `watch`: the plan takes `rollback_to`, the audience and place that reach whoever decides the rollback, settled at
+  `start`; a red round drafts the message to them in the same reply. Without it, a red round asks you for the decision
+  when it is yours, else shows what the message would say and asks where it goes.
+- `comms`: with no `channel` for the audience, the place decides the message's shape before you are asked.
 - Router: a failure someone else reported goes by the result asked for (an answer to them is `support`, sorting issues
   is `triage`, a cause with no requester is `investigate`), and a request that mixes plain work with a part asking for a
   mode's output is routed by that part. `write` keeps to agent-facing text: specs go to `spec`, tickets to `tickets`,
