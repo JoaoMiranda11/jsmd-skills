@@ -1,4 +1,6 @@
+import importlib.util
 import json
+import subprocess
 
 import pytest
 
@@ -1149,3 +1151,247 @@ def test_a_later_event_resets_the_age(todo):
 def test_add_help_says_what_the_add_event_is_for(run_script):
     out = run_script("todo.py", "add", "--help").stdout
     assert "date a new item in events.jsonl" in out and "record a add event" not in out
+
+
+@pytest.fixture
+def todo_mod(script_command):
+    spec = importlib.util.spec_from_file_location("todo_mod", script_command("todo.py")[-1])
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def is_locked(path):
+    fcntl = pytest.importorskip("fcntl")
+    with path.open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+@pytest.mark.parametrize("args", [("start", "L-001"), ("add", "--name", "a", "--section", "now")])
+def test_a_verb_holds_the_log_from_its_read_to_its_append(todo, todo_mod, monkeypatch, capsys, args):
+    """G101: a second start read the log before the first had written to it, and both were recorded. Review of batch 6:
+    an `add` took the id of an item whose first event was about to be written."""
+    write_board(todo, BOARD)
+    held, read, append = [], todo_mod.read_events, todo_mod.append
+    lock = todo.dir / ".events.lock"
+
+    def reading(path):
+        held.append(("read", is_locked(lock)))
+        return read(path)
+
+    def appending(path, records):
+        held.append(("append", is_locked(lock)))
+        append(path, records)
+
+    monkeypatch.setattr(todo_mod, "read_events", reading)
+    monkeypatch.setattr(todo_mod, "append", appending)
+    assert todo_mod.main(["--config", str(todo.config), *args]) == 0
+    before = held[:held.index(("append", True))]
+    assert before[-1] == ("read", True) and before.count(("read", False)) == 1, held  # the one that opens every command
+
+
+def test_a_log_reached_by_a_link_has_one_lock(todo, todo_mod, tmp_path):
+    todo("start", "L-001", at="2026-11-30T09:00:00")
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "events.jsonl").symlink_to(todo.dir / "events.jsonl")
+    with todo_mod.events_lock(other / "events.jsonl"):
+        assert is_locked(todo.dir / ".events.lock")
+
+
+def test_an_add_that_cannot_lock_the_log_leaves_the_board(todo, todo_mod, monkeypatch, capsys):
+    pytest.importorskip("fcntl")
+    path = write_board(todo, BOARD)
+    monkeypatch.setattr(todo_mod, "LOCK_WAIT", 0.1)
+    with todo_mod.events_lock(todo.dir / "events.jsonl"):
+        assert todo_mod.main(["--config", str(todo.config), "add", "--name", "a", "--section", "now"]) == 1
+    assert "the log" in capsys.readouterr().err and path.read_text(encoding="utf-8") == BOARD
+
+
+def test_an_add_stopped_before_the_board_changes_only_skips_a_number(todo, todo_mod, monkeypatch, capsys):
+    """The event goes first: with the line first, a run killed between the two left an undated item, and the retry a
+    second one."""
+    path = write_board(todo, BOARD)
+    real = todo_mod.os.replace
+    monkeypatch.setattr(todo_mod.os, "replace", lambda *a: (_ for _ in ()).throw(OSError(5, "I/O error")))
+    assert todo_mod.main(["--config", str(todo.config), "add", "--name", "a", "--section", "now"]) == 1
+    assert path.read_text(encoding="utf-8") == BOARD
+    monkeypatch.setattr(todo_mod.os, "replace", real)
+    assert todo("add", "--name", "a", "--section", "now")[1][0]["item"] == "L-007"
+    assert section_ids(todo, "Now").count("L-007") == 1 and "L-006" not in path.read_text(encoding="utf-8")
+
+
+def test_a_wait_after_a_back_whose_line_stayed_keeps_the_section_to_go_back_to(todo):
+    write_board(todo, BOARD)
+    todo("wait", "L-001", "--by", "qa", at="2026-11-30T09:00:00")
+    with (todo.dir / "events.jsonl").open("a", encoding="utf-8") as handle:  # a back that has not moved the line yet
+        handle.write(json.dumps({"ts": "2026-11-30T10:00:00-03:00", "item": "L-001", "event": "back"}) + "\n")
+    todo("wait", "L-001", "--by", "infra", at="2026-11-30T10:00:01")
+    assert events(todo)[-1]["from"] == "now"
+    assert todo("back", "L-001", at="2026-11-30T11:00:00")[1][0]["board"]["section"] == "now"
+
+
+def test_add_with_a_name_takes_the_next_id_and_raises_the_marker(todo):
+    """G067: the agent read and raised the marker by hand, so two sessions could take one id."""
+    path = write_board(todo, "<!-- jsmd todo · next id: L-007 -->\n" + BOARD)
+    code, out, err = todo("add", "--name", "renew the domain", "--section", "next", "--next", "open the registrar",
+                          "--from", "personal", "--due", "2026-12-20", at="2026-11-30T09:00:00")
+    assert (code, err) == (0, "")
+    assert out[0]["item"] == "L-007" and out[0]["section"] == "next" and out[0]["note"] == "add recorded"
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("<!-- jsmd todo · next id: L-008 -->\n") and text.count("next id:") == 1
+    assert ("- L-007 · name: renew the domain · next: open the registrar · from: personal · due: 2026-12-20\n") in text
+    assert section_ids(todo, "Next") == ["L-002", "L-003", "L-007"]
+    assert [(e["event"], e["item"]) for e in events(todo)] == [("add", "L-007")]
+
+
+@pytest.mark.parametrize(("day", "log", "item"), [("L-041", "L-043", "L-044"), ("L-051", "L-043", "L-052")])
+def test_add_with_no_marker_starts_past_every_id_ever_used(todo, day, log, item):
+    write_board(todo, BOARD)
+    (todo.dir / "days").mkdir()
+    (todo.dir / "days/2026-11-02.md").write_text(f"# 2026-11-02\n\n## Done\n- {day} · name: old\n", encoding="utf-8")
+    todo("start", log, at="2026-11-03T09:00:00")  # removed from the board by hand since
+    out = todo("add", "--name", "a", "--section", "later")[1]
+    assert out[0]["item"] == item and "from: to-confirm" in out[0]["line"]
+    text = (todo.dir / "todo.md").read_text(encoding="utf-8")
+    assert text.startswith(f"<!-- jsmd todo · next id: L-0{int(item[2:]) + 1} -->\n# todo\n")
+
+
+def test_add_reads_only_the_marker_comment_and_the_prefix_in_the_settings(todo):
+    path = write_board(todo, "# plans, next id: Y-090\n" + BOARD)
+    assert todo("add", "--name", "a", "--section", "now")[1][0]["item"] == "L-006"
+    assert "\n# plans, next id: Y-090\n" in path.read_text(encoding="utf-8")
+    config = json.loads(todo.config.read_text(encoding="utf-8"))
+    config["routine"]["todo"] = {"local_prefix": "HOME"}
+    todo.config.write_text(json.dumps(config), encoding="utf-8")
+    assert todo("add", "--name", "b", "--section", "now")[1][0]["item"] == "HOME-001"
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("<!-- jsmd todo · next id: HOME-002 -->\n") and text.count("jsmd todo · next id") == 1
+
+
+@pytest.mark.parametrize("verb", ["add", "move", "top"])
+def test_an_item_goes_after_the_text_that_opens_an_empty_section(todo, verb):
+    """Before it, the text became the item's notes, and `done` took it to the day file."""
+    path = write_board(todo, "## Now\nThree at most.\n\n## Next\n- L-001 · name: a\n## Waiting\n## Later\n")
+    item = "L-002" if verb == "add" else "L-001"
+    assert todo(*(("add", "--name", "b", "--section", "now") if verb == "add" else
+                  ("move", item, "now", *(["--top"] if verb == "top" else []))))[0] == 0
+    todo("done", item, at="2026-11-30T09:00:00")
+    assert "## Now\nThree at most.\n\n## Next" in path.read_text(encoding="utf-8")
+
+
+def test_add_never_reuses_an_id_the_marker_fell_behind(todo):
+    write_board(todo, "<!-- jsmd todo · next id: L-002 -->\n" + BOARD)
+    assert todo("add", "--name", "a", "--section", "now")[1][0]["item"] == "L-006"
+
+
+def test_add_creates_the_board_and_keeps_its_line_endings(todo):
+    assert todo("add", "--name", "a", "--section", "now")[1][0]["item"] == "L-001"
+    assert section_ids(todo, "Now") == ["L-001"]
+    write_board(todo, "")  # an empty file is a board with nothing yet
+    assert todo("add", "--name", "a", "--section", "now")[0] == 0 and section_ids(todo, "Now") == ["L-002"]
+    path = write_board(todo, b"## Now\r\n## Next\r\n## Waiting\r\n## Later")
+    assert todo("add", "--name", "b", "--section", "later")[0] == 0
+    assert b"\n" not in path.read_bytes().replace(b"\r\n", b"")
+
+
+def test_adds_at_once_take_different_ids(todo, script_command):
+    pytest.importorskip("fcntl")
+    write_board(todo, "<!-- jsmd todo · next id: L-010 -->\n" + BOARD)
+    runs = [subprocess.Popen(script_command("todo.py", "--config", todo.config, "add", "--name", f"n{n}", "--section", "later"),
+                             stdout=subprocess.PIPE, text=True) for n in range(6)]
+    ids = [json.loads(run.communicate(timeout=30)[0])[0]["item"] for run in runs]
+    assert sorted(ids) == [f"L-{n:03d}" for n in range(10, 16)] and set(ids) < set(section_ids(todo, "Later"))
+
+
+@pytest.mark.parametrize(("args", "why"), [
+    (("add",), "--name"), (("add", "L-009", "--name", "a", "--section", "now"), "takes its id from the marker"),
+    (("add", "--name", "a"), "--section"), (("add", "--name", "a · b", "--section", "now"), "' · '"),
+    (("add", "--name", "a\nb", "--section", "now"), "one line"), (("add", "--name", " ", "--section", "now"), "empty"),
+    (("add", "--name", "a", "--section", "soon"), "not a section"),
+    (("add", "--name", "a", "--section", "now", "--due", "Friday"), "YYYY-MM-DD"),
+    (("add", "ABC-9", "--section", "now"), "only with --name"),
+    (("add", "--name", "a", "--section", "now", "--due", "2026-12-011"), "YYYY-MM-DD"),
+    (("add", "--name", "a", "--section", "now", "--prio", "p1"), "P1 to P4"),
+    (("add", "--name", "a", "--section", "now", "--from", "me"), "team, personal, other-team, or to-confirm"),
+    (("add", "--name", "a", "--section", "now", "--cx", "huge"), "S, M, L, or XL"),
+    (("add", "--name", "a", "--section", "now", "--pct", "half"), "40 or ~40"),
+    (("add", "--name", "a", "--section", "now", "--pct", "101"), "40 or ~40"),
+])
+def test_add_refuses_what_would_break_the_line(todo, args, why):
+    path = write_board(todo, BOARD)
+    code, _, err = todo(*args)
+    assert code == 1 and err.startswith("refused: ") and why in err
+    assert path.read_text(encoding="utf-8") == BOARD and events(todo) == []
+
+
+def test_an_event_after_a_log_with_no_last_newline_goes_on_its_own_line(todo):
+    """Glued to the line before, it made the whole log unreadable, `status` included."""
+    todo("start", "L-001", at="2026-11-30T09:00:00")
+    log = todo.dir / "events.jsonl"
+    log.write_text(log.read_text(encoding="utf-8").rstrip("\n"), encoding="utf-8")
+    assert todo("stop", "L-001", at="2026-11-30T10:00:00")[0] == 0
+    assert [event["event"] for event in events(todo)] == ["start", "stop"]
+
+
+def test_an_add_redone_because_the_board_changed_records_one_event(todo, todo_mod, monkeypatch, capsys):
+    path = write_board(todo, BOARD)
+    append = todo_mod.append
+
+    def and_edit_by_hand(log, records):
+        append(log, records)
+        if "by hand" not in path.read_text(encoding="utf-8"):
+            path.write_text(path.read_text(encoding="utf-8") + "- ABC-1 · name: by hand\n", encoding="utf-8")
+
+    monkeypatch.setattr(todo_mod, "append", and_edit_by_hand)
+    assert todo_mod.main(["--config", str(todo.config), "add", "--name", "a", "--section", "now"]) == 0
+    assert [event["item"] for event in events(todo)] == ["L-006"] and "L-006" in section_ids(todo, "Now")
+    assert "by hand" in path.read_text(encoding="utf-8")
+
+
+def test_a_wait_long_after_a_back_does_not_take_its_old_section(todo):
+    """The section of an earlier wait went into the new one, and `back` moved the item there without a word."""
+    write_board(todo, BOARD)
+    todo("wait", "L-001", "--by", "a", at="2026-11-30T09:00:00")
+    todo("back", "L-001", at="2026-11-30T10:00:00")
+    todo("start", "L-001", at="2026-11-30T11:00:00")
+    assert todo("move", "L-001", "waiting")[0] == 0
+    todo("wait", "L-001", "--by", "b", at="2026-11-30T12:00:00")
+    assert "from" not in events(todo)[-1]
+    assert todo("back", "L-001", at="2026-11-30T13:00:00")[1][0]["board"]["moved"] is False
+
+
+def test_a_wait_reads_the_section_once(todo, todo_mod, monkeypatch, capsys):
+    """Another wait moved the line between two reads, and the event said it came from Waiting."""
+    write_board(todo, BOARD)
+    answers = iter(["now", "waiting"])
+    monkeypatch.setattr(todo_mod, "section_on_board", lambda *a: next(answers, "waiting"))
+    assert todo_mod.main(["--config", str(todo.config), "wait", "L-001", "--by", "a"]) == 0
+    assert events(todo)[-1]["from"] == "now"
+
+
+@pytest.mark.parametrize("before", ["# todo\n", "\ufeff"])
+def test_a_marker_below_the_first_line_is_the_marker(todo, before):
+    path = write_board(todo, before + "<!-- jsmd todo · next id: L-040 -->\n" + BOARD)
+    assert todo("add", "--name", "a", "--section", "now")[1][0]["item"] == "L-040"
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(before + "<!-- jsmd todo · next id: L-041 -->\n") and text.count("next id:") == 1
+
+
+def test_pct_takes_the_percent_sign_and_leaves_it_out(todo):
+    write_board(todo, BOARD)
+    assert todo("add", "--name", "a", "--section", "now", "--pct", "~40%")[1][0]["line"].endswith(" · pct: ~40")
+
+
+def test_a_refused_add_creates_no_board(todo, tmp_path):
+    (todo.dir / "days").mkdir(parents=True)
+    (todo.dir / "days/2026-11-02.md").write_bytes(b"## Done\n- L-001 \xff\n")
+    code, _, err = todo("add", "--name", "a", "--section", "now")
+    assert code == 1 and "refused" in err and not (todo.dir / "todo.md").exists()
+    (todo.dir / "todo.md").symlink_to(tmp_path / "gone/todo.md")
+    code, _, err = todo("add", "--name", "a", "--section", "now")
+    assert code == 1 and "refused" in err and "Traceback" not in err

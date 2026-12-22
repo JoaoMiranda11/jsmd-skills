@@ -5,7 +5,7 @@ is not measured here: metrics.py reads it from session transcripts. start and st
 Events are appended to <routine dir>/events.jsonl, one JSON object per line:
   {"ts": "2026-11-30T10:00:00-03:00", "item": "L-001", "event": "start", "by": "...", "note": "..."}
 The file is append-only: a mistake is corrected by a new event, never by editing a line. In todo.md this script
-changes one item at a time and nothing else: `move` and `next`, `wait`, which moves the item to Waiting, `back`,
+changes one item at a time and nothing else: `add --name`, `move` and `next`, `wait`, which moves the item to Waiting, `back`,
 which returns it to the section the wait took it from, and `done`, which moves it to the day file. Each edit holds
 a lock and replaces the file in one step, so sessions that share a board do not lose each other's; see `edit` for
 what it keeps and refuses.
@@ -29,6 +29,10 @@ Commands (all print JSON):
                            way. Run again on a done item still in todo.md, it moves the line and records nothing
   add ITEM                 record when an item was put on the board, for `later`; it records nothing else, so an
                            item with only this event is still `recorded: false`
+  add --name NAME --section SECTION [--next T] [--from F] [--prio P] [--epic T] [--desc T] [--cx C] [--due DATE]
+      [--pct P]            the same for a new local item, whose line it writes first, at the end of the section, with
+                           the next local id; it raises the `next id:` marker in the same edit, writes one when
+                           there is none, and prints the line. Without --from, `from: to-confirm`
   later [--days N]         one row per item in todo.md's Later section: its last event of any kind, the calendar
                            days since, and `stale` from N days on (default 30); an item with no event says `no date`
   status [ITEM]            state, and for waiting items the nudge step to propose; an ITEM with no event
@@ -79,6 +83,11 @@ STEPS = ["nudge", "nudge-again", "escalate"]
 VERBS = ["start", "stop", "wait", "back", "block", "unblock", "nudge", "done", "add"]
 CLOSES_PERIOD = {"wait", "block", "done"}
 SECTIONS = ["Now", "Next", "Waiting", "Later"]
+FIELDS = ["name", "prio", "epic", "desc", "next", "from", "cx", "due", "pct"]  # a local item's, in line order
+MARKER = re.compile(r"^\ufeff?<!-- jsmd todo · next id: (?P<prefix>[A-Z]{1,5})-(?P<number>\d+) -->\s*$")
+VALUES = {"prio": (r"P[1-4]", "P1 to P4"), "cx": (r"S|M|L|XL", "S, M, L, or XL"), "pct": (r"~?(\d{1,2}|100)", "40 or ~40"),
+          "from": (r"team|personal|other-team|to-confirm", "team, personal, other-team, or to-confirm"),
+          "due": (r"\d{4}-\d{2}-\d{2}", "a YYYY-MM-DD date")}
 DEFAULT_LIMITS = {"now": 3, "p1": 1, "from": {"other-team": 3}}
 DEFAULT_OVERVIEW = {"sections": ["now", "next", "waiting"], "due_soon": 2}
 LOCK_WAIT = 5  # seconds an edit waits for another todo.py before it refuses
@@ -160,6 +169,7 @@ def replay(events: list[dict]) -> dict:
             "state": "idle", "open_since": None, "wait": None, "block": None,
         })
         kind, ts = event["event"], event["_ts"]
+        item["last"] = kind
         if kind in CLOSES_PERIOD | {"stop"}:
             item["open_since"] = None
         if kind == "start":
@@ -220,7 +230,10 @@ def check(verb: str, item_id: str, item: dict | None) -> None:
 
 def append(path: Path, records: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as log:
+        cut = log.tell() and (log.seek(-1, os.SEEK_END), log.read(1))[1] != b"\n"
     with path.open("a", encoding="utf-8") as handle:
+        handle.write("\n" if cut and records else "")  # a last line written by hand may have no end
         for record in records:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
@@ -364,15 +377,24 @@ def find_block(lines: list[str], item_id: str) -> tuple[str, list[int]]:
 
 
 @contextlib.contextmanager
-def board_lock(target: Path):
+def events_lock(path: Path):
+    """Hold `.events.lock` beside the log while a verb reads it, decides, and appends, so two sessions never both
+    record what only one of them may. Released before the board is edited: the board has a lock of its own."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with board_lock(path.resolve(), ".events.lock", "the log"):
+        yield
+
+
+@contextlib.contextmanager
+def board_lock(target: Path, name: str = ".todo.lock", what: str = "the board"):
     """Hold `.todo.lock` beside the real board file, so every path to one board (a link to it, or the file
     itself) takes the same lock. Waits LOCK_WAIT seconds for another todo.py, then refuses: a process stuck
     with the lock must not hang every other session. Where the system cannot lock at all, the edit goes on
     without one, as it does where Python has no `fcntl`."""
     try:
-        handle = target.with_name(".todo.lock").open("a")
+        handle = target.with_name(name).open("a")
     except OSError as error:
-        raise Refused(f"cannot lock the board in {target.parent} ({error.strerror}); the board was not "
+        raise Refused(f"cannot lock {what} in {target.parent} ({error.strerror}); {what} was not "
                       "changed") from None
     with handle:
         if fcntl is not None:
@@ -383,12 +405,12 @@ def board_lock(target: Path):
                     break
                 except BlockingIOError:
                     if time.monotonic() >= deadline:
-                        raise Refused(f"another todo.py has held the board's lock for {LOCK_WAIT} s; the board "
+                        raise Refused(f"another todo.py has held {what}'s lock for {LOCK_WAIT} s; {what} "
                                       "was not changed") from None
                     time.sleep(0.05)
                 except OSError as error:
                     if error.errno not in LOCK_UNSUPPORTED:
-                        raise Refused(f"cannot lock the board ({error.strerror}); the board was not changed") from None
+                        raise Refused(f"cannot lock {what} ({error.strerror}); {what} was not changed") from None
                     break  # this filesystem has no flock: go on without one, as without fcntl
         yield
 
@@ -458,6 +480,18 @@ def edit(path: Path, change, commit=None):
         raise Refused("todo.md kept changing while it was being edited; the board was not changed")
 
 
+def end_of_section(lines: list[str], part: dict, others: list) -> int:
+    """Where an item goes to be the last of a section: after its last item, or, with none, after the text that opens
+    the section, which would otherwise be read as the item's notes."""
+    if others:
+        return others[-1][1]
+    levels = headings(lines)
+    end = next((n for n in range(part["heading"] + 1, len(lines)) if levels[n] in (1, 2)), len(lines))
+    while end > part["heading"] + 1 and not lines[end - 1].strip():
+        end -= 1
+    return end
+
+
 def section_named(name: str) -> str:
     for section in SECTIONS:
         if section.lower() == name.lower():
@@ -496,10 +530,10 @@ def move(path: Path, item_id: str, section: str, top: bool = False, before: str 
             settled = here is not None and here == (at - 1 if before else at + 1)
             dest = spot[0] if before else spot[1]
         elif top:
-            settled, dest = here == 0, others[0][0] if others else parts[section]["heading"] + 1
+            settled, dest = here == 0, others[0][0] if others else end_of_section(lines, parts[section], [])
         else:
             settled = here is not None and here == len(blocks) - 1
-            dest = others[-1][1] if others else parts[section]["heading"] + 1
+            dest = end_of_section(lines, parts[section], others)
         if not settled:
             block = lines[start:end]
             if dest >= end:
@@ -669,6 +703,95 @@ def finish(path: Path, item_id: str, day_file: Path, day: date) -> dict:
     return {"moved": True, "from": result["section"], "to": str(day_file)}
 
 
+def one_field(key: str, value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise Refused(f"{key} is empty")
+    if len(value.splitlines()) != 1:
+        raise Refused(f"{key} takes one line of text")
+    if " · " in value or value.startswith("·") or value.endswith("·"):
+        raise Refused(f"{key} cannot hold ' · ', or start or end with '·': it separates the fields of the line")
+    return value
+
+
+def new_item(args, path: Path, settings: dict, record) -> dict | None:
+    """For `add --name`: write a local item's line at the end of its section, with the next local id, and raise the
+    marker, in one edit under the board's lock. The number is the marker's, or one past the highest ever used (the
+    board, the day files, the log) when the marker is missing or fell behind. `record(id)` appends the event, right
+    before the board is replaced: a run stopped between the two skips a number, and never leaves an item undated or
+    twice. None for `add ITEM`, whose line the caller wrote; else sets args.item and returns the section and line."""
+    given = [key for key in ("section", *FIELDS[1:]) if getattr(args, key) is not None]
+    if args.name is None:
+        if given:
+            raise Refused(f"--{given[0]} goes only with --name, which writes the line of a new local item")
+        if args.item is None:
+            raise Refused("give the id of a line already in todo.md, or --name and --section for a new local item")
+        return None
+    if args.item is not None:
+        raise Refused(f"a new local item takes its id from the marker: drop {args.item}, or drop --name when its line "
+                      "is already in todo.md")
+    if args.section is None:
+        raise Refused("--name needs --section: now, next, waiting, or later")
+    section = section_named(args.section)
+    values = {key: one_field(key, getattr(args, key)) for key in FIELDS if getattr(args, key) is not None}
+    values.setdefault("from", "to-confirm")
+    if "pct" in values:
+        values["pct"] = values["pct"].removesuffix("%")
+    for key, (pattern, shape) in VALUES.items():
+        if key in values and not re.fullmatch(pattern, values[key]):
+            raise Refused(f"{key} takes {shape}, not {values[key]!r}")
+    if "due" in values:
+        parse_due("the new item", values["due"])
+    created = not path.exists()
+    try:
+        path.touch()
+    except OSError as error:
+        raise Refused(f"cannot create {path} ({error.strerror})") from None
+    recorded = []
+
+    def change(lines: list[str]) -> dict:
+        if not "".join(lines).strip():  # a board with nothing yet
+            lines[:] = [f"## {name}\n" for name in SECTIONS]
+        parts = blocks_of(lines)
+        if section not in parts:
+            raise Refused(f"todo.md has no `## {section}` section")
+        top = min(part["heading"] for part in parts.values())  # the marker is above the sections, on line 1 or not
+        place, marker = next(((n, found) for n in range(top) if (found := MARKER.match(lines[n]))), (0, None))
+        prefix = settings.get("todo", {}).get("local_prefix") or (marker["prefix"] if marker else "L")
+        first = int(marker["number"]) if marker and marker["prefix"] == prefix else 1
+        used = [line_id(line) for line in lines if line.startswith("- ")]
+        used += [entry["id"] for day in sorted((path.parent / "days").glob("*.md")) for entry in parse_done(day)]
+        used += [event["item"] for event in read_events(path.parent / "events.jsonl") if event["item"] not in recorded]
+        numbers = [int(found[1]) for item in used if (found := re.fullmatch(rf"{prefix}-(\d+)", item))]
+        number = max([first] + [n + 1 for n in numbers])
+        width = max(3, len(marker["number"]) if marker else 3)
+        item_id, following = f"{prefix}-{number:0{width}d}", f"{prefix}-{number + 1:0{width}d}"
+        heading = lines[parts[section]["heading"]]
+        ending = heading[len(heading.rstrip("\r\n")):]
+        line = " · ".join([f"- {item_id}", *(f"{key}: {values[key]}" for key in FIELDS if key in values)])
+        at = end_of_section(lines, parts[section], parts[section]["items"])
+        lines[at:at] = [line + ending]
+        if marker:
+            lines[place] = lines[place][:marker.start("prefix")] + following + lines[place][marker.end("number"):]
+        else:
+            lines[0:0] = [f"<!-- jsmd todo · next id: {following} -->{ending}"]
+        return {"id": item_id, "section": section.lower(), "line": line}
+
+    def commit(result: dict) -> None:
+        if result["id"] not in recorded:  # the edit may be tried again, and with another id
+            record(result["id"])
+            recorded.append(result["id"])
+
+    try:
+        written = edit(path, change, commit)
+    except Exception:
+        if created and not path.stat().st_size:
+            path.unlink()
+        raise
+    args.item = written.pop("id")
+    return written
+
+
 def section_on_board(path: Path, item_id: str) -> str | None:
     """The section the item's line is in now, lower case; None when the board cannot say."""
     try:
@@ -813,7 +936,7 @@ def overview(path: Path, settings: dict, items: dict, now: datetime, calendar: C
     return result
 
 
-VERB_HELP = {"add": "date a new item in events.jsonl, after its line is written to todo.md"}
+VERB_HELP = {"add": "date a new item in events.jsonl; with --name, first write its line with the next local id"}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -828,7 +951,12 @@ def main(argv: list[str] | None = None) -> int:
     for verb in VERBS:
         about = VERB_HELP.get(verb, f"record a {verb} event")
         sub = commands.add_parser(verb, help=about, description=about)
-        sub.add_argument("item", nargs="?" if verb == "stop" else None)
+        sub.add_argument("item", nargs="?" if verb in ("stop", "add") else None)
+        if verb == "add":
+            sub.add_argument("--section", help="now, next, waiting, or later; with --name")
+            for key in FIELDS:
+                sub.add_argument(f"--{key}", help=f"the {key} field of a new local item"
+                                 + (", which takes the next local id" if key == "name" else ""))
         if verb == "wait":
             sub.add_argument("--by", required=True, help="who the item waits on")
         sub.add_argument("--note", required=verb == "block",
@@ -898,41 +1026,53 @@ def main(argv: list[str] | None = None) -> int:
                              indent=2, ensure_ascii=False))
             return 0
         if args.command in VERBS:
-            targets = [args.item] if args.item else [i for i, item in items.items() if item["open_since"]]
-            records, notes, todo_file = [], {}, root / "todo.md"
-            for item_id in targets:
-                if not item_id or any(c.isspace() for c in item_id):
-                    raise Refused(f"item id must be non-empty and have no spaces: {item_id!r}")
-                if args.command == "stop" and not (item_id in items and items[item_id]["open_since"]):
-                    notes[item_id] = {"note": "no open work period; nothing recorded"}
-                    continue
-                if args.command == "start" and item_id in items and items[item_id]["open_since"]:
-                    notes[item_id] = {"note": "already active; nothing recorded"}
-                    continue
-                current = items.get(item_id)
-                if (args.command == "wait" and current and current["state"] == "waiting"
-                        and current["wait"]["by"] == args.by):
-                    notes[item_id] = {"note": f"already waiting on {args.by}; nothing recorded"}
-                    continue
-                if (args.command == "block" and current and current["state"] == "blocked"
-                        and current["block"]["note"] == args.note):
-                    notes[item_id] = {"note": "already blocked for that reason; nothing recorded"}
-                    continue
-                if (args.command == "done" and item_id in items and items[item_id]["state"] == "done"
-                        and section_on_board(todo_file, item_id) is not None):
-                    notes[item_id] = {"note": "already done; nothing recorded"}
-                    continue
-                check(args.command, item_id, items.get(item_id))
-                record = {"ts": now.isoformat(timespec="seconds"), "item": item_id, "event": args.command}
-                for key in ("by", "note"):
-                    if getattr(args, key, None):
-                        record[key] = getattr(args, key)
-                if args.command == "wait" and section_on_board(todo_file, item_id) not in (None, "waiting"):
-                    record["from"] = section_on_board(todo_file, item_id)
-                records.append(record)
-                if args.command == "add":
-                    notes[item_id] = {"note": "add recorded"}
-            append(path, records)
+            stamped = {"ts": now.isoformat(timespec="seconds")}
+            with events_lock(path):
+                fresh = new_item(args, root / "todo.md", settings, lambda item_id: append(path, [
+                    {**stamped, "item": item_id, "event": "add", **({"note": args.note} if args.note else {})}
+                ])) if args.command == "add" else None
+                items = replay(read_events(path))  # again, now that nobody else can append
+                targets = [args.item] if args.item else [i for i, item in items.items() if item["open_since"]]
+                records, notes, todo_file = [], {}, root / "todo.md"
+                for item_id in targets:
+                    if not item_id or any(c.isspace() for c in item_id):
+                        raise Refused(f"item id must be non-empty and have no spaces: {item_id!r}")
+                    if fresh:
+                        notes[item_id] = {"note": "add recorded", **fresh}
+                        continue
+                    if args.command == "stop" and not (item_id in items and items[item_id]["open_since"]):
+                        notes[item_id] = {"note": "no open work period; nothing recorded"}
+                        continue
+                    if args.command == "start" and item_id in items and items[item_id]["open_since"]:
+                        notes[item_id] = {"note": "already active; nothing recorded"}
+                        continue
+                    current = items.get(item_id)
+                    if (args.command == "wait" and current and current["state"] == "waiting"
+                            and current["wait"]["by"] == args.by):
+                        notes[item_id] = {"note": f"already waiting on {args.by}; nothing recorded"}
+                        continue
+                    if (args.command == "block" and current and current["state"] == "blocked"
+                            and current["block"]["note"] == args.note):
+                        notes[item_id] = {"note": "already blocked for that reason; nothing recorded"}
+                        continue
+                    if (args.command == "done" and item_id in items and items[item_id]["state"] == "done"
+                            and section_on_board(todo_file, item_id) is not None):
+                        notes[item_id] = {"note": "already done; nothing recorded"}
+                        continue
+                    check(args.command, item_id, items.get(item_id))
+                    record = {**stamped, "item": item_id, "event": args.command}
+                    for key in ("by", "note"):
+                        if getattr(args, key, None):
+                            record[key] = getattr(args, key)
+                    here = section_on_board(todo_file, item_id) if args.command == "wait" else None
+                    if here not in (None, "waiting"):
+                        record["from"] = here
+                    elif here and current and current["last"] == "back" and current.get("came_from"):
+                        record["from"] = current["came_from"]  # that `back` has not moved the line yet, or could not
+                    records.append(record)
+                    if args.command == "add":
+                        notes[item_id] = {"note": "add recorded"}
+                append(path, records)
             items = replay(read_events(path))
             if args.command == "wait":  # a line already under Waiting stays where it is in the section
                 stays = {"moved": False, "section": "waiting", "from": "waiting", "why": "already under Waiting"}

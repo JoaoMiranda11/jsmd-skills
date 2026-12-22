@@ -429,10 +429,7 @@ def test_implement_runs_typecheck_and_lint_apart_from_the_suite_once_at_the_end(
     step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. Write the commit")
     assert "Run typecheck and lint; once at the end, run the full relevant suite." in step7
 
-def test_todo_add_writes_a_missing_next_id_marker_as_the_first_line():
-    add = text("modes/todo.md")
-    step4 = add[add.index("4. Without one"):add.index("5. Once the line")]
-    assert "No marker: write it as the first line of `todo.md`" in step4 and "above `## Now`" not in step4
+def test_todo_template_puts_the_next_id_marker_first():  # todo.py add --name writes a missing one: test_todo.py
     assert "is the first line of the file, above any title" in text("templates/todo.md")
 
 
@@ -1531,12 +1528,12 @@ def test_go_on_level_check_template_runs_one_cheap_read_only_check_and_routes_dr
 def test_go_on_checks_each_dependency_level_before_the_next():
     body = raw("modes/go-on.md")
     three = text_of(body, "3. `go_on.py next <run>`", "4. `go_on.py next <run>` again")
-    five = text_of(body, "5. Take `ready` in order", "6. Fill")
+    five = text_of(body, "5. Test each entry of `conditions`", "6. Fill")
     start5 = text_of(body, "5. Then run each ticket check", "6. With a final check")
     assert ("Once the lowest unchecked dependency level is closed, with no checker out and no ask open on it, and "
             "`next` does not say `stopped`, check it once as `templates/go-on-level-check.md` says") in three
-    assert ("drop what `templates/go-on-level-check.md` § Gate holds back, and `dispatch <run> <id>` up to `slots` "
-            "of the rest") in five
+    assert ("as `templates/go-on-level-check.md` § Gate says, and run `next` again after a `condition met` note. Then "
+            "take `ready` in order and `dispatch <run> <id>` up to `slots`") in five
     assert "create the run branches and `note` each one's tip" in start5
     assert "each blocker condition on its item as `condition: <line>`" in start5
     assert "A scope finding (rule 11) that blocks an item or a dependency level" in text("templates/go-on-terms.md")
@@ -1673,7 +1670,7 @@ def test_go_on_shows_a_ticket_suggestion_and_moves_up_only_for_a_reason():
     assert "`templates/go-on-terms.md` § Workers" in setup3
     workers = " ".join(raw("templates/go-on-terms.md").split("## Workers")[1].split("## Plan terms")[0].split())
     assert "the attempt's model and effort" in workers and "`dispatch --model`" in workers
-    assert "a retry as `templates/go-on-terms.md` § Retries says" in text_of(go_on, "5. Take `ready` in order", "6. Fill")
+    assert "a retry as `templates/go-on-terms.md` § Retries says" in text_of(go_on, "5. Test each entry of `conditions`", "6. Fill")
     loop5 = " ".join(raw("templates/go-on-terms.md").split("## Retries")[1].split("## What reaches")[0].split())
     assert "Move a retry to a costlier model with `dispatch --model --effort` only when the user asks" in loop5
     assert "after two failed attempts on the row's model" in loop5
@@ -1725,28 +1722,28 @@ def test_tickets_fills_model_and_effort_without_dispatch_as_lead_does():
 
 def test_go_on_gate_holds_a_deploy_condition_and_a_held_item_takes_no_slot():
     gate = " ".join(raw("templates/go-on-level-check.md").split("## Gate")[1].split("## Checker")[0].split())
-    assert "Loop step 5 drops a `ready` item, before counting `slots`" in gate
     assert ("`go_on.py` holds an item `waiting`, out of `ready`, while a lower dependency level has no result note on "
             "no item") in gate
     assert "holds every item while an `ask --level` is open" in gate
+    assert "`next` lists it under `conditions` once nothing else holds it" in gate
     reply = " ".join(raw("templates/go-on-level-check.md").split("## Reply")[1].split("## After")[0].split())
     assert "again: `ask --level <n>` the user, naming the dependency level" in reply
     assert "A `related` confirmation holds no dispatch, only the run's end." in gate
     assert "until the user says it is met: then the `condition met` note" in gate
     assert "with no `condition met: <line>` note for that same line" in gate
-    assert "Before its first dispatch, test each such line with a read-only command" in gate
+    assert "test each of its `lines` with a read-only command" in gate
     assert 'note <run> --item <id> --text "condition met: <line>"' in gate
     # not met: one ask, never a silent wait, never a second ask after "wait"
-    assert "with no `condition wait: <line>` note: `ask --item <id>` once" in gate
+    assert "and the line is not under `asked`: `ask --item <id>` once" in gate
     assert "when its blocker is an item of this run, that the run never deploys it" in gate
     assert 'on wait, `note <run> --item <id> --text "condition wait: <line>"`, ask no more on it' in gate
     assert "test it again at each check-in" in gate and "on skip, `skip <run> <id>`" in gate
-    assert "A dropped item takes no slot" in gate
+    assert "Loop step 5 tests the `conditions`" in gate and "`conditions`" in text("modes/go-on.md").split("## Loop")[1]
 
 
 def test_go_on_stop_waits_for_a_level_checker_before_push_or_report():
     body = raw("modes/go-on.md")
-    four = " ".join(text_of(body, "4. `go_on.py next <run>` again", "5. Take `ready`").split())
+    four = " ".join(text_of(body, "4. `go_on.py next <run>` again", "5. Test each entry").split())
     wait = "On `stop`, once no level checker is out:"
     assert wait in four and four.index(wait) < four.index("push each run branch")
     assert "a level's ask is open" not in four  # `next` already holds final and finished on open asks
@@ -2315,3 +2312,23 @@ def test_the_never_unasked_tier_is_not_about_a_reader():
     """G064: `brief` and `investigate` start by themselves, each with a subagent that only reads."""
     tier = text("SKILL.md").split("- **Never unasked:**")[1].split("| Mode | Use when |")[0]
     assert "they start agents that change things, spend a run's budget, or reach people outside" in tier
+
+
+def test_the_scripts_take_the_ids_of_a_local_item_and_of_a_note():
+    """G067 and G096: both were computed by hand."""
+    adding = text("modes/todo.md").split("## add")[1].split("## review")[0]
+    assert "`todo.py add --name" in adding and "raise the marker" not in adding
+    memory = text("modes/memory.md")
+    assert "sha256sum" not in memory and "`scripts/aimem.py add`" in memory.split("4. You write only")[1].split("5. ")[0]
+
+
+def test_go_on_resume_shows_the_state_before_the_yes():
+    """The typed `resume` was read as the yes in some runs and not in others (eval rul67)."""
+    step3 = text("modes/go-on.md").split("## resume")[1].split("## stop")[0].split("3. ")[1]
+    assert "Show the state, what you released, and what goes out next, and ask" in step3
+    assert "the `resume` they typed came before that state and is not the yes" in step3
+
+
+def test_todo_setup_sends_a_new_local_item_to_the_script():
+    setup = text("modes/todo.md").split("## Setup")[1].split("## The tracker rule")[0]
+    assert "`todo.py add --name`" in setup and "a tracker item's new line" in setup and "a new item, a removed one" not in setup

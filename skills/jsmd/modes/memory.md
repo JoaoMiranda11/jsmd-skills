@@ -20,11 +20,10 @@ Produce and maintain durable notes in `.memory/` or an ai-memory server, with pr
    - If found, update that note or add evidence; do not duplicate.
    - If found and the request brings nothing new (same claim, same source), tell the user it is stored; write
      nothing.
-4. You write only the fact text. Derive the rest mechanically, never from the title alone:
-   - `id`: `printf '%s' "<fact text>" | sha256sum | cut -c1-12` at creation. Keep it when the note is updated.
-   - `observed`: today's date from `date +%F`.
-   - The file is `.memory/<id>.md`, and `.memory/INDEX.md` gets one line: `<id> · <subject> · <first line>`.
-5. Write each note with this frontmatter and body:
+4. You write only the fact text; `scripts/aimem.py add` (the call is in "With ai-memory") derives the rest and writes
+   the note, in either store. With files, it creates `.memory/<id>.md` and the note's line in `.memory/INDEX.md`:
+   `<id> · <subject> · <first line>`. An update edits both by hand: the `id` stays, `observed` is `date +%F`.
+5. A note file has this frontmatter and body:
 
 ```yaml
 ---

@@ -3431,3 +3431,39 @@ def test_start_help_prints_the_plan_shape(run_script):
     plan, _ = json.JSONDecoder().raw_decode(shape)
     ids = {item["id"] for item in plan["items"]}  # G108: the example named a dependency the list did not hold
     assert all(set(item.get("after", [])) <= ids for item in plan["items"]) and any(i.get("after") for i in plan["items"])
+
+
+def test_a_condition_holds_its_item_until_it_is_noted_met(go, plain):
+    """G051: the script called the item ready, and only the agent's own reading of the notes held the dispatch."""
+    go.start(plan(item("T1"), item("T2")))
+    line = "deployed to staging: 2"
+    go("note", "r1", "--item", "T1", "--text", f"condition: {line}")
+    out = go("next", "r1")[1]
+    assert out["ready"] == ["T2"] and out["stop"] is None
+    assert out["conditions"] == [{"item": "T1", "lines": [line], "asked": []}]
+    code, _, err = go("claim", "r1", "T1")
+    assert code == 1 and f"waiting for a condition: {line}" in err
+    go("note", "r1", "--item", "T1", "--text", "condition met: another line")
+    go("note", "r1", "--item", "T2", "--text", f"condition met: {line}")  # on another item: does not count
+    assert go("next", "r1")[1]["ready"] == ["T2"]
+    go("note", "r1", "--item", "T1", "--text", f"condition wait: {line}")
+    assert go("next", "r1")[1]["conditions"] == [{"item": "T1", "lines": [line], "asked": [line]}]
+    go("note", "r1", "--item", "T1", "--text", f"condition met: {line}")
+    out = go("next", "r1")[1]
+    assert out["ready"] == ["T1", "T2"] and out["conditions"] == []
+
+
+def test_a_condition_is_listed_only_once_nothing_else_holds_the_item(go, plain):
+    go.start(plan(item("T1"), item("T2", after=["T1"])))
+    go("note", "r1", "--item", "T2", "--text", "condition: the flag is on")
+    assert go("next", "r1")[1]["conditions"] == []
+    go("skip", "r1", "T2", "--reason", "not now")
+    assert go("next", "r1")[1]["conditions"] == []
+
+
+def test_a_run_left_with_only_a_held_item_is_not_finished(go, plain):
+    go.start(plan(item("T1")))
+    go("note", "r1", "--item", "T1", "--text", "condition: the flag is on")
+    out = go("next", "r1")[1]
+    assert out["stop"] is None and out["ready"] == [] and out["counts"]["waiting"] == 1
+    assert out["conditions"][0]["item"] == "T1"

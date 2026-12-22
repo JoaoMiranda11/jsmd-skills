@@ -9,10 +9,10 @@ trackers. Run as `/jsmd todo [verb] [args]`.
    first.
 2. Both files sit in the routine directory. `todo.md` follows `templates/todo.md`. `events.jsonl` is written only
    by `scripts/todo.py`.
-   - Change `todo.md` through `todo.py move` and `todo.py next` (and `done`, which takes the item to the day
-     file): each changes one item under a lock, so sessions
-     that share the board keep each other's edits. Edit the file yourself only for what they do not cover: a new
-     item, a removed one, a field other than `next`.
+   - Change `todo.md` through `todo.py add --name`, `move`, and `next` (and `done`, which takes the item to the day
+     file): each changes one item under a lock, so sessions that share the board keep each other's edits. Edit the
+     file yourself only for what they do not cover: a tracker item's new line, a removed item, a field other than
+     `next`.
    - An item is its `- ` line plus its notes: the lines right under it, and indented lines after a blank one. A
      section runs to the next `#` or `##` heading; `###` groups stay inside it. Keep the four headings as
      `## Now`, `## Next`, `## Waiting`, `## Later`, with nothing after the name.
@@ -67,11 +67,10 @@ When another mode sends you here with some of these values, use them and ask onl
 1. Ask which section.
 2. Ask `from` in one line, offering `team`, `personal`, `other-team`. With no answer, write `to-confirm`.
 3. With a tracker id, store only the fields the tracker lacks.
-4. Without one, give the item the local id the `next id:` marker on the first line of `todo.md` holds, and raise
-   the marker in the same write. No marker: write it as the first line of `todo.md`, one past the highest id with
-   `routine.todo.local_prefix` (default `L`) in `todo.md` and the day files' `## Done`. Then ask for the name,
-   `next`, and, in one line, the optional fields.
-5. Once the line is written, run `todo.py add <id>`: it dates the item for `review`.
+4. With a tracker id, write the line, then run `todo.py add <id>`: it dates the item for `review`.
+5. Without one, ask for the name, `next`, and, in one line, the optional fields, then run `todo.py add --name <name>
+   --section <section> --next <next> --from <from>`, with `--prio`, `--epic`, `--desc`, `--cx`, `--due`, or `--pct`
+   for each field given: it takes the next local id, writes the line, and dates it. Never pick an id yourself.
 6. Run `todo.py limits`. When anything is over, ask which item moves out. Move nothing yourself.
 
 ## review

@@ -539,6 +539,7 @@ class State:
         self.stopped, self.breaker, self.extra, self.claims, self.first, self.last = None, 0, 0, 0, None, None
         self.tripped = False
         self.depth = {}
+        self.conditioned = []  # items held only by a condition, in plan order
         for iid in self.items:
             self.level_of(iid)
         for event in events:
@@ -642,8 +643,8 @@ class State:
                      and iid not in self.merged)]
 
     def gate(self, iid: str) -> str | None:
-        """Why a ready item may not be dispatched yet: an open ask on a dependency level, or a lower level with no
-        result note. None when nothing holds it."""
+        """Why a ready item may not be dispatched yet: an open ask on a dependency level, a lower level with no result
+        note, or a condition noted on it and not met. None when nothing holds it."""
         drift = next((q for q in self.open_asks() if q.get("level") is not None), None)
         if drift:
             return f"waiting for the user on {drift['q']} (dependency level {drift['level']})"
@@ -651,7 +652,19 @@ class State:
         unchecked = [n for n in range(self.level_of(iid)) if n not in checked]
         if unchecked:
             return f"waiting for the dependency level {unchecked[0]} check"
+        if self.unmet(iid):
+            self.conditioned.append(iid)
+            return f"waiting for a condition: {self.unmet(iid)[0]}"
         return None
+
+    def noted(self, iid: str, prefix: str) -> list[str]:
+        return [note["text"][len(prefix):].strip() for note in self.notes
+                if note["item"] == iid and note["text"].startswith(prefix)]
+
+    def unmet(self, iid: str) -> list[str]:
+        """The lines of an item's `condition:` notes that no `condition met:` note on it repeats word for word."""
+        met = self.noted(iid, "condition met:")
+        return [line for line in dict.fromkeys(self.noted(iid, "condition:")) if line not in met]
 
     def open_asks(self, iid=False) -> list[dict]:
         return [q for q in self.asks.values() if q["answer"] is None and (iid is False or q["item"] == iid)]
@@ -792,6 +805,9 @@ class State:
             "ready": ready, "slots": max(0, self.limits["parallel"] - len(running) - len(judging)),
             "running": rows, "judging": [a["attempt"] for a in judging], "merge": self.unmerged(),
             "last_attempts": last_attempts,
+            "conditions": [{"item": iid, "lines": self.unmet(iid),
+                            "asked": [line for line in self.unmet(iid) if line in self.noted(iid, "condition wait:")]}
+                           for iid in self.conditioned],
             "asks": [{"q": q["q"], "item": q["item"], "level": q.get("level"), "kind": q["kind"], "text": q["text"],
                       "since": q["since"]}
                      for q in asks],

@@ -79,8 +79,9 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
      § Audit first; a final check with new failures as a question), delete the check-in, Stop.
    - `budget`, `breaker`, `stopped`: claim nothing; keep handling reports. Once nothing runs or awaits a verdict, send
      the report (see `stop`) so far, ask whether to resume (`budget`: how many minutes), and delete the check-in.
-5. Take `ready` in order, drop what `templates/go-on-level-check.md` § Gate holds back, and `dispatch <run> <id>` up
-   to `slots` of the rest, a retry as `templates/go-on-terms.md` § Retries says.
+5. Test each entry of `conditions` as `templates/go-on-level-check.md` § Gate says, and run `next` again after a
+   `condition met` note. Then take `ready` in order and `dispatch <run> <id>` up to `slots`, a retry as
+   `templates/go-on-terms.md` § Retries says.
 6. Fill the brief's `fill` slots, open the worker on it, `attach <run> <attempt> --worker <name> --worktree <path>`.
 
 ## status
@@ -96,7 +97,9 @@ a subagent runs `git worktree remove <path>` (no `--force`), then `git branch -D
    "lost before attach"`. Ask attached workers for STATUS; if unreachable, `release --reason "worker lost"`; after step
    3, Loop step 5 for their last commits, if any. A lost level checker: `templates/go-on-level-check.md` § Checker.
    Take `judging` attempts to Loop step 3 and reset the check-in.
-3. `go_on.py resume <run> --ack [--minutes N]` only on the user's yes (N: the minutes they chose). Then run the loop.
+3. Show the state, what you released, and what goes out next, and ask. `go_on.py resume <run> --ack [--minutes N]` only
+   on the user's yes to that (N: the minutes they chose): the `resume` they typed came before that state and is not
+   the yes. Then run the loop.
 
 ## stop
 
