@@ -56,23 +56,23 @@ Criticality is medium or high.
 5. From level 3, keep a defect only with its failure scenario: starting state or input → action → wrong result.
    At levels 1 and 2, a defect carries its line and what goes wrong. A Standards or Spec finding is kept at any
    level with the rule or criterion it breaks cited. A failing check is not a finding: report the defect it
-   revealed, at its line. At level 5, run `## panel` now.
+   revealed, at its line.
 6. Run security-review when the rule under `## 1` step 4 calls for it.
-7. Report: the level and the axis ratings, the pinned sha, at levels 4 and 5 the `Safety rests on` line, then
-   findings by severity (both in `templates/review-report.md`), security-review ones included, numbered from 1,
-   as `file:line` · severity · defect in one sentence · scenario (level 3+ defect), what goes wrong (level 1-2
-   defect), or the rule or criterion broken. If you wrote the diff, say so. Then the security-review result; for a
-   PR, the verdict the template describes.
-8. Before reporting a check of the level as skipped, try another way to run it: another runtime version through a
-   version manager, a container, a smaller target; ask first when the way downloads or installs anything. Report
-   it as skipped only with what you tried and the error each attempt gave.
-9. Run what the level adds before step 7's report: from level 2, the tests the diff touches (those it adds or
+7. Run what the level adds: from level 2, the tests the diff touches (those it adds or
    changes and those covering the changed code), whoever wrote it (yours, in the working tree or the pinned
    checkout); at level 4, as part of step 4, run the changed path twice, out of order, and concurrently, carry out
    the rollback step in a disposable copy (no procedure or no safe copy: report it as skipped per step 8, with
    why), look for each changed rule duplicated in other layers or repos, and weigh the cost and performance of the
-   changed paths; at level 5, the full suite and the benchmarks, beside `## panel` in step 5; re-review after the
-   fixes is `## Re-review`.
+   changed paths; at level 5, the full suite and the benchmarks, then, last, `## panel`; re-review
+   after the fixes is `## Re-review`.
+8. Before reporting a check of the level as skipped, try another way to run it: another runtime version through a
+   version manager, a container, a smaller target; ask first when the way downloads or installs anything. Report
+   it as skipped only with what you tried and the error each attempt gave.
+9. Report: the level and the axis ratings (only Criticality's when the level was given), the pinned sha, at levels 4 and
+   5 the `Safety rests on` line, then findings by severity (both in `templates/review-report.md`), security-review ones
+   included, numbered from 1, as `file:line` · severity · defect in one sentence · scenario (level 3+ defect), what goes
+   wrong (level 1-2 defect), or the rule or criterion broken. If you wrote the diff, say so. Then the security-review
+   result; for a PR, the verdict the template describes.
 
 ## security-review
 
@@ -90,14 +90,15 @@ below, and report the pinned sha and their result.
 4. With a comparison branch, before reporting a weakness outside the diff, check it at that branch's tip and drop
    it if it is fixed there. A finding in the diff is judged at the pinned target only.
 5. Report one line per section checked: `<letter> <name>: <number of each finding | clear>`, by its number in the
-   findings list of `## 2` step 7 (run alone, list the findings numbered from 1 first); then the sections skipped
+   findings list of `## 2` step 9 (run alone, list the findings numbered from 1 first); then the sections skipped
    and why, then each changed file that no row of the table covers. "Clear" means the items were checked, not that
    the section looked fine.
 
 ## panel
 
-Runs at level 5, and alone as `/jsmd review panel [role ...]` after `## 2` steps 1 and 2: follow
-`templates/review-panel.md`. Report as `## 2` step 7 says, each finding tagged with the roles that raised it.
+Follow `templates/review-panel.md`. At level 5 it runs last and its findings go into the one report of `## 2` step 9.
+Alone, as `/jsmd review panel [role ...]`, it runs after `## 2` steps 1 and 2. Report as `## 2` step 9 says, each
+finding tagged with the roles that raised it.
 
 ## Re-review
 

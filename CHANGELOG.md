@@ -66,6 +66,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - Router: a decided plan that spans sessions and has no spec or tickets yet goes to `spec`, also when you ask to start
   its first phase.
 - `routine standup`: names no commit hash, branch, or path, only tracker ids and your own words.
+- `review`: the report is now the last step, after the checks the level adds; with the level given it shows only the
+  Criticality rating; a required check the diff broke is always `do not merge`; and a panel on uncommitted work tells
+  the refuter which files to read.
 
 ## 0.13.0 (2026-12-21)
 

@@ -1222,10 +1222,9 @@ def test_the_routine_todo_alias_is_gone_and_the_router_says_the_new_name():
     assert "`todo`" in sentence and "`/jsmd todo`" in sentence and "line" in sentence
 
 
-def test_review_step_9_names_the_step_that_covers_each_adds_cell():
+def test_review_step_7_names_the_step_that_covers_each_adds_cell():
     review = text("modes/review.md")
-    step9 = review[review.index("9. Run what the level adds"):review.index("## security-review")]
-    assert "before step 7's report" in step9.split(";")[0]
+    step9 = review[review.index("7. Run what the level adds"):review.index("8. Before reporting a check")]
     level2 = step9[step9.index("from level 2"):step9.index("at level 4")]
     level4 = step9[step9.index("at level 4"):step9.index("at level 5")]
     level5 = step9[step9.index("at level 5"):step9.index("re-review")]
@@ -1234,7 +1233,7 @@ def test_review_step_9_names_the_step_that_covers_each_adds_cell():
     for part in ("twice", "out of order", "concurrently", "rollback step", "disposable copy", "skipped per step 8",
                  "duplicated in other layers or repos", "cost and performance"):
         assert part in level4, part
-    assert "full suite" in level5 and "benchmarks" in level5 and "`## panel`" in level5 and "step 5" in level5
+    assert "full suite" in level5 and "benchmarks" in level5 and "`## panel`" in level5
     assert "`## Re-review`" in step9.split(";")[-1]
     assert "Every check of the chosen level is done" in review and len(raw("modes/review.md").splitlines()) <= 120
 
@@ -2166,3 +2165,39 @@ def test_the_router_sends_a_plan_of_several_sessions_to_spec():
 
 def test_the_standup_names_no_commit_or_branch():
     assert "no commit hash, branch, or path" in text("modes/routine.md")
+
+
+def test_review_reports_after_the_checks_of_the_level():
+    """G086: the report was step 7, and steps 8 and 9 said they ran before it."""
+    review = text("modes/review.md")
+    order = [review.index(s) for s in ("7. Run what the level adds", "8. Before reporting a check", "9. Report: the level")]
+    assert order == sorted(order)
+    assert "findings list of `## 2` step 9" in review and "Report as `## 2` step 9 says" in review
+    assert "skipped per step 8" in review and "step 7's report" not in review
+
+
+def test_review_with_the_level_given_reports_only_the_axis_it_rated():
+    """G043: a given level skips the axes but for Criticality, and the report asked for all of them."""
+    assert "the level and the axis ratings (only Criticality's when the level was given)" in text("modes/review.md")
+
+
+def test_a_required_check_the_diff_broke_never_merges_with_caveats():
+    """G044: such a check met both `merge with caveats` and `do not merge`."""
+    report = text("templates/review-report.md")
+    caveats = report[report.index("- `merge with caveats`"):report.index("- `do not merge`: a")]
+    assert "no required check failing because of the diff" in caveats
+
+
+def test_the_refuter_can_be_given_a_working_tree():
+    """G045: only the reviewers' brief had a form for a target with no sha."""
+    panel = text("templates/review-panel.md")
+    assert panel.count("or: working tree, files <list>") == 2
+
+
+def test_the_level_5_panel_runs_after_every_other_check_and_reports_once():
+    """Codex on batch 6: the panel ran in step 5 and reported, before security-review and the full suite."""
+    review = text("modes/review.md")
+    step5 = review[review.index("5. From level 3, keep"):review.index("6. Run security-review")]
+    step7 = review[review.index("7. Run what the level adds"):review.index("8. Before reporting a check")]
+    assert "panel" not in step5 and "at level 5, the full suite and the benchmarks, then, last, `## panel`" in step7
+    assert "At level 5 it runs last and its findings go into the one report of `## 2` step 9" in review
