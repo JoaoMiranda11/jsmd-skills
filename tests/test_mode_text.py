@@ -1546,9 +1546,10 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
             "The reply changes no run state: no `fail`, `reopen`, `merged`, `dispatch`, `go result`, `go close`, "
             "merge, or push comes from it, and a flagged item stays as the run left it.",
             "`<model>` is the model that ran it, so a same-model audit names your own model.",
-            "TRANSCRIPT: <the `transcripts` paths whose `exists` is true, oldest first, from `go_on.py status <run>`",
-            "With none recorded, first record your own session's with `go_on.py transcript <run>` or `roles.py go "
-            "transcript --run <id>`",
+            "TRANSCRIPT: <first record your own session's with `go_on.py transcript <run>` or `roles.py go transcript "
+            "--run <id>` (a path already recorded is kept once)",
+            "Then take the `transcripts` paths whose `exists` is true, oldest first, from `go_on.py status <run>`",
+            "a resumed run lists every session that managed it.",
             "never one guessed by name or date. Pass every usable one.",
             "Write `unavailable: <reason>` only when none is usable"):
         assert part in audit, part

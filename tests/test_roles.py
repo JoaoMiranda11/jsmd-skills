@@ -5161,7 +5161,9 @@ def test_candidate_map(roles):
         ({"candidates": 2.0}, "must be 2 or 3"), ({"judge": "missing"}, "no role"),
         ({"judge": "plan"}, "stage's roles"), ({"judge": stage["rubric"]}, "must differ"),
         ({"candidate_models": []}, "non-empty"), ({"candidate_models": ["m", "m"]}, "listed twice"),
-        ({"candidate_models": ["a\nb"]}, "model name")
+        ({"candidate_models": ["a\nb"]}, "model name"),
+        ({"roles": ["plan", "reviewer"]}, "runs only the plan role"),
+        ({"text_only": ["reviewer"]}, "keeps the plan role for text-only items")
     ]:
         errors, _ = module.check_stage("plan", {**stage, **change}, data["roles"])
         assert message in str(errors)
@@ -5700,6 +5702,8 @@ def test_competition_sources_refuse_a_folder(team):
     stages.mkdir()
     (stages / "notes.md").write_text("compete/1-g1 " + rubric()["rubric"][0]["text"])
     refused(contest_brief(team, step, "plan", "--candidate", 2, sources=["stages"]), "takes files, not a folder")
+    drive = contest_brief(team, step, "plan", "--candidate", 2, sources=["C:\\repo\\spec.md"])
+    assert drive.returncode == 1 and "accepts only http(s) links" not in drive.stderr, "a drive letter is no scheme"
 
 
 def scoped_competition(team):

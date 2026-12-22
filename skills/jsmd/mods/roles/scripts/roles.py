@@ -654,6 +654,10 @@ def check_stage(where: str, stage: dict, roles: dict) -> tuple[list[str], list[s
             errors.append(f"{where}.roles: competition needs the plan role")
         if not {"rubric", "judge"} <= stage.keys():
             errors.append(f"{where}: competition needs rubric and judge together")
+        if stage.get("roles") != ["plan"]:
+            errors.append(f"{where}.roles: a competing plan stage runs only the plan role")
+        if "text_only" in stage and stage["text_only"] != ["plan"]:
+            errors.append(f"{where}.text_only: a competing plan stage keeps the plan role for text-only items")
         for key in ("rubric", "judge"):
             rid = stage.get(key)
             if not is_text(rid) or rid not in roles:
@@ -1266,7 +1270,7 @@ def plan_sources(raw, folder, root):
             if re.fullmatch(r"https?://\S+", ref):
                 sources.append(ref)
                 continue
-            if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", ref):
+            if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]+:", ref):  # a scheme, not a drive letter
                 raise Refused("roles: --sources accepts only http(s) links or local paths")
             path = (folder / Path(ref).expanduser()).resolve(strict=True)
             if not path.is_file():
