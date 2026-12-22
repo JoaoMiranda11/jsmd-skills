@@ -5234,7 +5234,7 @@ def test_rubric_and_three_candidates(team):
                     {**rubric(), "rubric": [*criteria[:2], {"id": "Z", "text": "too short"}]}):
         reply_refused(contest_reply(team, step, "plan_rubric", invalid), "nothing was saved")
     root = contest_dir(step)
-    assert not root.exists()
+    assert sorted(p.name for p in root.iterdir()) == ["scope.json"], "the rubric brief records the scope only"
     assert Path(saved(contest_reply(team, step, "plan_rubric", rubric()))["file"]) == root / "rubric.json"
     assert stat.S_IMODE(root.stat().st_mode) == 0o700
     reply_refused(contest_reply(team, step, "plan", proposal()), "--candidate")
@@ -5267,7 +5267,7 @@ def test_candidate_sources(team):
     folder = root.parents[1]
     stages = folder / "stages"
     stages.mkdir()
-    refs = ["stages/my notes.md", "stages/a,b.md", "stages/1-scope-scope.json"]
+    refs = ["stages/my notes.md", "stages/a,b.md", "stages/1-brief.json"]
     for ref in refs:
         (folder / ref).write_text(rubric()["rubric"][0]["text"])
     link = "https://example.org/a,b"
@@ -5552,9 +5552,10 @@ def test_candidate_contract_boundaries():
     for check in ([None], [""], [{"what": "x"}], ["two", 3]):
         for field in ("checks", "signals", "questions"):
             assert module.candidate_problems(dict(proposal(), **{field: check})), (field, check)
+    assert not module.competition_problems({"gen": 1, "candidates": 2, "competed": {"gen": 1, "scope_n": 2}})
     for bad in ({"gen": True}, {"candidates": 4}, {"competed": 1},
                 {"competed": {"gen": 1, "scope_n": False, "scope_sha": None}},
-                {"competed": {"gen": 1, "scope_n": 2}}, {"competed": {"gen": 1, "scope_n": 2, "scope_sha": "abc"}}):
+                {"competed": {"gen": 1, "scope_n": 2, "scope_sha": "abc"}}):
         assert module.competition_problems({"gen": 1, "candidates": 2, "competed": None} | bad)
 
 
@@ -5599,10 +5600,14 @@ def test_a_competition_brief_refuses_a_var_that_points_into_the_competition(team
     folder = root.parents[1]
     (folder / "stages").mkdir()
     (folder / "stages" / "hidden").symlink_to(root / "c1.json")
+    (folder / "stages" / "project rules.md").symlink_to(root / "rubric.json")
     for value in (f"compete/./{step['n']}-g1/rubric.json", f"./compete//{step['n']}-g1/c1.json",
-                  f"AGENTS.md, {root / 'rubric.json'}", "stages/hidden", str(folder), "stages/../compete"):
+                  f"AGENTS.md, {root / 'rubric.json'}", "stages/hidden", str(folder), "stages/../compete",
+                  "stages/project rules.md", f"file://{root.parent}/./{step['n']}-g1/./rubric.json",
+                  rubric()["rubric"][1]["text"]):
         refused(contest_var_brief(team, step, value, "--candidate", 2), "points into the competition files")
-    assert out(contest_var_brief(team, step, "AGENTS.md", "--candidate", 2))["role"] == "plan"
+    for value in ("AGENTS.md", "src/compete/AGENTS.md", "https://example.org/rules"):
+        assert out(contest_var_brief(team, step, value, "--candidate", 2))["role"] == "plan"
 
 
 def test_a_scope_change_during_or_after_the_competition_starts_a_new_generation(team):
@@ -5685,3 +5690,45 @@ def test_competition_sources_refuse_a_folder(team):
     stages.mkdir()
     (stages / "notes.md").write_text("compete/1-g1 " + rubric()["rubric"][0]["text"])
     refused(contest_brief(team, step, "plan", "--candidate", 2, sources=["stages"]), "takes files, not a folder")
+
+
+def scoped_competition(team):
+    step = out(team("start", "X", "--level", 3, "--candidates", 2))
+    scope = Path(saved(reply(team, "X", "scope", "scope", {"scope_check": IN_SCOPE}, "--n", step["n"]))["file"])
+    return out(team("done", "X", "scope")), scope
+
+
+def test_a_competition_brief_records_the_scope_and_refuses_once_it_changed(team):
+    step, scope = scoped_competition(team)
+    out(contest_brief(team, step, "plan_rubric"))
+    assert (contest_dir(step) / "scope.json").is_file()
+    scope.write_text(json.dumps({"scope_check": IN_SCOPE}, indent=1))
+    refused(contest_brief(team, step, "plan_rubric"), "the scope changed since this generation began")
+    again = out(team("next", "X"))
+    assert (again["phase"], again["gen"]) == ("rubric", 2)
+
+
+@pytest.mark.parametrize("damage", ["missing", "corrupt"])
+def test_a_lost_or_corrupt_scope_record_starts_a_new_generation(team, damage):
+    step, _ = scoped_competition(team)
+    submit_plans(team, step, proposal())
+    record = contest_dir(step) / "scope.json"
+    if damage == "missing":
+        record.unlink()
+    else:
+        record.write_text("{")
+    again = out(team("next", "X"))
+    assert (again["phase"], again["gen"], again["saved"]) == ("rubric", 2, [])
+
+
+def test_a_criterion_with_escaped_characters_still_counts_as_private(team):
+    step = competition(team, "X", 3, "--candidates", 2)
+    quoted = 'Must preserve the "saved" flag in every record.'
+    criteria = {**rubric(), "rubric": [*rubric()["rubric"][:2], {"id": "Q", "text": quoted}]}
+    saved(contest_reply(team, step, "plan_rubric", criteria))
+    saved(contest_reply(team, step, "plan", {**proposal("one"), "checks": [quoted]}, "--candidate", 1))
+    saved(contest_reply(team, step, "plan", proposal("two"), "--candidate", 2))
+    scores = [{"plan": p, "criterion": c["id"], "score": 4, "reason": "covered by tests"}
+              for p in (1, 2) for c in criteria["rubric"]]
+    reply_refused(contest_reply(team, step, "plan_judge", verdict_for(base=1, scores=scores)),
+                  "names a competition file or criterion")

@@ -383,6 +383,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 
 try:
     import fcntl
@@ -1159,28 +1160,63 @@ def pending_role(args, step, stage):
     raise Refused(f"roles: phase {step['phase']} does not run {args.role}; nothing was saved")
 
 
+def folded_paths(text):
+    """The text with ./ segments and repeated slashes folded, so an oddly spelled path reads as its plain form."""
+    previous = None
+    while previous != text:
+        previous = text
+        text = re.sub(r"/\.(?=/)", "", re.sub(r"/{2,}", "/", text))
+    return text
+
+
 def private_text(text, root):
-    if str(root.parent.resolve()) in text or re.search(r"compete/[0-9]+-g[0-9]+", text):
+    """Whether a text names the competition folder, a generation folder, or a rubric criterion, however spelled."""
+    folded = folded_paths(urllib.parse.unquote(text))
+    if str(root.parent.resolve()) in folded or re.search(r"compete/[0-9]+-g[0-9]+", folded):
         return True
     path = root / "rubric.json"
-    return path.is_file() and any(c["text"] in text for c in read_reply(path)["rubric"])
+    return path.is_file() and any(c["text"] in text or c["text"] in folded for c in read_reply(path)["rubric"])
+
+
+def private_value(value, root):
+    """private_text over every string of a parsed JSON value, keys included, so escaping hides nothing."""
+    if isinstance(value, str):
+        return private_text(value, root)
+    if isinstance(value, dict):
+        return any(private_text(key, root) or private_value(item, root) for key, item in value.items())
+    if isinstance(value, list):
+        return any(private_value(item, root) for item in value)
+    return False
+
+
+def path_spellings(value):
+    """Every way a --var value may name a path: the whole value, its comma or line separated parts, and its words,
+    with a file: URI read as its path and any other URI skipped."""
+    parts = {value}
+    for separators in (r"[,;\n]+", r"[\s,;\"'`()\[\]<>]+"):
+        parts.update(re.split(separators, value))
+    for part in parts:
+        part = part.strip().strip("\"'`()[]<>")
+        if part.lower().startswith("file:"):
+            part = urllib.parse.unquote(urllib.parse.urlparse(part).path)
+        elif re.match(r"[a-zA-Z][a-zA-Z0-9+.-]+:", part):
+            continue
+        if part:
+            yield part
 
 
 def names_contest(value, folder, root):
     """Whether a --var value points into the competition folder or at a folder holding it, however spelled."""
+    if private_text(value, root):
+        return True
     private = root.parent.resolve()
-    for token in re.split(r"[\s,;\"'`()\[\]<>]+", value):
-        if not token or re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*://", token):
-            continue
-        if "compete" in Path(os.path.normpath(token)).parts:
-            return True
+    for part in path_spellings(value):
         for start in (folder, Path.cwd()):
             try:
-                path = (start / Path(token).expanduser()).resolve()
+                path = (start / Path(part).expanduser()).resolve()
             except (OSError, RuntimeError, ValueError):
                 continue
-            if path.is_relative_to(private) or (private.is_relative_to(path) and path != Path(path.anchor)
-                                                 and len(path.parts) > 2):
+            if path.is_relative_to(private) or (private.is_relative_to(path) and len(path.parts) > 2):
                 return True
     return False
 
@@ -1242,6 +1278,12 @@ def command_brief(args) -> dict:
             raise Refused("roles: no plan competition is running now")
         name, pending = pending_role(args, step, stage)
         root = contest_folder(folder, step)
+        if contest_scope_moved(data, state, folder):
+            raise Refused("roles: the scope changed since this generation began; run next, which starts a new one")
+        if not (root / "scope.json").is_file():  # the scope this generation's briefs are written on
+            make_folder(root, "the competition folder")
+            write_pair(root, {"scope.json": json.dumps(scope_print(folder, data["levels"][str(state["level"])]))
+                              + "\n"})
         for key, value in given.items():
             if names_contest(value, folder, root):
                 raise Refused(f"roles: --var {key} points into the competition files; give project files only")
@@ -1416,14 +1458,14 @@ def competition_problems(value):
         return ["competition.gen must be a positive integer"]
     done = value["competed"]
     if done is not None:
-        if not isinstance(done, dict) or set(done) != {"gen", "scope_n", "scope_sha"}:
+        if not isinstance(done, dict) or set(done) not in ({"gen", "scope_n"}, {"gen", "scope_n", "scope_sha"}):
             return ["competition.competed must be null or hold gen, scope_n and scope_sha"]
         for key in ("gen", "scope_n"):
             if key == "scope_n" and done[key] is None:
                 continue
             if not is_int(done[key]) or done[key] < 1:
                 return [f"competition.competed.{key} must be a positive integer"]
-        if done["scope_sha"] is not None and not (isinstance(done["scope_sha"], str)
+        if done.get("scope_sha") is not None and not (isinstance(done["scope_sha"], str)
                                                   and re.fullmatch(r"[0-9a-f]{64}", done["scope_sha"])):
             return ["competition.competed.scope_sha must be null or a sha256 hex digest"]
     return []
@@ -1480,10 +1522,15 @@ def contest_scope_moved(data, state, folder):
     """Whether the competition under way began on scope replies that changed since (a new or replaced reply)."""
     if "competition" not in state and planners(data["levels"][str(state["level"])], state) < 2:
         return False
-    path = folder.resolve() / "compete" / f"{state['seq'] + 1}-g{generation(state)}" / "scope.json"
-    if not path.is_file():
-        return False
-    return json.loads(path.read_text(encoding="utf-8")) != scope_print(folder, data["levels"][str(state["level"])])
+    root = folder.resolve() / "compete" / f"{state['seq'] + 1}-g{generation(state)}"
+    path = root / "scope.json"
+    if not path.is_file():  # replies saved with no record of the scope they began on cannot be trusted
+        return any((root / f"{name}.json").is_file() for name in ("rubric", "c1", "c2", "c3", "judge"))
+    try:
+        began = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    return began != scope_print(folder, data["levels"][str(state["level"])])
 
 
 def stale_plan(data, state, folder):
@@ -1493,7 +1540,7 @@ def stale_plan(data, state, folder):
     entry = data["levels"][str(state["level"])]
     return (competed["gen"] != generation(state) or
             ("scope" in stage_names(entry)
-             and {k: competed[k] for k in ("scope_n", "scope_sha")} != scope_print(folder, entry)))
+             and {k: competed.get(k) for k in ("scope_n", "scope_sha")} != scope_print(folder, entry)))
 
 
 def invalidate_plan(data, raw, state, why):
@@ -3130,14 +3177,14 @@ def merge_plans(root, count, verdict):
     check = merged.get("scope_check")
     if isinstance(check, dict) and isinstance(check.get("findings"), list):
         # findings that name competition files stay in the conductor's findings.md, never in the published plan
-        kept = [f for f in check["findings"] if not private_text(json.dumps(f, ensure_ascii=False), root)]
+        kept = [f for f in check["findings"] if not private_value(f, root)]
         merged["scope_check"] = dict(check, findings=kept,
                                      in_scope=not any(isinstance(f, dict) and f.get("class") == "blocking"
                                                       for f in kept))
     errors = reply_problems("plan", [], merged) + candidate_problems(merged)
     if errors:
         reject_plan(f"merged plan: {errors[0]}")
-    if private_text(json.dumps(merged, ensure_ascii=False), root):
+    if private_value(merged, root):
         reject_plan("the merged plan names a competition file or criterion")
     return merged
 
