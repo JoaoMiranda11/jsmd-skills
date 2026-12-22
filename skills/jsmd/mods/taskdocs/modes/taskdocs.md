@@ -93,7 +93,8 @@ with one folder name never share it. Run as `/jsmd taskdocs [verb] [id]`.
 
 ## Stop when
 
-- The verb's file is written and its path shown, or the user stops: say what was left as it was.
+- `list` and `show`: the output is shown. Any other verb: its file is written and its path shown, or the user stops:
+  say what was left as it was.
 
 ## Pitfalls
 

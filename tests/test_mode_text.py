@@ -2288,3 +2288,15 @@ def test_every_minutes_list_carries_the_quote():
     table = raw("modes/minutes.md").split("| List | Each item |")[1].split("- The timestamp")[0]
     rows = [r for r in table.splitlines() if "doc@" in r]
     assert len(rows) == 4 and all("· quote |" in r for r in rows)
+
+
+def test_build_has_a_fallback_for_each_null():
+    """G049: `config.py branch` prints a null branch or base when `git` is set without that habit."""
+    build = text("mods/roles/templates/build.md")
+    assert "`branch: null`" in build and "`team/<item>`" in build and "`base: null`" in build
+
+
+def test_taskdocs_can_stop_after_a_read():
+    """G112: `list` and `show` write no file, and the only end was a written one."""
+    stop = text("mods/taskdocs/modes/taskdocs.md").split("## Stop when")[1].split("## Pitfalls")[0]
+    assert "`list` and `show`: the output is shown" in stop

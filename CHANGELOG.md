@@ -78,6 +78,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `estimate`: one sentence per date, each with its own sample size.
 - `cite`: a doc that may lag the code is checked before the answer is written, and the code's quotes are located too.
 - `minutes`: open questions carry their quote. `brief`: an item on your board with no work yet reads `todo not started`.
+- `orchestrate`: with `git` settings that give no branch name or no base, the build stage uses `team/<item>` and the
+  default branch's tip.
 
 ## 0.13.0 (2026-12-21)
 
