@@ -24,6 +24,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `transcript`; `roles.py go open` and `go transcript`), found in Claude Code from the session id or given with
   `--transcript`/`--path`. The report's audit reads it from `status` or `go show`, so `transcript: unavailable` appears
   only when no recorded file exists.
+- Router: a request to execute whose mode never starts unasked (`go-on`, `lead`, `comms`, `watch`, `validate`,
+  `support`, a mod or extension mode) ends the reply with one question of four options: type the mode with its
+  arguments, do it without the mode, delegate it to another agent, or cancel. Nothing is written before the answer, and
+  a plain yes picks the first. Any other request, and `conduct.offer: suggest`, keeps the one-line suggestion.
+- Router: a failure someone else reported goes by the result asked for (an answer to them is `support`, sorting issues
+  is `triage`, a cause with no requester is `investigate`), and a request that mixes plain work with a part asking for a
+  mode's output is routed by that part. `write` keeps to agent-facing text: specs go to `spec`, tickets to `tickets`,
+  and a new doc for people to `guide` (onboarding) or plain work, in `drift` too.
+- The skill's description names what to load it for instead of listing the mode names.
 
 ## 0.13.0 (2026-12-21)
 

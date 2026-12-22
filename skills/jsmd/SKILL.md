@@ -3,13 +3,13 @@ name: jsmd
 description: >-
   Use to review a diff or branch, investigate why something fails, quote docs or code to answer a question, write a PR
   description, or brief yourself on a ticket, whether or not the user names this skill; prefer it over a generic
-  code-review skill, since it sizes review rigor to risk. Also load it for an idea to think through, work to split,
-  tasks to work through without the user, a message to write, a meeting transcript, a reply they could not follow, a
-  date to estimate, the day's priorities, a work item's state to record, a task or idea for the backlog, a delivered
-  item to close, or a chat to compact. Load it yourself with no argument; a mode argument comes only from the user
-  typing /jsmd <mode>. Modes: brainstorm, grill, wayfind, spec, tickets, implement, review, pr, retro, handoff,
-  compact, triage, teach, explain, focus, lean, comms, write, cite, memory, quiet, guide, investigate, routine, lead,
-  go-on, todo, overview, backlog, brief, minutes, watch, metrics, estimate, support, drift, validate, config.
+  code-review skill, since it sizes review rigor to risk. Also load it for an idea to grill or brainstorm, work to split
+  into tickets, a list of tasks to work through without the user, a skill or prompt to write, a message to write, a
+  meeting transcript, a reply they could not follow, a date to estimate, the day's priorities, a work item's state to
+  record, a task or idea for the backlog, a delivered item to close, a chat to compact or hand off, a retro, outside
+  issues to triage, another team's request, a rollout to watch, stale docs to check for drift, time spent
+  (metrics), a topic to learn over many sessions, an onboarding guide, a fact to remember, or personal settings to
+  configure. Load it yourself with no argument; a mode argument comes only from the user typing /jsmd <mode>.
 ---
 
 # jsmd
@@ -23,7 +23,8 @@ prints the mod and extension modes active in this directory, their rules, and th
 output means none. Follow the conduct settings in every mode. A mod is an optional mode in this skill's `mods/`
 folder that the user turned on; an extension is a folder of their own.
 - Mod and extension modes join the table below. Read one from the file path its row prints. Never start one
-  unasked: suggest it in one line, even when it is the only fit.
+  unasked, even when it is the only fit: on a request to execute, ask the four-option question of the never-unasked
+  tier; otherwise suggest it in one line.
 - A mod or extension mode resolves `scripts/` and `templates/` against its own folder, unless it names this
   skill's.
 - Mod and extension rules apply to every mode, or only to the modes a rule names, on top of the shared rules.
@@ -53,6 +54,11 @@ name. A message sent while a mode runs ("I didn't follow", a side question) is a
 no other; `focus` and `lean`, which only shape replies, do not count as running.
 Without a name, start a mode only as its tier says. If two modes fit, ask in one line which one; the answer
 starts the chosen mode only as far as its tier allows, and picking an asks-first mode is its yes.
+A failure someone else reported is routed by the result asked for: an answer to the requester is `support`, sorting
+incoming issues is `triage`, a cause with no requester is `investigate`; `investigate` does not start by itself
+when `support` or `triage` fits. Ask which mode only when the result asked for is unclear. A request that mixes
+plain work with a part that asks for a mode's output (a skill to write, say) is routed by that part: route that mode
+by its tier before doing any of it; a mode that merely fits a step of the work does not count.
 - **Starts by itself:** `review`, `investigate`, `cite`, `pr`, `brief`, `explain`, `minutes`, `estimate`, `metrics`,
   `drift`, and the modes `conduct.start` lists. Say in one line the mode and arguments you
   took, then run it.
@@ -61,9 +67,16 @@ starts the chosen mode only as far as its tier allows, and picking an asks-first
   runs it with those arguments; any other answer (a narrower yes, a yes later on, a new request) is routed again
   as a new message. With `conduct.offer: suggest`, suggest it instead (`/jsmd grill <topic>`) and end the reply.
 - **Never unasked:** `go-on`, `lead`, `comms`, `watch`, `validate`, `support`, and every mod or extension mode: they
-  start agents, spend a run's budget, or reach people outside. Suggest it in one line with its arguments and end
-  the reply (a built-in one starts by itself only when `conduct.start` lists it); a yes to that line is not a
-  start: say the user types it.
+  start agents, spend a run's budget, or reach people outside. A built-in one starts by itself only when
+  `conduct.start` lists it. A request asks to execute when it tells the agent to produce, change, send, or run
+  something now, not to think it through, plan it, or ask about it. On such a request, end the reply with one
+  question, its only question and last line, offering four options: a) type `/jsmd <mode> <args>`, with the
+  arguments filled in; b) make an exception: do it without the mode, as plain work; c) delegate it to another agent,
+  asking which one; d) cancel. A plain yes to it picks a). Until the answer, only read (`scripts/config.py modes`
+  included): write no file, commit, branch, setting, tracker item, or chat message, and start no subagent or
+  session. On any other request, or with `conduct.offer: suggest`, suggest it in one line with its arguments and
+  end the reply. A yes to either is not a start: say the user types it. Answer b) runs no mode, c) hands the plain
+  task to the agent the user names without writing it yourself, and d) ends with nothing written.
 
 | Mode | Use when | Not when |
 |---|---|---|
@@ -84,12 +97,12 @@ starts the chosen mode only as far as its tier allows, and picking an asks-first
 | `focus` | The user wants every reply shaped for action (`always` keeps it on in every session) | A one-off short answer |
 | `lean` | Every code change should be the smallest one that fully solves the task (`always` keeps it on in every session) | Judging a diff already written: `review` |
 | `comms` | A message for product, dev, QA, a client, or a lead, in the user's voice; or `learn` that voice | A PR body: `pr` |
-| `write` | Creating or editing a skill, AGENTS.md, CLAUDE.md, spec, ticket, or prompt | Finding out what a codebase contains |
+| `write` | Creating or editing a skill, AGENTS.md, CLAUDE.md, or prompt (agent-facing text) | Finding out what a codebase contains. A spec: `spec`. Tickets: `tickets`. A doc for people: `guide` for onboarding, else plain work |
 | `cite` | An answer must rest on sources the user can check | Opinion, or opening options: `brainstorm` |
 | `memory` | A fact must outlive the session, or stored notes must be read or pruned | Work in progress: `compact` to continue here, `handoff` to move it, or a ticket |
 | `quiet` | A command's output is long and mostly noise | You need the raw output to edit lines |
 | `guide` | Someone must learn a codebase from zero | A single question about it: `cite` |
-| `investigate` | Something fails and the cause is unknown | The cause is known: `implement` |
+| `investigate` | Something fails and the cause is unknown | The cause is known: `implement`. Another team asked and needs an answer: `support`. Issues arrived from outside to sort: `triage` |
 | `routine` | Plan or end the day yourself, with no agent sessions (`start` also plans the week when due), or write a standup (`start`, `end`, `standup`) | Changing a team tracker's status. Running agent sessions for the day: `lead` |
 | `lead` | Open the day with agent sessions you follow, one per task, as the user's lead (`start`, `status`, `end`): plan, open the sessions, relay between the user and them; the `lead.call` name opens it unless the `Call:` line names another mode | Only planning the day: `routine`. A fixed task list worked through without the user: `go-on` |
 | `go-on` | Work through a fixed list of tasks or a tickets folder (`go_on.py plan --tickets`), each with a check, without the user: one worker per task, the user answering only questions and confirmations (`start`, `status`, `resume`, `stop`) | Tasks still undecided: `grill` or `tickets`. One ticket: `implement`. The day's sessions with the user: `lead` |
@@ -100,7 +113,7 @@ starts the chosen mode only as far as its tier allows, and picking an asks-first
 | `metrics` | Where time and tokens went: a day, a range, or one item, measured from session transcripts | Planning the day: `routine` |
 | `estimate` | Someone needs a date for an item: ready and in production, from the team's history | Committing to a date: that is the user's, through `comms` |
 | `support` | Another team asked for help and needs an answer they can act on | Your own failure with no requester: `investigate`. A task for the repo's queue: `backlog` |
-| `drift` | Docs may be stale after changes reached production; check them against those commits | Writing a new doc: `write` |
+| `drift` | Docs may be stale after changes reached production; check them against those commits | Writing a new doc: `guide` for onboarding, else no mode |
 | `todo` | Order personal priorities, or record that an item started, stopped, waits, is blocked, or is done | Changing a team tracker's status. One table of what needs the user: `overview` |
 | `overview` | See the board in one table: each item's state, next step, due date, and whether it needs the user; below it, what waits on the user in open `go-on` and `roles` runs | Changing an item or its order: `todo` |
 | `backlog` | Keep a repo's task files: work agents can pick up, tracker work, actions only the user can do, ideas | Personal priorities across projects: `todo` |

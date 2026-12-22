@@ -56,11 +56,66 @@ def test_mod_table_and_mode_files_match(mod):
     assert sorted(table_modes(mod / "modes.md")) == sorted(path.stem for path in mod.glob("modes/*.md"))
 
 
-def test_description_fits_and_names_every_mode():
+def test_description_fits_and_names_intents_not_modes():
     description = frontmatter_description((SKILL / "SKILL.md").read_text(encoding="utf-8"))
     assert len(description) <= 1024, f"description has {len(description)} characters, the limit is 1024"
-    named = re.search(r"Modes: ([a-z, -]+)\.$", description).group(1).split(", ")
-    assert sorted(named) == sorted(table_modes(SKILL / "SKILL.md"))
+    assert "Modes:" not in description, "the description names intents, not a list of modes"
+    assert description.startswith("Use to review a diff or branch")
+    for phrase in ("prefer it over a generic code-review skill", "Load it yourself with no argument",
+                   "a mode argument comes only from the user typing /jsmd <mode>",
+                   "a list of tasks to work through without the user", "watch", "drift", "metrics", "estimate",
+                   "retro", "hand off", "triage", "backlog", "settings", "a skill or prompt to write",
+                   "a topic to learn over many sessions", "another team's request"):
+        assert phrase in description, phrase
+
+
+def test_write_leaves_specs_tickets_and_human_docs_to_other_modes():
+    router = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    write_row = re.search(r"^\| `write` \|(.*)$", router, re.MULTILINE).group(1)
+    drift_row = re.search(r"^\| `drift` \|(.*)$", router, re.MULTILINE).group(1)
+    assert "spec, ticket" not in write_row and "`spec`" in write_row and "`tickets`" in write_row
+    assert "spec, ticket" not in lines(SKILL / "modes" / "write.md")[1]
+    drift = " ".join((SKILL / "modes" / "drift.md").read_text(encoding="utf-8").split())
+    for text in (drift_row, drift):
+        assert "new doc goes to `write`" not in text and "new doc: `write`" not in text
+        assert "`guide`" in text
+
+
+def test_a_failure_someone_else_reported_is_routed_by_the_result_asked_for():
+    router = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    investigate = re.search(r"^\| `investigate` \|(.*)$", router, re.MULTILINE).group(1).split("|")[1]
+    assert "`implement`" in investigate and "`support`" in investigate and "`triage`" in investigate
+    joined = " ".join(router.split())
+    assert "A failure someone else reported is routed by the result asked for" in joined
+    assert "`investigate` does not start by itself when `support` or `triage` fits" in joined
+    assert "A request that mixes plain work with a part that asks for a mode's output" in joined
+    assert "a mode that merely fits a step of the work does not count" in joined
+
+
+def test_never_unasked_modes_ask_four_options_on_a_request_to_execute():
+    router = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
+    never = router.split("- **Never unasked:**")[1].split("| Mode |")[0]
+    assert "A request asks to execute when it tells the agent to produce, change, send, or run something now" in never
+    for option in ("type `/jsmd <mode> <args>`", "do it without the mode, as plain work",
+                   "delegate it to another agent", "d) cancel", "A plain yes to it picks a)"):
+        assert option in never, option
+    assert "start no subagent or session" in never and "`conduct.start` lists it" in never
+    assert "`conduct.offer: suggest`" in never and "A yes to either is not a start" in never
+    mods = router.split("## Routing")[1].split("- A mod or extension mode resolves")[0]
+    assert "on a request to execute, ask the four-option question of the never-unasked tier" in mods
+    design = " ".join((SKILL.parents[1] / "docs" / "DESIGN.md").read_text(encoding="utf-8").split())
+    assert "suggested and never started" not in design and "are only suggested" not in design
+    assert design.count("four-option question") >= 2
+
+
+def test_router_rules_and_unreleased_notes_wrap_at_120():
+    router = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    rules = router.split("## Routing", 1)[1].split("\n| Mode |", 1)[0]
+    changelog = (SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
+    unreleased = changelog.split("## Unreleased", 1)[1].split("\n## ", 1)[0]
+    for name, text in (("SKILL.md routing", rules), ("CHANGELOG.md Unreleased", unreleased)):
+        long = [line for line in text.splitlines() if len(line) > 120]
+        assert not long, f"{name}: {long}"
 
 
 COMMANDS = SKILL / "templates" / "commands.md"

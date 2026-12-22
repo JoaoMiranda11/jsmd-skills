@@ -41,7 +41,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | Section | Used by | Holds |
 |---|---|---|
 | `reply` | every session | `focus` and `lean` on or off, reply language, extra rules on how to talk to you |
-| `conduct` | every mode, through the router | what to do in recurring situations: where questions for others go, who drafts messages about another session's item, whether relayed facts are verified, which modes a plain request may start, whether a mode the router would ask first is asked or only suggested (`suggest` also silences the session-start line that loads the skill), whether interviews ask one question or in rounds; plus your own rules |
+| `conduct` | every mode, through the router | what to do in recurring situations: where questions for others go, who drafts messages about another session's item, whether relayed facts are verified, which modes a plain request may start, whether a mode the router would ask first is asked or only suggested (`suggest` also replaces the four-option question of a never-unasked mode with that suggestion, and silences the session-start line that loads the skill), whether interviews ask one question or in rounds; plus your own rules |
 | `voice` | `comms` | how you write, learned by `/jsmd comms learn` |
 | `audiences` | `comms` | your own audiences (a client, a PM) built on `product`, `dev`, `qa`, `client`, `lead` |
 | `deployed` | `investigate`, `cite`, rule 3 | each repo's local clone and deployed ref, and the remotes allowed |
@@ -234,8 +234,9 @@ A rule in `rules.md` applies to every mode unless it names the ones it is for, s
 link every item to the team's board".
 
 `config.py check` refuses a mode name already taken by a built-in mode, `help` (the command table), or another extension, a row without
-its file, and an override the list above does not allow or another folder already provides. `config.py modes` prints what is active in the current directory (`config.py commands` prints the command table: an extension mode appears under its Group, or under Your modes, with the verbs read from its file's lowercase `## <verb>` sections and a `## Verbs` table, never from prose, so an internal section takes a capitalised heading); the router runs it first and only
-suggests extension modes, never starts one unasked.
+its file, and an override the list above does not allow or another folder already provides. `config.py modes` prints what is active in the current directory (`config.py commands` prints the command table: an extension mode appears under its Group, or under Your modes, with the verbs read from its file's lowercase `## <verb>` sections and a `## Verbs` table, never from prose, so an internal section takes a capitalised heading); the router runs it first and never starts an
+extension mode unasked: on a request to execute it asks one question with four options (type the mode, do it
+without the mode, delegate it to another agent, or cancel), else it suggests the mode in one line.
 
 ## Mods
 

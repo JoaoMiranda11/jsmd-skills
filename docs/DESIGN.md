@@ -13,7 +13,10 @@ agent reads only when it runs that mode.
 - **Three tiers.** Without an explicit `/jsmd <mode>`, modes that only read and answer start by themselves, after
   one line saying which mode was taken. Modes that write files, settings, or the course of the conversation are
   asked first in one line, and a plain yes runs them with no retyping (`conduct.offer: suggest` turns that back
-  into a suggestion). Modes that start agents, spend a run's budget, or reach people outside are only suggested.
+  into a suggestion). Modes that start agents, spend a run's budget, or reach people outside never start unasked:
+  on a request to execute, the reply ends with one question offering four options (type the mode, do it without
+  the mode, delegate it to another agent, or cancel), and nothing is written before the answer; any other request
+  gets a one-line suggestion.
   `conduct.start` lifts a built-in mode to the first tier. A mode's own ending still names the next mode as a fact,
   never as an offer: the ask belongs to the user's next request, not to the end of finished work.
 - **Trade-off.** One description has to cover every trigger, so automatic routing is coarser than with separate
@@ -58,15 +61,17 @@ Workplace-specific modes and rules sit in folders outside this repo, listed unde
   depends on load order.
 - **Scoped.** `only_in` keeps an extension's modes and rules out of unrelated projects. A linked worktree is
   matched as the same folder in its main checkout, since worktrees usually sit outside the repo's folder.
-- **Suggested, not started.** Extension modes often touch real systems, so the router never starts one unasked.
+- **Asked, not started.** Extension modes often touch real systems, so the router never starts an extension mode
+  unasked: a request to execute gets the never-unasked tier's four-option question, any other a suggestion.
 - **Never blocks.** A broken extension is skipped with a one-line warning; the built-in modes keep working.
 
 ## Mods
 
 A mode that is useful to many people but changes how other modes write (where a plan or a handoff lands, say)
 ships in `skills/jsmd/mods/` and stays off until the user names it under `mods`. A mod has the shape of an
-extension and goes through the same loader, so the same rules hold: one owner per mode name, `only_in`, suggested
-and never started, skipped with a warning when broken. Mods load before extensions, so an extension cannot take a
+extension and goes through the same loader, so the same rules hold: one owner per mode name, `only_in`, never
+started unasked (the four-option question on a request to execute, else a suggestion), skipped with a warning when
+broken. Mods load before extensions, so an extension cannot take a
 mod's mode name. Its settings live in the mod's entry and are checked against the mod's own
 `settings.schema.json`, so the main schema does not grow with every mod.
 

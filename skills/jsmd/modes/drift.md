@@ -29,7 +29,8 @@ commits touched what a doc depends on, the stale passage, and the new text. Run 
    - Weak links: say the link is only the doc's name in a subject; check before proposing anything.
 4. Apply edits one doc at a time, each on the user's yes. Never touch a doc without one.
    - A doc in `git`: hand the accepted edit to the user as a unified diff against `<git.path>` on `<git.ref>`.
-5. List the undocumented commits by repo, one line each. Ask whether any needs a doc; a new doc goes to `write`.
+5. List the undocumented commits by repo, one line each. Ask whether any needs a doc; an onboarding doc goes to
+   `guide`; any other new doc is plain work, no mode.
 6. For each doc without a Source of truth section, offer to add one. Infer the paths from what the doc describes,
    mark each `(inferred)`, and let the user correct them before writing. A doc in `git` gets the section, and an
    accepted rewrite of an unparsed bullet, as a diff, as in step 4.

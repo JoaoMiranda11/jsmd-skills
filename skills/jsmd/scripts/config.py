@@ -527,7 +527,8 @@ CONDUCT = {
         "ask": "A mode the router asks before starting: ask in one line, naming the mode and its arguments, and run "
                "it on a plain yes.",
         "suggest": "A mode the router asks before starting is only suggested, as `/jsmd <mode> <arguments>`, for the "
-                   "user to type; a yes to it is not a start.",
+                   "user to type; a yes to it is not a start. A never-unasked mode on a request to execute is "
+                   "suggested the same way, instead of the four-option question.",
     },
     "questions": {
         "one": "An interview (grill, config) asks one question per message.",
@@ -545,7 +546,7 @@ def conduct_text(data: dict, cwd: Path) -> str:
     if start:
         lines.append(f"The user added these modes to the ones a plain request starts by itself: {start}. For one of "
                      "them, say the mode and arguments you took in one line, then run it. Every other mode starts as "
-                     "its tier in the router says, and every mod or extension mode is only suggested.")
+                     "its tier in the router says, and a mod or extension mode starts only when the user types it.")
     rules = [f"When {rule['when']}: {rule['do']}" for rule in conduct.get("rules", []) if is_active(rule, cwd)]
     lines += rules
     if not lines:
