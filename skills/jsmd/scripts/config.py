@@ -705,7 +705,7 @@ def deployed_text(data: dict, cwd: Path) -> str:
     for entry in data.get("deployed", {}).get("repos", []):
         with contextlib.suppress(OSError, RuntimeError, ValueError):  # expanduser: no such user
             path = Path(entry["path"]).expanduser()
-            entries.append((entry, path, (entry.get("name"), path.name, entry["path"], str(path))))
+            entries.append((entry, path, (entry.get("name"), path.name, str(path), entry["path"])))
     here = git_common_dir(cwd) if entries else None
     found = []
     for index, (entry, path, names) in enumerate(entries):

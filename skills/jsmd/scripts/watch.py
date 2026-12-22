@@ -70,7 +70,7 @@ def is_number(value) -> bool:
 
 def check_rollback_to(to) -> list[str]:
     if not isinstance(to, dict) or not all(isinstance(to.get(k), str) and to[k].strip() for k in ("audience", "place")):
-        return ["rollback_to: needs audience and place, as text"]
+        return ["rollback_to: needs audience and place, as text; leave it out when the user decides"]
     errors = [f"rollback_to/{key}: unknown field" for key in to if key not in ("audience", "place", "circle")]
     if "circle" in to and to["circle"] not in CIRCLES:
         errors.append(f"rollback_to/circle: one of {', '.join(CIRCLES)}")

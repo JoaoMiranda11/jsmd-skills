@@ -1443,6 +1443,57 @@ def test_summary_format_lives_only_in_its_template():
             assert len(set(closed.findall(line))) < 3, (path.name, line)
 
 
+def test_support_gives_the_todo_add_step_what_it_would_ask():
+    """G001: `add` asked for the section, so a support request was never registered."""
+    step1 = text_of(raw("modes/support.md"), "1. Register it", "2. Run steps")
+    for given in ("section Now", "`from: other-team`", "`next: ", "no optional field", "already in `todo.md`"):
+        assert given in step1, given
+    # Review of #125: taking a listed request again replaced its next step, its rank in Now, and a running wait.
+    kept = " ".join(step1.split())
+    assert ("the `todo` mode's `back <id>` when it is waiting, `todo.py move <id> now` only when it is still not in Now, that "
+            "`next` only when it has none, then `start`") in kept
+    step2 = text_of(raw("modes/support.md"), "2. Run steps 1 to 5 of `modes/brief.md`", "3. When the ask lacks")
+    assert "never the end of the reply" in step2
+    add = text_of(raw("modes/todo.md"), "## add <text or id>", "## review")
+    assert "ask only for what is missing" in add and add.index("ask only for") < add.index("1. Ask which section")
+
+
+def test_watch_settles_at_start_who_a_red_round_writes_to():
+    """G005: `comms` stopped at the missing place and circle, and the draft never came."""
+    start = text_of(raw("modes/watch.md"), "## start", "## round")
+    assert "`rollback_to`" in start and "`comms.py circle <place>`" in start
+    assert "leave the key out when the user decides" in " ".join(start.split())
+    red = text_of(raw("modes/watch.md"), "   - red:", "4. On the last planned round")
+    for part in ("`rollback_to`", "`--dest-circle`", "show the draft in this reply", "ask the user for the decision here",
+                 "ask for the audience and the place"):
+        assert part in red, part
+    assert "else the one the place gives" in text("modes/comms.md")
+
+
+def test_metrics_shows_the_printed_clock_and_says_parallel_only_when_it_was():
+    """G002 and G041: the mode asked for a conversion it forbids, and called rounding parallel work."""
+    metrics = text("modes/metrics.md")
+    assert "The clock as `clock` prints it (h:mm)" in metrics and "`days_clock`" in metrics
+    assert "`groups_clock`" in metrics and "`groups_clock`" in text("templates/day.md")
+    assert "say sessions ran in parallel only when `parallel_minutes` is above zero" in metrics
+    assert "When `agent_minutes` is above the clock, show both and say" not in metrics
+
+
+def test_the_router_and_rule_3_say_how_to_know_a_repo_is_under_deployed():
+    router = text("SKILL.md")
+    rule3 = router[router.index("3. **Read the ref that runs.**"):router.index("4. **Done means verified.**")]
+    assert "`Deployed:` line" in router[:router.index("- Mod and extension modes join")]
+    assert "the `Deployed:` line of `config.py modes`" in rule3 and "`config.py get deployed.repos`" in rule3
+    assert "configuration" in rule3
+
+
+def test_investigate_pins_the_deployed_ref_before_it_reads_configuration():
+    """G004: step 6 read the local configuration, and the ref came only in step 7."""
+    step6 = text_of(raw("modes/investigate.md"), "6. Read configuration", "7. Check each hypothesis")
+    assert "resolve the deployed ref first (shared rule 3)" in step6 and "never the working tree" in step6
+    assert "the configuration kept in the repo" in text("modes/support.md")
+
+
 def test_summary_change_is_recorded_in_changelog_and_refs():
     entries = [e for e in _unreleased_entries()
                if all(n in e for n in ("`templates/summary.md`", "`compact`", "`memory`", "`retro`"))]
@@ -1984,53 +2035,6 @@ def test_team_competing_plans():
                    "Never copy competition paths, criterion text or candidate content", "only the divergence line",
                    "reopen ITEM scope", "only the merged plan's questions", "stages/<n>-plan-plan.json"):
         assert phrase in template
-
-
-def test_support_gives_the_todo_add_step_what_it_would_ask():
-    """G001: `add` asked for the section, so a support request was never registered."""
-    step1 = text_of(raw("modes/support.md"), "1. Register it", "2. Run steps")
-    for given in ("section Now", "`from: other-team`", "`next: ", "no optional field", "already in `todo.md`",
-                  "`todo.py move <id> now`"):
-        assert given in step1, given
-    step2 = text_of(raw("modes/support.md"), "2. Run steps 1 to 5 of `modes/brief.md`", "3. When the ask lacks")
-    assert "never the end of the reply" in step2
-    add = text_of(raw("modes/todo.md"), "## add <text or id>", "## review")
-    assert "ask only for what is missing" in add and add.index("ask only for") < add.index("1. Ask which section")
-
-
-def test_watch_settles_at_start_who_a_red_round_writes_to():
-    """G005: `comms` stopped at the missing place and circle, and the draft never came."""
-    start = text_of(raw("modes/watch.md"), "## start", "## round")
-    assert "`rollback_to`" in start and "`comms.py circle <place>`" in start
-    red = text_of(raw("modes/watch.md"), "   - red:", "4. On the last planned round")
-    for part in ("`rollback_to`", "`--dest-circle`", "show the draft in this reply", "ask the user for the decision here",
-                 "ask for the audience and the place"):
-        assert part in red, part
-    assert "else the one the place gives" in text("modes/comms.md")
-
-
-def test_metrics_shows_the_printed_clock_and_says_parallel_only_when_it_was():
-    """G002 and G041: the mode asked for a conversion it forbids, and called rounding parallel work."""
-    metrics = text("modes/metrics.md")
-    assert "The clock as `clock` prints it (h:mm)" in metrics and "`days_clock`" in metrics
-    assert "`groups_clock`" in metrics and "`groups_clock`" in text("templates/day.md")
-    assert "say sessions ran in parallel only when `parallel_minutes` is above zero" in metrics
-    assert "When `agent_minutes` is above the clock, show both and say" not in metrics
-
-
-def test_the_router_and_rule_3_say_how_to_know_a_repo_is_under_deployed():
-    router = text("SKILL.md")
-    rule3 = router[router.index("3. **Read the ref that runs.**"):router.index("4. **Done means verified.**")]
-    assert "`Deployed:` line" in router[:router.index("- Mod and extension modes join")]
-    assert "the `Deployed:` line of `config.py modes`" in rule3 and "`config.py get deployed.repos`" in rule3
-    assert "configuration" in rule3
-
-
-def test_investigate_pins_the_deployed_ref_before_it_reads_configuration():
-    """G004: step 6 read the local configuration, and the ref came only in step 7."""
-    step6 = text_of(raw("modes/investigate.md"), "6. Read configuration", "7. Check each hypothesis")
-    assert "resolve the deployed ref first (shared rule 3)" in step6 and "never the working tree" in step6
-    assert "the configuration kept in the repo" in text("modes/support.md")
 
 
 def test_focus_puts_the_skipped_checks_before_the_result():
