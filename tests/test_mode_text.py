@@ -1125,7 +1125,7 @@ def test_investigate_attacks_the_premise_and_proves_the_fix():
                  "Before adding a guard, retry, or catch where the symptom shows, find what wrote the bad value",
                  "When two fixes have failed, list what both took for granted and test that first",
                  "If three fixes have already failed, say so and question the design",
-                 "on the base commit, where it must fail, and on the fix, where it must pass"):
+                 "on the base commit, where it must fail, and, once a fix exists, on it, where it must pass"):
         assert part in steps, part
     assert "list what the failed attempts took for granted and test that before changing code" in text(
         "templates/go-on-brief.md")
@@ -2241,3 +2241,50 @@ def test_backlog_excludes_files_and_not_their_folder():
     assert "`/<dir>/`" not in step5 and "the printed `pattern` of each path" in step5
     assert "`taken_back`" in step5 and "ask for another folder" in step5
     assert "the folder is listed" not in raw("config.schema.json").split('"backlog_track"')[1].split('"enum"')[0]
+
+
+def test_pr_asks_before_it_records_a_backlog_action():
+    """G035: `pr` starts by itself, and it wrote to the backlog, which asks first."""
+    step = text("modes/pr.md").split("10. When the user opens PRs")[1].split("## Stop when")[0]
+    assert "with `conduct.offer: suggest`, name `/jsmd backlog need` instead" in step
+    assert "ask in one line whether to record" in step and "`conduct.start` lists `backlog`" in step
+
+
+def test_investigate_with_no_fix_yet_puts_the_check_in_the_plan():
+    """G037: the mode ends on a fix plan, and a step asked for a run on the fix."""
+    steps = text("modes/investigate.md")
+    assert "with none yet, the fix plan names that check" in steps
+    assert "Valid input: the fix goes in the code that broke on it. Invalid: in what wrote it" in steps  # Codex, batch 6
+
+
+def test_estimate_gives_each_target_its_own_sentence():
+    """G042: one sentence had one `n` for two dates that come from two samples, one of which may be refused."""
+    step5 = text("modes/estimate.md").split("5. Offer the sentence")[1].split("## Stop when")[0]
+    assert "one per target shown, each with its own `n`" in step5 and "with criterion `all`" in step5
+    assert "ready by `<date>`, in production by" not in step5
+
+
+def test_cite_reads_the_code_before_it_builds_the_evidence():
+    """G052: the check of a stale doc came after the answer was written, so its quotes skipped find_quote.py."""
+    cite = text("modes/cite.md")
+    assert cite.index("For a doc that may lag the code") < cite.index("3. Record each evidence item")
+    assert "an evidence item like any other" in cite and "check the code before relying" not in cite
+    assert "Locate every quote, the code's included," in cite and "Having read the line in the file is not locating it" in cite
+
+
+def test_guide_may_end_with_chapters():
+    """G092: step 4 allows chapters, and the end asked for levels 0 to 100."""
+    assert "covers its levels or chapters" in text("modes/guide.md") and "covers levels 0" not in text("modes/guide.md")
+
+
+def test_brief_reads_recorded_false_as_no_work_state():
+    """G100: an item on the board with only its `add` event also prints `recorded: false`."""
+    step4 = text("modes/brief.md").split("4. Add the item's personal state")[1].split("5. Check the screen")[0]
+    assert "it has no events" not in step4 and "`todo not started`" in step4 and "`todo none`" in step4
+
+
+def test_every_minutes_list_carries_the_quote():
+    """G106: every item needs a located quote, and the Open row had no place for it."""
+    table = raw("modes/minutes.md").split("| List | Each item |")[1].split("- The timestamp")[0]
+    rows = [r for r in table.splitlines() if "doc@" in r]
+    assert len(rows) == 4 and all("· quote |" in r for r in rows)

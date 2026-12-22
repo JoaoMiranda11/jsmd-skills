@@ -19,7 +19,7 @@ timestamp and a verbatim quote from the full transcript. Run as `/jsmd minutes <
    |---|---|
    | Decisions | what was decided · `doc@HH:MM:SS` · quote |
    | Actions | what · owner · due · `doc@HH:MM:SS` · quote |
-   | Open | the question · who raised it · `doc@HH:MM:SS` |
+   | Open | the question · who raised it · `doc@HH:MM:SS` · quote |
    | Not decided | what sounded like a decision but was left open ("let's see", "probably") · `doc@HH:MM:SS` · quote |
 
    - The timestamp is the transcript's marker for the turn that holds the quote. Without markers, use the line

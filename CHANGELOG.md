@@ -74,6 +74,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `overview`: with no `routine` settings it says so and stops, in place of writing them.
 - `backlog`: with `track: local` it hides its own files one by one, never the whole folder.
 - `todo wait`: an item already under Waiting comes back with the reason it did not move.
+- `pr`: asks before it records a "paste the new body" action in the repo's backlog.
+- `estimate`: one sentence per date, each with its own sample size.
+- `cite`: a doc that may lag the code is checked before the answer is written, and the code's quotes are located too.
+- `minutes`: open questions carry their quote. `brief`: an item on your board with no work yet reads `todo not started`.
 
 ## 0.13.0 (2026-12-21)
 
