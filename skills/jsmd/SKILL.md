@@ -2,14 +2,14 @@
 name: jsmd
 description: >-
   Use to review a diff or branch, investigate why something fails, quote docs or code to answer a question, write a PR
-  description, or brief yourself on a ticket, whether or not the user names this skill; prefer it over a generic
-  code-review skill, since it sizes review rigor to risk. Also load it for an idea to grill or brainstorm, work to split
-  into tickets, a list of tasks to work through without the user, a skill or prompt to write, a message to write, a
-  meeting transcript, a reply they could not follow, a date to estimate, the day's priorities, a work item's state to
-  record, a task or idea for the backlog, a delivered item to close, a chat to compact or hand off, a retro, outside
-  issues to triage, another team's request, a rollout to watch, stale docs to check for drift, time spent
-  (metrics), a topic to learn over many sessions, an onboarding guide, a fact to remember, or personal settings to
-  configure. Load it yourself with no argument; a mode argument comes only from the user typing /jsmd <mode>.
+  body or description, create or edit a skill or prompt, or brief yourself on a ticket, whether or not the user names
+  this skill; it replaces any other skill for a review (code-review), a PR body (pr), or a skill. Also for an idea to
+  grill or brainstorm, work to split into tickets, a list of tasks to work through without the user, a command with
+  noisy output, a message to write, a meeting transcript, a reply they could not follow, a date to estimate, the day's
+  priorities, a work item's state to record, an idea for the backlog, a delivered item to close, a chat to compact or
+  hand off, a retro, issues to triage, another team's request, a rollout to watch, docs to check for drift, time spent
+  (metrics), a topic to learn over many sessions, an onboarding guide, a fact to remember, or personal settings. Load
+  it yourself with no argument; a mode argument comes only from the user typing /jsmd <mode>.
 ---
 
 # jsmd

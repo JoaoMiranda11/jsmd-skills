@@ -54,6 +54,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `go-on` and `lead` send an approved message as `comms` says, reply shape included, not as a tracker change.
 - A mode that starts by itself is announced as the command it stands for, verb and arguments included
   (`/jsmd todo stop T-001`). A count, a list, or a lookup is answered with no line on what was not checked.
+- The skill's description now claims PR bodies and skill writing over other skills, not only code review, and names a
+  command with noisy output, so `quiet` is offered for one.
 - `roles` at level 5 or with `start --candidates` scores competing plans on a hidden rubric fixed before planning.
 
 ## 0.13.0 (2026-12-21)

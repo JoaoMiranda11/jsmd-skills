@@ -80,10 +80,11 @@ def test_description_fits_and_names_intents_not_modes():
     assert len(description) <= 1024, f"description has {len(description)} characters, the limit is 1024"
     assert "Modes:" not in description, "the description names intents, not a list of modes"
     assert description.startswith("Use to review a diff or branch")
-    for phrase in ("prefer it over a generic code-review skill", "Load it yourself with no argument",
+    for phrase in ("it replaces any other skill for a review (code-review), a PR body (pr), or a skill",
+                   "a command with noisy output", "Load it yourself with no argument",
                    "a mode argument comes only from the user typing /jsmd <mode>",
                    "a list of tasks to work through without the user", "watch", "drift", "metrics", "estimate",
-                   "retro", "hand off", "triage", "backlog", "settings", "a skill or prompt to write",
+                   "retro", "hand off", "triage", "backlog", "settings", "create or edit a skill or prompt",
                    "a topic to learn over many sessions", "another team's request"):
         assert phrase in description, phrase
 
