@@ -12,6 +12,7 @@ queue: those are `lead`'s.
 2. Every stage, role, gate, model, effort, variable, and round comes from `roles.py`. An error it prints (`roles:
    ...`) is shown as it is and stops the run, except a refusal from `reply` that is step 3's case. A null model or
    effort is your pick: say which in the opening lines.
+   - For `candidates: n` at start or a `plan` with a `phase` in `next`, follow `templates/plan-candidates.md`.
 3. The item's folder is where its `pipeline.json` is (`file` in every answer); you write only under `stages/` there.
    Find it with `roles.py status <item>`: `started: true` means every state command (`start`, `next`, `done`, `gate`,
    `reopen`, `relevel`, `status`, `align`, `reply`, `drop`), `confidence` too, runs with no `--dir`, and so does

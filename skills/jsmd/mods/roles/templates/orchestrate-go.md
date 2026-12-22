@@ -6,8 +6,9 @@ ones. A bare step number is one of this file's.
 ## Steps
 
 1. Runs of other chats go on beside this one: never wait on, close, or ask about them. `roles.py go show` first;
-   this chat's run is the one whose id it holds, or whose items are the ones asked: resume it (`go resume` when
-   `waiting`; an item with a state goes on with `next`, never `start`). Else show one table (item, class, level,
+   this chat's run is the one whose id it holds, or whose items are the ones asked: resume it (`go transcript --run
+   <id>` first, so the audit reads this chat too; `go resume` when `waiting`; an item with a state goes on with `next`,
+   never `start`). Else show one table (item, class, level,
    profile, and whether `list` marks a gate `alignment`), leaving out in one line items in another open run; on one
    yes, `roles.py go open --profile <name> <item> ...`. Pass its id as `--run <id>` to every other `go` verb. The
    run calls the user only as steps 2 and 3 say, each such message with `go wait` and each question in it as

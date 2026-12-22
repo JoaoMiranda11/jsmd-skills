@@ -1,5 +1,5 @@
 # write
-Produce or review an agent-facing document: skill, AGENTS.md, CLAUDE.md, spec, ticket, or prompt.
+Produce or review an agent-facing document: skill, AGENTS.md, CLAUDE.md, or prompt.
 
 ## Steps
 1. Identify whether the task is creating, editing, or reviewing.

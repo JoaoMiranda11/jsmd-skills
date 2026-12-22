@@ -17,6 +17,23 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   with this version before going back). Where two gates follow one stage, `gate --by user` names the one it passes with
   `--who`. An item already built does not run a stage before `build` that comes ahead of a stage it already ran, such as
   `refine` for an item started before this version.
+- `go-on`: `go_on.py` now holds the dependency level gate itself. An item stays `waiting` while a lower level has no
+  result note, and `ask --level <n>`, for a blocking drift or an off-shape check, holds every item until you answer it.
+  `claim` and `dispatch` refuse a held item, and `note` refuses a level's result note before that level is closed.
+- `go-on` and `orchestrate go`: the run records the managing session's transcript (`go_on.py start`, `resume`, and
+  `transcript`; `roles.py go open` and `go transcript`), found in Claude Code from the session id or given with
+  `--transcript`/`--path`. The report's audit reads it from `status` or `go show`, so `transcript: unavailable` appears
+  only when no recorded file is usable.
+- Router: a request to execute whose mode never starts unasked (`go-on`, `lead`, `comms`, `watch`, `validate`,
+  `support`, a mod or extension mode) ends the reply with one question of four options: type the mode with its
+  arguments, do it without the mode, delegate it to another agent, or cancel. Nothing is written before the answer, and
+  a plain yes picks the first. Any other request, and `conduct.offer: suggest`, keeps the one-line suggestion.
+- Router: a failure someone else reported goes by the result asked for (an answer to them is `support`, sorting issues
+  is `triage`, a cause with no requester is `investigate`), and a request that mixes plain work with a part asking for a
+  mode's output is routed by that part. `write` keeps to agent-facing text: specs go to `spec`, tickets to `tickets`,
+  and a new doc for people to `guide` (onboarding) or plain work, in `drift` too.
+- The skill's description names what to load it for instead of listing the mode names.
+- `roles` at level 5 or with `start --candidates` scores competing plans on a hidden rubric fixed before planning.
 
 ## 0.13.0 (2026-12-21)
 

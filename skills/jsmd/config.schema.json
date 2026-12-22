@@ -56,11 +56,11 @@
           "enum": ["one", "rounds"]
         },
         "offer": {
-          "description": "A built-in mode the router asks before starting (its 'asks first' tier). ask: ask in one line, naming the mode and its arguments, and run it on a plain yes. suggest: suggest `/jsmd <mode> <arguments>` in one line, for the user to type. Default: ask. With suggest, the session-start hook also stops printing its line about loading the skill.",
+          "description": "A built-in mode the router asks before starting (its 'asks first' tier). ask: ask in one line, naming the mode and its arguments, and run it on a plain yes. suggest: suggest `/jsmd <mode> <arguments>` in one line, for the user to type; a never-unasked mode on a request to execute is suggested the same way, instead of the four-option question. Default: ask. With suggest, the session-start hook also stops printing its line about loading the skill.",
           "enum": ["ask", "suggest"]
         },
         "start": {
-          "description": "Built-in modes a plain request may start without `/jsmd <mode>` or a question: the agent says the mode and arguments it took in one line, then runs it; the mode's own confirmations still hold. A mode not listed starts as its tier in the router says: asked first, or never unasked. `review`, `investigate`, `cite`, `pr`, and `brief` always start and are not listed; listing another mode that starts by itself changes nothing. Mod and extension modes cannot be listed: they are only suggested.",
+          "description": "Built-in modes a plain request may start without `/jsmd <mode>` or a question: the agent says the mode and arguments it took in one line, then runs it; the mode's own confirmations still hold. A mode not listed starts as its tier in the router says: asked first, or never unasked. `review`, `investigate`, `cite`, `pr`, and `brief` always start and are not listed; listing another mode that starts by itself changes nothing. Mod and extension modes cannot be listed: they start only when the user types them.",
           "type": "array",
           "items": {"enum": ["backlog", "brainstorm", "comms", "compact", "config", "drift", "estimate", "explain", "focus", "go-on", "grill", "guide", "handoff", "implement", "lead", "lean", "memory", "metrics", "minutes", "overview", "quiet", "retro", "routine", "spec", "support", "teach", "tickets", "todo", "triage", "validate", "watch", "wayfind", "write"]}
         },

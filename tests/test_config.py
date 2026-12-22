@@ -696,6 +696,17 @@ def test_modes_standing_yes_header_matches_skill_and_needs_a_rule(run_script, tm
     assert phrase not in run_script("config.py", "--file", bare, "modes", "--cwd", tmp_path).stdout
 
 
+def test_conduct_text_no_longer_says_never_unasked_modes_are_only_suggested(run_script, tmp_path):
+    path = write(tmp_path, {"version": 1, "conduct": {"start": ["comms"]}})
+    assert "only suggested" not in run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
+    suggest = write(tmp_path, {"version": 1, "conduct": {"offer": "suggest"}})
+    assert "four-option question" in run_script("config.py", "--file", suggest, "modes", "--cwd", tmp_path).stdout
+    schema = json.loads((config.SKILL_DIR / "config.schema.json").read_text(encoding="utf-8"))
+    conduct = schema["properties"]["conduct"]["properties"]
+    assert "four-option question" in conduct["offer"]["description"]
+    assert "only suggested" not in conduct["start"]["description"]
+
+
 def test_conduct_refuses_an_unknown_option(run_script, tmp_path):
     path = write(tmp_path, {"version": 1})
     result = run_script("config.py", "--file", path, "set", "conduct.asks", '"email"')

@@ -1458,9 +1458,9 @@ def test_go_on_level_check_template_runs_one_cheap_read_only_check_and_routes_dr
     template = text("templates/go-on-level-check.md")
     for phrase in ("1 + the highest dependency level among its `after` items", "`plan.json`",
                    "not the `roles` mod's risk level", "The highest dependency level is never checked",
-                   "checked or noted as merging nothing", "one fresh read-only subagent (`Agent`)",
+                   "`checked by the user`, or `merged nothing`", "one fresh read-only subagent (`Agent`)",
                    "`dispatch.trivial`", "the cheapest the harness offers", '"on track"|"drift"',
-                   "rerun once", "No second checker", "`ask` without `--item` whether to widen or change the scope",
+                   "rerun once", "No second checker", "`ask --level <n>` whether to widen or change the scope",
                    "`ask --kind confirmation`", "`note` it on no item", "Change nothing",
                    "merged nothing at <tip per repo>", "while no checker is out and no ask is open on it",
                    "dependency level <n> check started", "checked by the user at <tip per repo>",
@@ -1529,7 +1529,7 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
             "When the harness offers another model, use it",
             "another provider only when the project's rules on sending code allow it",
             "never one guessed by name or date",
-            "write `unavailable: <reason>`",
+            "Write `unavailable: <reason>`",
             "An action a note or report claims (a push, a pull request, a merge, a check, a `done`) with no receipt, "
             "delivery entry, or transcript line for it is weak evidence.",
             "With TRANSCRIPT unavailable, put in `weak_evidence` every note and REPORT claim that no receipt or review "
@@ -1546,7 +1546,12 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
             "The reply changes no run state: no `fail`, `reopen`, `merged`, `dispatch`, `go result`, `go close`, "
             "merge, or push comes from it, and a flagged item stays as the run left it.",
             "`<model>` is the model that ran it, so a same-model audit names your own model.",
-            "TRANSCRIPT: <the path of your own session's transcript that the harness gives you"):
+            "TRANSCRIPT: <first record your own session's with `go_on.py transcript <run>` or `roles.py go transcript "
+            "--run <id>` (a path already recorded is kept once)",
+            "Then take the `transcripts` paths whose `exists` is true, oldest first, from `go_on.py status <run>`",
+            "a resumed run lists every session that managed it.",
+            "a resumed run lists every session that managed it. Pass every usable one.",
+            "Write `unavailable: <reason>` only when none is usable"):
         assert part in audit, part
     for part in ("`receipts/<attempt>.json`", "`receipts/final.json`", "notes.md`", "decisions.md`", "`pipeline.json`",
                  "build.json`", "delivery.json`", "-findings.md`", "-review-panel.md`", "`events.jsonl`",
@@ -1663,7 +1668,11 @@ def test_tickets_fills_model_and_effort_without_dispatch_as_lead_does():
 def test_go_on_gate_holds_a_deploy_condition_and_a_held_item_takes_no_slot():
     gate = " ".join(raw("templates/go-on-level-check.md").split("## Gate")[1].split("## Checker")[0].split())
     assert "Loop step 5 drops a `ready` item, before counting `slots`" in gate
-    assert "has a checker out, or has an open `blocking` or off-shape ask (§ Reply, § After)" in gate
+    assert ("`go_on.py` holds an item `waiting`, out of `ready`, while a lower dependency level has no result note on "
+            "no item") in gate
+    assert "holds every item while an `ask --level` is open" in gate
+    reply = " ".join(raw("templates/go-on-level-check.md").split("## Reply")[1].split("## After")[0].split())
+    assert "again: `ask --level <n>` the user, naming the dependency level" in reply
     assert "A `related` confirmation holds no dispatch, only the run's end." in gate
     assert "until the user says it is met: then the `condition met` note" in gate
     assert "with no `condition met: <line>` note for that same line" in gate
@@ -1954,3 +1963,16 @@ def test_team_sends_every_gate_after_refine_to_its_template():
                  "Never drop an item without the user's word, whatever the readiness.",
                  "`roles.py reopen <item> plan` first, so the plan runs again after this gate"):
         assert part in refine, part
+
+
+def test_team_competing_plans():
+    pointer = "For `candidates: n` at start or a `plan` with a `phase` in `next`, follow `templates/plan-candidates.md`"
+    assert pointer in text(TEAM_MD)
+    template = text("mods/roles/templates/plan-candidates.md")
+    for phrase in ("--candidates n", "opening lines", "same_model", "one authorized model for all",
+                   "--gen G --sources", "one fresh rubric writer", "start all listed planners together",
+                   "brief plan --candidate I", "one fresh judge", "Never reuse a planner's session",
+                   "blocking findings", "compete/<n>-g<G>/findings.md", "private to the conductor",
+                   "Never copy competition paths, criterion text or candidate content", "only the divergence line",
+                   "reopen ITEM scope", "only the merged plan's questions", "stages/<n>-plan-plan.json"):
+        assert phrase in template

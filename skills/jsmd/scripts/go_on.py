@@ -29,11 +29,17 @@ every repository of the plan; it can branch on $PWD.
 
 An attempt is one worker dispatch, named <item>@<n>; it is running, judging, passed, failed, rejected, or released. Item
 states: ready, running, judging (check passed, a reviewer must confirm), done, failed (no attempts left), skipped,
-held (a dependency failed, was skipped, or is held), needs-user (an open ask), waiting (dependencies not done yet).
+held (a dependency failed, was skipped, or is held), needs-user (an open ask), waiting (dependencies not done yet,
+or a dependency level gate: an open `ask --level`, or a lower dependency level with no result note on no item,
+`dependency level <n> on track|drift noted|checked by the user|merged nothing at ...`). An item's dependency level is
+0 with no `after`, else 1 + the highest level among its `after` items.
 
 Commands (all print JSON; a refusal prints "refused: <reason>" on stderr, records no event, leaves no receipt,
 and exits 1):
-  start RUN --plan FILE                  validate the plan and open the run
+  start RUN --plan FILE [--transcript FILE]
+                                         validate the plan and open the run; records the managing session's
+                                         transcript: FILE, else Claude Code's, found by the exact
+                                         CLAUDE_CODE_SESSION_ID under $CLAUDE_CONFIG_DIR (default ~/.claude)/projects
   next RUN                               what to do now, including last_attempts (by item, with review bases)
   claim RUN ITEM [--from SHA] [--base COMMIT] [--change TEXT]
                                          open the next attempt of a ready item at --from (default: HEAD of the
@@ -78,21 +84,31 @@ and exits 1):
                                          repo (REF: a commit on that branch, default its tip); until then its
                                          dependents wait and the run neither reaches final nor finishes (`next`
                                          lists such items under `merge`)
-  ask RUN [--item ID] --text TEXT [--kind question|confirmation]
+  ask RUN [--item ID] --text TEXT [--kind question|confirmation] [--level N]
                                          record a question for the user (an item's only while it is open);
-                                         confirmation: a yes or no on an action the manager then takes
+                                         confirmation: a yes or no on an action the manager then takes; --level
+                                         (no --item): a dependency level's blocking drift or off-shape check, and
+                                         no item is ready until it is answered
   answer RUN Q --text TEXT               record the user's answer
   note RUN [--item ID] --text TEXT [--path FILE[:LINE]]
                                          record a decision the manager took mid-run; FILE must exist (a relative
                                          one is read from the item's dir with --item, else from the current dir)
-                                         and is kept resolved, with its :LINE. A note changes no state
+                                         and is kept resolved, with its :LINE. A note changes no state,
+                                         except a dependency level's result note on no item, which opens the
+                                         levels above it and is refused until that level is closed (each item
+                                         done and merged, failed, skipped, or held)
   skip RUN ITEM [--reason TEXT]          drop an item; its dependents become held
   stop RUN [--reason TEXT]               refuse claims until resume
-  resume RUN --ack [--minutes N]         clear a stop, reset the breaker, add N minutes to the budget; the event
-                                         keeps the stop it cleared
+  resume RUN --ack [--minutes N] [--transcript FILE]
+                                         clear a stop, reset the breaker, add N minutes to the budget; the event
+                                         keeps the stop it cleared; records this session's transcript as start
+                                         does, when it is not recorded yet
+  transcript RUN [--path FILE]           record the managing session's transcript (found as start does); refused
+                                         when none is found; {path, recorded: false} when it is already recorded
   status RUN                             next, plus from and to (the first and last event's time), one entry per
                                          item with its send_backs (failing verdicts), last change, and notes, the
-                                         answered questions, and the notes on no item
+                                         answered questions, the notes on no item, and transcripts: [{at, path,
+                                         exists}], the managing sessions' transcripts, oldest first
   list                                   every run: name, goal, stop, reached_user total (or error for a run that
                                          cannot be read)
   leftovers RUN --in REF                 read-only: every branch go-on/RUN/* in each repository of the run's items
@@ -236,6 +252,7 @@ except ImportError:
     fcntl = None
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
 ITEM_ID = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?!\.))*")  # names a branch: no leading dot, no ".."
 TOP_KEYS = ("goal", "items", "allow", "limits", "final_check", "worktree_setup")
 ITEM_KEYS = ("id", "title", "dir", "check", "after", "judge", "class", "model", "effort")
@@ -250,6 +267,7 @@ TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|e2e|testdata|__snapshots__|
                        r"|_test\.(py|go)$|_spec\.rb$|\.(spec|test)\.(ts|tsx|js|jsx|mjs|cjs)$")
 DOC_SUFFIXES = (".md", ".rst")
 ASK_KINDS = ("question", "confirmation")
+LEVEL_RESULT = re.compile(r"dependency level (\d+) (on track|drift noted|checked by the user|merged nothing) at \S")
 LINE_SUFFIX = re.compile(r"(.+):(\d+)")
 STATES = ("done", "failed", "skipped", "held", "ready", "running", "judging", "waiting", "needs-user")
 TERMINAL = ("done", "skipped", "failed", "held")
@@ -421,6 +439,22 @@ def cut_out(begin, end, holes: list[tuple]) -> list[tuple]:
     return pieces
 
 
+def session_transcript(given: Path | None) -> str | None:
+    """The managing session's transcript: --transcript/--path when given (it must exist), else Claude Code's, found by
+    the exact CLAUDE_CODE_SESSION_ID under $CLAUDE_CONFIG_DIR (default ~/.claude)/projects; None when neither."""
+    if given is not None:
+        path = given.expanduser().resolve()
+        if not path.is_file():
+            raise Refused(f"{given}: no such file")
+        return str(path)
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if not SESSION_ID.fullmatch(sid):
+        return None
+    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "projects"
+    found = [path for path in root.glob(f"*/{sid}.jsonl") if path.is_file()]
+    return str(found[0].resolve()) if len(found) == 1 else None
+
+
 class Run:
     def __init__(self, root: Path, name: str):
         if not NAME.fullmatch(name):
@@ -500,8 +534,12 @@ class State:
         self.send_backs = {iid: 0 for iid in self.items}  # failing verdicts, in old runs and new
         self.skips, self.asks, self.finals, self.merged = {}, {}, [], {}
         self.notes, self.cleared = [], []  # cleared: the stop each resume cleared (None when not recorded)
+        self.transcripts = []  # the managing sessions' transcripts, oldest first
         self.stopped, self.breaker, self.extra, self.claims, self.first, self.last = None, 0, 0, 0, None, None
         self.tripped = False
+        self.depth = {}
+        for iid in self.items:
+            self.level_of(iid)
         for event in events:
             self.apply(event)
         self.states = {}
@@ -562,7 +600,7 @@ class State:
         elif kind == "ask":
             self.asks[event["q"]] = {"q": event["q"], "item": event.get("item"), "text": event["text"],
                                      "kind": event.get("kind") or "question", "since": event["at"], "opened": at,
-                                     "answer": None, "answered": None}
+                                     "answer": None, "answered": None, "level": event.get("level")}
         elif kind == "answer":
             self.asks[event["q"]].update(answer=event["text"], answered=at)
         elif kind == "merged":
@@ -575,9 +613,44 @@ class State:
             self.stopped, self.breaker, self.tripped = None, 0, False
             self.extra += event.get("minutes") or 0
             self.cleared.append(event.get("was"))
+        elif kind == "transcript":
+            self.transcripts.append({"at": event["at"], "path": event["path"]})
         elif kind == "note":
             self.notes.append({"at": event["at"], "item": event.get("item"), "text": event["text"],
                                "path": event.get("path")})
+
+    def level_of(self, iid: str) -> int:
+        """An item's dependency level: 0 with no `after`, else 1 + the highest level among its `after` items."""
+        if iid not in self.depth:
+            after = self.items[iid]["after"]
+            self.depth[iid] = 1 + max(self.level_of(dep) for dep in after) if after else 0
+        return self.depth[iid]
+
+    def checked_levels(self) -> set[int]:
+        """Dependency levels with a result note on no item: on track, drift noted, checked by the user, merged
+        nothing."""
+        return {int(found.group(1)) for note in self.notes if note["item"] is None
+                for found in [LEVEL_RESULT.match(note["text"])] if found}
+
+    def open_items(self, level: int) -> list[str]:
+        """The items of a dependency level that keep it from being closed: not done, failed, skipped, or held, or
+        done in git and not merged into the run branch."""
+        return [iid for iid, depth in self.depth.items() if depth == level
+                and (self.states[iid][0] not in TERMINAL
+                     or self.states[iid][0] == "done" and (self.passed(iid) or {}).get("sha")
+                     and iid not in self.merged)]
+
+    def gate(self, iid: str) -> str | None:
+        """Why a ready item may not be dispatched yet: an open ask on a dependency level, or a lower level with no
+        result note. None when nothing holds it."""
+        drift = next((q for q in self.open_asks() if q.get("level") is not None), None)
+        if drift:
+            return f"waiting for the user on {drift['q']} (dependency level {drift['level']})"
+        checked = self.checked_levels()
+        unchecked = [n for n in range(self.level_of(iid)) if n not in checked]
+        if unchecked:
+            return f"waiting for the dependency level {unchecked[0]} check"
+        return None
 
     def open_asks(self, iid=False) -> list[dict]:
         return [q for q in self.asks.values() if q["answer"] is None and (iid is False or q["item"] == iid)]
@@ -623,8 +696,9 @@ class State:
             elif all(self.item_state(dep)[0] == "done" for dep in self.items[iid]["after"]) and not asks:
                 loose = [dep for dep in self.items[iid]["after"]
                          if (self.passed(dep) or {}).get("sha") and dep not in self.merged]
+                gate = None if loose else self.gate(iid)
                 result = (("waiting", f"waiting for {loose[0]} to be merged into the run branch") if loose
-                          else ("ready", last_failure))
+                          else ("waiting", gate) if gate else ("ready", last_failure))
             elif asks:
                 result = ("needs-user", f"{asks[0]['q']}: {asks[0]['text']}")
             else:
@@ -717,7 +791,8 @@ class State:
             "ready": ready, "slots": max(0, self.limits["parallel"] - len(running) - len(judging)),
             "running": rows, "judging": [a["attempt"] for a in judging], "merge": self.unmerged(),
             "last_attempts": last_attempts,
-            "asks": [{"q": q["q"], "item": q["item"], "kind": q["kind"], "text": q["text"], "since": q["since"]}
+            "asks": [{"q": q["q"], "item": q["item"], "level": q.get("level"), "kind": q["kind"], "text": q["text"],
+                      "since": q["since"]}
                      for q in asks],
             "counts": counts, "final": self.final(),
             "used": {"busy_minutes": int(self.busy_minutes()), "budget_minutes": self.budget(), "claims": self.claims,
@@ -739,10 +814,13 @@ class State:
             if notes:
                 row["notes"] = notes
             rows.append(row)
-        answered = [{"q": q["q"], "item": q["item"], "kind": q["kind"], "text": q["text"], "answer": q["answer"]}
+        answered = [{"q": q["q"], "item": q["item"], "level": q.get("level"), "kind": q["kind"], "text": q["text"],
+                     "answer": q["answer"]}
                     for q in self.asks.values() if q["answer"] is not None]
         window = {"from": stamp(self.first) if self.first else None, "to": stamp(self.last) if self.last else None}
-        return {**self.next(name), **window, "items": rows, "answered": answered, "notes": self.notes_on(None)}
+        transcripts = [{**t, "exists": Path(t["path"]).is_file()} for t in self.transcripts]
+        return {**self.next(name), **window, "items": rows, "answered": answered, "notes": self.notes_on(None),
+                "transcripts": transcripts}
 
     def notes_on(self, iid: str | None) -> list[dict]:
         """The notes on item iid (None: on no item), oldest first."""
@@ -1404,9 +1482,10 @@ def started(run: Run) -> bool:
     return run.dir.exists() and (not run.dir.is_dir() or any(run.dir.iterdir()))
 
 
-def start(run: Run, plan_file: Path, now: datetime) -> dict:
+def start(run: Run, plan_file: Path, now: datetime, transcript: Path | None = None) -> dict:
     if started(run):
         raise Refused(f"run {run.name!r} already exists; use status, or pick another name")
+    session = session_transcript(transcript)
     try:
         plan = json.loads(plan_file.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
@@ -1424,6 +1503,8 @@ def start(run: Run, plan_file: Path, now: datetime) -> dict:
         (aside.dir / "plan.json").write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n",
                                              encoding="utf-8")
         aside.append(now, "start", {"run": run.name})
+        if session:
+            aside.append(now, "transcript", {"path": session})
         os.rename(aside.dir, run.dir)  # replaces an empty dir left by a crash, never a started run
     except OSError:
         shutil.rmtree(aside.dir, ignore_errors=True)
@@ -1463,16 +1544,23 @@ def read_findings(path: Path | None) -> tuple[str, str]:
     return str(path), text
 
 
-def open_ask(run: Run, state: State, now: datetime, iid: str | None, text: str, kind: str = "question") -> dict:
+def open_ask(run: Run, state: State, now: datetime, iid: str | None, text: str, kind: str = "question",
+             level: int | None = None) -> dict:
     """Record one ask; call it from change(), under the lock, after state.forward(). Refuses before appending."""
     if kind not in ASK_KINDS:
         raise Refused(f"ask kind {kind!r} must be one of {', '.join(ASK_KINDS)}")
+    if level is not None:
+        if iid is not None:
+            raise Refused("--level needs an ask without --item: it holds every item, not one")
+        if level not in state.depth.values():
+            raise Refused(f"no dependency level {level} in the plan (levels: 0 to {max(state.depth.values())})")
     if iid is not None:
         state.item(iid)
         if state.states[iid][0] in TERMINAL:
             raise Refused(f"item {iid} is {state.states[iid][0]}; ask without --item if the question still matters")
     q = f"Q{len(state.asks) + 1}"
-    run.append(now, "ask", {"q": q, "item": iid, "text": text, "kind": kind})
+    run.append(now, "ask", {"q": q, "item": iid, "text": text, "kind": kind,
+                            **({"level": level} if level is not None else {})})
     return {"q": q}
 
 
@@ -1592,11 +1680,19 @@ def change(run: Run, plan: dict, args, now: datetime, *, catch_up: bool = False)
             found = state.attempt(args.attempt, "running", "judging")
             run.append(now, "release", {"attempt": args.attempt, "reason": args.reason})
         elif verb == "ask":
-            return open_ask(run, state, now, args.item, args.text, args.kind)
+            return open_ask(run, state, now, args.item, args.text, args.kind, args.level)
         elif verb == "note":
             item = state.item(args.item) if args.item is not None else None
             if not is_text(args.text):
                 raise Refused("--text must say the decision")
+            result = LEVEL_RESULT.match(args.text) if args.item is None else None
+            if result:
+                level = int(result.group(1))
+                if level not in state.depth.values():
+                    raise Refused(f"no dependency level {level} in the plan (levels: 0 to {max(state.depth.values())})")
+                if state.open_items(level):
+                    raise Refused(f"dependency level {level} is not closed yet ({', '.join(state.open_items(level))}): "
+                                  "its result note opens the levels above it")
             path = note_path(args.path, item) if args.path is not None else None
             run.append(now, "note", {"item": args.item, "text": args.text, "path": path})
             return {"note": len(state.notes) + 1, "item": args.item, "path": path}
@@ -1646,8 +1742,20 @@ def change(run: Run, plan: dict, args, now: datetime, *, catch_up: bool = False)
         elif verb == "resume":
             if args.minutes < 0:
                 raise Refused("--minutes must not be negative")
+            session = session_transcript(args.transcript)
             run.append(now, "resume", {"minutes": args.minutes, "was": state.stop()})
+            if session and session not in [t["path"] for t in state.transcripts]:
+                run.append(now, "transcript", {"path": session})
             return run.state(plan, now).next(run.name)
+        elif verb == "transcript":
+            session = session_transcript(args.path)
+            if session is None:
+                raise Refused("no transcript found for this session: pass --path, the path your harness gives for "
+                              "its own transcript")
+            if session in [t["path"] for t in state.transcripts]:
+                return {"path": session, "recorded": False}
+            run.append(now, "transcript", {"path": session})
+            return {"path": session, "recorded": True}
         after = run.state(plan, now)
         return {"attempt": args.attempt, "state": after.attempts[args.attempt]["state"],
                 "item_state": after.states[found["item"]][0]}
@@ -2081,6 +2189,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = commands.add_parser("start", help="open a run from a plan file")
     sub.add_argument("run")
     sub.add_argument("--plan", type=Path, required=True)
+    sub.add_argument("--transcript", type=Path, metavar="FILE",
+                     help="this session's transcript, when it is not found from CLAUDE_CODE_SESSION_ID")
     for name in ("next", "status"):
         commands.add_parser(name, help=f"{name} of a run").add_argument("run")
     sub = commands.add_parser("claim", help="open the next attempt of a ready item")
@@ -2162,6 +2272,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--text", required=True)
     sub.add_argument("--kind", choices=ASK_KINDS, default="question",
                      help="confirmation: a yes or no on an action the manager then takes (default: %(default)s)")
+    sub.add_argument("--level", type=int,
+                     help="a dependency level's blocking drift or off-shape check: no item is ready until answered")
     sub = commands.add_parser("answer", help="record the user's answer")
     sub.add_argument("run")
     sub.add_argument("q")
@@ -2184,6 +2296,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("run")
     sub.add_argument("--ack", action="store_true", required=True, help="the user confirmed going on")
     sub.add_argument("--minutes", type=int, default=0, help="minutes to add to the budget")
+    sub.add_argument("--transcript", type=Path, metavar="FILE",
+                     help="this session's transcript, when it is not found from CLAUDE_CODE_SESSION_ID")
+    sub = commands.add_parser("transcript", help="record the managing session's transcript for the report's audit")
+    sub.add_argument("run")
+    sub.add_argument("--path", type=Path, metavar="FILE",
+                     help="the transcript file (default: found from CLAUDE_CODE_SESSION_ID)")
     commands.add_parser("list", help="every run")
     sub = commands.add_parser("plan", help="draft the plan's items from a folder of tickets (no run, writes nothing)")
     sub.add_argument("--tickets", type=Path, required=True, metavar="DIR", help="the folder of ticket files")
@@ -2220,7 +2338,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             run = Run(root, args.run)
             if args.command == "start":
-                result = start(run, args.plan, now)
+                result = start(run, args.plan, now, args.transcript)
             else:
                 plan = run.plan()
                 if args.command == "next":
