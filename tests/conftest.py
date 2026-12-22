@@ -56,7 +56,8 @@ class InProcess:
 
     def run_child(self, command, **options):
         child = self.children.get(command[1]) if command[0] == sys.executable else None
-        if child is None or {**options, "timeout": 0} != {"capture_output": True, "encoding": "utf-8", "timeout": 0}:
+        # as roles.py calls config.py; with any other option a real run may answer differently, so it is one
+        if child is None or options != {"capture_output": True, "encoding": "utf-8", "timeout": 10}:
             return subprocess.run(command, **options)
         return child(*command[2:])
 

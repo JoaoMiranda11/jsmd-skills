@@ -48,12 +48,15 @@ def test_a_script_that_hangs_after_its_child_ended_still_fails():
         time.sleep(5)
 
 
-def test_a_script_in_this_process_sees_the_real_subprocess_but_for_run():
+def test_a_script_in_this_process_sees_the_real_subprocess_but_for_run(monkeypatch):
+    monkeypatch.delenv("JSMD_CONFIG", raising=False)
     seen = script.module.subprocess
     assert seen.SubprocessError is subprocess.SubprocessError and seen.TimeoutExpired is subprocess.TimeoutExpired
     child = [sys.executable, str(CONFIG), "path"]
-    assert seen.run(child, capture_output=True, encoding="utf-8", timeout=20).stdout.endswith("config.json\n")
-    assert seen.run(child, capture_output=False, encoding="utf-8", timeout=20).stdout is None
+    assert seen.run(child, capture_output=True, encoding="utf-8", timeout=10).stdout.endswith("config.json\n")
+    assert seen.run(child, capture_output=False, encoding="utf-8", timeout=10).stdout is None
+    with pytest.raises(subprocess.TimeoutExpired):
+        seen.run(child, capture_output=True, encoding="utf-8", timeout=0)
 
 
 def test_a_run_in_this_process_answers_as_one_of_its_own(tmp_path):
