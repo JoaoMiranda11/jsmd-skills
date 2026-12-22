@@ -1923,8 +1923,9 @@ def test_overview_keeps_its_table_steps():
     kept = body[body.index("## Steps\n"):body.index("\n7. ")]
     assert kept == """## Steps
 
-1. Read the settings with `scripts/config.py get routine`. If they are missing, run the Setup of `modes/routine.md`
-   first. `routine.overview` holds the columns, sections, mark, and `due_soon`; each one missing takes its default.
+1. Read the settings with `scripts/config.py get routine`. If they are missing, say that `/jsmd routine` sets them
+   up, and stop. `routine.overview` holds the columns, sections, mark, and `due_soon`; each one missing takes
+   its default.
 2. Read `todo.md` in the routine directory for its tracker ids, then each tracker item's live fields: due date,
    plus title and any other column the settings ask for that the tracker owns (`## The tracker rule` in
    `modes/todo.md`). Local items take their fields from `todo.md`.
@@ -2201,3 +2202,42 @@ def test_the_level_5_panel_runs_after_every_other_check_and_reports_once():
     step7 = review[review.index("7. Run what the level adds"):review.index("8. Before reporting a check")]
     assert "panel" not in step5 and "at level 5, the full suite and the benchmarks, then, last, `## panel`" in step7
     assert "At level 5 it runs last and its findings go into the one report of `## 2` step 9" in review
+
+
+def test_overview_writes_no_settings():
+    """G038: a read-only mode ran the Setup of `routine`, which writes them."""
+    step1 = text_of(raw("modes/overview.md"), "1. Read the settings", "2. Read `todo.md`")
+    assert "run the Setup" not in step1 and "`/jsmd routine` sets them up" in step1 and "stop" in step1
+
+
+def test_routine_end_reads_the_day_it_closes_and_no_other():
+    """G039: reviews of others' PRs were never found, and a past date took in later days. G099: closing Monday on
+    Wednesday stopped what Tuesday started."""
+    end = text_of(raw("modes/routine.md"), "## end", "## standup")
+    for query in ("--author=@me --created=<day>", "--author=@me --merged-at=<day>", "--reviewed-by=@me"):
+        assert query in end, query
+    assert "`submittedAt`, a UTC time, falls within `<day>`" in end and "--author=@me --updated" not in end
+    assert '--updated=">=<date>T00:00:00<offset>"' in end and "`date -d <date> +%:z`" in end  # not today's offset
+    assert "whose `open_since` is on `<date>` or before" in end
+    # Codex on batch 6: with "today" meaning the date asked for, a past date still took the bare `stop`
+    assert '"today" means it' not in end and "when `<date>` is the machine's own date" in end
+    assert "24:00" not in end and "`<day>` is `<date>T00:00:00<offset>..<date>T23:59:59<offset>`" in end
+    assert end.count("--limit 1000") == 1 and "a list that comes back full is incomplete" in end
+
+
+def test_routine_end_stops_at_the_record():
+    """G066: its last step offered a standup text, against the router's "report its result and stop"."""
+    assert "Offer a standup" not in raw("modes/routine.md")
+
+
+def test_routine_promises_no_default_directory():
+    """G085: the schema requires `dir`, and todo.py and lead.py refuse without it."""
+    assert "(default `$HOME" not in raw("modes/routine.md")
+
+
+def test_backlog_excludes_files_and_not_their_folder():
+    """G040: a pattern for the folder also hid a file there that is not ours."""
+    step5 = text_of(raw("modes/backlog.md"), "5. With `track: local`", "6. With `track: commit`")
+    assert "`/<dir>/`" not in step5 and "the printed `pattern` of each path" in step5
+    assert "`taken_back`" in step5 and "ask for another folder" in step5
+    assert "the folder is listed" not in raw("config.schema.json").split('"backlog_track"')[1].split('"enum"')[0]

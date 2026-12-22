@@ -1169,7 +1169,10 @@ def command_backlog(section: dict | None, cwd: Path) -> int:
         "track": habits.get("track"),
         "exclude": str(common / "info" / "exclude"),
         "files": {kind: {"path": str(folder / name), "state": file_state(folder / name),
-                         "ignored": is_ignored(root, folder / name)}
+                         "ignored": is_ignored(root, folder / name),
+                         "taken_back": (back := taken_back_in_tree(root, folder / name)),
+                         "pattern": None if back or not folder.is_relative_to(root) else
+                         "/" + gitignore_literal((folder / name).relative_to(root).as_posix())}
                   for kind, name in names.items()},
     }, indent=2, ensure_ascii=False))
     return 0

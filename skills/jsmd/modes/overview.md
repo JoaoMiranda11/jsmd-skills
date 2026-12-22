@@ -5,8 +5,9 @@ open `go-on` and `roles` runs. Read-only.
 
 ## Steps
 
-1. Read the settings with `scripts/config.py get routine`. If they are missing, run the Setup of `modes/routine.md`
-   first. `routine.overview` holds the columns, sections, mark, and `due_soon`; each one missing takes its default.
+1. Read the settings with `scripts/config.py get routine`. If they are missing, say that `/jsmd routine` sets them
+   up, and stop. `routine.overview` holds the columns, sections, mark, and `due_soon`; each one missing takes
+   its default.
 2. Read `todo.md` in the routine directory for its tracker ids, then each tracker item's live fields: due date,
    plus title and any other column the settings ask for that the tracker owns (`## The tracker rule` in
    `modes/todo.md`). Local items take their fields from `todo.md`.

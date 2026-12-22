@@ -16,8 +16,10 @@ the user can do (`REQUIRE-ACTIONS.md`), and unrefined ideas (`IDEAS.md`). Run as
    - Record the answer for this repo: read `config.py get backlog` (start from `{}` when it is not set), add
      `{"only_in": [<root>], "track": <answer>}` to `overrides`, show the section, and on the user's yes write it
      with `config.py set backlog '<json>'`.
-5. With `track: local`, add to the printed `exclude` file each path whose `ignored` is `false` and whose `state`
-   is not `other`: `/<dir>/` for the folder, or `/<file>` when the folder is the repo root. Never edit `.gitignore`.
+5. With `track: local`, add to the printed `exclude` file the printed `pattern` of each path whose `ignored` is `false`
+   and whose `state` is not `other`, never a line for the folder: it would also hide what is not ours there. Never
+   edit `.gitignore`. A line of it that `taken_back` names keeps the file in git whatever `exclude` says: before
+   writing that file, show the line and ask for another folder (`/jsmd config backlog`).
 6. With `track: commit`, never commit the files; end each verb that wrote with the changed paths, uncommitted.
 
 ## Verbs

@@ -935,7 +935,7 @@ def main(argv: list[str] | None = None) -> int:
             append(path, records)
             items = replay(read_events(path))
             if args.command == "wait":  # a line already under Waiting stays where it is in the section
-                stays = {"moved": False, "section": "waiting", "from": "waiting"}
+                stays = {"moved": False, "section": "waiting", "from": "waiting", "why": "already under Waiting"}
                 notes = {item_id: {**notes.get(item_id, {}), "board": (
                     stays if section_on_board(todo_file, item_id) == "waiting" else
                     follow(todo_file, item_id, "Waiting", path, True))} for item_id in targets}

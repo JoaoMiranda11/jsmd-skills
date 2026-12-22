@@ -618,7 +618,7 @@
       }
     },
     "backlog_track": {
-      "description": "commit: the files are versioned with the repo. local: the folder is listed in .git/info/exclude, so it stays out of commits without touching .gitignore. Absent: `/jsmd backlog` asks the first time it creates the files.",
+      "description": "commit: the files are versioned with the repo. local: each of the files is listed in .git/info/exclude, so they stay out of commits without touching .gitignore. Absent: `/jsmd backlog` asks the first time it creates the files.",
       "enum": ["commit", "local"]
     },
     "artifact_glossary": {

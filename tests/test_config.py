@@ -1668,3 +1668,38 @@ def test_modes_keeps_the_other_lines_beside_the_deployed_one(run_script, tmp_pat
                             "deployed": {"repos": [{"path": str(shop), "ref": "origin/main"}]}})
     out = run_script("config.py", "--file", path, "modes", "--cwd", shop).stdout
     assert "Deployed: `shop` at `origin/main`." in out and "conduct settings" in out
+
+
+def test_backlog_prints_a_pattern_that_matches_only_its_file(run_script, tmp_path):
+    """Codex on batch 6: a hand-written line for `notes[1]` hid notes1/ and left the file visible."""
+    repo = tmp_path / "repo"
+    (repo / "notes[1]").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    path = write(tmp_path, {"version": 1, "backlog": {"dir": "notes[1]", "track": "local"}})
+    out = json.loads(run_script("config.py", "--file", path, "backlog", "--cwd", repo).stdout)
+    assert out["files"]["todo"]["pattern"] == r"/notes\[1]/TODO.md"
+    with open(out["exclude"], "a", encoding="utf-8") as handle:
+        handle.write("".join(f"{entry['pattern']}\n" for entry in out["files"].values()))
+    out = json.loads(run_script("config.py", "--file", path, "backlog", "--cwd", repo).stdout)
+    assert all(entry["ignored"] for entry in out["files"].values())
+
+
+def test_backlog_in_a_folder_linked_outside_the_repo_has_no_pattern(run_script, tmp_path):
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    (tmp_path / "notes").mkdir()
+    (repo / ".jsmd").symlink_to(tmp_path / "notes")
+    result = run_script("config.py", "--file", tmp_path / "none.json", "backlog", "--cwd", repo)
+    assert result.returncode == 0, result.stderr
+    todo = json.loads(result.stdout)["files"]["todo"]
+    assert (todo["pattern"], todo["ignored"], todo["taken_back"]) == (None, None, None)
+
+
+def test_backlog_names_the_gitignore_line_that_keeps_a_file_in_git(run_script, tmp_path):
+    """A `!` in the tree wins over .git/info/exclude: the pattern would be added on every run and hide nothing."""
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    (repo / ".gitignore").write_text("!TODO.md\n", encoding="utf-8")
+    files = json.loads(run_script("config.py", "--file", tmp_path / "none.json", "backlog", "--cwd", repo).stdout)["files"]
+    assert (files["todo"]["pattern"], files["todo"]["taken_back"]) == (None, ".gitignore:!TODO.md")
+    assert (files["ideas"]["pattern"], files["ideas"]["taken_back"]) == ("/.jsmd/IDEAS.md", None)

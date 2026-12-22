@@ -69,6 +69,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `review`: the report is now the last step, after the checks the level adds; with the level given it shows only the
   Criticality rating; a required check the diff broke is always `do not merge`; and a panel on uncommitted work tells
   the refuter which files to read.
+- `routine end`: finds the reviews you did on other people's PRs, counts only what happened on the day it closes, leaves
+  running what you started after that day, and no longer offers a standup text at the end.
+- `overview`: with no `routine` settings it says so and stops, in place of writing them.
+- `backlog`: with `track: local` it hides its own files one by one, never the whole folder.
+- `todo wait`: an item already under Waiting comes back with the reason it did not move.
 
 ## 0.13.0 (2026-12-21)
 
