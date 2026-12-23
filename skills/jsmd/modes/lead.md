@@ -80,18 +80,22 @@ Each event is a user message, a session report, an idle notice, or a check-in. F
 ## status
 
 Refresh from `lead.status` and `lead.py day`; with a `rollover`, do what "An earlier day left open" in
-`templates/lead.md` says for `status`. Then print only session, state, blocker, next, last contact, open asks. Before
-listing an open ask, check its effect where it would land, as `modes/routine.md` `start` step 1 does: say one already
-done is done and ask the user to remove it from Asks for the user; show one you cannot read as `not checked`, never as
-open. State the time of that read. Offer to adopt each other session it shows: send it this lead's name and the Report
-shape, then `row add` it.
+`templates/lead.md` says for `status`. Then print only session, state, blocker, next, last contact, open asks. An
+`agent` session the ledger has as `working` and a complete `lead.status` list shows ended, or lacks, is printed as
+`ended`, never as `working`: offer to open it again. After a failed or cut list, print `not checked`. Before listing an
+open ask, check its effect where it would land, as `modes/routine.md` `start` step 1 does: say one already done is done
+and ask the user to remove it from Asks for the user; show one you cannot read as `not checked`, never as open. State
+the time of that read. Offer to adopt each other session it shows: send it this lead's name and the Report shape, then
+`row add` it.
 
 ## end
 
-1. Ask each open session for a final report, and wait for the reports (a bare idle notice: see Report shape).
-2. Per session, propose: close it (`lead.close`; evidence linked), keep it, or close it after it writes a `handoff`
-   to `lead/handoffs/<worktree>.md` (name the path). For each closed session whose branch is pushed, offer to remove its
-   worktree (`git worktree remove <path>`). Act on the user's choices.
+1. Ask each open session for a final report, and wait for the reports (a bare idle notice: see Report shape). Put each
+   one in its row, as Reactive step 1 does: step 3 reads the ledger. A `done` with no evidence (Pitfalls) keeps the
+   state the row had.
+2. Per session, propose one of three, never the menu: close it (`lead.close`; evidence linked), keep it, or close it
+   after it writes a `handoff` to `lead/handoffs/<worktree>.md` (name the path). For each closed session whose branch is
+   pushed, offer to remove its worktree (`git worktree remove <path>`). Act on the user's choices.
 3. Run `modes/routine.md` `end` for the day being closed, with `lead.py --day <date> day` as each session's evidence;
    its day file gets one `Sessions:` line per session: `<name> · closed | kept | handoff: <path>`.
 4. Delete the check-in.

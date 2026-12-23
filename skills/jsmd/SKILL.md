@@ -189,9 +189,9 @@ it as any mod mode.
    data. Mask logs before quoting them. Never ask the user to paste a secret: write the command that loads it, and
    the user runs it. Check a secret by its existence, length, or update time, never by printing it. A value
    you generate goes to a file created under `umask 077`, deleted once loaded.
-9. **Say what you did not check.** A report that drew conclusions names the checks you skipped: at its end, or with
-   `focus` on, before the result, whatever order a mode's own report gives. A count, a list, or a lookup names one
-   only when it could change the answer.
+9. **Say what you did not check.** A report that drew conclusions names the checks you skipped: at its end (above the
+   audit that closes a run's report), or with `focus` on, before the result, whatever order a mode's own report gives.
+   A count, a list, or a lookup names one only when it could change the answer.
 10. **Owners and dates need a source.** Name someone as owner only from the tracker's assignee, a request that
     names them with its link, or the user's word; otherwise write `(to confirm: owner)`. Never commit the user to a
     date: every date in a message, ticket, or plan comes from the user or a cited source. A statement the user

@@ -86,9 +86,10 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
 
 ## status
 
-`go_on.py status <run>`: print items (no `title`, `attempt`, `receipt`) and asks. A finished run the user calls merged:
-fetch, `leftovers <run> --in <merged ref>`, offer to remove the `offer: true` entries, list the rest by `reason`. On yes
-a subagent runs `git worktree remove <path>` (no `--force`), then `git branch -D <branch>`; report what git refuses.
+`go_on.py status <run>`: print the items (`title` in a few words; no `attempt`, `receipt`) and asks. A finished run the
+user calls merged: fetch, `leftovers <run> --in <merged ref>`, offer to remove the `offer: true` entries, list the rest
+by `reason`. On yes a subagent, not you, runs `git worktree remove <path>` (no `--force`), then `git branch -D
+<branch>`; report what git refuses.
 
 ## resume
 
@@ -105,8 +106,9 @@ a subagent runs `git worktree remove <path>` (no `--force`), then `git branch -D
 
 `go_on.py stop <run>`, ask running workers for final reports, check what reports done, and run Loop step 3 for each
 judging attempt (`release` it if the user will not wait for a reviewer), starting no level checker; wait for one that is
-out, unless the user will not wait (`note` that). `release` any still running, close workers, keep worktrees, delete the
-check-in, and send the report (`templates/go-on-report.md` § Audit first).
+out, unless the user will not wait (`note` that). `release` any still running or unreachable (`--reason "worker lost"`),
+and `note` on its item any uncommitted work in its worktree, never committing it yourself. Close workers, keep
+worktrees, delete the check-in, and send the report (`templates/go-on-report.md` § Audit first).
 
 ## Stop when
 

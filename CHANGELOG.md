@@ -92,6 +92,21 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `memory`: with `.memory/` files, `aimem.py add` now writes the note and its index line.
 - `watch.py --help`: the example plan is one that `start` accepts.
 - Scripts: they run under `python3 -OO` or `PYTHONOPTIMIZE=2`, which strips the text their `--help` is built from.
+- `backlog move`: an item that waited on the demoted one stays blocked, by the idea's new id, so `pick` does not offer
+  it before you decide; `refine` puts the ids that replace the idea there, and dropping it asks what the item waits on
+  now. `backlog done` with `track: local` always says the deletion cannot be undone, `review` asks about a branch that
+  may have no commit yet, and the tracker is read from its source in `routine.sources` in place of being called
+  unreachable.
+- `comms retro`: waits for your answer on which messages proved wrong before it counts and proposes. It says how to save
+  each change without losing the entries already there, and no longer offers to save a check for the reviewer brief,
+  which has no setting.
+- `go-on stop`: releases a worker that cannot be reached, and the report says when its work tree holds work that was
+  never committed. The report of a run now ends on its audit; when that has entries, it names the model that did it.
+- `go-on status`: says in a few words what each item is, beside its id.
+- `lead status`: an agent session the ledger has as working and that has ended is shown as `ended`. `lead end` puts the
+  final reports in the ledger before it closes the day from it.
+- `routine end`: shows the end section and waits for your confirmation before it writes it, unless you already told it
+  to write.
 - `metrics`: a transcript line that cannot be read no longer stops the report; it is left out and counted in
   `skipped_lines`. A path with a `~user` that does not exist is refused by its setting's name, in `drift` too.
 

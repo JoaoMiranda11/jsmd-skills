@@ -261,12 +261,23 @@ def test_review_checks_out_someone_elses_pr_at_the_pinned_sha():
     assert body.rstrip().splitlines()[-1] == "Next: `pr` when the PR is yours; otherwise none."
 
 
+def test_backlog_says_where_a_routine_source_is_found():
+    """`pick` and `review` said that no source reached the tracker, with one in the settings, and never looked."""
+    verbs = text_of(raw("modes/backlog.md"), "## Verbs", "## Show")
+    assert "the entry of `scripts/config.py get routine.sources` that matches the id: look there before" in verbs
+
+
 def test_backlog_move_reports_dependents_of_a_demoted_item():
     move = text_of(raw("modes/backlog.md"), "## move", "## pick")
     assert "Release its old id as" not in move
     assert "Remove its old id from every `blocked` and `unblocks`" in move
     assert "\"blocker demoted to <I-id>, decide\", never as ready" in move
-    assert "an action left with no `unblocks` moves to Other" in move
+    assert "write the `I-` id in its place, so that `pick` skips the item" in move  # or the files showed it as open
+    assert "An action left with no `unblocks` moves to Other" in move
+    refine = text_of(raw("modes/backlog.md"), "## refine", "## move")
+    assert "write the new `T-` id where a `blocked` names the idea" in refine
+    assert "writing the ids of the lines that replace it where a `blocked` names it" in refine  # split into tickets
+    assert "A dropped idea leaves every `blocked` too" in text_of(raw("modes/backlog.md"), "## review", "## Stop")
 
 
 def test_focus_keeps_full_tables_and_estimates_only_timed_work():
@@ -1569,6 +1580,9 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
     report = text("templates/go-on-report.md")
     audit = " ".join(raw("templates/go-on-report.md").split("\n## Audit\n")[1].split())
     assert "`transcript: unavailable: <reason>`" in report.split("## Audit")[0]
+    # both claimed the last line of the report: the arms put the skipped checks after the audit
+    assert "Then the checks you skipped, unless `focus` put them before the result (shared rule 9)." in report
+    assert "at its end (above the audit that closes a run's report), or with `focus` on, before" in text("SKILL.md")
     for part in (
             "Run it once for each report you send, right before sending it: in `go-on`, Loop step 4's `finished` "
             "branch and `stop`'s report (a `budget`, `breaker`, or `stopped` stop sends `stop`'s report); in "
@@ -1599,7 +1613,9 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
             "Drop no entry and settle no risky choice for the user.",
             "The reply changes no run state: no `fail`, `reopen`, `merged`, `dispatch`, `go result`, `go close`, "
             "merge, or push comes from it, and a flagged item stays as the run left it.",
-            "`<model>` is the model that ran it, so a same-model audit names your own model.",
+            "The closing block ends the report, with nothing after it: no offer, no next step.",
+            "`<model>` is the name of the model that ran it, never \"an auditor\" or a subagent type: the one you asked "
+            "for, else your own.",
             "TRANSCRIPT: <first record your own session's with `go_on.py transcript <run>` or `roles.py go transcript "
             "--run <id>` (a path already recorded is kept once)",
             "Then take the `transcripts` paths whose `exists` is true, oldest first, from `go_on.py status <run>`",
@@ -2043,7 +2059,7 @@ def test_focus_puts_the_skipped_checks_before_the_result():
     for before in ("(a check skipped, ", "how you counted", "that the style is on"):
         assert before in step2, before
     rule9 = text("SKILL.md").split("9. **Say what you did not check.**")[1].split("10. **Owners")[0]
-    assert "at its end, or with `focus` on, before the result" in rule9
+    assert "at its end (above the audit that closes a run's report), or with `focus` on, before the result" in rule9
     assert "whatever order a mode's own report gives" in rule9  # review of #126: security-review ended on them
     assert "A count, a list, or a lookup names one only when it could change the answer" in rule9
     rule3 = text("SKILL.md").split("3. **Read the ref that runs.**")[1].split("4. **Done means verified.**")[0]

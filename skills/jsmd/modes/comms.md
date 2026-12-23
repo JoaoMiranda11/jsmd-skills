@@ -86,12 +86,18 @@ When another mode runs `<audience>` through subagents (`lead` does), the caller 
    draft: one that touches a fact goes back through `## <audience>` step 3, any other is shown again for approval.
 5. Run step 11 with the output that happened, and step 12 when the user rewrote part of the draft.
 ## retro
-1. Ask which sent messages proved wrong; record each with `comms.py wrong --audience A --place P --reviewer V`,
-   where `V` is the reviewer verdict on that message's log line (`skipped` when none ran).
-2. Run `comms.py stats` (`--since` for a given date). Show approvals without edits (reason `conduct rule` apart),
-   the top edit and refusal reasons, reviewer passes the user then changed, and found-wrong messages per audience.
-3. Propose one change per recurring reason: a `voice.avoid` entry, an audience note, a `comms.places` rule, or a
-   check for the reviewer brief. Apply each only on the user's yes.
+1. Ask which sent messages proved wrong, and end the reply there: steps 2 and 3 count the answer. Record each with
+   `comms.py wrong --audience A --place P --reviewer V`, where `V` is the reviewer verdict on that message's log line
+   (`skipped` when none ran).
+2. Run `comms.py stats` (`--since` for a given date). Show approvals without edits (`approved_unchanged`: the share of
+   the messages the user decided, with reason `conduct rule` apart), the top edit and refusal reasons, reviewer passes
+   the user then changed, and found-wrong messages per audience.
+3. Propose one change per recurring reason: a `voice.avoid` entry, an audience note, or a `comms.places` rule. On the
+   user's yes to one, add it to the list `config.py get` prints (`[]` when it says the key is not set), write the whole
+   list back with `config.py set` (it replaces what is there), and run `config.py check`. The first `comms.places` rule
+   that matches wins: put a new one above any broader one, and see it win with `comms.py circle <place>`. A check the
+   reviewer brief lacks has no setting: name it as a change to the skill's `templates/card.md`, and never edit the
+   installed copy.
 
 ## Stop when
 - `learn`: the user approved the `voice` object and `config.py check` passes.

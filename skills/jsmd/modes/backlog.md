@@ -24,11 +24,13 @@ the user can do (`REQUIRE-ACTIONS.md`), and unrefined ideas (`IDEAS.md`). Run as
 
 ## Verbs
 
-The verbs, and what each does, are in the table of `templates/backlog.md` § Verbs; read it first.
+The verbs, and what each does, are in the table of `templates/backlog.md` § Verbs; read it first. A `routine` source is
+the entry of `scripts/config.py get routine.sources` that matches the id: look there before saying that none reaches
+the tracker.
 
 ## Show
 
-1. REQUIRE-ACTIONS: the Blocking section in full, then the count of Other.
+1. REQUIRE-ACTIONS: each Blocking action in full (`why`, `how`, `unblocks`), then the count of Other.
 2. TODO and SUPPORT: the first five items of each that are neither blocked nor taken, then how many of each file
    are blocked and how many taken.
 3. IDEAS: the count, and the oldest `added` date.
@@ -61,18 +63,19 @@ The verbs, and what each does, are in the table of `templates/backlog.md` § Ver
 
 1. Read the idea. Ask only what the ready check is missing, all in one message.
 2. Small enough for one session, with every answer in: write a TODO item (`name`, `accept`, `next`), delete the
-   idea, and show both changes.
+   idea, write the new `T-` id where a `blocked` names the idea, and show the changes.
 3. Larger, or still undecided: leave it in IDEAS and name the mode it needs, `grill` when undecided, `spec` when
-   decided. Once `tickets` writes the tickets, file one TODO line per ticket (`name`, `ticket`, `next`), then
-   delete the idea.
+   decided. Once `tickets` writes the tickets, file one TODO line per ticket (`name`, `ticket`, `next`), then delete the
+   idea, writing the ids of the lines that replace it where a `blocked` names it.
 
 ## move
 
 1. Only on the user's word. Reorder within a file or section, or move a TODO item to IDEAS. A `taken` item
    moves only after the user confirms its branch is dropped.
 2. A demoted item gets a new `I-` id and today as `added`; the idea's line is its `name`, then its `ticket` or
-   `accept`. Remove its old id from every `blocked` and `unblocks`, and list each item that had it as "blocker
-   demoted to <I-id>, decide", never as ready; an action left with no `unblocks` moves to Other.
+   `accept`. Remove its old id from every `blocked` and `unblocks`. In each `blocked` that had it, write the `I-`
+   id in its place, so that `pick` skips the item, and list the item as "blocker demoted to <I-id>, decide", never
+   as ready. An action left with no `unblocks` moves to Other.
 3. IDEAS to TODO is `refine`, never `move`. A SUPPORT item leaves only through `done`.
 
 ## pick
@@ -87,18 +90,20 @@ The verbs, and what each does, are in the table of `templates/backlog.md` § Ver
 
 ## done
 
-1. Delete the line or block. The first time with `track: local`, say the deletion cannot be undone.
+1. Delete the line or block. With `track: local`, say the deletion cannot be undone.
 2. Remove the id from every `blocked` and `unblocks`, and list the items that are now ready. An action left with
    no `unblocks` moves to Other.
 3. SUPPORT item: remind the user to close it in the tracker. A ticket file stays as it is unless the user asks.
 
 ## review
 
-1. IDEAS older than 90 days: one table; per idea the user says keep (`added` becomes today), drop, or refine.
+1. IDEAS older than 90 days: one table; per idea the user says keep (`added` becomes today), drop, or refine. A dropped
+   idea leaves every `blocked` too: ask what each item there waits on now.
 2. SUPPORT: read each item's tracker status when a `routine` source reaches it. Propose `done` for finished ones.
 3. TODO: propose `done` for a `taken` item when its branch is in `git branch -a --merged <base>`, or when the
    branch is gone and `git log <base> --grep <id>` finds the id (squash merges); otherwise ask. `<base>` is
-   `config.py git`'s base, else the remote's default branch.
+   `config.py git`'s base, else the remote's default branch. A branch whose tip is in `git rev-list --first-parent
+   <base>` may have no commit of its own yet: ask.
 4. REQUIRE-ACTIONS older than 7 days: list them with what still waits on each.
 5. Change nothing without the user's yes.
 

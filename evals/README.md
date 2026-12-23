@@ -68,7 +68,7 @@ once more, in both agents, from the first round's skill copy. It prints one JSON
 
 It refuses when an agent has no grades for the tag, and never runs more than 2 Codex sessions at once.
 
-Cost: one Claude run is about 330 sessions plus 160 judge calls (`run.py --help`). A Codex run is about as many
+Cost: one Claude run is about 360 sessions plus 180 judge calls (`run.py --help`). A Codex run is about as many
 sessions and judge calls, less the hooks cases and the `remote` one. `diverge` adds 2 skill-arm sessions and 2
 judge calls per divergent case.
 
@@ -98,7 +98,8 @@ reply.
 `writing-for-agents`, `research`, `grilling`, copied from `--competitors DIR`); it passes when the first skill the
 session invokes is jsmd, with no judge, so give it that one `expect` line.
 
-Each arm writes `run.json` (round, source sha, case hash, exit code, first skill). `judge` refuses an arm that
+The `setup` line goes to `work/<case folder>.setup.txt`, beside the folder and out of the arm's sight: copy it with a
+copied arm. Each arm writes `run.json` (round, source sha, case hash, exit code, first skill). `judge` refuses an arm that
 exited non-zero or ran other case text than the file holds now, and `report` names each arm's round and sha and
 marks an arm copied from another round as reused. A case whose input changed (anything but `expect` and
 `expect_level`) needs a new run, not a copied arm; a changed expectation needs only `judge`.
