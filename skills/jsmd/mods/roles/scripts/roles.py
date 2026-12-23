@@ -3553,17 +3553,29 @@ TAG = re.compile(r"\[(NEW|MODIFY|DELETE)\]")  # the tag a ticket's ## Touches pu
 TOUCHES = "## Touches"
 
 
-def touched(entry: str) -> str | None:
-    """A path named in a plan's files or a ## Touches line, in the one form go overlap compares: no bullet, tag,
-    backticks, reason, or :line, / as the separator, normalised, no trailing /. '' for the repository root; None
-    for an entry that names nothing."""
+EXTENSION = r"\.[A-Za-z]\w*(?::[0-9]+(?:-[0-9]+)?)?"  # a file's extension, with the :line that may follow it
+
+
+def touched(entry: str, listed: bool = False) -> str | None:
+    """A path named in a plan's files (`listed`) or a ## Touches line, in the one form go overlap compares: no
+    bullet, tag, backticks, reason, or :line, / as the separator, normalised, no trailing /. '' for the repository
+    root; None for an entry that names nothing. A path may hold spaces. An entry of a plan's files is the path, so
+    only words after its extension are dropped. A ## Touches line with no backticks may have a symbol after the
+    path: the path ends at the first extension or / with a space after it, or, with no extension, at the first
+    space."""
     text = re.sub(r"^-(\s+|$)", "", entry.strip()).strip()
     if match := TAG.match(text):
         text = text[match.end():].strip()
     if text.startswith("`"):
         text = text[1:].split("`", 1)[0]
     else:
-        text = re.split(r": |\s", text, maxsplit=1)[0]
+        text = re.split(r":\s", text, maxsplit=1)[0].strip()
+        if listed:
+            text = re.sub(rf"({EXTENSION})\s[^/\\.]*$", r"\1", text)
+        elif match := re.match(rf".*?(?:[/\\]|{EXTENSION})(?=\s)", text):
+            text = match.group()
+        elif not re.search(rf"(?:[/\\]|{EXTENSION})$", text):
+            text = re.split(r"\s", text, maxsplit=1)[0]
     text = re.sub(r"(:[0-9]+(-[0-9]+)?)?:?$", "", text.strip("`").replace("\\", "/"))
     if not text.strip():
         return None
@@ -3636,7 +3648,7 @@ def item_files(folder: Path, raw: dict, request: Path | None) -> tuple[list[str]
         if not (isinstance(files, list) and all(isinstance(entry, str) for entry in files)):
             return None, "its plan's files are not a list of paths"
         for entry in files:
-            path = touched(entry)
+            path = touched(entry, listed=True)
             if path == "":
                 return None, "its plan names the whole repository"
             if path is not None:

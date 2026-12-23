@@ -148,6 +148,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   limit and fails work that passed; what it left running is killed, as before.
 - `go-on`: a run whose last item ends over the time limit, or trips the breaker, goes on to the final check and to
   `finished`, in place of asking for more minutes with nothing left to run.
+- `orchestrate go`: two items that touch the same file no longer build at once when its path has a space, and two paths
+  that share only their first word no longer wait for each other. In a ticket's `Touches`, a path with a space goes in
+  backticks.
 
 ## 0.13.0 (2026-12-21)
 

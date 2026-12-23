@@ -4466,6 +4466,32 @@ def test_touched_paths_compare_in_one_normal_form():
     assert module.shared(["a/x.py", "c"], ["b", "c/d/e.py", "a"]) == ["a/x.py", "c/d/e.py"]
 
 
+def test_a_path_with_a_space_is_read_whole():
+    module = load_roles_module()
+    for entry in ("Assets/My Game/Player.cs", "./Assets/My Game/Player.cs", "Assets\\My Game\\Player.cs",
+                  "Assets/My Game/Player.cs:12-30", "`Assets/My Game/Player.cs`", "Assets/My Game/Player.cs: jump",
+                  "Assets/My Game/Player.cs (new)"):
+        assert module.touched(entry, listed=True) == "Assets/My Game/Player.cs", entry
+    for entry in ("- [MODIFY] `Assets/My Game/Player.cs`: jump", "- [MODIFY] Assets/My Game/Player.cs: jump",
+                  "- [MODIFY] Assets/My Game/Player.cs Player.Jump: jump", "- Assets/My Game/Player.cs:12"):
+        assert module.touched(entry) == "Assets/My Game/Player.cs", entry
+    assert module.touched("Assets/My Game/", listed=True) == module.touched("- [NEW] Assets/My Game/: z") \
+        == "Assets/My Game"
+    assert module.touched("Assets/My Game", listed=True) == "Assets/My Game"
+    assert module.touched("Assets/v1.0 Files/a.cs", listed=True) == "Assets/v1.0 Files/a.cs"
+    assert module.touched("- Assets/v1.0 Files/a.cs") == "Assets/v1.0 Files/a.cs"
+
+
+def test_words_after_a_path_with_no_space_are_still_dropped():
+    module = load_roles_module()
+    for entry in ("- [MODIFY] a/x.py Thing.run: r", "- a/x.py and b/y.py", "- [MODIFY] a/x.py -> b/x.py"):
+        assert module.touched(entry) == "a/x.py", entry
+    assert module.touched("- [MODIFY] docs/ the intro: r") == "docs"
+    assert module.touched("- [MODIFY] a/Makefile build: r") == "a/Makefile"
+    for entry in ("a/x.py", "a/x.py Thing", "a/x.py (new)", "a/x.py: r"):
+        assert module.touched(entry, listed=True) == "a/x.py", entry
+
+
 def stage_file(folder, name, data):
     (folder / "stages").mkdir(parents=True, exist_ok=True)
     path = folder / "stages" / name
@@ -4693,6 +4719,15 @@ def test_go_overlap_reads_touches_and_compares_the_normal_form(settings, team):
     granted(overlap(team, "A-1"))
     held(overlap(team, "B-1"), "B-1 waits for A-1: both touch a/x.py")
     held(overlap(team, "C-1", "--request", ticket), "C-1 waits for A-1: both touch a/x.py")
+
+
+def test_go_overlap_compares_paths_with_spaces_whole(settings, team):
+    with_git(settings, team, "parallel")
+    build_items(team, "A-1", "B-1", "C-1", plans={"A-1": ["Assets/My Game/Player.cs"], "C-1": ["Assets/My Level.unity"]})
+    stage_file(item_dir(team, "B-1"), "request.md", touches("- [MODIFY] `Assets/My Game/Player.cs`: jump"))
+    granted(overlap(team, "A-1"))
+    held(overlap(team, "B-1"), "B-1 waits for A-1: both touch Assets/My Game/Player.cs")
+    granted(overlap(team, "C-1"))
 
 
 def test_go_overlap_lets_items_with_no_file_in_common_build_together(settings, team):
