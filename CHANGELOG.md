@@ -144,6 +144,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   the comparison branch's tip: a risk the model accepts gets one line instead of a finding, a branch that edits the
   model is still judged by the old one, and a `SECURITY.md` that only says how to report a vulnerability is not a
   model.
+- `go-on`: a check ends when its command does. One that leaves a server running no longer waits for the attempt's time
+  limit and fails work that passed; what it left running is killed, as before.
+- `go-on`: a run whose last item ends over the time limit, or trips the breaker, goes on to the final check and to
+  `finished`, in place of asking for more minutes with nothing left to run.
 
 ## 0.13.0 (2026-12-21)
 

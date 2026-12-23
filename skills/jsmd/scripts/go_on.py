@@ -154,7 +154,8 @@ below the top of its repository runs the check at the same place in the work tre
 git, the check runs in that dir and sha is null. The final check runs in DIR: on the run branch when items are in
 git, in any dir when none is; uncommitted tracked changes are refused there too, and sha is kept when DIR is in git.
 While a check runs, a second check of the same attempt (or of final) is refused. The check runs in its own process
-group, killed when it ends, times out, or this script gets Ctrl-C or SIGTERM. Nothing is written when HEAD moved
+group and ends when its shell does; what it left running is killed then, on a time out, and when this script gets
+Ctrl-C or SIGTERM. Nothing is written when HEAD moved
 or the tree changed while the check ran, when the attempt stopped running, or when the final check is no longer due
 (a question opened meanwhile).
 
@@ -220,9 +221,9 @@ a --now earlier than the last event; next, status, and list accept any --now.
 
 Stop: stopped (until resume), breaker (limits.breaker failed attempts in a row), budget (busy minutes reached
 max_minutes plus resumed minutes), final (every item done or skipped, every done item merged, no question open, and
-the final check pending), finished (nothing left to do; final reports passed, failed, blocked, or none). An open ask
-on an item that is done, failed, skipped, or held no longer holds the run; a run-level open ask holds both final and
-finished.
+the final check pending), finished (nothing left to do; final reports passed, failed, blocked, or none). With no
+item left to run, neither breaker nor budget stops the run. An open ask on an item that is done, failed, skipped, or
+held no longer holds the run; a run-level open ask holds both final and finished.
 
 Reached the user: `next` counts what the run put before the user, as far as the manager recorded it: every ask by
 kind, answered or not (an ask recorded before kinds existed is a question), and every budget or breaker stop: those
@@ -764,15 +765,14 @@ class State:
         states = [state for state, _ in self.states.values()]
         if self.stopped:
             return "stopped"
+        if all(s in TERMINAL for s in states):  # before the limits: with nothing left to run, no minutes are missing
+            if self.pending_asks() or self.unmerged():
+                return None
+            return "final" if self.final() == "pending" else "finished"
         if self.tripped:
             return "breaker"
         if self.busy_minutes() >= self.budget():
             return "budget"
-        settled = not self.pending_asks() and not self.unmerged()
-        if self.final() == "pending" and all(s in ("done", "skipped") for s in states) and settled:
-            return "final"
-        if all(s in TERMINAL for s in states) and settled:
-            return "finished"
         return None
 
     def reached_user(self, stop: str | None) -> dict:
@@ -980,12 +980,6 @@ def worktree_for(item: dict, given: Path | None) -> str:
     return str(path)
 
 
-def as_text(output) -> str:
-    if isinstance(output, bytes):
-        return output.decode("utf-8", "replace")
-    return output or ""
-
-
 def end_group(process: subprocess.Popen) -> None:
     """Kill what the check left running: on POSIX its whole process group, elsewhere the shell."""
     try:
@@ -999,22 +993,29 @@ def end_group(process: subprocess.Popen) -> None:
 
 def execute(cmd: str, cwd: Path, timeout: int, env: dict | None = None) -> tuple:
     """Run a check command; return its exit code (or "timeout"), its output, and the seconds it took. The check
-    runs in its own process group, killed when it ends or times out, so no test server outlives it."""
+    runs in its own process group, killed when it ends or times out, so no test server outlives it. It ends when its
+    shell does: the output goes to files, since a pipe would stay open for as long as a server left behind holds it."""
     begun = time.monotonic()
-    process = subprocess.Popen(cmd, shell=True, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               text=True, errors="replace", start_new_session=os.name == "posix")
-    try:
-        stdout, stderr = process.communicate(timeout=timeout)
-        code = process.returncode
-    except subprocess.TimeoutExpired:
+    with tempfile.TemporaryFile("w+", errors="replace") as stdout, \
+            tempfile.TemporaryFile("w+", errors="replace") as stderr:
+        process = subprocess.Popen(cmd, shell=True, cwd=cwd, env=env, stdout=stdout, stderr=stderr,
+                                   start_new_session=os.name == "posix")
+        try:
+            code = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            end_group(process)
+            process.wait()
+            code = "timeout"
+        except BaseException:  # Ctrl-C, SIGTERM turned into SystemExit: nothing the check started may outlive us
+            end_group(process)
+            raise
         end_group(process)
-        stdout, stderr = process.communicate()
-        code = "timeout"
-    except BaseException:  # Ctrl-C, SIGTERM turned into SystemExit: nothing the check started may outlive us
-        end_group(process)
-        raise
-    end_group(process)
-    return code, as_text(stdout) + as_text(stderr), time.monotonic() - begun
+        seconds = time.monotonic() - begun
+        output = ""
+        for stream in (stdout, stderr):
+            stream.seek(0)
+            output += stream.read()
+    return code, output, seconds
 
 
 class Terminate:
