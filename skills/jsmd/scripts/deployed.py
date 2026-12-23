@@ -55,12 +55,22 @@ def deployed_settings(config_file: Path | None) -> dict:
     return (data or {}).get("deployed", {})
 
 
-def git(repo: Path, *args: str, timeout: int = 30) -> str:
-    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8",
-                            errors="replace", timeout=timeout)
-    if result.returncode not in (0, 1) or (result.returncode == 1 and result.stderr.strip()):
-        raise Refused(f"git {args[0]} failed: {result.stderr.strip() or result.returncode}")
+def as_text(output: bytes) -> str:
+    """Text that can be printed: a byte that is not UTF-8 is replaced, and every line break is `\\n`."""
+    return output.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def git_bytes(repo: Path, *args: str, timeout: int = 30) -> bytes:
+    """git's output as it is, for a file name that goes back to git: in the text of git() it may name no file."""
+    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=timeout)
+    error = as_text(result.stderr).strip()
+    if result.returncode not in (0, 1) or (result.returncode == 1 and error):
+        raise Refused(f"git {args[0]} failed: {error or result.returncode}")
     return result.stdout
+
+
+def git(repo: Path, *args: str, timeout: int = 30) -> str:
+    return as_text(git_bytes(repo, *args, timeout=timeout))
 
 
 def find_repo(name: str, settings: dict) -> dict:

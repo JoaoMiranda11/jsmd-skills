@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import time
 from datetime import date
 
 import pytest
@@ -220,3 +221,151 @@ def test_a_settings_path_of_a_user_that_does_not_exist_is_named(script_command, 
                             env={**{k: v for k, v in os.environ.items() if k != "JSMD_CONFIG"}, **env})
     assert (result.returncode, result.stdout) == (1, "")
     assert result.stderr == f"refused: {named}: no home folder for ~nosuchuser_zz/x\n"
+
+
+# names that are not UTF-8
+
+NAME = b"caf\xe9.md"  # Latin-1
+
+
+@pytest.fixture
+def latin_name():
+    """NAME as the file system functions take it, where a file may hold it."""
+    if os.name != "posix":
+        pytest.skip("POSIX file names can hold bytes that are not UTF-8")
+    name = os.fsdecode(NAME)
+    if name != "caf\udce9.md":
+        pytest.skip("the file system encoding decodes the name without surrogateescape")
+    return name
+
+
+def write_named(folder, name, text):
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        (folder / name).write_text(text, encoding="utf-8")
+    except OSError as error:
+        pytest.skip(f"the file system refused the name: {error}")
+
+
+def docs_at_ref(world, name, text):
+    """The settings that read one doc, docs/<name>, committed in a repo of its own."""
+    site = world.tmp / "site"
+    write_named(site / "docs", name, text)
+    git(site, "init", "-q", "-b", "main")
+    git(site, "add", ".")
+    git(site, "commit", "-q", "-m", "Docs")
+    return {"version": 1, "deployed": {"repos": [{"path": str(world.tmp / "api"), "ref": "origin/main"}]},
+            "drift": {"docs": [{"repo": str(site), "ref": "main", "dir": "docs"}]}}
+
+
+def test_a_doc_on_disk_whose_name_is_not_utf8_is_printed(world, latin_name):
+    """SKILLS-73: UnicodeEncodeError in the last print, and no report at all."""
+    write_named(world.docs, latin_name, "## Source of truth\n- `app/retry/**`\n- two words\n")
+    code, out, err = world()
+    assert (code, err) == (0, "")
+    path = str(world.docs / latin_name)
+    assert [c["subject"] for doc in out["docs"] if doc["doc"] == path for c in doc["commits"]] == ["Add retry policy"]
+    assert {"doc": path, "line": "- two words"} in out["unparsed"]
+    assert os.fsencode(path).endswith(NAME) and "retry.back.md" in " ".join(doc["doc"] for doc in out["docs"])
+
+
+def test_a_doc_in_a_repo_whose_name_is_not_utf8_is_read_and_printed(world, latin_name):
+    """SKILLS-73: `git show failed`, for a name with the byte replaced."""
+    code, out, err = world(settings=docs_at_ref(world, latin_name, "## Source of truth\n- `app/retry/**`\n"))
+    assert (code, err) == (0, "")
+    [doc] = out["docs"]
+    assert doc["doc"] == f"site@main:docs/{latin_name}"
+    assert [c["subject"] for c in doc["commits"]] == ["Add retry policy"]
+    where = out["git"][doc["doc"]]  # as printed, it reads the doc
+    shown = subprocess.run(["git", "-C", where["repo"], "show", f"{where['ref']}:{where['path']}"], capture_output=True)
+    assert shown.stdout == b"## Source of truth\n- `app/retry/**`\n"
+
+
+def test_a_name_with_a_carriage_return_is_read_from_a_repo(world, latin_name):
+    """Read as text, git's output has every `\\r` turned into `\\n`: the name given back to git was another one."""
+    name = f"a\r{latin_name}"
+    code, out, err = world(settings=docs_at_ref(world, name, "## Source of truth\n- `app/retry/**`\n"))
+    assert (code, err) == (0, "")
+    assert [doc["doc"] for doc in out["docs"]] == [f"site@main:docs/{name}"]
+
+
+def commit_with_subject(world, subject):
+    """An empty commit upstream whose subject is these bytes: `git commit` would write UTF-8."""
+    upstream = world.tmp / "upstream"
+    tree, parent = git(upstream, "rev-parse", "HEAD^{tree}"), git(upstream, "rev-parse", "HEAD")
+    who = f"t <t@example.com> {int(time.time())} +0000"
+    raw = f"tree {tree}\nparent {parent}\nauthor {who}\ncommitter {who}\n\n".encode() + subject + b"\n"
+    made = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], cwd=upstream, input=raw,
+                          capture_output=True, check=True).stdout.decode().strip()
+    git(upstream, "update-ref", "refs/heads/main", made)
+    git(world.tmp / "api", "fetch", "-q")
+
+
+@pytest.mark.parametrize("name, subject, linked", [(b"ca\rf\xe9.md", b"Fix ca\rf\xe9 page", ["Fix ca\nf\ufffd page"]),
+                                                   (b"caf\xff.md", b"Fix caf\xe9 page", [])])
+def test_a_weak_link_compares_the_bytes_of_the_name(world, latin_name, name, subject, linked):
+    """Two bytes that are not UTF-8 are printed as the same character, and `\\r` as a line break."""
+    write_named(world.docs, os.fsdecode(name), "No section.\n")
+    commit_with_subject(world, subject)
+    code, out, err = world()
+    assert (code, err) == (0, "")
+    assert linked == [c["subject"] for doc in out["docs"] if os.fsencode(doc["doc"]).endswith(name)
+                      for c in doc["commits"]]
+
+
+def test_a_printed_commit_has_only_the_fields_of_the_report(world):
+    """The subject as git holds it is for the weak link alone."""
+    code, out, err = world()
+    assert (code, err) == (0, "")
+    fields = {"repo", "sha", "date", "subject", "files"}
+    assert out["undocumented"] and out["docs"]
+    assert all(commit.keys() == fields for commit in out["undocumented"])
+    assert all(commit.keys() == fields for doc in out["docs"] for commit in doc["commits"])
+
+
+@pytest.mark.parametrize("where", ["disk", "repo"])
+def test_a_doc_whose_name_is_not_utf8_gets_its_weak_link(world, latin_name, where):
+    settings = None
+    if where == "disk":
+        write_named(world.docs, latin_name, "No section.\n")
+    else:
+        settings = docs_at_ref(world, latin_name, "No section.\n")
+    commit_with_subject(world, b"Fix caf\xe9 page")
+    code, out, err = world(settings=settings)
+    assert (code, err) == (0, "")
+    [doc] = [doc for doc in out["docs"] if doc["doc"].endswith(latin_name)]
+    assert doc["link"] == "weak" and [c["subject"] for c in doc["commits"]] == ["Fix caf\ufffd page"]
+
+
+@pytest.mark.parametrize("environment", [{"PYTHONIOENCODING": "ascii"},
+                                         {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}], ids=list)
+def test_the_report_is_json_when_the_output_is_not_utf8(world, latin_name, environment, monkeypatch):
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    name = os.fsdecode("é".encode()) + latin_name
+    code, out, err = world(settings=docs_at_ref(world, name, "## Source of truth\n- `app/retry/**`\n"))
+    assert (code, err) == (0, "") and len(out["docs"]) == 1
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "latin-1", "utf-7", "utf-8"])
+def test_the_report_is_utf8_whatever_the_encoding_of_the_output(world, encoding, script_command):
+    """Written as Latin-1, `é` is a byte that no reader of JSON takes."""
+    write_named(world.docs, os.fsdecode("café.md".encode()), "## Source of truth\n- `app/retry/**`\n")
+    world()  # writes the settings
+    result = subprocess.run(script_command("drift.py", "--config", world.tmp / "config.json"), capture_output=True,
+                            timeout=20, env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": encoding})
+    assert result.returncode == 0, result.stderr
+    assert "café.md" in {os.path.basename(doc["doc"]) for doc in json.loads(result.stdout.decode("utf-8"))["docs"]}
+    assert "café.md".encode() in result.stdout
+
+
+def test_a_commit_that_names_a_file_that_is_not_utf8_is_printed(world, latin_name):
+    """Pins what held before SKILLS-73: this name is replaced, so a glob of a doc that holds the same byte matches."""
+    write_named(world.tmp / "upstream" / "app" / "retry", latin_name, "x\n")
+    git(world.tmp / "upstream", "add", ".")
+    git(world.tmp / "upstream", "commit", "-q", "-m", "Add a note")
+    git(world.tmp / "api", "fetch", "-q")
+    code, out, err = world()
+    assert (code, err) == (0, "")
+    assert [["app/retry/caf\ufffd.md"]] == [c["files"] for doc in out["docs"] if doc["doc"].endswith("retry.back.md")
+               for c in doc["commits"] if c["subject"] == "Add a note"]

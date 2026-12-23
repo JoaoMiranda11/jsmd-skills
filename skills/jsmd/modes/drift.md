@@ -20,7 +20,9 @@ commits touched what a doc depends on, the stale passage, and the new text. Run 
 3. For each touched doc, strong links first:
    - Read the doc, and read the matched files at the deployed sha the summary gave for that repo
      (`scripts/deployed.py show --sha <sha>`, shared rule 3). A file the commits deleted makes `show` refuse it:
-     that refusal is the evidence that the doc's passage about it describes code that no longer runs.
+     that refusal is the evidence that the doc's passage about it describes code that no longer runs. A name that
+     holds U+FFFD (`�`) may not be the file's own, whether `show` refuses it or not: say that this file was not read,
+     and when no matched file of the doc could be read, say "not checked".
    - Find the passage the change contradicts or leaves incomplete. Cite it as `path:line`, located with
      `scripts/find_quote.py`. For a doc in `git`, save the `git show` output to a file in the system temp dir,
      run find_quote.py on that file, and cite it as `<doc label>:<line>`.
@@ -42,8 +44,8 @@ commits touched what a doc depends on, the stale passage, and the new text. Run 
 
 ## Stop when
 
-Every touched doc has a proposal or "still accurate", the user answered each, and the undocumented commits and
-missing sections were offered.
+Every touched doc has a proposal, "still accurate", or "not checked", the user answered each, and the undocumented
+commits and missing sections were offered.
 
 ## Pitfalls
 

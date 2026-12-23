@@ -116,6 +116,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `go-on` now reads the settings when `XDG_CONFIG_HOME` starts with `~`: it placed the work tree as if there were none.
 - `taskdocs start`: only what the ticket labels as acceptance criteria or "done when" becomes one, no longer the rest
   of its description. When it states none, the section stays empty and an open question says so.
+- `drift`: a doc whose file name is not UTF-8 no longer stops the report, in a folder or in a repo at a ref, nor does
+  one whose name holds a carriage return, nor an output that is not UTF-8: the JSON is UTF-8 in any locale.
 
 ## 0.13.0 (2026-12-21)
 
