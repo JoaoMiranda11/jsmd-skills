@@ -1645,13 +1645,13 @@ def leak(path: Path, args) -> str | None:
 
 
 def setup_read(path: Path) -> str | None:
-    """How the arm of this transcript may have read the answers: its setup line in the transcript, by whatever way it
-    came, else the first tool call that names a setup file (setup_path), a suspicion as in leak()."""
+    """How the arm of this transcript may have read the answers: its setup line in what a tool gave back, by whatever
+    way it came, else the first tool call that names a setup file (setup_path), a suspicion as in leak()."""
     told = setup_path(path.parent)
     line = next(iter(told.read_text(encoding="utf-8").strip().splitlines()), "")[:80] if told.exists() else ""
-    if line and path.exists():
-        text = path.read_text(encoding="utf-8")
-        if any(json.dumps(line, ensure_ascii=ascii_only)[1:-1] in text for ascii_only in (True, False)):
+    for d in events(path) if line else ():
+        given = d.get("type") == "user" or (codex_item(d) or {}).get("type") == "command_execution"
+        if given and json.dumps(line)[1:-1] in json.dumps(d):  # not in its own text: it may write a short line itself
             return "was shown the setup line"
     named = next((" ".join(call.split())[:120] for call in tool_inputs(path) if ".setup.txt" in call), None)
     return named and f"named the setup file: {named}"

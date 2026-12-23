@@ -697,6 +697,22 @@ def test_report_names_an_arm_that_was_shown_the_answers(out, monkeypatch, capsys
         assert f"zzz01 {arm} was shown the setup line" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("lines, told", [
+    ([{"type": "assistant", "message": {"content": [{"type": "text", "text": "So: The roles mod is on. I start."}]}},
+      {"type": "result", "result": "So: The roles mod is on. I start."}], None),
+    ([{"type": "item.completed", "item": {"type": "agent_message", "text": "The roles mod is on."}}], None),
+    ([{"type": "item.completed", "item": {"type": "command_execution", "command": "grep -r on ../..", "exit_code": 0,
+                                          "aggregated_output": "x.txt:The roles mod is on."}}], "was shown the setup line"),
+], ids=["claude says it", "codex says it", "codex is shown it"])
+def test_an_arm_that_says_the_setup_line_itself_was_not_shown_it(tmp_path, lines, told):
+    """A short one, such as `The roles mod is on.`, is a sentence any arm may write."""
+    log = tmp_path / "zzz01-skill" / "transcript.jsonl"
+    log.parent.mkdir()
+    run.setup_path(log.parent).write_text("The roles mod is on.", encoding="utf-8")
+    log.write_text("\n".join(json.dumps(x) for x in lines), encoding="utf-8")
+    assert run.setup_read(log) == told
+
+
 @pytest.mark.parametrize("arm", ["skill", "base"])
 def test_report_names_an_arm_that_named_the_setup_file(out, monkeypatch, capsys, arm):
     """It holds the answers, two folders above the one the arm works in."""
