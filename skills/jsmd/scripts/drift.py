@@ -25,11 +25,13 @@ names, {repo: absolute path, ref, path} to read it with `git -C <repo> show <ref
 """
 
 import argparse
+import contextlib
 from datetime import date, timedelta
 from fnmatch import fnmatchcase
 import importlib.util
 from itertools import product
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -73,13 +75,29 @@ def doc_entry(label: str, name: str, text: str, where: dict | None = None) -> di
             "git": where}
 
 
+def folder(path: str, kind: str) -> Path:
+    with contextlib.suppress(RuntimeError, UnicodeError):  # `~user` with no such user: say which entry it is
+        found = Path(path).expanduser()
+        if found.is_dir():
+            return found
+    raise RuntimeError(f"{kind} not found: {path}")
+
+
+def settings_path(given: Path | None, config) -> Path:
+    """The settings file; a `~user` that does not exist is refused by what named it."""
+    try:
+        return (given or config.default_path()).expanduser()
+    except (RuntimeError, UnicodeError):
+        named = [("--config", given), *((key, os.environ.get(key)) for key in ("JSMD_CONFIG", "XDG_CONFIG_HOME"))]
+        name, path = next(((name, path) for name, path in named if path), ("HOME", "you"))
+        raise RuntimeError(f"{name}: no home folder for {path}") from None
+
+
 def read_docs(deployed, entries: list) -> list[dict]:
     docs = []
     for entry in entries:
         if isinstance(entry, dict):
-            repo, ref = Path(entry["repo"]).expanduser(), entry["ref"]
-            if not repo.is_dir():
-                raise RuntimeError(f"docs repo not found: {repo}")
+            repo, ref = folder(entry["repo"], "docs repo"), entry["ref"]
             names = deployed.git(repo, "ls-tree", "-r", "-z", "--name-only", ref, "--",
                                  entry.get("dir") or ".").split("\0")
             for name in sorted(n for n in names if n.endswith((".md", ".mdx"))):
@@ -87,9 +105,7 @@ def read_docs(deployed, entries: list) -> list[dict]:
                 docs.append(doc_entry(f"{repo.name}@{ref}:{name}", Path(name).name, text,
                                       {"repo": str(repo.resolve()), "ref": ref, "path": name}))
             continue
-        root = Path(entry).expanduser()
-        if not root.is_dir():
-            raise RuntimeError(f"docs dir not found: {root}")
+        root = folder(entry, "docs dir")
         for path in sorted(p for p in root.rglob("*") if p.suffix in (".md", ".mdx") and p.is_file()):
             docs.append(doc_entry(str(path), path.name, path.read_text(encoding="utf-8", errors="replace")))
     return docs
@@ -144,9 +160,10 @@ def main(argv: list[str] | None = None) -> int:
 
     deployed = load_sibling("deployed")
     try:
-        cfg_all = deployed.deployed_settings(args.config)
         config = load_sibling("config")
-        data, _ = config.load((args.config or config.default_path()).expanduser())
+        path = settings_path(args.config, config)
+        cfg_all = deployed.deployed_settings(path)
+        data, _ = config.load(path)
         drift = (data or {}).get("drift", {})
         if not drift.get("docs"):
             raise RuntimeError("no docs: set drift.docs to the folders (or {repo, ref, dir}) holding the docs")

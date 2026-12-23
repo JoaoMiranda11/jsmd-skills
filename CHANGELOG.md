@@ -92,6 +92,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `memory`: with `.memory/` files, `aimem.py add` now writes the note and its index line.
 - `watch.py --help`: the example plan is one that `start` accepts.
 - Scripts: they run under `python3 -OO` or `PYTHONOPTIMIZE=2`, which strips the text their `--help` is built from.
+- `metrics`: a transcript line that cannot be read no longer stops the report; it is left out and counted in
+  `skipped_lines`. A path with a `~user` that does not exist is refused by its setting's name, in `drift` too.
 
 ## 0.13.0 (2026-12-21)
 

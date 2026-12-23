@@ -34,7 +34,8 @@ hand: the user's clock, time and tokens per item, subagent, and role, sessions w
    - Much unassigned time: suggest naming branches or first messages with the item id.
    - Rework on an item: link the sessions after `done`.
 5. When `usd_note` appears, say which cost is partial and that prices go in `metrics.prices`. Never fill in a
-   price from memory.
+   price from memory. When `skipped_lines` appears, say that this many transcript lines could not be read and are in
+   no number.
 
 ## Stop when
 
