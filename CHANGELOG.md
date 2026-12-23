@@ -151,6 +151,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `orchestrate go`: two items that touch the same file no longer build at once when its path has a space, and two paths
   that share only their first word no longer wait for each other. In a ticket's `Touches`, a path with a space goes in
   backticks.
+- `quiet`: a failing run keeps the values of a failed Go, Jest, or Rust assertion, every missing symbol of a link, and
+  the line of a crash, a timeout, or an npm or make error. A warning, `0 errors`, or a file named `error.c` no longer
+  passes for the reason of a failure: with nothing else recognised, the output is raw or carries the warning.
 
 ## 0.13.0 (2026-12-21)
 
