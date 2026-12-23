@@ -18,10 +18,13 @@ reported as missing one. A doc without that section is linked weakly: only when 
 Commits: those reachable from each repo's deployed ref (deployed.py's settings) since the start date, merges left
 out. Usage:
   drift.py [--since YYYY-MM-DD | --days N] [--repo NAME ...]
-Prints JSON: docs with the commits that touch them, commits that touch no doc (undocumented), docs without a
-Source of truth section, `unparsed`: {doc, line} for each bullet of that section that is not one glob (a glob holds
-no space; write `?` or `*` for one), and `git`: for each doc read from a {repo, ref, dir} entry that the output
-names, {repo: absolute path, ref, path} to read it with `git -C <repo> show <ref>:<path>`.
+Prints JSON, in UTF-8 whatever the locale: docs with the commits that touch them, commits that touch no doc
+(undocumented), docs without a Source of truth section, `unparsed`: {doc, line} for each bullet of that section that is
+not one glob (a glob holds no space; write `?` or `*` for one), and `git`: for each doc read from a {repo, ref, dir}
+entry that the output names, {repo: absolute path, ref, path} to read it with `git -C <repo> show <ref>:<path>`.
+Where the system's file names are UTF-8, a byte that is not is printed as `\\udcXX`, XX being the byte, in a doc's name,
+a repo's name, and the values of `git`: `caf\\udce9.md` is the file `$'caf\\xe9.md'`. In `files`, `subject`, and
+`unparsed` it is replaced by U+FFFD: a name in `files` that holds one may not be the file's own.
 """
 
 import argparse
@@ -71,8 +74,8 @@ def sources_of(text: str) -> tuple[list[tuple[str | None, str]] | None, list[str
 
 def doc_entry(label: str, name: str, text: str, where: dict | None = None) -> dict:
     sources, unparsed = sources_of(text)
-    return {"doc": label, "stem": name.split(".")[0].lower(), "sources": sources, "unparsed": unparsed,
-            "git": where}
+    stem = os.fsencode(name.split(".")[0]).decode("utf-8", "surrogateescape").lower()  # as in `raw_subject`
+    return {"doc": label, "stem": stem, "sources": sources, "unparsed": unparsed, "git": where}
 
 
 def folder(path: str, kind: str) -> Path:
@@ -83,24 +86,14 @@ def folder(path: str, kind: str) -> Path:
     raise RuntimeError(f"{kind} not found: {path}")
 
 
-def settings_path(given: Path | None, config) -> Path:
-    """The settings file; a `~user` that does not exist is refused by what named it."""
-    try:
-        return (given or config.default_path()).expanduser()
-    except (RuntimeError, UnicodeError):
-        named = [("--config", given), *((key, os.environ.get(key)) for key in ("JSMD_CONFIG", "XDG_CONFIG_HOME"))]
-        name, path = next(((name, path) for name, path in named if path), ("HOME", "you"))
-        raise RuntimeError(f"{name}: no home folder for {path}") from None
-
-
 def read_docs(deployed, entries: list) -> list[dict]:
     docs = []
     for entry in entries:
         if isinstance(entry, dict):
             repo, ref = folder(entry["repo"], "docs repo"), entry["ref"]
-            names = deployed.git(repo, "ls-tree", "-r", "-z", "--name-only", ref, "--",
-                                 entry.get("dir") or ".").split("\0")
-            for name in sorted(n for n in names if n.endswith((".md", ".mdx"))):
+            names = deployed.git_bytes(repo, "ls-tree", "-r", "-z", "--name-only", ref, "--",
+                                       entry.get("dir") or ".").split(b"\0")
+            for name in sorted(n for n in map(os.fsdecode, names) if n.endswith((".md", ".mdx"))):
                 text = deployed.git(repo, "show", f"{ref}:{name}")
                 docs.append(doc_entry(f"{repo.name}@{ref}:{name}", Path(name).name, text,
                                       {"repo": str(repo.resolve()), "ref": ref, "path": name}))
@@ -114,14 +107,19 @@ def read_docs(deployed, entries: list) -> list[dict]:
 def commits(deployed, repo: dict, settings: dict, since: date) -> tuple[dict, list[dict]]:
     head = deployed.resolve(repo, settings)
     # Local midnight, not the current time of that day; -z keeps paths unquoted, so globs match them as written.
-    out = deployed.git(repo["path"], "log", "-z", "--no-merges", f"--since={since.isoformat()} 00:00:00",
-                       "--name-only", "--date=short", "--format=%x1e%h%x1f%ad%x1f%s", head["sha"])
+    out = deployed.git_bytes(repo["path"], "log", "-z", "--no-merges", f"--since={since.isoformat()} 00:00:00",
+                             "--name-only", "--date=short", "--format=%x1e%h%x1f%ad%x1f%s", head["sha"])
+
+    def printed(text: str) -> str:
+        return deployed.as_text(text.encode("utf-8", "surrogateescape"))
+
     found = []
-    for block in out.split("\x1e")[1:]:
+    for block in out.decode("utf-8", "surrogateescape").split("\x1e")[1:]:
         header, _, files = block.partition("\0")
         sha, day, subject = header.split("\x1f", 2)
-        found.append({"repo": repo["name"], "sha": sha, "date": day, "subject": subject,
-                      "files": [f.strip("\n") for f in files.split("\0") if f.strip("\n")]})
+        found.append({"repo": repo["name"], "sha": sha, "date": day, "subject": printed(subject),
+                      "raw_subject": subject,
+                      "files": [f for f in (printed(f).strip("\n") for f in files.split("\0")) if f]})
     return head, found
 
 
@@ -143,8 +141,12 @@ def matches(doc: dict, commit: dict) -> list[str]:
 
 
 def weak(doc: dict, commit: dict) -> bool:
-    return doc["sources"] is None and re.search(rf"(?<!\w){re.escape(doc['stem'])}(?!\w)", commit["subject"],
+    return doc["sources"] is None and re.search(rf"(?<!\w){re.escape(doc['stem'])}(?!\w)", commit["raw_subject"],
                                                  re.IGNORECASE) is not None
+
+
+def reported(commit: dict, files: list[str]) -> dict:
+    return {**{key: commit[key] for key in ("repo", "sha", "date", "subject")}, "files": files}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -161,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     deployed = load_sibling("deployed")
     try:
         config = load_sibling("config")
-        path = settings_path(args.config, config)
+        path = config.settings_path(args.config)
         cfg_all = deployed.deployed_settings(path)
         data, _ = config.load(path)
         drift = (data or {}).get("drift", {})
@@ -184,9 +186,9 @@ def main(argv: list[str] | None = None) -> int:
                 files = matches(doc, commit)
                 if files:
                     covered.add((commit["repo"], commit["sha"]))
-                    hits.append({**{k: commit[k] for k in ("repo", "sha", "date", "subject")}, "files": files})
+                    hits.append(reported(commit, files))
                 elif weak(doc, commit):
-                    hits.append({**{k: commit[k] for k in ("repo", "sha", "date", "subject")}, "files": []})
+                    hits.append(reported(commit, []))
             if hits:
                 touched.append({"doc": doc["doc"], "link": "weak" if doc["sources"] is None else "strong",
                                 "commits": hits})
@@ -197,16 +199,19 @@ def main(argv: list[str] | None = None) -> int:
             "since": since.isoformat(),
             "repos": heads,
             "docs": touched,
-            "undocumented": [c for c in every if (c["repo"], c["sha"]) not in covered and c["files"]],
+            "undocumented": [reported(c, c["files"]) for c in every
+                             if (c["repo"], c["sha"]) not in covered and c["files"]],
             "no_source_of_truth": missing,
             "unparsed": unparsed,
             "git": {d["doc"]: d["git"] for d in docs if d["git"] and d["doc"] in named},
         }
-    except Exception as error:  # deployed.py raises its own Refused class
+    except Exception as error:  # config.py and deployed.py raise their own Refused
         if type(error).__name__ not in ("Refused", "RuntimeError", "TimeoutExpired") and not isinstance(error, OSError):
             raise
         print(f"refused: {error}", file=sys.stderr)
         return 1
+    # JSON is UTF-8 in any locale; a byte of a name that is not UTF-8 is a lone surrogate here, printed as `\udcXX`
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0
 

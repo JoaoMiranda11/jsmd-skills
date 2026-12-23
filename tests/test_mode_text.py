@@ -2323,6 +2323,18 @@ def test_build_has_a_fallback_for_each_null():
     assert "`branch: null`" in build and "`team/<item>`" in build and "`base: null`" in build
 
 
+def test_taskdocs_start_takes_no_acceptance_criterion_from_the_description():
+    """SKILLS-72: `start` wrote criteria drawn from the description, and no open question said the ticket had none."""
+    start = " ".join(text("mods/taskdocs/modes/taskdocs.md").split("## start")[1].split("## log")[0].split())
+    assert ("A criterion is what the ticket labels as one (acceptance criteria, \"done when\"), in a field of its own or "
+            "inside the description") in start
+    assert ("The rest of the description is not one, a checklist with no such label included, even when it says when or "
+            "how the work is done") in start
+    assert ("With none, leave Acceptance criteria empty and add the Open questions row \"The ticket states no "
+            "acceptance criteria: what are they?\"") in start
+    assert "when the tracker was not read, the row says that instead" in start
+
+
 def test_taskdocs_can_stop_after_a_read():
     """G112: `list` and `show` write no file, and the only end was a written one."""
     stop = text("mods/taskdocs/modes/taskdocs.md").split("## Stop when")[1].split("## Pitfalls")[0]

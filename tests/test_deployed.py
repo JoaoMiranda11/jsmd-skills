@@ -53,6 +53,18 @@ def test_ref_resolves_the_deployed_sha_not_head(deployed, repo):
     assert out["short"] == out["sha"][:9]
 
 
+def test_bytes_that_are_not_utf8_are_replaced_in_what_is_printed(deployed, repo, tmp_path):
+    """git_bytes() keeps them, for drift.py; printed as kept, they would not be UTF-8, or would stop the print."""
+    upstream = tmp_path / "upstream"
+    (upstream / "notes.txt").write_bytes(b"caf\xe9 open\n")
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "notes")
+    git(repo, "fetch", "-q")
+    for args in (("show", "api", "notes.txt"), ("grep", "api", "open")):
+        result = deployed(*args)
+        assert result.returncode == 0 and "caf\ufffd open" in result.stdout, result.stderr
+
+
 def test_show_reads_the_deployed_file_with_citations(deployed, repo):
     short = git(repo, "rev-parse", "origin/main")[:9]
     result = deployed("show", "api", "app/retry.py", "--lines", "1-1")

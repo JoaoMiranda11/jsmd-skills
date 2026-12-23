@@ -2554,6 +2554,34 @@ def test_dispatch_places_the_worktree_where_the_git_settings_say(go, tmp_path, m
     assert out["worktree"] == str((tmp_path / "placed" / "go-on-r1-T1-1").resolve())
 
 
+@pytest.mark.parametrize("name", ["JSMD_CONFIG", "XDG_CONFIG_HOME"])
+def test_dispatch_refuses_a_settings_path_of_a_user_that_does_not_exist(go, tmp_path, monkeypatch, name):
+    """SKILLS-71: JSMD_CONFIG gave a traceback, and XDG_CONFIG_HOME a work tree in the default place, without a word."""
+    repo = dispatch_world(go, tmp_path)
+    monkeypatch.delenv("JSMD_CONFIG")
+    monkeypatch.setenv(name, "~nosuchuser_zz/x")
+    code, out, err = go("dispatch", "r1", "T1")
+    assert (code, out) == (1, None)
+    assert err == f"refused: {name}: no home folder for ~nosuchuser_zz/x\n"
+    assert go.states()["T1"] == "ready" and worktree_count(repo) == 1
+
+
+@pytest.mark.parametrize("name, path", [("JSMD_CONFIG", "~/conf/jsmd/config.json"), ("XDG_CONFIG_HOME", "~/conf")])
+def test_dispatch_reads_the_settings_under_the_home_folder(go, tmp_path, monkeypatch, name, path):
+    """With XDG_CONFIG_HOME the `~` was taken as written, and git.worktree.dir ignored."""
+    settings = tmp_path / "conf" / "jsmd" / "config.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"version": 1, "git": {"worktree": {"use": "always", "dir": "../placed/{branch}"}}}),
+                        encoding="utf-8")
+    dispatch_world(go, tmp_path)
+    monkeypatch.delenv("JSMD_CONFIG")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv(name, path)
+    code, out, err = go("dispatch", "r1", "T1")
+    assert code == 0, err
+    assert out["worktree"] == str((tmp_path / "placed" / "go-on-r1-T1-1").resolve())
+
+
 def test_dispatch_from_and_base_keep_work_on_a_retry(go, tmp_path):
     repo = dispatch_world(go, tmp_path)
     first = go("dispatch", "r1", "T1")[1]

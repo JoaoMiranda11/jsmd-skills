@@ -59,6 +59,9 @@ modes.md routing table (an optional fourth column, Group, puts the mode in one o
 another mod or extension, each mod's settings against its settings.schema.json, and overrides/: a file there
 replaces the skill's template of the same name, only for spec, ticket, adr, handoff, pr, guide, week,
 and security-review, and only one mod or extension may replace each.
+
+Every command but session, modes, and commands exits 3 when the settings path starts with the `~user` of a user that
+does not exist.
 """
 
 import argparse
@@ -104,11 +107,31 @@ TYPES = {
 }
 
 
+class Refused(Exception):
+    """A settings path that names no file. An Exception, never a SystemExit: comms.py's send guard stays closed on
+    `except Exception`, so a SystemExit would let a message through unchecked."""
+
+
+def on_one_line(text: str) -> str:
+    """text with each character that has no printed form escaped: a line break, or a byte that is not UTF-8."""
+    return "".join(char if char.isprintable() else char.encode("unicode_escape").decode("ascii") for char in text)
+
+
+def settings_path(given: Path | None = None, option: str = "--config") -> Path:
+    """The settings file: the one `option` gave, else JSMD_CONFIG, else jsmd/config.json under XDG_CONFIG_HOME, else
+    under ~/.config. A `~user` with no home folder is refused by the name of what gave the path."""
+    places = [(option, given), *((name, os.environ.get(name)) for name in ("JSMD_CONFIG", "XDG_CONFIG_HOME"))]
+    origin, path = next(((origin, path) for origin, path in places if path), ("HOME", "~/.config"))
+    try:
+        found = Path(path).expanduser()
+    except (RuntimeError, UnicodeError):  # UnicodeError: a name no user can have
+        raise Refused(f"{origin}: no home folder for {on_one_line(str(path))}") from None
+    return found if origin in (option, "JSMD_CONFIG") else found / "jsmd" / "config.json"
+
+
 def default_path() -> Path:
-    if os.environ.get("JSMD_CONFIG"):
-        return Path(os.environ["JSMD_CONFIG"]).expanduser()
-    base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
-    return Path(base) / "jsmd" / "config.json"
+    """The settings file when no option names one."""
+    return settings_path()
 
 
 def parse_json(text: str):
@@ -645,9 +668,10 @@ def check_command(roles: Path, path: Path | None) -> str:
     file is not the usual one, the command names it with JSMD_CONFIG, so the check reads the same role map as this
     call whatever the shell it runs in holds."""
     command = f"python3 {shlex.quote(str(roles / 'scripts' / 'roles.py'))} check"
-    usual = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "jsmd" / "config.json"
-    if path is None or (not os.environ.get("JSMD_CONFIG") and path.expanduser().resolve() == usual.resolve()):
-        return command
+    with contextlib.suppress(Refused):  # no usual place, with no home folder: name the file
+        if path is None or (not os.environ.get("JSMD_CONFIG")
+                            and path.expanduser().resolve() == default_path().resolve()):
+            return command
     return f"JSMD_CONFIG={shlex.quote(str(path.expanduser().resolve()))} {command}"
 
 
@@ -721,8 +745,9 @@ def deployed_text(data: dict, cwd: Path) -> str:
             "`scripts/deployed.py` (shared rule 3), never from the working tree.")
 
 
-def command_modes(path: Path, cwd: Path) -> int:
+def command_modes(path: Path | None, cwd: Path) -> int:
     try:
+        path = settings_path(path, "--file")
         data, loaded, problems, invalid = active(path, cwd)
         if invalid:
             print(invalid_line(path))
@@ -823,8 +848,9 @@ def commands_text(data: dict | None, loaded: list[dict]) -> str:
     return text
 
 
-def command_commands(path: Path, cwd: Path) -> int:
+def command_commands(path: Path | None, cwd: Path) -> int:
     try:
+        path = settings_path(path, "--file")
         data, loaded, problems, invalid = active(path, cwd)
         out = [f"jsmd extension skipped: {problem}" for problem in problems]
         out += [""] if problems else []
@@ -897,8 +923,9 @@ def session_text(data: dict, path: Path, cwd: Path | None = None) -> str:
     return "\n".join(lines) if len(lines) > 1 else ""
 
 
-def command_session(path: Path, as_json: bool, event: str = "start") -> int:
+def command_session(path: Path | None, as_json: bool, event: str = "start") -> int:
     try:
+        path = settings_path(path, "--file")
         data, errors = load(path)
         if event == "prompt":  # the session start already warned about a bad file; never repeat it per message
             text = "" if errors or not data else (f"jsmd: {language_line(data)}" if language_line(data) else "")
@@ -1306,8 +1333,7 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__.split("\n\n")[0],
         epilog=__doc__.split("\n\n", 2)[2], formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--file", type=Path, help="settings file (default: %(default)s)",
-                        default=default_path())
+    parser.add_argument("--file", type=Path, help="settings file (default: the one `path` prints)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("path", help="print the settings file path")
     commands.add_parser("check", help="validate against config.schema.json")
@@ -1348,17 +1374,23 @@ def main(argv: list[str] | None = None) -> int:
     table.add_argument("--cwd", type=Path, default=Path.cwd(),
                        help="directory to match against each extension's only_in (default: current)")
     args = parser.parse_args(argv)
-    path = args.file.expanduser()
 
+    # A session hook and the router's two calls resolve the path themselves: they say on stdout that it could not be
+    # read (`session --event prompt` says nothing) and exit 0.
+    if args.command == "session":
+        return command_session(args.file, args.json, args.event)
+    if args.command == "modes":
+        return command_modes(args.file, args.cwd.expanduser())
+    if args.command == "commands":
+        return command_commands(args.file, args.cwd.expanduser())
+    try:
+        path = settings_path(args.file, "--file")
+    except Refused as error:
+        print(f"refused: {error}", file=sys.stderr)
+        return 3  # a code of its own: the mods' scripts go on without settings after some of the others
     if args.command == "path":
         print(path)
         return 0
-    if args.command == "session":
-        return command_session(path, args.json, args.event)
-    if args.command == "modes":
-        return command_modes(path, args.cwd.expanduser())
-    if args.command == "commands":
-        return command_commands(path, args.cwd.expanduser())
     if args.command in ("set", "unset"):
         return command_write(path, args.key, args.value if args.command == "set" else None)
     data, errors = load(path)
