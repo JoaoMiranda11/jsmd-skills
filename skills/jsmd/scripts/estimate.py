@@ -44,7 +44,10 @@ def load_sibling(name: str):
 
 def settings(config_file: Path | None) -> dict:
     config = load_sibling("config")
-    path = (config_file or config.default_path()).expanduser()
+    try:
+        path = config.settings_path(config_file)
+    except config.Refused as error:
+        raise Refused(str(error)) from None
     data, errors = config.load(path)
     if errors:
         raise Refused(f"settings at {path} are invalid; run config.py check")

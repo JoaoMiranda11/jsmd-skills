@@ -12,9 +12,8 @@ Produce and maintain durable notes in `.memory/` or an ai-memory server, with pr
 2. Pick the store with `scripts/aimem.py ping`.
    - Exit 0: use ai-memory, only through `aimem.py` (see "With ai-memory").
    - Exit 3 saying "use .memory/ files": store one markdown file per fact under `.memory/`.
-   - Exit 3 otherwise: the store cannot be used (the server is down, or the settings are invalid). Report "Store
-     unavailable" with the reason the script printed (step 7) and write nothing, not even to `.memory/`: a note in
-     the wrong store is never found again.
+   - Any other exit: the store cannot be used. Report "Store unavailable" with the reason the script printed (step 7)
+     and write nothing, not even to `.memory/`: a note in the wrong store is never found again.
 3. For add or update, search for an existing note with the same meaning.
    - Match by exact id, or by same subject and claim.
    - If found, update that note or add evidence; do not duplicate.
@@ -61,8 +60,8 @@ status: active | revoked
 
 ## With ai-memory
 Steps 3 to 10 still apply; `aimem.py` does their mechanical parts. Never write `.memory/` or `INDEX.md` here.
-Exit 1 means the server answered and refused: relay the reason, nothing was written. `scope: "new"` from `ping`
-means no note exists yet; the first `add` creates the scope.
+Exit 1 means refused: relay the reason, the note was not written. `scope: "new"` from `ping` means no note exists
+yet; the first `add` creates the scope.
 - Add: `aimem.py add --fact <text> --subject <s> --trust <t> --source <s> --depends <path>@<sha>`. Refused as
   "already exists": the same fact is stored; update that note instead.
 - Update: `aimem.py update <id>` with only the changed fields. `--depends` replaces the entry for that path and

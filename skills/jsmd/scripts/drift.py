@@ -31,7 +31,6 @@ from fnmatch import fnmatchcase
 import importlib.util
 from itertools import product
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -81,16 +80,6 @@ def folder(path: str, kind: str) -> Path:
         if found.is_dir():
             return found
     raise RuntimeError(f"{kind} not found: {path}")
-
-
-def settings_path(given: Path | None, config) -> Path:
-    """The settings file; a `~user` that does not exist is refused by what named it."""
-    try:
-        return (given or config.default_path()).expanduser()
-    except (RuntimeError, UnicodeError):
-        named = [("--config", given), *((key, os.environ.get(key)) for key in ("JSMD_CONFIG", "XDG_CONFIG_HOME"))]
-        name, path = next(((name, path) for name, path in named if path), ("HOME", "you"))
-        raise RuntimeError(f"{name}: no home folder for {path}") from None
 
 
 def read_docs(deployed, entries: list) -> list[dict]:
@@ -161,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     deployed = load_sibling("deployed")
     try:
         config = load_sibling("config")
-        path = settings_path(args.config, config)
+        path = config.settings_path(args.config)
         cfg_all = deployed.deployed_settings(path)
         data, _ = config.load(path)
         drift = (data or {}).get("drift", {})
@@ -202,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
             "unparsed": unparsed,
             "git": {d["doc"]: d["git"] for d in docs if d["git"] and d["doc"] in named},
         }
-    except Exception as error:  # deployed.py raises its own Refused class
+    except Exception as error:  # config.py and deployed.py raise their own Refused
         if type(error).__name__ not in ("Refused", "RuntimeError", "TimeoutExpired") and not isinstance(error, OSError):
             raise
         print(f"refused: {error}", file=sys.stderr)

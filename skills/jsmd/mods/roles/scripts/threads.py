@@ -60,6 +60,7 @@ except ImportError:
 
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
+NO_HOME = 3  # config.py's exit code for a settings path of a user that does not exist
 DEFAULT_MAX_AGE = 240
 VERSION = 1
 MAX_PLACE = 500
@@ -94,6 +95,8 @@ def settings(folder: str | None, max_age: int | None) -> tuple[str, int]:
     """The records' folder, as written (not yet expanded), and the max age in minutes."""
     result = subprocess.run([sys.executable, str(CONFIG), "get", "mods.roles.settings"],
                             capture_output=True, encoding="utf-8", timeout=10)
+    if result.returncode == NO_HOME:  # before the words below: the line quotes a path, which may hold them
+        sys.exit(result.stderr.removesuffix("\n"))
     if result.returncode != 0 and "not set" not in result.stderr and "no settings file" not in result.stderr:
         sys.exit(f"roles settings could not be read:\n{result.stderr.strip()}")
     found = json.loads(result.stdout) if result.returncode == 0 else {}

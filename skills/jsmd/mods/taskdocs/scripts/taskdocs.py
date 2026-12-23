@@ -69,6 +69,7 @@ if fcntl is None:
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
 TEMPLATES = MOD_DIR / "templates"
+NO_HOME = 3  # config.py's exit code for a settings path of a user that does not exist
 DEFAULTS = {"dir": "~/.local/share/jsmd/taskdocs", "no_epic": "_no-epic", "slug_words": 5, "auto": False,
             "older": []}
 ITEM_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._#/-]*$")
@@ -81,6 +82,8 @@ LOCK_UNSUPPORTED = {errno.ENOSYS, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOLCK} 
 def settings(root: str | None) -> dict:
     result = subprocess.run([sys.executable, str(CONFIG), "get", "mods.taskdocs.settings"],
                             capture_output=True, encoding="utf-8", timeout=10)
+    if result.returncode == NO_HOME:  # before the words below: the line quotes a path, which may hold them
+        sys.exit(result.stderr.removesuffix("\n"))
     if result.returncode != 0 and "not set" not in result.stderr and "no settings file" not in result.stderr:
         sys.exit(f"taskdocs settings could not be read:\n{result.stderr.strip()}")
     found = json.loads(result.stdout) if result.returncode == 0 else {}

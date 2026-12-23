@@ -110,6 +110,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `metrics`: a transcript line that cannot be read, or a subagent's meta file nested too deep, no longer stops the
   report; the line is left out and counted in `skipped_lines`. A path with a `~user` that does not exist is refused by
   its setting's name; `drift` names the settings file so, and an entry of `drift.docs` by its path.
+- Settings file: when `--config` (`--file` in `config.py`), `JSMD_CONFIG` or `XDG_CONFIG_HOME` names a `~user` that
+  does not exist, every script refuses in one line that says which of them gave the path, in place of a traceback. The
+  session start and a mode say it and go on without the settings; `/jsmd` alone says it in place of the command table.
+  `go-on` now reads the settings when `XDG_CONFIG_HOME` starts with `~`: it placed the work tree as if there were none.
 
 ## 0.13.0 (2026-12-21)
 

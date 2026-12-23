@@ -1793,7 +1793,10 @@ def worktree_place(home: Path, branch: str) -> Path:
     spec = importlib.util.spec_from_file_location("jsmd_config", Path(__file__).with_name("config.py"))
     config = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(config)
-    path = config.default_path()
+    try:
+        path = config.default_path()
+    except config.Refused as error:
+        raise Refused(str(error)) from None
     data, errors = config.load(path)
     if errors:
         raise Refused(f"the settings at {path} are invalid ({errors[0]}); run config.py check, or pass --worktree")

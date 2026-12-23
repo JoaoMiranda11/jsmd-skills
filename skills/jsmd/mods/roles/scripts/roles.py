@@ -392,6 +392,7 @@ except ImportError:
 
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
+NO_HOME = 3  # config.py's exit code for a settings path of a user that does not exist
 DEFAULT_MAP = MOD_DIR / "roles.json"
 CLASSES = ("trivial", "standard", "critical")
 LEVELS = tuple(str(n) for n in range(1, 6))
@@ -451,10 +452,18 @@ class Refused(Exception):
     pass
 
 
+def config_run(*args: str) -> subprocess.CompletedProcess:
+    """What config.py answers. A settings path of nobody stops here, before a caller looks for `not set` in the line:
+    it quotes the path, which may hold the words."""
+    result = subprocess.run([sys.executable, str(CONFIG), *args], capture_output=True, encoding="utf-8", timeout=10)
+    if result.returncode == NO_HOME:
+        sys.exit(result.stderr.removesuffix("\n"))
+    return result
+
+
 def config_get(key: str) -> dict | None:
     """The settings value at key, None when it or the settings file is absent; any other failure stops."""
-    result = subprocess.run([sys.executable, str(CONFIG), "get", key], capture_output=True, encoding="utf-8",
-                            timeout=10)
+    result = config_run("get", key)
     if result.returncode == 0:
         return json.loads(result.stdout)
     if "not set" in result.stderr or "no settings file" in result.stderr:
@@ -3827,8 +3836,7 @@ def run_item(record: dict, item: str) -> None:
 def worktrees_used(cwd: str) -> bool:
     """Whether git.worktree.use, as config.py git prints it for cwd, is not never; no git section, no worktree, or
     no use in it, and no settings file, all mean never. Any other failure stops, as config_get does."""
-    result = subprocess.run([sys.executable, str(CONFIG), "git", "--cwd", cwd], capture_output=True,
-                            encoding="utf-8", timeout=10)
+    result = config_run("git", "--cwd", cwd)
     if result.returncode != 0:
         if "not set" in result.stderr or "no settings file" in result.stderr:
             return False

@@ -54,7 +54,6 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 import importlib.util
 import json
-import os
 from pathlib import Path
 import re
 import sys
@@ -85,9 +84,10 @@ def home(path: str | Path, name: str) -> Path:
 
 def settings(config_file: Path | None) -> dict:
     config = load_sibling("config")
-    given = [("--config", config_file), ("JSMD_CONFIG", os.environ.get("JSMD_CONFIG"))]
-    name, path = next(((name, path) for name, path in given if path), ("XDG_CONFIG_HOME", None))
-    path = home(path or config.default_path(), name)
+    try:
+        path = config.settings_path(config_file)
+    except config.Refused as error:
+        raise Refused(str(error)) from None
     data, errors = config.load(path)
     if errors:
         raise Refused(f"settings at {path} are invalid; run config.py check")

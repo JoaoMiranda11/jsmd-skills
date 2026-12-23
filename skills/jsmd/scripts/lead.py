@@ -410,7 +410,7 @@ class Ledger:
 
 def nudge_limit(config_file: Path | None) -> int:
     config = todo.load_config_module()
-    data, _ = config.load((config_file or config.default_path()).expanduser())
+    data, _ = config.load(config.settings_path(config_file))
     return ((data or {}).get("lead") or {}).get("nudges", DEFAULT_NUDGES)
 
 
@@ -465,6 +465,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         try:
             settings = todo.routine_settings(args.config)
+        except todo.Refused as error:  # word for word: it quotes the path of the settings, which REWORD would change
+            raise Refused(str(error)) from None
+        try:
             if not (args.dir or settings.get("dir")):
                 raise Refused("no routine directory: pass --dir or set routine.dir (see modes/routine.md Setup)")
             root = (args.dir or Path(settings["dir"])).expanduser()

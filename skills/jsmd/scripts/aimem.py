@@ -31,8 +31,8 @@ Commands (all print JSON):
                                            missing from the checkout is listed as unknown and records nothing
   revoke ID --reason WHY                   tag it revoked and append the date and reason; never deletes
 
-Exit codes: 0 done, 1 refused (the server answered; nothing was written), 3 server unreachable or backend not
-set to ai-memory.
+Exit codes: 0 done, 1 refused (the note was not written), 3 the store cannot be used (server unreachable or answering
+with an error, settings invalid, backend not set to ai-memory...); the line printed says why.
 """
 
 import argparse
@@ -112,7 +112,10 @@ def git(*args: str) -> str:
 
 def settings(config_file: Path | None) -> dict:
     config = load_sibling("config")
-    path = (config_file or config.default_path()).expanduser()
+    try:
+        path = config.settings_path(config_file)
+    except config.Refused as error:
+        raise Refused(str(error)) from None
     data, errors = config.load(path)
     if errors:
         raise Unavailable(f"settings at {path} are invalid; run config.py check")
