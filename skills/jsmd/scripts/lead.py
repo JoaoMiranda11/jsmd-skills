@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write and read the ledger the `lead` mode keeps for the sessions it drives, so no row is edited by hand.
+__doc__ = """Write and read the ledger the `lead` mode keeps for the sessions it drives, so no row is edited by hand.
 
 The ledger is <routine dir>/lead/<YYYY-MM-DD>.md, one file per day (default: today, in this machine's time zone):
   # Lead <YYYY-MM-DD>

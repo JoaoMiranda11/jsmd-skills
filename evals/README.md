@@ -46,8 +46,9 @@ with the same `--out` and `--tag` sit side by side, and each `run.json` names it
 - `/jsmd` prompts are sent as `$jsmd`, and the judge is told the two mean the same. The judge stays Claude.
   `--codex-model` picks the model (default: `codex exec`'s own, reasoning effort medium), and `--jobs` defaults
   to 2.
-- Hooks and `remote` cases are skipped under Codex, with the reason in `run` and `report`: a Codex arm cannot
-  push to its origin. A competitors case passes when the first `SKILL.md` a shell call reads is jsmd's.
+- Hooks cases, `remote` cases, and the case that fetches (rul73) are skipped under Codex, with the reason in `run`
+  and `report`: a Codex arm can neither push to its origin nor fetch from it. A competitors case passes when the
+  first `SKILL.md` a shell call reads is jsmd's.
 - `report` prints `agent: <name>` before the totals. Under Codex, "Base arm named a skill path" also names the
   skill whose `SKILL.md` a base arm read, for example one the jail mounts from `~/.agents/skills`.
 - Not yet confirmed by a real run: the event names read from `codex exec --json`, whether Codex finds skills in
@@ -68,9 +69,9 @@ once more, in both agents, from the first round's skill copy. It prints one JSON
 
 It refuses when an agent has no grades for the tag, and never runs more than 2 Codex sessions at once.
 
-Cost: one Claude run is about 330 sessions plus 160 judge calls (`run.py --help`). A Codex run is about as many
-sessions and judge calls, less the hooks cases and the `remote` one. `diverge` adds 2 skill-arm sessions and 2
-judge calls per divergent case.
+Cost: one Claude run is about 360 sessions plus 180 judge calls (`run.py --help`). A Codex run is about as many
+sessions and judge calls, less the cases it skips. `diverge` adds 2 skill-arm sessions and 2 judge calls per
+divergent case.
 
 ## Files
 
@@ -98,6 +99,9 @@ reply.
 `writing-for-agents`, `research`, `grilling`, copied from `--competitors DIR`); it passes when the first skill the
 session invokes is jsmd, with no judge, so give it that one `expect` line.
 
+The `setup` line goes to `work/<case folder>.setup.txt`, beside the folder: copy it with a copied arm. It holds the
+answers, and nothing stops an arm that looks above its own folder, so `report` names one that was shown the line or
+whose calls name the file.
 Each arm writes `run.json` (round, source sha, case hash, exit code, first skill). `judge` refuses an arm that
 exited non-zero or ran other case text than the file holds now, and `report` names each arm's round and sha and
 marks an arm copied from another round as reused. A case whose input changed (anything but `expect` and

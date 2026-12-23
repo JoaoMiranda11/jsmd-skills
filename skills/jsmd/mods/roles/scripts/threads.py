@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep an index of the chat threads a message is drafted for, for the jsmd roles mod.
+__doc__ = """Keep an index of the chat threads a message is drafted for, for the jsmd roles mod.
 
 A record is an index, never a copy of the thread: its link, when it was last read whole, the newest reply seen
 (`last_reply`), the points the user already made or asked there (`said`), and what is pending and from whom

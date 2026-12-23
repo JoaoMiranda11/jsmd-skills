@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep the numbers of a rollout watch: the plan, each round's colours, when the next round is due, and whether
+__doc__ = """Keep the numbers of a rollout watch: the plan, each round's colours, when the next round is due, and whether
 the watch is done. The agent reads the sources; this script decides colours and times.
 
 A watch lives in <dir>/<slug>/ (default dir: ${XDG_STATE_HOME:-~/.local/state}/jsmd/watch):

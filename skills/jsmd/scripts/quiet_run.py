@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a command, save its raw output, and show a shorter view when possible."""
+__doc__ = """Run a command, save its raw output, and show a shorter view when possible."""
 
 import argparse
 from collections import Counter

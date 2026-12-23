@@ -83,7 +83,7 @@ Not refined, not committed. No agent picks these up.
 | spec | TODO | path to the spec section, when there is a spec but no ticket |
 | accept | TODO | for an item with no ticket: starting state, action, visible result |
 | next | TODO, SUPPORT | one concrete step |
-| blocked | TODO, SUPPORT | ids that must finish first: `A-`, `T-`, or tracker ids |
+| blocked | TODO, SUPPORT | ids that must finish first: `A-`, `T-`, or tracker ids; an `I-` id is a demoted blocker, for the user to decide |
 | taken | TODO, SUPPORT | the branch an agent started it on |
 | unblocks | REQUIRE-ACTIONS | the items that wait on this action, each as `id (name)` |
 | added | REQUIRE-ACTIONS, IDEAS | `YYYY-MM-DD`; a kept idea gets the review date |

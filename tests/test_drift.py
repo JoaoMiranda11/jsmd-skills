@@ -197,3 +197,26 @@ def test_since_starts_at_local_midnight_and_non_ascii_paths_match(world):
     retry = by_doc(out)["retry.back.md"]
     early_commit = [c for c in retry["commits"] if c["subject"] == "Early accented change"]
     assert early_commit and "app/retry/café.py" in early_commit[0]["files"]
+
+
+@pytest.mark.parametrize("entry, message", [
+    ("~nosuchuser_zz/docs", "docs dir not found: ~nosuchuser_zz/docs"),
+    ({"repo": "~nosuchuser_zz/site", "ref": "main", "dir": "docs"}, "docs repo not found: ~nosuchuser_zz/site"),
+    ("~\ud800/docs", "docs dir not found: ~\\ud800/docs"),
+])
+def test_a_docs_entry_of_a_user_that_does_not_exist_is_named(world, entry, message):
+    """SKILLS-69: the refusal said only that a home directory could not be found."""
+    settings = {"version": 1, "deployed": {"repos": [{"path": str(world.tmp / "api"), "ref": "origin/main"}]},
+                "drift": {"docs": [str(world.docs), entry]}}
+    code, out, err = world(settings=settings)
+    assert (code, out, err) == (1, None, f"refused: {message}\n")
+
+
+@pytest.mark.parametrize("args, env, named", [(["--config", "~nosuchuser_zz/x"], {}, "--config"),
+                                              ([], {"JSMD_CONFIG": "~nosuchuser_zz/x"}, "JSMD_CONFIG"),
+                                              ([], {"XDG_CONFIG_HOME": "~nosuchuser_zz/x"}, "XDG_CONFIG_HOME")])
+def test_a_settings_path_of_a_user_that_does_not_exist_is_named(script_command, args, env, named):
+    result = subprocess.run([*script_command("drift.py"), *args], capture_output=True, encoding="utf-8", timeout=20,
+                            env={**{k: v for k, v in os.environ.items() if k != "JSMD_CONFIG"}, **env})
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr == f"refused: {named}: no home folder for ~nosuchuser_zz/x\n"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the jsmd roles mod's map and print, from it, who runs each stage of a risk level and a role's brief.
+__doc__ = """Check the jsmd roles mod's map and print, from it, who runs each stage of a risk level and a role's brief.
 
 The map (roles.json, version 1):
 

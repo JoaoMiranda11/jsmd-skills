@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find exact quotes in text files and report their original locations."""
+__doc__ = """Find exact quotes in text files and report their original locations."""
 
 import argparse
 from bisect import bisect_right

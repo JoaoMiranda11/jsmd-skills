@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep `memory` notes in an ai-memory server instead of .memory/ files, with the same ids, provenance and
+__doc__ = """Keep `memory` notes in an ai-memory server instead of .memory/ files, with the same ids, provenance and
 staleness rules. The agent writes the fact text; this script derives the id, date, path and metadata.
 
 Used only when the settings say "memory": {"backend": "ai-memory"}, but for `add`: without that setting it writes the

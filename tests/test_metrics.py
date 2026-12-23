@@ -299,6 +299,7 @@ def team(world, tmp_path):
                        ("a7", {"description": "Look at the code: carefully"})]:
         (agents / f"agent-{name}.meta.json").write_text(json.dumps(meta), encoding="utf-8")
     (agents / "agent-a4.meta.json").write_text("{not json", encoding="utf-8")  # a6 has no meta file at all
+    (agents / "agent-a5.meta.json").write_text("[" * 200_000, encoding="utf-8")  # nested too deep to read
     return world
 
 
@@ -307,16 +308,16 @@ TEAM_DAY = {"date": DAY, "clock_minutes": 20, "clock": "0:20", "agent_minutes": 
             "parallel_minutes": 0, "groups": {"unknown": 20}, "groups_clock": {"unknown": "0:20"}, "overlap_minutes": 0,
             "items": [{"item": "T-5", "minutes": 20, "parallel_minutes": 0, "sessions": 1, "tokens": TEAM_TOKENS}],
             "unassigned": [],
-            "tokens": TEAM_TOKENS, "rework": []}
+            "tokens": TEAM_TOKENS, "rework": [], "skipped_lines": 1}  # the line cut short in agent-a6.jsonl
 TEAM_ITEM = {"item": "T-5", "minutes": 20,
              "sessions": [{"session": "ttt", "start": f"{DAY}T14:00+00:00", "end": f"{DAY}T14:20+00:00",
                            "minutes": 20, "branch": "feat/T-5-x", "tokens": TEAM_TOKENS}],
-             "tokens": TEAM_TOKENS, "rework": []}
+             "tokens": TEAM_TOKENS, "rework": [], "skipped_lines": 1}
 
 
 def test_subagents_change_no_existing_output(team):
     """Captured from the script before per-agent rows existed: totals with subagents, forks, and bad meta files. The
-    h:mm and parallel_minutes fields came later (G002, G041)."""
+    h:mm and parallel_minutes fields came later (G002, G041), and so did skipped_lines (SKILLS-69)."""
     assert team("day", DAY, metrics=ONLY_TEAM, raw=True) == json.dumps(TEAM_DAY, indent=2) + "\n"
     out = team("item", "t-5")
     assert {key: value for key, value in out.items() if key != "by_agent"} == TEAM_ITEM
@@ -485,6 +486,159 @@ def test_an_invalid_id_pattern_is_refused_not_a_traceback(tmp_path):
     result = run_raw(tmp_path, "day", DAY)
     assert result.returncode == 1 and result.stderr.startswith("refused:")
     assert "Traceback" not in result.stderr
+
+
+def broken(*without, message=None, **changes):
+    """A reply at 10:03 in a project no other line is in, changed. `message` changes keys inside it when a dict."""
+    entry = json.loads(line("assistant", 3, cwd="/w/other", branch="feature/abc-12-other", msg_id="bad"))
+    if isinstance(message, dict):
+        message = {**entry["message"], **message}
+    entry.update(changes, **({} if message is None else {"message": message}))
+    return json.dumps({key: value for key, value in entry.items() if key not in without})
+
+
+BAD_LINES = {
+    "no-time": broken("timestamp"), "null-time": broken(timestamp=None), "not-a-date": broken(timestamp="not a time"),
+    "number-time": broken(timestamp=1764500000), "out-of-range": broken(timestamp="0001-01-01T00:00:00+14:00"),
+    "message-text": broken(message="text"), "message-list": broken(message=[]), "cwd-number": broken(cwd=5),
+    "branch-list": broken(gitBranch=[]), "uuid-list": broken(uuid=[], message={"id": None}),
+    "id-list": broken(message={"id": ["x"]}), "model-list": broken(message={"model": []}),
+    "usage-text": broken(message={"usage": "bad"}), "token-text": broken(message={"usage": {"output_tokens": ""}}),
+    "token-true": broken(message={"usage": {"output_tokens": True}}), "content-number": broken(message={"content": 5}),
+    "text-number": broken(type="user", message={"content": [{"type": "text", "text": 5}]}),
+    "token-negative": broken(message={"usage": {"output_tokens": -5}}),
+    "token-huge": broken(message={"usage": {"output_tokens": 10 ** 400}}),
+    "cut": '{"type":"assistant",', "not-an-object": "[]", "digits": "1" * 5000, "nested": "[" * 200_000,
+}
+
+
+@pytest.mark.parametrize("bad", BAD_LINES.values(), ids=BAD_LINES)
+@pytest.mark.parametrize("command", [["day", DAY], ["range", DAY, DAY], ["item", "ABC-12"]], ids=lambda c: c[0])
+def test_a_line_that_cannot_be_measured_is_left_out_and_counted(world, tmp_path, command, bad):
+    """SKILLS-69: one bad timestamp stopped the whole report with a traceback."""
+    before = world(*command)
+    assert "skipped_lines" not in before
+    path = tmp_path / "projects/w-api/aaa.jsonl"
+    path.write_text(bad + "\n" + path.read_text(encoding="utf-8") + bad + "\n", encoding="utf-8")
+    assert world(*command) == {**before, "skipped_lines": 2}
+
+
+def test_a_line_with_a_byte_that_is_not_utf8_is_left_out_and_counted(world, tmp_path):
+    before = world("day", DAY)
+    path = tmp_path / "projects/w-api/aaa.jsonl"
+    path.write_bytes(path.read_bytes() + broken(message={"content": "caf?"}).encode().replace(b"?", b"\xff") + b"\n")
+    assert world("day", DAY) == {**before, "skipped_lines": 1}
+
+
+@pytest.mark.parametrize("command", [["day", DAY], ["range", DAY, DAY], ["item", "ABC-12"]], ids=lambda c: c[0])
+def test_half_an_emoji_does_not_stop_the_report(tmp_path, command):
+    """A harness that cuts a text can leave one: valid JSON, and nothing a UTF-8 output can hold."""
+    write(tmp_path / "p/x/aaa.jsonl", [line("assistant", 0, cwd="/w/half \ud83d", branch="abc-12 \ud83d", msg_id="a"),
+                                       line("assistant", 3, cwd="/w/half \ud83d", branch="abc-12 \ud83d", msg_id="b")])
+    write(tmp_path / "p/x/bbb.jsonl", [line("assistant", 0, cwd="/w/half \ud83d", branch="main", msg_id="c")])
+    (tmp_path / "config.json").write_text('{"version": 1}', encoding="utf-8")
+    result = subprocess.run([sys.executable, str(SCRIPT), "--config", str(tmp_path / "config.json"), "--transcripts",
+                             str(tmp_path / "p"), *command], capture_output=True, encoding="utf-8", timeout=20,
+                            env={**os.environ, "TZ": "UTC"})
+    assert (result.returncode, result.stderr) == (0, "")
+    assert "half \\ud83d" in result.stdout or "abc-12 \\ud83d" in result.stdout  # as JSON writes it, so it reads back
+    assert "skipped_lines" not in json.loads(result.stdout)  # the line is measured, its tokens included
+
+
+def test_two_folders_that_differ_in_half_an_emoji_stay_two_groups(tmp_path):
+    """Written as `?`, it gave the key of the folder really named so, and JSON kept one of the two."""
+    for name, cwd in (("aaa", "/w/?"), ("bbb", "/w/\ud83d")):
+        write(tmp_path / f"p/x/{name}.jsonl", [line("user", 0, cwd=cwd, branch="main"),
+                                               line("assistant", 5, cwd=cwd, branch="main", msg_id=name)])
+    (tmp_path / "config.json").write_text('{"version": 1}', encoding="utf-8")
+    result = subprocess.run([sys.executable, str(SCRIPT), "--config", str(tmp_path / "config.json"), "--transcripts",
+                             str(tmp_path / "p"), "day", DAY], capture_output=True, encoding="utf-8", timeout=20,
+                            env={**os.environ, "TZ": "UTC"})
+    pairs = json.loads(result.stdout, object_pairs_hook=lambda found: found)
+    assert "project:?" in result.stdout and "project:\\ud83d" in result.stdout, pairs
+
+
+def test_a_session_with_no_line_to_measure_still_counts_its_lines(world, tmp_path):
+    before = world("day", DAY)
+    write(tmp_path / "projects/w-api/ddd.jsonl", [broken(timestamp="x")])
+    assert world("day", DAY) == {**before, "skipped_lines": 1}
+
+
+def test_a_text_block_with_no_text_is_not_the_message_that_names_the_item(world, tmp_path):
+    entry = json.loads(line("user", 0, cwd="/w/web"))
+    entry["message"]["content"] = [{"type": "text", "text": None}]
+    path = tmp_path / "projects/w-web/bbb.jsonl"
+    path.write_text(json.dumps(entry) + "\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+    out = world("day", DAY)
+    assert [row["minutes"] for row in out["items"] if row["item"] == "XYZ-7"] == [12]  # 10:00 to 10:12: it counts
+    assert "skipped_lines" not in out
+
+
+@pytest.mark.parametrize("bad", ["5", "[]", pytest.param("1" * 5000, id="digits"), '{"ts": 5, "item": "ABC-12", "event": "done"}',
+                                 '{"ts": "0001-01-01T00:00:00+14:00", "item": "ABC-12", "event": "done"}',
+                                 '{"ts": "2026-11-30T09:00:00", "event": "done"}',
+                                 '{"ts": "2026-11-30T09:00:00", "item": 7, "event": "done"}'])
+def test_a_bad_event_line_does_not_stop_the_report(world, tmp_path, bad):
+    before = world("day", DAY)
+    with (tmp_path / "routine/events.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(bad + "\n")
+    assert world("day", DAY) == before
+
+
+def test_an_event_line_that_is_not_utf8_does_not_stop_the_report(world, tmp_path):
+    before = world("day", DAY)
+    with (tmp_path / "routine/events.jsonl").open("ab") as handle:
+        handle.write(b"\xff\n")
+    assert world("day", DAY) == before
+
+
+NOBODY = "~nosuchuser_zz/x"
+
+
+@pytest.mark.parametrize("settings, args, named", [
+    ({"metrics": {"transcripts": NOBODY}}, [], "metrics.transcripts"),
+    ({"metrics": {"projects": ["/w/api", NOBODY]}}, ["--transcripts", "projects"], "metrics.projects"),
+    ({"routine": {"dir": NOBODY, "sources": []}}, ["--transcripts", "projects"], "routine.dir"),
+    ({}, ["--transcripts", NOBODY], "--transcripts"),
+])
+def test_a_path_of_a_user_that_does_not_exist_is_refused_by_its_setting(world, tmp_path, settings, args, named):
+    """A prefix left out in silence would count every project when it is the only one."""
+    config = tmp_path / "home.json"
+    config.write_text(json.dumps({"version": 1, **settings}), encoding="utf-8")
+    result = subprocess.run([sys.executable, str(SCRIPT), "--config", str(config), *args, "day", DAY], cwd=tmp_path,
+                            capture_output=True, encoding="utf-8", timeout=20)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr == f"refused: {named}: no home folder for {NOBODY}\n"
+
+
+@pytest.mark.parametrize("args, env, named", [(["--config", NOBODY], {}, "--config"),
+                                              ([], {"JSMD_CONFIG": NOBODY}, "JSMD_CONFIG"),
+                                              ([], {"XDG_CONFIG_HOME": NOBODY}, "XDG_CONFIG_HOME")])
+def test_a_settings_path_of_a_user_that_does_not_exist_is_refused(args, env, named):
+    result = subprocess.run([sys.executable, str(SCRIPT), *args, "day", DAY], capture_output=True, encoding="utf-8",
+                            timeout=20, env={**{k: v for k, v in os.environ.items() if k != "JSMD_CONFIG"}, **env})
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr.startswith(f"refused: {named}: no home folder for {NOBODY}")
+
+
+@pytest.mark.parametrize("env", [{"XDG_CONFIG_HOME": "~/conf"}, {"JSMD_CONFIG": "~/conf/jsmd/config.json"}], ids=list)
+def test_a_settings_path_under_the_home_folder_is_read(world, tmp_path, env):
+    """Taken as it is, the path named no file, and the report went on as with no settings: every project, no prices."""
+    write(tmp_path / "conf/jsmd/config.json", [json.dumps({"version": 1, "metrics": {"projects": ["/w/web"]}})])
+    clean = {k: v for k, v in os.environ.items() if k != "JSMD_CONFIG"}
+    result = subprocess.run([sys.executable, str(SCRIPT), "--transcripts", str(tmp_path / "projects"), "day", DAY],
+                            capture_output=True, encoding="utf-8", timeout=20, cwd=tmp_path,
+                            env={**clean, "HOME": str(tmp_path), "TZ": "UTC", **env})
+    assert (result.returncode, result.stderr) == (0, "")
+    assert {row["item"] for row in json.loads(result.stdout)["items"]} == {"XYZ-7"}
+
+
+def test_a_path_no_user_name_can_hold_is_refused(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text('{"version": 1, "metrics": {"transcripts": "~\\ud800/x"}}', encoding="utf-8")
+    result = subprocess.run([sys.executable, str(SCRIPT), "--config", str(config), "day", DAY], capture_output=True,
+                            encoding="utf-8", timeout=20)
+    assert (result.returncode, result.stderr) == (1, "refused: metrics.transcripts: no home folder for ~\\ud800/x\n")
 
 
 def test_a_session_in_a_linked_worktree_of_a_counted_repo_is_counted(world, tmp_path):

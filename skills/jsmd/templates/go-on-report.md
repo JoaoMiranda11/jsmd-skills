@@ -7,10 +7,11 @@ Used by `modes/go-on.md` Loop step 4 and `stop`, and by `orchestrate go` step 5
 2. Failed and held items, each with its reason; for a failed item, the model it ran on (its last brief's `MODEL`
    line, `briefs/<attempt>.md`, unless a note on the item names another the tool used) and an offer to rerun it on
    a costlier one in a new `go-on start` holding only that item (`dispatch` refuses a `failed` item).
-3. Open asks, and the notes on no item.
+3. Open asks, with the question the mode orders with this report (resume, close the run), and the notes on no item.
 4. Run branches, with PR links when `allow` has them.
-5. The final check. With a `baseline.log`, only failing names it lacks are failures.
-6. Busy and budget minutes, and `reached_user`.
+5. The final check. With a `baseline.log`, only failing names it lacks are failures, and new ones go here as a question.
+6. Busy and budget minutes, and `reached_user`. Then the checks you skipped, unless `focus` put them before the result
+   (shared rule 9).
 7. With the audit run without a transcript, `transcript: unavailable: <reason>`; then the closing block from `## Audit`
    (the `Attention (reviewed by <model>)` line and its entries, `no flags`, or the failure line), which ends the report.
 
@@ -69,9 +70,10 @@ When it replies:
   `Audit failed (<reason>): this report was not reviewed and is incomplete.` in place of a closing block: never `no
   flags`, and never reviewed by a model that did not review it.
 - When TRANSCRIPT was unavailable, the line `transcript: unavailable: <reason>` goes right above the closing block.
-- The closing block ends the report. `Attention (reviewed by <model>)` followed by every entry as given, grouped by
-  list, when any list has one; `no flags` when all three are empty. `<model>` is the model that ran it, so a
-  same-model audit names your own model.
+- The closing block ends the report, with nothing after it: no offer, no next step. `Attention (reviewed by <model>)`
+  followed by every entry as given, grouped by list, when any list has one; `no flags` when all three are empty.
+  `<model>` is the name of the model that ran it, never "an auditor" or a subagent type: the one you asked for, else
+  your own.
 - Drop no entry and settle no risky choice for the user.
 - The reply changes no run state: no `fail`, `reopen`, `merged`, `dispatch`, `go result`, `go close`, merge, or push
   comes from it, and a flagged item stays as the run left it.

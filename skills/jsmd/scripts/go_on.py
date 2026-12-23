@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hold the state of a go-on run: a frozen list of tasks that a manager agent works through with worker agents.
+__doc__ = """Hold the state of a go-on run: a frozen list of tasks that a manager agent works through with worker agents.
 The manager never writes these files. It calls this script, and no task becomes done without a check this
 script ran itself.
 

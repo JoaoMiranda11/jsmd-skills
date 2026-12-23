@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure where time and tokens went, from what actually ran: Claude Code session transcripts. Nothing is marked
+__doc__ = """Measure where time and tokens went, from what actually ran: Claude Code session transcripts. Nothing is marked
 by hand and nothing is stored; every run reads the transcripts again.
 
 Active time: consecutive messages of one session (the user's, the agent's, and its subagents') no more than
@@ -38,6 +38,8 @@ A session is read whole or not at all: it is skipped only when its main transcri
 last written before the period starts, so a subagent still running is never dropped. A message id read twice (a
 fork replays its parent's messages) belongs to its first reader: the main transcript, then the subagent files in
 path order. Session totals count each id once, as before.
+A line that is not a JSON object, has no readable time, or has a field of another type than the harness writes is left
+out of every number; `skipped_lines`, printed when there is one, counts them in the transcripts read, whatever the day.
 
 Settings (`metrics` in config.json): idle_minutes, id_pattern, projects (path prefixes a session's cwd must start
 with, or a linked worktree of a repo under one; absent: all), prices (per model, USD per million tokens: input, output, cache_read, cache_write; absent: tokens
@@ -52,6 +54,7 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -72,9 +75,19 @@ def load_sibling(name: str):
     return module
 
 
+def home(path: str | Path, name: str) -> Path:
+    """The path with its `~` resolved; refused by the setting's name when `~user` is nobody."""
+    try:
+        return Path(path).expanduser()
+    except (RuntimeError, UnicodeError):  # UnicodeError: a name no user can have
+        raise Refused(f"{name}: no home folder for {path}") from None
+
+
 def settings(config_file: Path | None) -> dict:
     config = load_sibling("config")
-    path = (config_file or config.default_path()).expanduser()
+    given = [("--config", config_file), ("JSMD_CONFIG", os.environ.get("JSMD_CONFIG"))]
+    name, path = next(((name, path) for name, path in given if path), ("XDG_CONFIG_HOME", None))
+    path = home(path or config.default_path(), name)
     data, errors = config.load(path)
     if errors:
         raise Refused(f"settings at {path} are invalid; run config.py check")
@@ -88,7 +101,7 @@ def first_text(message: dict) -> str:
     if isinstance(content, list):
         for block in content:
             if isinstance(block, dict) and block.get("type") == "text":
-                return block.get("text", "")
+                return block.get("text") or ""
     return ""
 
 
@@ -109,6 +122,36 @@ def command_args(text: str) -> str | None:
     return head[start + len("<command-args>"):end if end >= 0 else len(head)].strip()
 
 
+MOST_TOKENS = 10 ** 12  # of one kind in one reply: above it, or below zero, the count is damaged
+
+
+def are(kinds: tuple[type, ...], *values) -> bool:
+    """Every value is absent or of one of these types; `true` is no number."""
+    return all(value is None or type(value) in kinds for value in values)
+
+
+def time_of(entry: dict) -> datetime | None:
+    """When a transcript line was written, or None when that, or a field this script reads, is not what the harness
+    writes: such a line enters no number (`skipped_lines`)."""
+    if not (are((dict,), entry.get("message"))
+            and are((str,), *(entry.get(key) for key in ("timestamp", "cwd", "gitBranch", "uuid")))):
+        return None
+    message = entry.get("message") or {}
+    content, usage = message.get("content"), message.get("usage")
+    if not (are((str, list), content) and are((dict,), usage) and are((str,), message.get("id"), message.get("model"))):
+        return None
+    counts = [usage.get(raw) for raw in TOKEN_KEYS] if usage else []
+    if not (are((int,), *counts) and all(0 <= (count or 0) <= MOST_TOKENS for count in counts)):
+        return None
+    if isinstance(content, list) and not are((str,), *(block.get("text") for block in content
+                                                       if isinstance(block, dict) and block.get("type") == "text")):
+        return None
+    try:
+        return datetime.fromisoformat((entry.get("timestamp") or "").replace("Z", "+00:00")).astimezone()
+    except (ValueError, OverflowError):
+        return None
+
+
 class Session:
     def __init__(self, sid: str):
         self.id, self.cwd, self.branches = sid, None, []
@@ -122,23 +165,30 @@ class Session:
         self.owner: dict[str, str | None] = {}  # message id -> the agent that read it first; None is the lead
         self.agents: dict[str, dict] = {}  # agent id -> {"description", "type"} from its meta file
         self.replies: dict[str | None, list[datetime]] = defaultdict(list)  # stamps of each reader's own replies
+        self.skipped = 0  # lines that enter no number: see time_of
 
     def read(self, path: Path, main: bool, start: datetime | None, end: datetime | None, agent: str | None = None):
         self.window = (start, end)
-        with path.open(encoding="utf-8", errors="replace") as handle:
+        with path.open("rb") as handle:
             for line in handle:
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
+                if not line.strip():
                     continue
+                try:
+                    entry = json.loads(line.decode("utf-8"))
+                except (ValueError, RecursionError):  # not UTF-8, not JSON, a number too long, or nested too deep
+                    entry = None
                 if not isinstance(entry, dict):
+                    self.skipped += 1
                     continue
                 if (main and entry.get("type") == "system" and entry.get("subtype") == "local_command"
                         and str(entry.get("content", "")).lstrip().startswith("<local-command-")):
                     self.command = None  # the harness answered that command itself, in an entry of its own
-                if entry.get("type") not in ("user", "assistant") or not entry.get("timestamp"):
+                if entry.get("type") not in ("user", "assistant"):
                     continue
-                stamp = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).astimezone()
+                stamp = time_of(entry)
+                if stamp is None:
+                    self.skipped += 1
+                    continue
                 if main:
                     self.cwd = self.cwd or entry.get("cwd")
                     branch = entry.get("gitBranch")
@@ -154,7 +204,7 @@ class Session:
                 if entry["type"] == "assistant" and isinstance(message.get("usage"), dict):
                     key = message.get("id") or entry.get("uuid")
                     tokens = {name: message["usage"].get(raw) or 0 for raw, name in TOKEN_KEYS.items()}
-                    self.usage[key] = {"model": message.get("model", "unknown"), **tokens}
+                    self.usage[key] = {"model": message.get("model") or "unknown", **tokens}
                     if self.owner.setdefault(key, agent) == agent:
                         self.replies[agent].append(stamp)
 
@@ -247,7 +297,7 @@ def agent_label(path: Path) -> dict:
     meta = path.with_name(path.stem + ".meta.json")
     try:
         data = json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         data = {}
     data = data if isinstance(data, dict) else {}
     description, kind = data.get("description"), data.get("agentType")
@@ -261,7 +311,8 @@ def role_of(description: str | None) -> str:
 
 
 def load_sessions(root: Path, start: datetime | None, end: datetime | None, projects: list[str],
-                  idle: timedelta, needle: str | None = None) -> list[Session]:
+                  idle: timedelta, needle: str | None = None) -> tuple[list[Session], int]:
+    """The sessions to count, and how many lines were skipped in every transcript read to find them."""
     if not root.is_dir():
         raise Refused(f"no transcripts at {root}")
     since = start.timestamp() if start else 0
@@ -288,7 +339,7 @@ def load_sessions(root: Path, start: datetime | None, end: datetime | None, proj
                 agent = path.stem.removeprefix("agent-")
                 session.agents[agent] = agent_label(path)
             session.read(path, main, start, end, agent)
-    prefixes = [str(Path(p).expanduser()) for p in projects]
+    prefixes = [str(home(p, "metrics.projects")) for p in projects]
     kept = []
     for session in sessions.values():
         if not session.stamps:  # active across the window with no message in it: it counts from edge to edge
@@ -298,7 +349,7 @@ def load_sessions(root: Path, start: datetime | None, end: datetime | None, proj
         if prefixes and not in_projects(session.cwd, prefixes):
             continue
         kept.append(session)
-    return kept
+    return kept, sum(session.skipped for session in sessions.values())
 
 
 @functools.lru_cache(maxsize=None)
@@ -405,12 +456,12 @@ def read_events(routine_dir: Path | None) -> list[dict]:
     if not path or not path.exists():
         return []
     events = []
-    for line in path.read_text(encoding="utf-8").split("\n"):
+    for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
         try:
             event = json.loads(line)
-            event["_ts"] = datetime.fromisoformat(event["ts"]).astimezone()
-            events.append(event)
-        except (ValueError, KeyError):
+            event.update(_ts=datetime.fromisoformat(event["ts"]).astimezone(), item=event["item"].upper())
+            events.append({"event": None, **event})
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
             continue
     return events
 
@@ -439,7 +490,7 @@ def origins(routine_dir: Path | None) -> dict[str, str]:
 def rework(events: list[dict], by_item: dict[str, list[Session]]) -> list[dict]:
     done_at, reopened = {}, defaultdict(int)
     for event in events:
-        item = event["item"].upper()
+        item = event["item"]
         if event["event"] == "done":
             done_at[item] = event["_ts"]
         elif event["event"] == "start" and item in done_at:
@@ -554,23 +605,24 @@ def main(argv: list[str] | None = None) -> int:
         cfg = settings(args.config)
         metrics = cfg.get("metrics", {})
         prices = metrics.get("prices", {})
-        root = (args.transcripts or Path(metrics.get("transcripts", "~/.claude/projects"))).expanduser()
+        root = (home(args.transcripts, "--transcripts") if args.transcripts
+                else home(metrics.get("transcripts", "~/.claude/projects"), "metrics.transcripts"))
         routine = cfg.get("routine", {}).get("dir")
-        routine_dir = Path(routine).expanduser() if routine else None
+        routine_dir = home(routine, "routine.dir") if routine else None
         projects = metrics.get("projects", [])
         idle = timedelta(minutes=metrics.get("idle_minutes", 10))
         if args.command == "day":
             chosen = args.date or date.today()
             start, end = narrow(*day_bounds(chosen), args)
             overlaps(start, end, chosen, chosen)
-            sessions = load_sessions(root, start, end, projects, idle)
+            sessions, skipped = load_sessions(root, start, end, projects, idle)
             result = {"date": chosen.isoformat(), **report(sessions, cfg, routine_dir)}
         elif args.command == "range":
             if args.end < args.start:
                 raise Refused("TO is before FROM")
             start, end = narrow(day_bounds(args.start)[0], day_bounds(args.end)[1], args)
             overlaps(start, end, args.start, args.end)
-            sessions = load_sessions(root, start, end, projects, idle)
+            sessions, skipped = load_sessions(root, start, end, projects, idle)
             result = {"from": args.start.isoformat(), "to": args.end.isoformat(),
                       **report(sessions, cfg, routine_dir), "days": {}}
             spans = union([p for s in sessions for p in s.periods(idle)])
@@ -585,8 +637,8 @@ def main(argv: list[str] | None = None) -> int:
             wanted = args.id.upper()
             pattern = re.compile(metrics.get("id_pattern", DEFAULT_PATTERN), re.IGNORECASE)
             start, end = narrow(None, None, args)
-            sessions = [s for s in load_sessions(root, start, end, projects, idle, needle=wanted.lower())
-                        if s.item(pattern) == wanted]
+            sessions, skipped = load_sessions(root, start, end, projects, idle, needle=wanted.lower())
+            sessions = [s for s in sessions if s.item(pattern) == wanted]
             rows = [{"session": s.id, "start": min(s.stamps).isoformat(timespec="minutes"),
                      "end": max(s.stamps).isoformat(timespec="minutes"), "minutes": minutes(s.periods(idle)),
                      "branch": next((b for b in s.branches if wanted.lower() in b.lower()), None),
@@ -598,12 +650,16 @@ def main(argv: list[str] | None = None) -> int:
                       "by_agent": by_agent(sessions, prices)}
         if args.group == "role":
             result["by_role"] = by_role(sessions, prices)
+        if skipped:
+            result["skipped_lines"] = skipped
         if args.since or args.until:
             result["window"] = {"from": stamp(start), "to": stamp(end)}
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    shown = json.dumps(result, indent=2, ensure_ascii=False)
+    # half an emoji, left by a cut text, is no UTF-8: write it as JSON escapes it, `\ud83d`, which reads back the same
+    print(shown.encode("utf-8", "backslashreplace").decode("utf-8"))
     return 0
 
 

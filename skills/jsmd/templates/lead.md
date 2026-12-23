@@ -52,14 +52,15 @@ that `day`, how many `days` ago it was, and whether it is still `working` (only 
 - `working` true: the working day is not over. Read and write that day's ledger: `--day <its day>` on every `lead.py`
   call, in `status` and for a session you adopt too. Tell the user once that the day is still open. The check-in
   stays.
-- `working` false: write to neither ledger. In `status`, read that day with `lead.py --day <its day> day` and print
-  its rows and open asks under its date. Offer `end` for that date once, saying how many `days` ago it was, then
-  `start`, and stop; adopt no session before the answer. On a no, run `start` alone and say in one line that the day
-  stays open and is not offered again.
+- `working` false: write to neither ledger, but for the `end` of that day. In `status`, read that day with
+  `lead.py --day <its day> day` and print its rows and open asks under its date. Offer `end` for that date once,
+  saying how many `days` ago it was, then `start`, and stop; adopt no session before the answer. On a no, run `start`
+  alone and say in one line that the day stays open and is not offered again.
 - The user asked for `start`: offer `end` for that date first, whatever `working` says, unless they already declined
-  it. After the answer, yes or no, today's ledger is the one to write: no `--day`. On a no for a day with `days` 1,
-  start step 6 also adds to today's ledger that day's agent rows that are not `done` or `failed`, with their cells,
-  Last contact included, with its date (`row add --contact "<date> HH:MM"`); for an older day it adds none.
+  it. After the answer, and on a yes after that `end`, today's ledger is the one to write: no `--day`. On a no for a
+  day with `days` 1, start step 6 also adds to today's ledger that day's agent rows that are not `done` or `failed`,
+  with their cells, Last contact included, with its date (`row add --contact "<date> HH:MM"`); for an older day it
+  adds none.
 
 ## Report line
 

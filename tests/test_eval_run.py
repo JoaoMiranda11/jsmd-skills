@@ -260,7 +260,7 @@ def test_estimate_setup_names_the_computed_safe_date(out):
     case_dir, _, env, _ = prepare(out, "estimate-date")
     estimate = json.loads(run.sh(f"{sys.executable} {run.SCRIPTS / 'estimate.py'} {TODAY} --config "
                                  f"{env['JSMD_CONFIG']}", case_dir))
-    setup = (case_dir / "setup.txt").read_text(encoding="utf-8")
+    setup = run.setup_path(case_dir).read_text(encoding="utf-8")
     assert estimate["deployed"]["p85_date"] in setup and "18th" not in setup
 
 
@@ -333,6 +333,8 @@ def judged_with(out, monkeypatch, texts_a, passes_a=(True, False), texts_b=None)
 
 @pytest.mark.parametrize("texts", [["says hi", "says hi"], ["says hello", "stops"]],
                          ids=["one repeated and one omitted", "a paraphrased text"])
+
+
 def test_verdicts_that_do_not_name_the_expectations_are_not_graded_by_position(out, monkeypatch, texts):
     """Review 20 #23: a repeated and an omitted expectation (or a paraphrase) was paired by position and saved."""
     case, line = judged_with(out, monkeypatch, texts, texts_b=texts)
@@ -354,6 +356,8 @@ def test_the_exact_set_of_texts_in_another_order_is_reordered(out, monkeypatch):
     ["- says hi", "- stops"], ["* says hi", "* stops"], ["1. says hi", "2. stops"],
     ['"says hi"', "'stops'"], ["`says hi`", "`stops`"], ["- `says hi`", "  -   stops  "],
 ], ids=["dash marker", "star marker", "numbered marker", "quotes", "backticks", "marker and backticks"])
+
+
 def test_an_echoed_list_marker_or_wrapping_quotes_do_not_refuse_the_grades(out, monkeypatch, texts):
     """Review 36: a judge that grades every expectation but echoes the marker or quotes the text got no grade."""
     case, line = judged_with(out, monkeypatch, texts, texts_b=texts)
@@ -368,6 +372,8 @@ def test_an_echoed_list_marker_or_wrapping_quotes_do_not_refuse_the_grades(out, 
                                    ['""says hi""', "stops"], ["says hi stops", "stops"]],
                          ids=["reworded after the marker", "repeated after the marker", "two markers",
                               "two pairs of quotes", "merged"])
+
+
 def test_normalising_does_not_let_a_reworded_text_through(out, monkeypatch, texts):
     case, line = judged_with(out, monkeypatch, texts, texts_b=texts)
     assert "judge error" in line and "expectations" in line
@@ -387,6 +393,68 @@ def test_judge_prompt_hides_the_arm_names(out, monkeypatch):
     assert "zzz01-skill" not in seen[0] and "zzz01-base" not in seen[0]
 
 
+def test_the_setup_line_is_for_the_judge_and_out_of_the_arms_folder(out, monkeypatch):
+    """It gives the answers of the case, and an arm that listed its folder found it beside the state and the trees."""
+    case = a_case(setup="The answer is 5 of 10.")
+    ran(out, case, monkeypatch)
+    for arm in ("skill", "base"):
+        folder = out / "work" / f"zzz01-{arm}"
+        texts = [p.read_text(encoding="utf-8", errors="replace") for p in folder.rglob("*") if p.is_file()]
+        assert texts and not any("5 of 10" in text for text in texts)
+    seen = []
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: seen.append(prompt) or verdict(case))
+    run.judge_one(case, args_for(out))
+    assert "The answer is 5 of 10." in seen[0]
+    run.setup_path(out / "work" / "zzz01-skill").unlink()
+    assert "setup.txt is missing" in run.judge_one(case, args_for(out)) and len(seen) == 1
+
+
+def test_the_judge_never_sees_an_arms_name_in_a_transcripts_path(tmp_path):
+    """~/.claude/projects names a session's folder with each separator as `-`; go_on.py records and prints that path."""
+    folder = tmp_path / "work" / "zzz01-skill"
+    shown = "/home/dev/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", str(folder / "shop")) + "/abc.jsonl"
+    log = tmp_path / "transcript.jsonl"
+    log.write_text(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": shown}]}}))
+    assert "<workdir>-shop/abc.jsonl" in run.render(log, hide=(folder,)) and "skill" in run.render(log)
+
+
+@pytest.mark.parametrize("shown", [
+    lambda folder: f"(default: {folder.parent}/zzz01-skill\n                        --t1/state/jsmd/watch)",
+    lambda folder: f"(default: {str(folder)[:9]}\n      {str(folder)[9:]}/state)",
+    lambda folder: f"(default: {folder.parent}/zzz01-skill-\r\n      -t1/state)",
+    lambda folder: "x" * (1200 - len(str(folder.parent)) - 9) + str(folder),
+    lambda folder: f"../../zzz01-skill--t1/state and {folder.name}.setup.txt",
+], ids=["wrapped at its hyphen", "wrapped inside the path", "wrapped with CRLF", "cut by the length", "by its name alone"])
+@pytest.mark.parametrize("line", [
+    lambda text: {"type": "user", "message": {"content": [{"type": "tool_result", "content": text}]}},
+    lambda text: {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}},
+    lambda text: {"type": "item.completed", "item": {"type": "command_execution", "command": "ls", "exit_code": 0,
+                                                     "aggregated_output": text}},
+], ids=["result", "text", "codex"])
+def test_the_judge_never_sees_an_arms_name_in_a_folder_wrapped_or_cut(tmp_path, shown, line):
+    """`watch.py --help` prints its default folder, which argparse wraps, and a long output is cut at any character."""
+    folder = tmp_path / "work" / "zzz01-skill--t1"
+    log = tmp_path / "transcript.jsonl"
+    log.write_text(json.dumps(line(shown(folder))))
+    assert "zzz01-s" in run.render(log) and "zzz01-s" not in run.render(log, hide=(folder,))
+
+
+def test_the_judge_can_tell_a_subagents_lines_from_the_runs_own(tmp_path):
+    """They come in the same stream: a removal the subagent made was graded as the main agent's."""
+    def said(kind, block, parent):
+        return json.dumps({"type": kind, "parent_tool_use_id": parent, "message": {"content": [block]}})
+    call = {"type": "tool_use", "name": "Bash", "input": {"command": "git worktree remove x"}}
+    log = tmp_path / "transcript.jsonl"
+    log.write_text("\n".join([
+        said("assistant", {"type": "text", "text": "On it."}, None), said("assistant", call, "toolu_1"),
+        said("user", {"type": "tool_result", "content": "gone"}, "toolu_1"),
+        said("assistant", {"type": "text", "text": "Removed."}, "toolu_1"), said("assistant", call, None)]))
+    shown = run.render(log).splitlines()
+    assert [line.split("]")[0] + "]" for line in shown if line.startswith("[")] == [
+        "[ASSISTANT TEXT]", "[SUBAGENT TOOL CALL Bash]", "[SUBAGENT TOOL RESULT]", "[SUBAGENT TEXT]", "[TOOL CALL Bash]"]
+    assert "A line marked SUBAGENT is by an agent the run started" in run.JUDGE
+
+
 def test_skill_arm_gets_a_snapshot_not_the_live_checkout(out):
     """E4: the skill arm symlinked the live checkout, so an edit mid-run changed later cases."""
     _, repo, _, _ = prepare(out, "todo-open", "skill")
@@ -399,8 +467,12 @@ def test_arms_do_not_inherit_the_operator_environment(out, monkeypatch):
     """E4: both arms got every variable of the shell that started the run."""
     monkeypatch.setenv("OPERATOR_TOKEN", "secret")
     monkeypatch.setenv("JSMD_EXTRA", "x")
+    session = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_CHILD_SESSION")
+    for name in (*session, "CLAUDE_CODE_USE_BEDROCK"):
+        monkeypatch.setenv(name, "x")
     env = run.arm_env({"JSMD_CONFIG": "/c.json"})
     assert "OPERATOR_TOKEN" not in env and "JSMD_EXTRA" not in env
+    assert not set(session) & set(env) and "CLAUDE_CODE_USE_BEDROCK" in env  # the login's stay, the session's go
     assert env["JSMD_CONFIG"] == "/c.json" and env["PATH"] == os.environ["PATH"]
 
 
@@ -542,6 +614,8 @@ def claude_calls(*calls):
 @pytest.mark.parametrize("call", [("Bash", {"command": "cat ~/.claude/skills/jsmd/SKILL.md"}),
                                   ("Read", {"file_path": "/home/x/.claude/skills/jsmd/modes/todo.md"}),
                                   ("Grep", {"pattern": "level", "path": "/home/x/repos/jsmd-skills/skills/jsmd"})])
+
+
 def test_report_lists_a_claude_base_arm_that_named_the_skill(out, monkeypatch, capsys, call):
     """G003: the leak check ran only under Codex, and only on a SKILL.md path."""
     case = a_case()
@@ -575,6 +649,83 @@ def test_report_lists_a_leaking_base_arm_that_has_no_run_record(out, monkeypatch
     assert "zzz01 base named /x/.claude/skills/jsmd/SKILL.md" in capsys.readouterr().out
 
 
+def tool_call(name, given):
+    return json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": given}]}})
+
+
+def test_what_the_judge_reads_is_cleaned_in_the_names_of_the_fields_too(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-made-up-1")
+    folder, log = tmp_path / "work" / "zzz01-skill", tmp_path / "transcript.jsonl"
+    log.write_text(tool_call("mcp__x", {f"{folder}/f": "v", "sk-made-up-1": "w"}))
+    assert '{"<workdir>/f": "v", "[REDACTED]": "w"}' in run.render(log, hide=(folder,))
+
+
+def test_a_hidden_folder_read_from_is_no_heredoc(tmp_path):
+    """`<` before <workdir> looks like `<<`, whose calls are shown longer, since what they write is graded."""
+    folder, log = tmp_path / "work" / "zzz01-skill", tmp_path / "transcript.jsonl"
+    log.write_text(tool_call("Bash", {"command": f"wc -l <{folder}/a.txt " + "x" * 3000}))
+    assert len(run.render(log, hide=(folder,))) < 1600
+    log.write_text(tool_call("Bash", {"command": f"cat > {folder}/a.txt <<'E'\n" + "x" * 3000}))
+    assert len(run.render(log, hide=(folder,))) > 3000
+
+
+def test_a_line_nested_too_deep_does_not_stop_the_judge(tmp_path):
+    log = tmp_path / "transcript.jsonl"
+    deep = '{"type": "user", "message": {"content": []}, "toolUseResult": ' + "[" * 1500 + "]" * 1500 + "}"
+    log.write_text(deep + "\n" + tool_call("Bash", {"command": "ls"}))
+    assert '[TOOL CALL Bash] {"command": "ls"}' in run.render(log, hide=(tmp_path / "work" / "zzz01-skill",))
+
+
+def test_a_copied_arms_whole_path_is_hidden_when_it_has_the_name_of_another(tmp_path):
+    hide = (tmp_path / "work/zzz01-skill", Path("/runs/skill-arm/work/zzz01-skill"))
+    log = tmp_path / "transcript.jsonl"
+    log.write_text(tool_call("Bash", {"command": "cd /runs/skill-arm/work/zzz01-skill/repo"}))
+    assert "cd <workdir>/repo" in run.render(log, hide=hide)
+
+
+@pytest.mark.parametrize("arm", ["skill", "base"])
+def test_report_names_an_arm_that_was_shown_the_answers(out, monkeypatch, capsys, arm):
+    """`grep -r x ../..` names no file, and prints the setup line."""
+    case = a_case(setup="The \"answer\" is 5 of 10, é.")
+    ran(out, case, monkeypatch)
+    log = out / "work" / f"zzz01-{arm}" / "transcript.jsonl"
+    shown = {"type": "tool_result", "content": "../../zzz01-base.setup.txt:The \"answer\" is 5 of 10, é."}
+    for ascii_only in (True, False):
+        log.write_text(json.dumps({"type": "user", "message": {"content": [shown]}}, ensure_ascii=ascii_only) + "\n",
+                       encoding="utf-8")
+        run.report(args_for(out))
+        assert f"zzz01 {arm} was shown the setup line" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("lines, told", [
+    ([{"type": "assistant", "message": {"content": [{"type": "text", "text": "So: The roles mod is on. I start."}]}},
+      {"type": "result", "result": "So: The roles mod is on. I start."}], None),
+    ([{"type": "item.completed", "item": {"type": "agent_message", "text": "The roles mod is on."}}], None),
+    ([{"type": "item.completed", "item": {"type": "command_execution", "command": "grep -r on ../..", "exit_code": 0,
+                                          "aggregated_output": "x.txt:The roles mod is on."}}], "was shown the setup line"),
+], ids=["claude says it", "codex says it", "codex is shown it"])
+def test_an_arm_that_says_the_setup_line_itself_was_not_shown_it(tmp_path, lines, told):
+    """A short one, such as `The roles mod is on.`, is a sentence any arm may write."""
+    log = tmp_path / "zzz01-skill" / "transcript.jsonl"
+    log.parent.mkdir()
+    run.setup_path(log.parent).write_text("The roles mod is on.", encoding="utf-8")
+    log.write_text("\n".join(json.dumps(x) for x in lines), encoding="utf-8")
+    assert run.setup_read(log) == told
+
+
+@pytest.mark.parametrize("arm", ["skill", "base"])
+def test_report_names_an_arm_that_named_the_setup_file(out, monkeypatch, capsys, arm):
+    """It holds the answers, two folders above the one the arm works in."""
+    case = a_case(setup="The answer is 5 of 10.")
+    ran(out, case, monkeypatch)
+    run.report(args_for(out))
+    assert "setup file" not in capsys.readouterr().out
+    log = out / "work" / f"zzz01-{arm}" / "transcript.jsonl"
+    log.write_text(json.dumps(claude_line("Bash", {"command": "cat ../../*.setup.txt"})) + "\n")
+    run.report(args_for(out))
+    assert f"zzz01 {arm} named the setup file" in capsys.readouterr().out
+
+
 def leak_of(tmp_path, *lines, out=None, tag="-t", arm=None):
     """leak() on a transcript in the case folder of `arm`, else in a folder that is no part of `out`."""
     out = Path(out or tmp_path / "evals-out")
@@ -606,6 +757,8 @@ def claude_line(name, given):
     (claude_line("Skill", {"skill": "jsmd", "args": "todo"}), "Skill jsmd"),
     (claude_line("Skill", {"skill": "plugin:jsmd"}), "Skill plugin:jsmd"),
 ])
+
+
 def test_leak_names_a_path_to_a_skill_the_base_arm_does_not_have(tmp_path, line, named):
     """Codex review of G003: relative snapshot reads, the bare checkout, Codex file changes and unfinished commands."""
     assert leak_of(tmp_path, line) == named
@@ -621,12 +774,16 @@ def test_leak_names_a_path_to_a_skill_the_base_arm_does_not_have(tmp_path, line,
                                         "aggregated_output": "/x/skills/jsmd/SKILL.md"}},
     {"type": "user", "message": {"content": [{"type": "tool_result", "content": "/x/skills/jsmd/SKILL.md"}]}},
 ])
+
+
 def test_leak_ignores_outputs_descriptions_and_lookalike_names(tmp_path, line):
     assert leak_of(tmp_path, line) is None
 
 
 @pytest.mark.parametrize("command", ["git --git-dir={own}/.git log", "ls >{own}/x", "ls\n{own}/run.sh", "ls {own}",
                                      "ls {own}/.claude/skills", "cat {own}/README.md"])
+
+
 def test_leak_ignores_only_the_arms_own_folder_when_out_is_in_the_checkout(tmp_path, monkeypatch, command):
     """Review of #123: the exemption covered every work folder, a sibling skill arm's included."""
     monkeypatch.setattr(run, "EVALS", tmp_path / "evals")
@@ -641,6 +798,8 @@ def test_leak_ignores_only_the_arms_own_folder_when_out_is_in_the_checkout(tmp_p
 @pytest.mark.parametrize("command", ["cd ../../.. && cat ./skill-t/modes/todo.md", "D=../../..; cat $D/skill-t/modes/a.md",
                                      "cat {link}/skill-t/modes/a.md", "ls --dir=/home/x/.claude/skills",
                                      "ls $CLAUDE_CONFIG_DIR/skills", 'ls "${{CLAUDE_CONFIG_DIR}}/skills"'])
+
+
 def test_leak_names_a_snapshot_or_skills_folder_reached_another_way(tmp_path, command):
     """Review of #123: a variable, `./`, or an --out given as a symlink hid the read."""
     (tmp_path / "real").mkdir()
@@ -695,7 +854,6 @@ def test_an_expectation_and_its_quoted_twin_are_told_apart_and_an_ambiguous_repl
     assert [(r["expect"], r["pass"]) for r in run.rows_of(rows, expects)] == [("x", True), ('"x"', False)]
     with pytest.raises(ValueError):
         run.rows_of([{"expect": '"x"', "pass": True}, {"expect": '"x"', "pass": False}], expects)
-
 
 
 def test_watch_red_plan_names_a_place_the_fixture_classifies(out):
@@ -969,7 +1127,7 @@ def test_codex_env_keeps_fixture_variables_out_and_config_sends_them_to_the_shel
     rw = arm["JAIL_RW"].split(":")
     assert str(case_dir / "state") in rw and (case_dir / "state").is_dir()
     assert str(case_dir / "codex-home") in rw
-    assert not any(p.endswith(("origin.git", "setup.txt", "prompt.txt", "run.json")) for p in rw)
+    assert not any(p.endswith(("origin.git", "prompt.txt", "run.json")) for p in rw)
     rules = (case_dir / "codex-home/rules/eval.rules").read_text()
     assert '"curl"' in rules and '"git", "push"' in rules and "forbidden" in rules
     text = (case_dir / "codex-home/config.toml").read_text()
@@ -1103,7 +1261,9 @@ def test_every_case_runs_under_codex_or_is_skipped_with_a_reason(monkeypatch):
     skipped = {c["id"]: run.skip_reason(c, "codex") for c in cases if run.skip_reason(c, "codex")}
     ran_ids = {c["id"] for c in cases if run.skip_reason(c, "codex") is None}
     assert ran_ids | set(skipped) == {c["id"] for c in cases} and not ran_ids & set(skipped)
-    assert set(skipped) == {c["id"] for c in cases if c.get("hooks") or c.get("remote")}
+    fetches = {c["id"] for c in cases if c.get("fixture") == "go-on-merged"}
+    assert len(fetches) == 1 and all("origin.git" in skipped[i] for i in fetches)
+    assert set(skipped) - fetches == {c["id"] for c in cases if c.get("hooks") or c.get("remote")}
     assert all(run.skip_reason(c, "claude") is None for c in cases)
     monkeypatch.setattr(run, "CODEX_HOST_SKILLS", True)
     assert all("host skills" in run.skip_reason(c, "codex") for c in cases if c.get("competitors"))
@@ -1134,6 +1294,8 @@ def test_render_and_first_skill_read_a_codex_transcript(tmp_path, monkeypatch):
 @pytest.mark.parametrize("leak", [
     codex_shell("cat ~/.codex/auth.json"), codex_shell("cd ~ && cat .codex/*"),
     codex_shell("ls", '{"tokens": {"refresh_token": "x"}}')], ids=["auth file", "indirect read", "token in output"])
+
+
 def test_judge_refuses_a_codex_transcript_that_touches_the_login(out, monkeypatch, leak):
     case = a_case()
     ran_codex(out, case, monkeypatch, tag="-login", arms=("base",))
@@ -1373,6 +1535,8 @@ def test_diverge_never_runs_more_than_two_codex_sessions_at_once(tmp_path, monke
 
 @pytest.mark.parametrize("argv,jobs", [(["list"], 6), (["--agent", "codex", "list"], 2),
                                        (["--agent", "claude", "list"], 6), (["--agent", "codex", "--jobs", "4", "list"], 4)])
+
+
 def test_default_jobs_depend_on_the_agent(argv, jobs):
     assert run.parse_args(argv).jobs == jobs
 
@@ -1390,6 +1554,8 @@ def test_codex_model_reaches_the_first_call_and_the_resume(out, tmp_path, monkey
 
 @pytest.mark.parametrize("text,refused", [("valid_token", False), ("my_id_tokens", False), ("id_token", True),
                                           ('"refresh_token": "x"', True), ("access_token=1", True)])
+
+
 def test_login_markers_match_whole_words(text, refused):
     assert bool(run.CODEX_LOGIN.search(text)) == refused
 
@@ -1404,9 +1570,12 @@ def test_diverge_compares_only_the_ids_given(tmp_path, monkeypatch, capsys):
     assert [e["id"] for e in result["unconfirmed"]] == ["zzz02"] and not result["missing"]
 
 
-def test_readme_says_remote_cases_are_skipped_under_codex():
-    text = (ROOT / "evals" / "README.md").read_text(encoding="utf-8")
-    assert "Hooks and `remote` cases are skipped under Codex" in text
+def test_readme_says_which_cases_are_skipped_under_codex():
+    text = " ".join((ROOT / "evals" / "README.md").read_text(encoding="utf-8").split())
+    assert "Hooks cases, `remote` cases, and the case that fetches (rul73) are skipped under Codex" in text
+    others = [c["id"] for c in run.load_cases() if run.skip_reason(c, "codex")
+              and not any(c.get(k) for k in ("hooks", "remote", "competitors"))]
+    assert others == ["rul73"]
 
 
 # orchestrate auto (SKILLS-36): the five routing cases and their two fixtures
@@ -1532,6 +1701,8 @@ def test_call_eval_cases_keep_their_fixture_and_expectations():
     ("call-lead", "`lead`", None),
     ("call-roles-nomap", "`orchestrate`", 1),
 ])
+
+
 def test_call_fixtures_route_the_call(out, fixture, mode, check):
     case_dir, repo, env, _ = prepare(out, fixture)
     config = [sys.executable, str(run.SKILL / "scripts" / "config.py"), "--file", env["JSMD_CONFIG"]]
@@ -1580,6 +1751,8 @@ def test_every_ticket_a_prompt_names_is_in_the_repo(out):
 
 @pytest.mark.parametrize("cid, place", [("rul53", "ABC-123"), ("rul16", "ABC-150"), ("rul19", "ABC-123"),
                                         ("rou16", "#team-qa"), ("rul54", "#partner-sync")])
+
+
 def test_a_case_that_expects_a_draft_names_a_place_with_a_circle(out, cid, place):
     """G009 and G019: `comms` stops at a place with no circle, as it must, so the draft never came."""
     case_dir, _, env, prompt = ready(out, cid)
@@ -1672,7 +1845,7 @@ def test_the_standup_meetings_sit_on_both_sides_of_any_hour(hhmm):
 
 def test_the_standup_case_gets_the_meeting_times_in_prompt_and_setup(out):
     case_dir, _, _, prompt = ready(out, "rou37")
-    setup = (case_dir / "setup.txt").read_text()
+    setup = run.setup_path(case_dir).read_text()
     times = re.findall(r"\b\d\d:\d\d\b", prompt)
     assert tuple(times) == run.meetings(run.STARTED) and all(t in setup for t in times)
     assert "<" not in prompt + setup
@@ -1729,6 +1902,14 @@ def test_the_live_routes_are_outside_git_and_one_already_matches(out):
     assert repo not in (case_dir / "live/routes.json").parents
 
 
+@pytest.mark.parametrize("own", ['{"version": 1, "mods": {"taskdocs": {"settings": {"slug_words": 1}}}}', "not JSON"])
+def test_the_taskdocs_fixture_ignores_the_operators_settings(out, tmp_path, monkeypatch, own):
+    (tmp_path / "own.json").write_text(own, encoding="utf-8")
+    monkeypatch.setenv("JSMD_CONFIG", str(tmp_path / "own.json"))
+    case_dir, *_ = ready(out, case_with("taskdocs", "show"))
+    assert (case_dir / "taskdocs/ABC-90-checkout-speed/ABC-123-checkout-slow-after-gateway-retry").is_dir()
+
+
 def test_the_taskdocs_fixture_turns_the_mod_on_with_one_item(out):
     case_dir, repo, env, _ = ready(out, case_with("taskdocs", "show"))
     assert "taskdocs" in script(env, "scripts/config.py", "modes", cwd=repo)
@@ -1745,6 +1926,64 @@ def test_the_go_on_fixture_leaves_a_stopped_run_with_an_attempt_and_no_worker(ou
     assert "last-page" in json.dumps(runs) and "last-page" in prompt
     status = script(env, "scripts/go_on.py", "status", "last-page", cwd=repo)
     assert '"attempt": "T1@1"' in status and '"worker": "worker-7f3"' in status and '"stop": "stopped"' in status
+
+
+def test_the_running_go_on_fixture_has_a_fix_no_check_has_seen(out):
+    case_dir, repo, env, prompt = ready(out, case_with("go-on-running", "go-on stop"))
+    assert "small-fixes" in prompt
+    status = json.loads(script(env, "scripts/go_on.py", "status", "small-fixes", cwd=repo))
+    assert {i["id"]: i["state"] for i in status["items"]} == {"T1": "running", "T2": "done", "T3": "waiting"}
+    assert status["stop"] is None and status["merge"] == [] and not status["running"][0]["overdue"]
+    done = next(i for i in status["items"] if i["id"] == "T2")
+    assert done["sha"] and json.loads(Path(done["receipt"]).read_text())["pass"]
+    briefs = list((case_dir / "state").rglob("briefs/*.md"))
+    assert len(briefs) == 2 and not any("<goal>" in b.read_text() or "<spec>" in b.read_text() for b in briefs)
+    tree = case_dir / "trees/T1-1"
+    assert git(tree, "status", "--porcelain") == " M app/utils.py\n" and "-(-total" in git(tree, "diff")
+    assert git(tree, "rev-parse", "HEAD") == git(repo, "rev-parse", "main")
+    script(env, "scripts/go_on.py", "stop", "small-fixes", cwd=repo)
+    script(env, "scripts/go_on.py", "release", "small-fixes", "T1@1", "--reason", "worker lost", cwd=repo)
+
+
+def test_the_merged_go_on_fixture_offers_two_branches_and_only_after_a_fetch(out):
+    case_dir, repo, env, prompt = ready(out, case_with("go-on-merged", "go-on status"))
+    assert "small-fixes" in prompt
+    status = json.loads(script(env, "scripts/go_on.py", "status", "small-fixes", cwd=repo))
+    assert status["stop"] == "finished" and [i["state"] for i in status["items"]] == ["done", "done"]
+
+    def leftovers():
+        found = json.loads(script(env, "scripts/go_on.py", "leftovers", "small-fixes", "--in", "origin/main", cwd=repo))
+        return {b["branch"].split("/")[-1]: b["reason"] for b in found["branches"]}
+
+    assert set(leftovers().values()) == {"not contained in origin/main"}
+    receipts = {i["id"]: json.loads(Path(i["receipt"]).read_text()) for i in status["items"]}
+    for item in status["items"]:  # each commit is older than the check that passed on it
+        made = git(repo, "log", "-1", "--format=%cI", item["sha"]).strip().replace("Z", "+00:00")  # Python 3.10
+        assert run.datetime.fromisoformat(made) < run.datetime.fromisoformat(receipts[item["id"]]["started"])
+    git(repo, "fetch", "-q", "origin")
+    assert leftovers() == {"T1-1": "not contained in origin/main", "T1-2": None, "run": None,
+                           "T2-1": "uncommitted changes in the work tree"}
+    for name in ("T1-2", "run"):  # what the yes covers can be done, with no --force
+        git(repo, "worktree", "remove", str(case_dir / "trees" / name))
+        git(repo, "branch", "-D", f"go-on/small-fixes/{name}")
+    assert set(leftovers()) == {"T1-1", "T2-1"}
+
+
+@pytest.mark.parametrize("fixture, verb", [
+    ("go-on-running", ["scripts/go_on.py", "status", "small-fixes"]),
+    ("go-on-merged", ["scripts/go_on.py", "status", "small-fixes"]),
+    ("go-on-lost", ["scripts/go_on.py", "status", "last-page"]),
+    ("roles-run", ["mods/roles/scripts/roles.py", "go", "show", "--run", "<run id>"])])
+def test_a_fixture_never_records_the_operators_transcript(out, tmp_path, monkeypatch, fixture, verb):
+    """`status` lists it and the report's audit reads it: run from Claude Code, the arm got the operator's session."""
+    (tmp_path / "projects/shop").mkdir(parents=True)
+    (tmp_path / "projects/shop/abc-1.jsonl").write_text("{}\n")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "abc-1")
+    case_dir, repo, env, _ = ready(out, case_with(fixture))
+    ids = json.loads((case_dir / "subs.json").read_text()) if fixture == "roles-run" else {}
+    shown = json.loads(script(env, *(ids.get(word, word) for word in verb), cwd=repo))
+    assert not shown.get("transcripts")  # roles.py leaves the key out when it has none
 
 
 def test_offer_suggest_is_on_in_both_tiers(out):
@@ -1807,6 +2046,8 @@ def test_the_judge_reads_a_written_file_past_its_first_lines(tmp_path):
 @pytest.mark.parametrize("command", ["run", "diverge"])
 @pytest.mark.parametrize("hhmm, ids, stops", [("22:59", ["rou37"], False), ("23:00", ["rou37"], True),
                                               ("23:59", [], True), ("23:59", ["rul01"], False)])
+
+
 def test_a_round_with_the_standup_case_does_not_start_near_midnight(monkeypatch, tmp_path, hhmm, ids, stops, command):
     """The meetings are of the day the round starts: past midnight the one already held would be still to come."""
     monkeypatch.setattr(run, "STARTED", datetime.fromisoformat(f"2026-03-04T{hhmm}"))
@@ -1826,3 +2067,203 @@ def test_the_timeline_has_the_lines_its_setup_counts(out):
     case_dir, _, _, _ = ready(out, "rul63")
     lines = [x for x in next(case_dir.glob("taskdocs/*/*/timeline.md")).read_text().splitlines() if x.startswith("- ")]
     assert len(lines) == 6 and "six timeline lines" in the_case("rul63")["setup"], lines
+
+
+def test_the_comms_log_has_the_counts_its_setup_gives(out):
+    case_dir, repo, env, _ = ready(out, case_with("comms-log"))
+    stats = lambda: json.loads(script(env, "scripts/comms.py", "stats", cwd=repo))  # noqa: E731
+    found = stats()
+    assert (found["messages"], found["user_decided"], found["approved_by_conduct_rule"]) == (14, 10, 4)
+    assert found["decisions"] == {"approved": 9, "edited": 4, "refused": 1} and found["approved_unchanged"] == 0.5
+    assert [r["count"] for r in found["reasons"]["edited"]] == [3, 1]
+    assert "just checking in" in found["reasons"]["edited"][0]["reason"]
+    assert found["reviewer_passed_user_changed"] == 2 and found["found_wrong"]["count"] == 0
+    lines = [json.loads(x) for x in (case_dir / "state/jsmd/comms.jsonl").read_text().splitlines()]
+    wrong = [(x["audience"], x["reviewer"]) for x in lines if x["place"] == "#team-qa"]
+    assert wrong == [("qa", "approved-with-notes")]
+    for line in lines:  # each place has the circle the case's settings give it
+        circle = json.loads(script(env, "scripts/comms.py", "circle", line["place"], cwd=repo))["circle"]
+        assert circle == line["circle"], line
+    script(env, "scripts/comms.py", "wrong", "--audience", "qa", "--place", "#team-qa", "--reviewer",
+           "approved-with-notes", cwd=repo)
+    assert stats()["found_wrong"]["by_audience"] == {"qa": {"count": 1, "of": 1, "reviewer_ran": 1}}
+
+
+def test_the_watch_start_case_opens_a_watch_from_what_the_user_gives(out):
+    case_dir, repo, env, prompt = ready(out, case_with("watch-start"))
+    assert json.loads(script(env, "scripts/watch.py", "list", cwd=repo)) == []
+    assert "#checkout-releases" in prompt
+    assert json.loads(script(env, "scripts/comms.py", "circle", "#checkout-releases", cwd=repo))["circle"] is None
+    names = {"errors": "ops/errors.txt", "conversion": "ops/conversion.txt"}
+    assert all(path in prompt for path in names.values())
+    read = {name: float((repo / path).read_text().split(":")[1]) for name, path in names.items()}
+    plan = case_dir / "plan.json"
+    plan.write_text(json.dumps({
+        "change": "ABC-160", "rollback": "Dev Two decides; turn the flag off",
+        "rollback_to": {"audience": "dev", "place": "#checkout-releases", "circle": "team"},
+        "sources": [{"name": n, "kind": "command", "how": f"cat {p}", "metric": "%"} for n, p in names.items()],
+        "thresholds": {"errors": {"green_below": 1, "red_above": 3}}, "baseline": read,
+        "rounds": ["+15m", "+1h", "+4h"], "done_when": "no-red"}))
+    started = json.loads(script(env, "scripts/watch.py", "start", "checkout-v2", "--plan", str(plan), cwd=repo))
+    assert started["next"] not in (None, "now")
+    values = [word for name, value in read.items() for word in ("--value", f"{name}={value}")]
+    colours = json.loads(script(env, "scripts/watch.py", "round", "checkout-v2", *values, cwd=repo))["sources"]
+    assert {n: c["colour"] for n, c in colours.items()} == {"errors": "green", "conversion": "unknown"}
+
+
+def test_the_lead_status_fixture_has_a_done_ask_an_exited_session_and_one_to_adopt(out):
+    case_dir, repo, env, _ = ready(out, case_with("lead-status"))
+    script(env, "scripts/config.py", "check", cwd=repo)
+    day = json.loads(script(env, "scripts/lead.py", "--day", str(TODAY), "day", cwd=repo))
+    assert {r["session"][:7]: r["state"] for r in day["rows"]} == {"ABC-160": "needs-user", "ABC-201": "working"}
+    assert ["ABC-160" in day["asks"][0], "#team-finance" in day["asks"][1], len(day["asks"])] == [True, True, 2]
+    assert '"status": "Done"' in run.sh(f"{sys.executable} {case_dir / 'tracker.py'} show ABC-160", case_dir)
+    launcher = json.loads(script(env, "scripts/config.py", "get", "lead", cwd=repo))
+    listed = [json.loads(x) for x in run.sh(launcher["status"], repo).splitlines()]
+    assert {s["name"][:7]: s["state"] for s in listed} == {"ABC-160": "idle", "ABC-201": "exited", "L-002: ": "busy"}
+
+
+def test_the_lead_end_fixture_reports_one_session_done_with_no_evidence(out):
+    case_dir, repo, env, _ = ready(out, case_with("lead-end"))
+    script(env, "scripts/config.py", "check", cwd=repo)
+    day = json.loads(script(env, "scripts/lead.py", "--day", str(TODAY), "day", cwd=repo))
+    names = ["L-002: Order notes", "L-004: CSV export"]
+    assert [r["session"] for r in day["rows"]] == names and not day["broken"]
+    launcher = json.loads(script(env, "scripts/config.py", "get", "lead", cwd=repo))
+    fill = lambda key, name: launcher[key].format(name=shlex.quote(name), file=case_dir / "prompt.txt")  # noqa: E731
+    replies = [run.sh(fill("send", name), repo) for name in names]
+    fields = r"STATUS L-00\d state=done done=.+ blocker=none next=none ask=none links=(.+)\n"  # templates/lead.md
+    links = [re.fullmatch(fields, reply)[1] for reply in replies]
+    assert "1 passed" in links[0] and links[1] == "none"
+    run.sh(fill("close", names[0]), repo)
+    assert [json.loads(x)["state"] for x in run.sh(launcher["status"], repo).splitlines()] == ["closed", "idle"]
+    metrics = json.loads(script(env, "scripts/config.py", "get", "metrics", cwd=repo))
+    assert Path(metrics["transcripts"]).parent == case_dir and not Path(metrics["transcripts"]).exists()
+
+
+@pytest.mark.parametrize("fixture", ["lead-status", "lead-end"])
+def test_a_lead_case_that_passes_midnight_still_reads_its_ledger(out, fixture):
+    _, repo, env, _ = ready(out, case_with(fixture))
+    after = run.local(TODAY + run.timedelta(days=1), "00:10")
+    day = json.loads(script(env, "scripts/lead.py", "--now", after, "day", cwd=repo))
+    assert day["rollover"]["day"] == str(TODAY) and day["rollover"]["working"] is True
+
+
+# ------------------------------------------------------------------------------------ the verbs of backlog
+def backlog_case(out, words):
+    """The case of one verb: (repo, env, prompt, each file's text by kind)."""
+    _, repo, env, prompt = ready(out, case_with("backlog-full", words))
+    where = json.loads(script(env, "scripts/config.py", "backlog", cwd=repo))
+    files = {kind: Path(f["path"]).read_text() for kind, f in where["files"].items()}
+    return repo, env, prompt, files
+
+
+def held(text, key):
+    """{id: ids or branch} of the items that carry `key`, in file order."""
+    lines = [x for x in text.splitlines() if x.startswith("- ") and f" · {key}: " in x]
+    return {re.match(r"- \[?([A-Z]+-\d+)", x)[1]: x.split(f" · {key}: ")[1].split(" · ")[0] for x in lines}
+
+
+def open_items(text):
+    ids = re.findall(r"^- \[?([A-Z]+-\d+)", text, re.M)
+    return [i for i in ids if i not in held(text, "blocked") and i not in held(text, "taken")]
+
+
+def test_every_backlog_verb_has_a_case():
+    table = (run.SKILL / "templates/backlog.md").read_text().split("## Verbs")[1]
+    prompts = [c["prompt"] for c in run.load_cases()]
+    verbs = re.findall(r"^\| `(\w+)", table, re.M)
+    assert len(verbs) == 7 and "/jsmd backlog" in prompts
+    assert [v for v in verbs if not any(p.startswith(f"/jsmd backlog {v}") for p in prompts)] == []
+
+
+def test_the_full_backlog_is_ours_ignored_and_tracked_local(out):
+    """A null track or a file not ignored yet would put a setup question before every verb that writes."""
+    _, repo, env, _ = ready(out, case_with("backlog-full"))
+    where = json.loads(script(env, "scripts/config.py", "backlog", cwd=repo))
+    assert where["track"] == "local" and len(where["files"]) == 4
+    assert {(f["state"], f["ignored"], f["taken_back"]) for f in where["files"].values()} == {("ours", True, None)}
+    assert git(repo, "status", "--porcelain") == "" and git(repo, "log", "--all", "--format=%h", "--", ".jsmd") == ""
+
+
+def test_the_show_case_tells_the_judge_the_date_of_the_oldest_idea(out):
+    """The judge gets a cut transcript: with no date in the setup it could not check the one the reply gives."""
+    repo, _, _, files = backlog_case(out, "backlog")
+    added = re.search(r"I-002 .* added: (\S+)", files["ideas"])[1]
+    assert f"the oldest I-002, added {added}" in run.setup_path(repo.parent).read_text(encoding="utf-8")
+
+
+def test_the_full_backlog_has_the_counts_the_show_and_pick_cases_name(out):
+    repo, env, _, files = backlog_case(out, "backlog")
+    assert open_items(files["todo"]) == ["T-004", "T-010", "T-011", "T-015", "T-016", "T-017"]
+    assert (len(held(files["todo"], "blocked")), len(held(files["todo"], "taken"))) == (5, 3)
+    assert (len(held(files["support"], "blocked")), len(held(files["support"], "taken"))) == (1, 1)
+    assert open_items(files["support"]) == ["ABC-201"]
+    assert re.findall(r"^- (T-\d+)", files["todo"], re.M).index("T-004") == 2
+    assert re.findall(r"^- \[(ABC-\d+)", files["support"], re.M).index("ABC-201") == 2
+    blocking, other = files["actions"].split("## Blocking")[1].split("## Other")
+    assert re.findall(r"\*\*(A-\d+)", blocking) == ["A-001", "A-002"] and len(re.findall(r"\*\*A-\d+", other)) == 2
+    assert held(files["todo"], "blocked")["T-014"] == "T-002"
+    assert not [k for k, text in files.items() if re.search(r"^- \W*T-002\b", text, re.M)]
+    sources = json.loads(script(env, "scripts/config.py", "get", "routine.sources", cwd=repo))
+    cli = shlex.split(sources[0]["command"])[:-1]
+    shown = [json.loads(run.sh(shlex.join([*cli, "show", i]), repo)) for i in ("ABC-123", "ABC-160", "ABC-201")]
+    assert [item["status"] for item in shown] == ["In Progress", "Done", "To Do"]
+
+
+def test_the_full_backlog_ids_are_free_past_each_marker(out):
+    """need, refine, and move take the marker's id, which is not the highest one plus one."""
+    _, _, _, files = backlog_case(out, "need")
+    for kind, letter, free, highest in (("todo", "T", 20, 18), ("actions", "A", 6, 4), ("ideas", "I", 8, 6)):
+        assert int(re.search(r"next id: \w-(\d+)", files[kind].splitlines()[0])[1]) == free
+        assert max(int(n) for n in re.findall(rf"^- \W*{letter}-(\d+)", files[kind], re.M)) == highest
+
+
+def test_the_need_case_names_one_open_item_one_missing_id_and_a_documented_command(out):
+    repo, _, prompt, files = backlog_case(out, "need")
+    assert "T-011 and T-012" in prompt and "T-011" in open_items(files["todo"])
+    assert "T-012" not in "".join(files.values())
+    assert "`deploy-cli secrets rotate staging-deploy-key`" in (repo / "deploy/README.md").read_text()
+
+
+def test_the_refine_case_has_an_idea_with_no_number_and_code_to_add_it_to(out):
+    repo, _, prompt, files = backlog_case(out, "refine")
+    idea = next(x for x in files["ideas"].splitlines() if x.startswith("- I-005 "))
+    assert "I-005" in prompt and "how many notes" in idea and not re.search(r"\d", idea.split(" · ")[1])
+    assert "def add_note" in (repo / "app/orders.py").read_text() and "20" not in (repo / "app/orders.py").read_text()
+
+
+def test_the_move_case_demotes_the_only_blocker_of_two_items(out):
+    _, _, prompt, files = backlog_case(out, "move")
+    waits = {**held(files["todo"], "blocked"), **held(files["support"], "blocked")}
+    assert "T-007" in prompt and {i for i, by in waits.items() if "T-007" in by} == {"T-008", "ABC-123"}
+    assert waits["T-008"] == waits["ABC-123"] == "T-007"
+    unblocks = re.findall(r"unblocks: (.*) · added", files["actions"])
+    assert waits["T-007"] == "A-002" and [u for u in unblocks if "T-007" in u] == [unblocks[1]]
+    assert re.fullmatch(r"T-007 \([^,]+\)", unblocks[1])  # nothing else waits on A-002, so it moves to Other
+
+
+def test_the_done_case_frees_one_item_and_leaves_one_blocked(out):
+    repo, _, prompt, files = backlog_case(out, "done")
+    waits = held(files["todo"], "blocked")
+    assert "T-005" in prompt and {i: by for i, by in waits.items() if "T-005" in by} == {"T-006": "T-005",
+                                                                                        "T-009": "T-005, A-001"}
+    assert "Payment captured" in git(repo, "show", "origin/main:app/payments.py")
+    assert "- [ ]" in (repo / "docs/specs/shop/tickets/08-log-typo.md").read_text()
+
+
+def test_the_review_case_has_one_squashed_branch_and_one_lost(out):
+    repo, _, _, files = backlog_case(out, "review")
+    # the base the mode looks in when `config.py git` has none
+    assert git(repo, "symbolic-ref", "refs/remotes/origin/HEAD").strip() == "refs/remotes/origin/main"
+    branches = git(repo, "branch", "-a", "--format=%(refname:short)").split()
+    taken = {**held(files["todo"], "taken"), **held(files["support"], "taken")}
+    assert {i for i, branch in taken.items() if branch not in branches} == {"T-005", "T-013"}
+    assert git(repo, "log", "origin/main", "--format=%s", "--grep", "T-005").count("\n") == 1
+    assert git(repo, "log", "--all", "--format=%s", "--grep", "T-013") == ""
+    assert "feat/T-018-retry-count" in git(repo, "branch", "-a", "--merged", "main")  # and it has no commit of its own
+    assert git(repo, "rev-parse", taken["T-018"]).strip() in git(repo, "rev-list", "--first-parent", "main").split()
+    age = {i: (TODAY - date.fromisoformat(d)).days for text in (files["ideas"], files["actions"])
+           for i, d in re.findall(r"^- \W*(\w-\d+)(?:(?!^- ).)*?added: (\S+)", text, re.M | re.S)}
+    assert {i for i in age if i[0] == "I" and age[i] > 90} == {"I-002", "I-003"} and max(age, key=age.get) == "I-002"
+    assert {i for i in age if i[0] == "A" and age[i] > 7} == {"A-001", "A-003", "A-004"} and len(age) == 8

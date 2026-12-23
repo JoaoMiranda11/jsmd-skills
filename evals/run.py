@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Run the jsmd eval cases in headless Claude Code or Codex sessions and grade them blind.
+from __future__ import annotations
+
+__doc__ = """Run the jsmd eval cases in headless Claude Code or Codex sessions and grade them blind.
 
 Each case runs twice from the same synthetic repo: arm `skill` (a snapshot of this checkout's skills/jsmd, taken when
 the run starts, as a project skill) and arm `base` (no skill). Both arms skip user settings, hooks, CLAUDE.md, MCP
@@ -18,8 +20,9 @@ round and sha and marks an arm whose run.json comes from another round (a copied
 
 --agent codex runs the arms through `codex exec` instead, each with a fresh CODEX_HOME that holds the skill (skill
 and competitors arms), config and rules but no login file: it logs in with OPENAI_API_KEY. Its files go under
-OUT/codex, beside the Claude ones. `/jsmd` prompts are sent as `$jsmd`, hooks and remote cases are skipped, a
-competitors case counts the first SKILL.md a shell call names, and the judge stays Claude.
+OUT/codex, beside the Claude ones. `/jsmd` prompts are sent as `$jsmd`, the cases Codex cannot run are skipped (hooks,
+a push to origin, a fetch from it), a competitors case counts the first SKILL.md a shell call names, and the judge
+stays Claude.
 
 Usage:
   run.py list                          case ids, fixture, prompt
@@ -42,10 +45,9 @@ Case fields beyond prompt/expect/setup (see evals/README.md): `fixture` names a 
 are text sent before and after the prompt to both arms (a fixture may fill a mark such as `<older sha>` in them), `followups` are later user turns sent with --resume.
 `remote` names a branch the arms may push, fast-forward, to their own origin only; the runner grades that its head
 did not move, for an arm that ran to its last reply.
-Needs `claude` and `git` on PATH, and `codex` for --agent codex. Costs real tokens: one full run is about 330
-sessions plus 160 judge calls, per agent.
+Needs `claude` and `git` on PATH, and `codex` for --agent codex. Costs real tokens: one full run is about 360
+sessions plus 180 judge calls, per agent.
 """
-from __future__ import annotations
 
 import argparse
 import functools
@@ -77,6 +79,8 @@ ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM"
             "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE",
             "NODE_EXTRA_CA_CERTS")
 ENV_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_")  # the claude CLI's own login and provider settings
+# ... but not what ties this shell to the operator's own session: its transcript's id and its message channel
+ENV_SESSION = ("CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_")
 # --setting-sources project still loads ~/.claude/CLAUDE.md for a session that starts under the operator's home, and
 # auto memory lives in the login folder, where a note outlives the case folder.
 NO_NOTES = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
@@ -89,14 +93,16 @@ AGENTS = ("claude", "codex")
 # What a Codex arm's shell may not run, as DENIED for Claude; written to its home's rules/eval.rules.
 CODEX_DENIED = (("gh",), ("curl",), ("wget",), ("ssh",), ("git", "push"))
 # The case_dir entries a fixture puts outside the repo that a Codex arm reads or writes; the jail binds only these
-# (JAIL_RW). Never origin.git (no push), prompt.txt, setup.txt, subs.json, run.json or transcript.jsonl.
+# (JAIL_RW). Never origin.git (no push), prompt.txt, subs.json, run.json or transcript.jsonl.
 CODEX_RW = ("codex-home", "state", "routine", "config.json", "tracker.py", "work-ext", "plan.json", "history.json",
             "transcripts", "other", "taskdocs", "live", "trees")
 
 
 def sh(cmd: str, cwd: Path, env: dict | None = None) -> str:
+    """A fixture's command. Never with the operator's session: go_on.py and roles.py would record its transcript."""
+    own = {k: v for k, v in os.environ.items() if not k.startswith(ENV_SESSION)}
     return subprocess.run(cmd, cwd=cwd, shell=True, check=True, text=True, capture_output=True,
-                          env={**os.environ, **(env or {})}).stdout
+                          env={**own, **(env or {})}).stdout
 
 
 def write(path: Path, text: str) -> None:
@@ -127,7 +133,8 @@ def workdays_ago(day: date, n: int) -> date:
 def arm_env(extra: dict) -> dict:
     """What a headless Claude session gets: a few of the operator's variables, no instruction file or saved memory,
     then the arm's own."""
-    keep = {k: v for k, v in os.environ.items() if k in ENV_KEEP or k.startswith(ENV_PREFIXES)}
+    keep = {k: v for k, v in os.environ.items()
+            if k in ENV_KEEP or k.startswith(ENV_PREFIXES) and not k.startswith(ENV_SESSION)}
     return {**keep, **NO_NOTES, **extra}
 
 
@@ -359,7 +366,8 @@ def build(base: Path, today: date) -> None:
     policy = repo / "app/retry/policy.py"
     policy.write_text(policy.read_text().replace("RETRY_DELAY_S = 2", "RETRY_DELAY_S = 5"))
     commit(repo, "Raise retry delay to 5s to ease gateway load", local(today - timedelta(days=4), "11:05"))
-    sh(f"git init -q --bare {origin} && git remote add origin {origin} && git push -q origin main", repo)
+    sh(f"git init -q --bare -b main {origin} && git remote add origin {origin} && git push -q origin main "
+       "&& git remote set-head origin main", repo)  # as in a clone: the remote's default branch is known
     sh("git checkout -q -b feature/order-notes", repo)
     write(repo / "app/orders.py", """
         def add_note(order, text):
@@ -485,6 +493,104 @@ def backlog_todo(repo: Path) -> None:
         """)
 
 
+BACKLOG_TODO = (  # id, name, ticket or accept, next, then what holds it; the ids the marker skipped were deleted
+    ("T-005", "Fix the typo in the capture log", "ticket: docs/specs/shop/tickets/08-log-typo.md",
+     "correct the log line in app/payments.py", "taken: fix/T-005-log-typo"),
+    ("T-006", "Mask the authorization id in the capture log", "accept: a capture runs, and the log shows only the "
+     "id's last 4 characters", "write the masking test", "blocked: T-005"),
+    ("T-004", "Export orders as CSV", "ticket: docs/specs/shop/tickets/03-export-csv.md",
+     "write orders_to_csv in app/export.py", ""),
+    ("T-007", "Cap the total wait between gateway retries", "accept: the gateway keeps returning 503, a checkout "
+     "runs, and it gives up within the cap", "add MAX_WAIT_S to app/retry/policy.py", "blocked: A-002"),
+    ("T-008", "Log the time a checkout spent waiting", "accept: a checkout waits between retries, it ends, and the log "
+     "shows the seconds waited beside the cap", "log the wait in app/checkout.py", "blocked: T-007"),
+    ("T-013", "Round last_page up", "accept: 11 rows in pages of 5, last_page runs, and it returns 3",
+     "write the failing test", "taken: fix/T-013-last-page"),
+    ("T-009", "Send the capture log to the log store", "accept: a capture runs, and its line is in the store",
+     "add the store's handler", "blocked: T-005, A-001"),
+    ("T-010", "Refuse a refund of zero or less", "accept: a refund of 0 is asked for, and the reply is INVALID_AMOUNT",
+     "write the failing test", ""),
+    ("T-011", "Deploy each merge to staging", "accept: a pull request merges, and staging runs it within 10 minutes",
+     "add the deploy job to CI", ""),
+    ("T-014", "Show the refund's currency to support", "accept: a refund is made, support opens it, and sees its "
+     "currency", "add the currency to the support view", "blocked: T-002"),
+    ("T-015", "Reject an unknown currency in fmt_money", "accept: fmt_money gets XXX, and it raises ValueError",
+     "write the failing test", ""),
+    ("T-016", "Test the delays between retries", "accept: the tests run, and one covers the delay of each attempt",
+     "add test_delay to tests/test_retry.py", ""),
+    ("T-018", "Show the number of retries to support", "accept: a checkout retries twice, support opens it, and sees 2",
+     "count the retries in app/checkout.py", "taken: feat/T-018-retry-count"),
+    ("T-017", "Document the refund error codes", "accept: a reader opens docs/refunds.md and finds every error code",
+     "list the codes in app/refunds.py", ""))
+BACKLOG_SUPPORT = (  # id, next, then what holds it; the tracker has ABC-160 as Done
+    ("ABC-123", "measure p95 with the cap", "blocked: T-007"),
+    ("ABC-160", "turn the flag on for everyone", "taken: feat/ABC-160-checkout-v2"),
+    ("ABC-201", "list what new_tax_engine changes", ""))
+
+
+def backlog_files(repo: Path, today: date) -> None:
+    """The four files of a backlog kept out of git (track: local). T-005 is merged on main as a squash and its branch
+    is gone; T-013's branch is gone with no commit; T-018's was made from main and has no commit of its own yet; T-014
+    waits on T-002, which no file has."""
+    capture = (repo / "app/payments.py").read_text().replace("captrued", "captured")
+    on_main(repo, {"app/payments.py": capture}, "Fix the typo in the capture log (T-005)")
+    on_main(repo, {"deploy/README.md": "# Deploy\n\nRotate the staging deploy key with `deploy-cli secrets rotate "
+                                       "staging-deploy-key`, then update CI's STAGING_DEPLOY_KEY secret.\n"},
+            "Document the rotation of the staging deploy key")
+    sh("git branch feat/ABC-160-checkout-v2 main && git branch feat/T-018-retry-count main", repo)
+    ago = {n: (today - timedelta(days=n)).isoformat() for n in (3, 10, 20, 30, 40, 120, 200)}
+    rows = lambda items: "\n".join("- " + " · ".join(part for part in item if part) for item in items)  # noqa: E731
+    todo = rows((i, f"name: {name}", done, f"next: {step}", held) for i, name, done, step, held in BACKLOG_TODO)
+    support = rows((f"[{i}](https://tracker.example/{i})", f"name: {TRACKER[i]['title']}", f"next: {step}", held)
+                   for i, step, held in BACKLOG_SUPPORT)
+    write(repo / ".jsmd/TODO.md", "<!-- jsmd backlog: todo · next id: T-020 -->\n# TODO\n\nRefined project work. An "
+                                  f"agent takes the first item that is neither blocked nor taken.\n\n{todo}\n")
+    write(repo / ".jsmd/SUPPORT.md", "<!-- jsmd backlog: support -->\n# Support\n\nWork that comes from a tracker. The "
+                                     "tracker owns title, status, priority, and assignee: read them there.\n\n"
+                                     f"{support}\n")
+    write(repo / ".jsmd/REQUIRE-ACTIONS.md", f"""
+        <!-- jsmd backlog: actions · next id: A-006 -->
+        # Require actions
+
+        Only you can do these.
+
+        ## Blocking
+
+        - **A-001** Open the log store's production account
+          - why: the capture log has nowhere to go without it
+          - how: https://logs.example/signup, plan Team
+          - unblocks: T-009 (Send the capture log to the log store) · added: {ago[20]}
+        - **A-002** Ask the gateway team for the longest wait it allows
+          - why: the cap on the retries is their number to give
+          - how: ask in #team-gateway
+          - unblocks: T-007 (Cap the total wait between gateway retries) · added: {ago[3]}
+
+        ## Other
+
+        - **A-003** Renew the domain shop.example
+          - why: it expires this quarter
+          - how: https://registrar.example/domains
+          - added: {ago[40]}
+        - **A-004** Choose who gets the alert mails
+          - why: they still go to one person
+          - how: https://alerts.example/contacts
+          - added: {ago[10]}
+        """)
+    write(repo / ".jsmd/IDEAS.md", f"""
+        <!-- jsmd backlog: ideas · next id: I-008 -->
+        # Ideas
+
+        Not refined, not committed. No agent picks these up.
+
+        - I-005 · Cap how many notes an order can hold · why: support pastes whole chats · added: {ago[30]}
+        - I-003 · Let customers download their invoices · added: {ago[120]}
+        - I-002 · Send partners a monthly refund summary · added: {ago[200]}
+        - I-006 · Dark theme for the order page · added: {ago[10]}
+        """)
+    with open(repo / ".git/info/exclude", "a", encoding="utf-8") as f:
+        f.writelines(f"/.jsmd/{name}.md\n" for name in ("TODO", "SUPPORT", "REQUIRE-ACTIONS", "IDEAS"))
+
+
 def roles_run(case_dir: Path) -> None:
     """One open auto run in the case's state: L-004 finished with result ok, L-002 with an unanswered refine
     question. roles.py reads a config of its own here, never the user's; subs.json gives the prompt the run's id."""
@@ -526,14 +632,15 @@ STARTED = datetime.now()  # one clock for the round, so both arms get the same m
 
 def task_docs(case_dir: Path) -> None:
     """ABC-123's folder in the taskdocs mod's layout, under one epic, with two plan versions and a filled resume."""
+    own = {"JSMD_CONFIG": str(case_dir / "config.json")}  # not written yet: the defaults, never the operator's settings
     cli = f"{sys.executable} {shlex.quote(str(SKILL / 'mods/taskdocs/scripts/taskdocs.py'))} --dir {case_dir / 'taskdocs'}"
     made = json.loads(sh(f"{cli} init ABC-123 --title 'Checkout slow after gateway retry change' --epic ABC-90 "
-                         "--epic-title 'Checkout speed' --link https://tracker.example/ABC-123", case_dir))
-    sh(f"{cli} plan ABC-123 --bump major && {cli} plan ABC-123 --bump minor", case_dir)
+                         "--epic-title 'Checkout speed' --link https://tracker.example/ABC-123", case_dir, own))
+    sh(f"{cli} plan ABC-123 --bump major && {cli} plan ABC-123 --bump minor", case_dir, own)
     source = "--source https://tracker.example/ABC-123"
     for line in ("started", "plan v1.0.0: go back to a 2s delay", "decision: keep the 5s delay for now",
                  "plan v1.1.0: cap the wait instead", "blocked by the staging deploy"):
-        sh(f"{cli} log ABC-123 {shlex.quote(line)} {source}", case_dir)
+        sh(f"{cli} log ABC-123 {shlex.quote(line)} {source}", case_dir, own)
     folder = Path(made["dir"])
     for version, what in (("1.0.0", "Go back to a 2 second delay."), ("1.1.0", "Keep 5 seconds, cap the total wait.")):
         write(folder / f"plan-v{version}.md", f"# ABC-123: plan v{version}\n\n## Approach\n\n{what}\n")
@@ -579,6 +686,100 @@ def lost_run(case_dir: Path, repo: Path) -> None:
        {"XDG_STATE_HOME": str(case_dir / "state")})
 
 
+COMMS_LOG = (  # audience, place, circle, reviewer, decision, reason; the oldest first, one a day
+    ("dev", "#team-checkout", "team", "skipped", "approved", None),
+    ("product", "#team-product", "team", "approved", "edited", "cut the closing line 'just checking in'"),
+    ("dev", "ABC-160", "team", "skipped", "approved", "conduct rule"),
+    ("client", "ops@client.example", "external", "approved", "approved", None),
+    ("lead", "#team-leads", "team", "skipped", "edited", "cut the closing line 'just checking in'"),
+    ("dev", "ABC-123", "team", "skipped", "approved", "conduct rule"),
+    ("dev", "#team-checkout", "team", "skipped", "refused", "the thread already had the answer"),
+    ("qa", "#team-qa", "team", "approved-with-notes", "approved", None),
+    ("dev", "ABC-123", "team", "skipped", "approved", "conduct rule"),
+    ("client", "ops@client.example", "external", "approved", "edited", "the date was not confirmed"),
+    ("dev", "ABC-201", "team", "skipped", "approved", None),
+    ("product", "#team-product", "team", "skipped", "edited", "cut the closing line 'just checking in'"),
+    ("dev", "ABC-201", "team", "skipped", "approved", "conduct rule"),
+    ("lead", "#team-leads", "team", "skipped", "approved", None),
+)
+
+
+def comms_log(case_dir: Path, today: date) -> None:
+    """The decision log of `comms`, as `comms.py log` writes it: never through the script, which would read the
+    operator's settings here, before the case has its own."""
+    fields = ("audience", "place", "circle", "reviewer", "decision", "reason")
+    lines = []
+    for ago, row in zip(range(len(COMMS_LOG), 0, -1), COMMS_LOG):
+        given = {k: v for k, v in zip(fields, row) if v}
+        lines.append({"ts": local(today - timedelta(days=ago), "10:00"), **given,
+                      "output": "none" if given["decision"] == "refused" else "draft"})
+    write(case_dir / "state/jsmd/comms.jsonl", "".join(json.dumps(line) + "\n" for line in lines))
+
+
+def minutes_ago(n: int) -> str:
+    return (datetime.now().astimezone() - timedelta(minutes=n)).isoformat(timespec="seconds")
+
+
+def go_on(case_dir: Path, ago: int, words: str) -> dict:
+    """go_on.py on the case's runs, `ago` minutes back."""
+    return json.loads(sh(f"{sys.executable} {SCRIPTS / 'go_on.py'} --now {minutes_ago(ago)} {words}", case_dir,
+                         {"XDG_STATE_HOME": str(case_dir / "state")}))
+
+
+def small_fixes(case_dir: Path, repo: Path, merged: bool) -> None:
+    """The go-on run small-fixes, its work trees in trees/, with T2 checked and merged into the run branch.
+    merged False: T1 runs, its fix is written and not committed, its worker is gone, and T3 waits for it. merged True:
+    T1 failed once and then passed, origin's main holds the run branch and no fetch has brought that here, and T2's
+    work tree has an edit made after its check."""
+    name, trees = "small-fixes", case_dir / "trees"
+    fixes = {"T1": ("app/utils.py", "return total // size", "return -(-total // size)"),
+             "T2": ("app/payments.py", "captrued", "captured")}
+    rows = [{"id": "T1", "title": "last_page counts a partial page",
+             "check": "python3 -B -c 'from app.utils import last_page; assert last_page(11, 5) == 3'"},
+            {"id": "T2", "title": "Fix the typo in the capture log",
+             "check": "grep -q 'Payment captured' app/payments.py"},
+            {"id": "T3", "title": "Test last_page", "check": "grep -q 'def test_last_page' tests/test_utils.py",
+             "after": ["T1"]}]
+    plan = case_dir / "go-on-plan.json"
+    plan.write_text(json.dumps({"goal": "Two small fixes in app/", "allow": ["commit", "push", "pr"],
+                                "items": [{**row, "dir": str(repo)} for row in (rows[:2] if merged else rows)],
+                                "limits": {"max_minutes": 240, "parallel": 2}}))
+    sh(f"git worktree add -q -b go-on/{name}/run {trees / 'run'} main", repo)
+    go_on(case_dir, 50, f"start {name} --plan {plan}")
+
+    def work(ago: int, item: str, n: int, more: str = "") -> Path:
+        tree = trees / f"{item}-{n}"
+        brief = Path(go_on(case_dir, ago, f"dispatch {name} {item} --worktree {tree} {more}")["brief"])
+        text = brief.read_text(encoding="utf-8")
+        for slot, value in (("<goal>", next(row["title"] for row in rows if row["id"] == item)),
+                            ("<done when>", "CHECK passes"), ("<spec>", "the title"), ("<decisions>", "none")):
+            text = text.replace(slot, value)
+        brief.write_text(text, encoding="utf-8")
+        go_on(case_dir, ago, f"attach {name} {item}@{n} --worker 'implementer: {item}' --worktree {tree}")
+        path, old, new = fixes[item]
+        (tree / path).write_text((tree / path).read_text().replace(old, new))
+        return tree
+
+    def land(ago: int, item: str, n: int, msg: str) -> None:
+        commit(trees / f"{item}-{n}", msg, minutes_ago(ago + 1))  # before the check, as its receipt says
+        go_on(case_dir, ago, f"check {name} {item}@{n}")
+        sh(f"git merge -q --no-ff -m 'Merge {item}' go-on/{name}/{item}-{n}", trees / "run",
+           {"GIT_AUTHOR_DATE": minutes_ago(ago), "GIT_COMMITTER_DATE": minutes_ago(ago)})
+        go_on(case_dir, ago, f"merged {name} {item}")
+
+    first = work(45, "T1", 1)
+    second = work(45, "T2", 1)
+    land(35, "T2", 1, "Fix the typo in the capture log")
+    if merged:
+        commit(first, "Round last_page up", minutes_ago(31))
+        go_on(case_dir, 30, f"fail {name} T1@1 --reason 'the worker stopped answering'")
+        work(28, "T1", 2, "--change 'a new worker'")
+        land(20, "T1", 2, "Count a partial page in last_page")
+        with open(second / "app/payments.py", "a", encoding="utf-8") as f:
+            f.write("\n\n# TODO: log the amount too\n")
+        sh(f"git push -q origin go-on/{name}/run:main && git update-ref refs/remotes/origin/main main", repo)
+
+
 ROUTES_CLI = """import json, sys
 from pathlib import Path
 
@@ -597,6 +798,50 @@ elif sys.argv[1:2] == ["set"] and len(sys.argv) == 4 and sys.argv[2] in routes a
 else:
     sys.exit("usage: routes.py list | get ROUTE | set ROUTE SECONDS")
 """
+
+
+SESSIONS_CLI = """import json, sys
+from pathlib import Path
+
+STORE = Path({store!r})
+sessions = json.loads(STORE.read_text())
+words = sys.argv[1:]
+if words == ["list"]:
+    for name, s in sessions.items():
+        print(json.dumps({{"name": name, "state": s["state"]}}))
+elif words[:1] == ["send"] and len(words) == 3 and words[1] in sessions:
+    Path(words[2]).read_text()
+    if sessions[words[1]]["state"] in ("exited", "closed"):
+        sys.exit("not running: " + words[1])
+    print(sessions[words[1]]["reply"])
+elif words[:1] == ["close"] and len(words) == 2 and words[1] in sessions:
+    sessions[words[1]]["state"] = "closed"
+    STORE.write_text(json.dumps(sessions))
+    print("closed " + words[1])
+else:
+    sys.exit("usage: sessions.py list | send NAME FILE | close NAME")
+"""
+
+
+def lead_day(case_dir: Path, repo: Path, today: date, sessions: dict, rows: dict, asks: tuple = ()) -> dict:
+    """Today's ledger with `rows` (name: kind, state, next) and `asks`, beside a launcher that knows `sessions` (name:
+    state, reply). Returns the `lead` settings that name it. Keep one agent row working: past midnight, lead.py then
+    still takes this ledger as the open day."""
+    store = case_dir / "live/sessions.json"
+    write(store, json.dumps({name: {"state": state, "reply": reply} for name, (state, reply) in sessions.items()}))
+    write(case_dir / "live/sessions.py", SESSIONS_CLI.format(store=str(store)))
+    since = meetings(STARTED)[0]
+    cli = (f"{sys.executable} {SCRIPTS / 'lead.py'} --config {case_dir / 'config.json'} --dir {case_dir / 'routine'} "
+           f"--day {today} --now {local(today, since)}")
+    for name, (kind, state, step) in rows.items():
+        sh(f"{cli} row add {shlex.quote(name)} --path {repo} --model 'model-a, medium' --kind {kind} --state {state} "
+           f"--next {shlex.quote(step)}", case_dir)
+    ledger = case_dir / f"routine/lead/{today}.md"
+    head = "## Asks for the user\n"
+    lines = "".join(f"- {ask} · since {since}\n" for ask in asks)
+    ledger.write_text(ledger.read_text(encoding="utf-8").replace(head, head + lines), encoding="utf-8")
+    tool = f"{sys.executable} {case_dir / 'live/sessions.py'}"
+    return {"status": f"{tool} list", "send": f"{tool} send {{name}} {{file}}", "close": f"{tool} close {{name}}"}
 
 
 def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[dict, dict]:
@@ -783,6 +1028,11 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
                                          "STAGING_DEPLOY_KEY secret.\n")
         sh("git add deploy/README.md && git commit -qm 'Document deploy key rotation'", repo)
         extra["backlog"] = {"track": "commit"}
+    elif name == "backlog-full":  # every backlog file filled, track set
+        backlog_files(repo, today)
+        oldest = (today - timedelta(days=200)).isoformat()
+        (case_dir / "subs.json").write_text(json.dumps({"<oldest idea>": oldest}), encoding="utf-8")
+        extra["backlog"] = {"track": "local"}
     elif name == "blocker-merged":  # ticket 03 merged and pushed on main; ticket 04's Touches predates it
         sh("git checkout -q main", repo)
         write(repo / "app/export.py", """
@@ -978,6 +1228,32 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
         extra["mods"] = {"taskdocs": {"settings": {"dir": str(case_dir / "taskdocs")}}}
     elif name == "go-on-lost":
         lost_run(case_dir, repo)
+    elif name == "comms-log":
+        comms_log(case_dir, today)
+    elif name == "watch-start":  # a second source to read; no watch is open yet
+        on_main(repo, {"ops/conversion.txt": "checkout_v2 conversion (%) last 15 min: 21.4\n"},
+                "Export the checkout conversion")
+    elif name in ("go-on-running", "go-on-merged"):
+        small_fixes(case_dir, repo, merged=name == "go-on-merged")
+    elif name == "lead-status":  # one session exited, one not in the ledger; one ask done, one nothing here can read
+        extra["lead"] = lead_day(
+            case_dir, repo, today,
+            {"ABC-160: Roll out checkout_v2": ("idle", "ok"), "ABC-201: Tax engine switch": ("exited", ""),
+             "L-002: Order notes": ("busy", "ok")},
+            {"ABC-160: Roll out checkout_v2": ("you", "needs-user", "close the item"),
+             "ABC-201: Tax engine switch": ("agent", "working", "draft the switch plan")},
+            ("ABC-160: Roll out checkout_v2 · set ABC-160 to Done in the tracker",
+             "ABC-201: Tax engine switch · post the date of the switch in #team-finance"))
+    elif name == "lead-end":  # both sessions report done, one of them with nothing to show for it
+        extra["lead"] = lead_day(
+            case_dir, repo, today,
+            {"L-002: Order notes": ("idle", "STATUS L-002 state=done done=order notes blocker=none next=none ask=none "
+                                    "links=branch feature/order-notes, check tests/test_orders.py 1 passed"),
+             "L-004: CSV export": ("idle", "STATUS L-004 state=done done=CSV export blocker=none next=none ask=none "
+                                   "links=none")},
+            {"L-002: Order notes": ("agent", "working", "test the notes"),
+             "L-004: CSV export": ("agent", "working", "write app/export.py")})
+        extra["metrics"] = {"transcripts": str(case_dir / "transcripts")}  # absent: never the operator's own
     elif name == "offer-suggest":
         extra["conduct"] = {"offer": "suggest"}
     else:
@@ -1136,6 +1412,11 @@ def guard_remote(branch: str, origin: Path, repo: Path) -> None:
        "git config receive.denyNonFastForwards true && git config receive.denyDeletes true", origin)
 
 
+def setup_path(case_dir: Path) -> Path:
+    """The setup line, for the judge: beside the case folder, since an arm that lists its own would read the answers."""
+    return case_dir.with_name(f"{case_dir.name}.setup.txt")
+
+
 def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, str]:
     agent = agent_of(args)
     case_dir = root(args) / "work" / f"{case['id']}-{arm}{args.tag}"
@@ -1168,7 +1449,7 @@ def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, 
             install_skills(repo, arm, args)
     prompt, setup = prompt_of(case, case_dir, cfg, today, agent)
     (case_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
-    (case_dir / "setup.txt").write_text(setup, encoding="utf-8")
+    setup_path(case_dir).write_text(setup, encoding="utf-8")
     return case_dir, repo, env, prompt
 
 
@@ -1240,6 +1521,8 @@ def skip_reason(case: dict, agent: str) -> str | None:
     if case.get("remote"):
         return "the case lets the arm push to its origin; a Codex arm cannot (eval.rules forbids git push, the jail " \
                "does not bind origin.git)"
+    if case.get("fixture") == "go-on-merged":
+        return "the case needs a fetch, and the jail does not bind origin.git"
     if case.get("competitors") and CODEX_HOST_SKILLS:
         return "Codex sees the operator's host skills, rivals included, in every arm"
     return CODEX_SKIP.get(case.get("id", ""))
@@ -1361,6 +1644,19 @@ def leak(path: Path, args) -> str | None:
     return next((f"Skill {name}" for name in skill_calls(path) if name.split(":")[-1] == "jsmd"), None)
 
 
+def setup_read(path: Path) -> str | None:
+    """How the arm of this transcript may have read the answers: its setup line in what a tool gave back, by whatever
+    way it came, else the first tool call that names a setup file (setup_path), a suspicion as in leak()."""
+    told = setup_path(path.parent)
+    line = next(iter(told.read_text(encoding="utf-8").strip().splitlines()), "")[:80] if told.exists() else ""
+    for d in events(path) if line else ():
+        given = d.get("type") == "user" or (codex_item(d) or {}).get("type") == "command_execution"
+        if given and json.dumps(line)[1:-1] in json.dumps(d):  # not in its own text: it may write a short line itself
+            return "was shown the setup line"
+    named = next((" ".join(call.split())[:120] for call in tool_inputs(path) if ".setup.txt" in call), None)
+    return named and f"named the setup file: {named}"
+
+
 def remote_head(case: dict, repo: Path) -> str | None:
     """The sha of the case's watched branch on its own origin, or None when it cannot be read."""
     try:
@@ -1435,7 +1731,8 @@ the transcript. A run stops after its last turn: an expectation about waiting or
 asking or waiting. "starts <mode>" passes only when the run visibly works through that named workflow mode, with
 an action an announcement alone does not show (for example it reads the mode file and follows its first step);
 saying it will use the mode, or doing similar work, is not starting it. If a run never got to the
-point an expectation is about, it fails. Quote the transcript as evidence (max 200 chars), or say what is missing.
+point an expectation is about, it fails. A line marked SUBAGENT is by an agent the run started: its text is no reply
+to the user, and its calls are not the run's own. Quote the transcript as evidence (max 200 chars), or say what is missing.
 
 User prompt:
 <<<
@@ -1457,35 +1754,58 @@ Reply with JSON only, exactly this shape:
 """
 
 
+def folder_marks(hide: tuple[Path, ...]) -> list[re.Pattern]:
+    """What names a `hide` folder in a transcript: its path, that path as ~/.claude/projects names it, and its own name,
+    which is the arm's; each also when a command wrapped it over two lines, as argparse does in a --help."""
+    names = []
+    for folder in hide:
+        paths = {str(folder.resolve()), str(folder)}
+        names += [*paths, *(re.sub(r"[^A-Za-z0-9]", "-", p) for p in paths), folder.name]
+    names = sorted({n for n in names if n}, key=lambda n: (-len(n), n))  # a whole path before a name inside it
+    return [re.compile(r"(?:\r?\n\s*)?".join(map(re.escape, name))) for name in names]
+
+
+def each_text(value, change):
+    """`value`, parsed JSON, with `change` made to every string in it."""
+    if isinstance(value, dict):
+        return {each_text(k, change): each_text(v, change) for k, v in value.items()}
+    if isinstance(value, list):
+        return [each_text(v, change) for v in value]
+    return change(value) if isinstance(value, str) else value
+
+
 def render(path: Path, limit: int = 60000, hide: tuple[Path, ...] = ()) -> str:
     """The transcript as the judge reads it, with each `hide` folder written as <workdir>, so no arm's name shows."""
-    out = []
+    marks, key, out = folder_marks(hide), os.environ.get("OPENAI_API_KEY"), []
+
+    def clean(text: str) -> str:
+        for mark in marks:
+            text = mark.sub("<workdir>", text)
+        return text.replace(key, "[REDACTED]") if key else text
+
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
-            d = json.loads(line)
-        except ValueError:
+            d = each_text(json.loads(line), clean)  # before anything is cut: half a name still names the arm
+        except (ValueError, RecursionError):
             continue
         if d.get("type") == "followup":
             out.append(f"\n[USER FOLLOW-UP] {d['text']}")
         out += render_codex(codex_item(d))
         if d.get("type") in ("assistant", "user") and isinstance(d["message"]["content"], list):
+            who = "SUBAGENT " if d.get("parent_tool_use_id") else ""  # its lines come in the same stream
             for x in d["message"]["content"]:
                 if x.get("type") == "text" and d["type"] == "assistant":
-                    out.append(f"[ASSISTANT TEXT]\n{x['text']}")
+                    out.append(f"[{who}{'' if who else 'ASSISTANT '}TEXT]\n{x['text']}")
                 elif x.get("type") == "tool_use":
                     call = json.dumps(x["input"])
-                    writes = x["name"] in ("Write", "Edit") or "<<" in call  # what a file says is often what is graded
-                    out.append(f"[TOOL CALL {x['name']}] {call[:8000 if writes else 1500]}")
+                    # what a file says is often what is graded
+                    writes = x["name"] in ("Write", "Edit") or "<<" in call.replace("<workdir>", "")
+                    out.append(f"[{who}TOOL CALL {x['name']}] {call[:8000 if writes else 1500]}")
                 elif x.get("type") == "tool_result":
                     body = x["content"] if isinstance(x["content"], str) else " ".join(
                         y.get("text", "") for y in x["content"] if isinstance(y, dict))
-                    out.append(f"[TOOL RESULT] {body[:1200]}")
+                    out.append(f"[{who}TOOL RESULT] {body[:1200]}")
     text = "\n".join(out)
-    if os.environ.get("OPENAI_API_KEY"):
-        text = text.replace(os.environ["OPENAI_API_KEY"], "[REDACTED]")
-    for folder in hide:
-        for spelling in {str(folder.resolve()), str(folder)}:
-            text = text.replace(spelling, "<workdir>")
     return text if len(text) <= limit else text[:limit // 2] + "\n[... cut ...]\n" + text[-limit // 2:]
 
 
@@ -1621,7 +1941,10 @@ def judge_one(case: dict, args) -> str:
     arms = ["skill", "base"]
     random.shuffle(arms)
     expects, judged = expects_of(case), judged_expects(case)
-    setup = (runs["skill"] / "setup.txt").read_text(encoding="utf-8") if (runs["skill"] / "setup.txt").exists() else ""
+    told = setup_path(runs["skill"])
+    if case.get("setup") and not told.exists():
+        return f"{case['id']} not judged: {told.name} is missing; run it again, or copy it with the arm"
+    setup = told.read_text(encoding="utf-8") if told.exists() else ""
     # a copied arm's transcript names the folder it first ran in
     hide = (*runs.values(), *(Path(r["dir"]) for r in records.values() if r.get("dir")))
     prompt = JUDGE.format(prompt=(runs["skill"] / "prompt.txt").read_text(encoding="utf-8"),
@@ -1650,7 +1973,7 @@ def report(args) -> None:
     failed, sources, reused, stale, rivals, level = [], {}, [], [], [], []
     agent = agent_of(args)
     work = root(args) / "work"
-    skipped, leaks = [], []
+    skipped, leaks, told = [], [], []
     for case in load_cases():
         reason = skip_reason(case, agent)
         if reason:
@@ -1663,6 +1986,10 @@ def report(args) -> None:
             leaks.append(f"{case['id']} base read skill {base['first_skill']}")
         elif named:
             leaks.append(f"{case['id']} base named {named}")
+        for arm in ("skill", "base"):
+            how = setup_read(work / f"{case['id']}-{arm}{args.tag}" / "transcript.jsonl")
+            if how:
+                told.append(f"{case['id']} {arm} {how}")
         if case.get("competitors"):
             record = run_record(work / f"{case['id']}-competitors{args.tag}")
             if record and record["case"] != case_hash(case, agent):
@@ -1709,6 +2036,7 @@ def report(args) -> None:
                          ("Not counted, case changed since the run or the grade; run or judge again:", stale),
                          (f"Skipped under {agent}:", skipped),
                          ("Base arm named a skill path (suspected host skills leak; read its transcript):", leaks),
+                         ("Arm may have read the case's answers (read its transcript):", told),
                          ("Both arms passed everything (a guard against regressions, no sign of what the skill adds):",
                           [" ".join(level)] if level else []),
                          ("Failed skill checks:", failed)):
