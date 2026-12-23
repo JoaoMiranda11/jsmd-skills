@@ -114,6 +114,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   does not exist, every script refuses in one line that says which of them gave the path, in place of a traceback. The
   session start and a mode say it and go on without the settings; `/jsmd` alone says it in place of the command table.
   `go-on` now reads the settings when `XDG_CONFIG_HOME` starts with `~`: it placed the work tree as if there were none.
+- `taskdocs start`: only what the ticket labels as acceptance criteria or "done when" becomes one, no longer the rest
+  of its description. When it states none, the section stays empty and an open question says so.
 
 ## 0.13.0 (2026-12-21)
 

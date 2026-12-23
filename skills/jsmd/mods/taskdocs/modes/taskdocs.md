@@ -35,6 +35,11 @@ with one folder name never share it. Run as `/jsmd taskdocs [verb] [id]`.
    epic, leave `--epic` out: the item goes under the `no_epic` folder.
 3. Fill `scope.md` from the ticket: problem, goal, and the acceptance criteria it states, each with its source.
    Leave a section empty rather than guess; put each gap under Open questions with who can answer it.
+   - A criterion is what the ticket labels as one (acceptance criteria, "done when"), in a field of its own or inside
+     the description. The rest of the description is not one, a checklist with no such label included, even when it
+     says when or how the work is done: it fills Problem and Goal. With none, leave Acceptance criteria empty and add
+     the Open questions row "The ticket states no acceptance criteria: what are they?" with who can answer; when the
+     tracker was not read, the row says that instead.
    - Read each path `where` lists under `older` as `new` or `changed`. Every decision and hold found there goes
      in Decisions with its date and `path:line`, the path in backticks as `where` prints it; what only the user can
      confirm still holds goes under Open questions. With nothing to carry, write one Decisions row that cites the
