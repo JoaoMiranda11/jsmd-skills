@@ -154,6 +154,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `quiet`: a failing run keeps the values of a failed Go, Jest, or Rust assertion, every missing symbol of a link, and
   the line of a crash, a timeout, or an npm or make error. A warning, `0 errors`, or a file named `error.c` no longer
   passes for the reason of a failure: with nothing else recognised, the output is raw or carries the warning.
+- README: the install commands create the skills folder when it is missing, and there are commands for Windows.
 
 ## 0.13.0 (2026-12-21)
 
