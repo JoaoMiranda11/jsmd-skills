@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic checks for messages sent in the user's name: circles, review sampling, the decision log, and a
+__doc__ = """Deterministic checks for messages sent in the user's name: circles, review sampling, the decision log, and a
 PreToolUse hook that guards the tools that send or draft messages.
 
 Circles, from most closed to most open: me, team, org, external. A fact may go to a place whose circle is the same

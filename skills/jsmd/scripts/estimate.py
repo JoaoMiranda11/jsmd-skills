@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Estimate two dates for an item from the team's measured history: ready for approval, and in production.
+__doc__ = """Estimate two dates for an item from the team's measured history: ready for approval, and in production.
 Each comes as p50 (likely) and p85 (safe), in working days from a start date. An estimate is not a commitment.
 
 History: one row per delivered item, as a JSON list of objects or a CSV with a header row. Fields:

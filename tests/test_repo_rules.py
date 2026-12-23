@@ -1,5 +1,8 @@
 """Checks the AGENTS.md rules for mode files and the router, so they hold without a reviewer reading for them."""
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -234,6 +237,35 @@ def test_starts_agrees_with_the_router_tiers(tiers):
     for mode, (_, _, how) in rows.items():
         expected = "itself" if mode in starts else "you" if mode in never or mode not in built_in else "asks"
         assert how == expected, f"{mode}: the table says {how}, the router says {expected}"
+
+
+ROOT = SKILL.parents[1]
+SCRIPTS = [path for path in (*sorted(SKILL.rglob("*.py")), ROOT / "evals/run.py")
+           if "__main__" in path.read_text(encoding="utf-8")]
+
+
+def optimised(path, *args, level, **env):
+    """PYTHONOPTIMIZE=2 is `python3 -OO`, for the script and every script it starts."""
+    return subprocess.run([sys.executable, str(path), *args], capture_output=True, encoding="utf-8", timeout=20,
+                          env={**os.environ, "PYTHONOPTIMIZE": level, "COLUMNS": "80", **env})
+
+
+@pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_a_script_prints_the_same_help_with_docstrings_stripped(path):
+    """SKILLS-68: `-OO` drops a module's docstring, and a script that built its help from it did not start."""
+    plain, stripped = (optimised(path, "--help", level=level) for level in ("", "2"))
+    assert plain.returncode == 0 and len(plain.stdout) > 200, plain.stderr
+    assert (stripped.returncode, stripped.stdout) == (0, plain.stdout), stripped.stderr
+
+
+@pytest.mark.parametrize("path, args", [("scripts/config.py", ["modes"]), ("scripts/go_on.py", ["start", "--help"]),
+                                        ("mods/roles/scripts/roles.py", ["check"])])
+def test_a_command_answers_the_same_with_docstrings_stripped(tmp_path, path, args):
+    settings = tmp_path / "config.json"
+    settings.write_text('{"version": 1, "mods": {"roles": {}}}', encoding="utf-8")
+    plain, stripped = (optimised(SKILL / path, *args, level=level, JSMD_CONFIG=str(settings)) for level in ("", "2"))
+    assert plain.returncode == 0 and plain.stdout, plain.stderr
+    assert (stripped.returncode, stripped.stdout) == (0, plain.stdout), stripped.stderr
 
 
 def test_the_command_groups_are_the_nine_labels_in_order():

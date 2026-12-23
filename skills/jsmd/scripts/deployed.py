@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read code only at a deployed commit, never the working tree, and cite it as path:line@sha.
+__doc__ = """Read code only at a deployed commit, never the working tree, and cite it as path:line@sha.
 
 Repos and their deployed refs are listed under `deployed` in the settings:
   "deployed": {"repos": [{"path": "~/code/api", "ref": "origin/master"}], "remotes": ["git@git.example.com:*"]}

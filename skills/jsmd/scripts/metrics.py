@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure where time and tokens went, from what actually ran: Claude Code session transcripts. Nothing is marked
+__doc__ = """Measure where time and tokens went, from what actually ran: Claude Code session transcripts. Nothing is marked
 by hand and nothing is stored; every run reads the transcripts again.
 
 Active time: consecutive messages of one session (the user's, the agent's, and its subagents') no more than

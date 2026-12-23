@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find docs that may have gone stale: match commits that reached the deployed ref against the code paths each doc
+__doc__ = """Find docs that may have gone stale: match commits that reached the deployed ref against the code paths each doc
 says it depends on. Matching only; the agent writes the proposed edits.
 
 Docs: every *.md and *.mdx under the entries in drift.docs. An entry is a folder on disk, or

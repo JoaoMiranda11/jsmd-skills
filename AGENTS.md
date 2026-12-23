@@ -49,4 +49,5 @@ One skill, `skills/jsmd/`, with a router (`SKILL.md`) and one file per mode (`mo
 ## Scripts
 
 - Python 3.10+, standard library only, one file each, `--help` that explains usage.
+- Open a script with `__doc__ = """..."""`, an assignment: `python3 -OO` drops a docstring, and `--help` prints it.
 - Tests in `tests/`, run with `python3 -m pytest -q`.

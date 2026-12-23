@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read, validate, and print the jsmd skill's personal settings.
+__doc__ = """Read, validate, and print the jsmd skill's personal settings.
 
 The settings live in one JSON file, ${XDG_CONFIG_HOME:-~/.config}/jsmd/config.json, described by
 config.schema.json at the skill root. Set JSMD_CONFIG, or pass --file, to use another file.

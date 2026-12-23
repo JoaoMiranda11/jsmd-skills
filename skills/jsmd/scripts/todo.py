@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record and read the state of personal todo items, and compute the numbers the agent must not guess. Time worked
+__doc__ = """Record and read the state of personal todo items, and compute the numbers the agent must not guess. Time worked
 is not measured here: metrics.py reads it from session transcripts. start and stop only mark which item is active.
 
 Events are appended to <routine dir>/events.jsonl, one JSON object per line:

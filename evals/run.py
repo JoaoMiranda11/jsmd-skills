@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Run the jsmd eval cases in headless Claude Code or Codex sessions and grade them blind.
+from __future__ import annotations
+
+__doc__ = """Run the jsmd eval cases in headless Claude Code or Codex sessions and grade them blind.
 
 Each case runs twice from the same synthetic repo: arm `skill` (a snapshot of this checkout's skills/jsmd, taken when
 the run starts, as a project skill) and arm `base` (no skill). Both arms skip user settings, hooks, CLAUDE.md, MCP
@@ -45,7 +47,6 @@ did not move, for an arm that ran to its last reply.
 Needs `claude` and `git` on PATH, and `codex` for --agent codex. Costs real tokens: one full run is about 330
 sessions plus 160 judge calls, per agent.
 """
-from __future__ import annotations
 
 import argparse
 import functools

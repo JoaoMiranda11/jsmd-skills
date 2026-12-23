@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep one folder of documents per tracker item, grouped by epic, for the jsmd taskdocs mod.
+__doc__ = """Keep one folder of documents per tracker item, grouped by epic, for the jsmd taskdocs mod.
 
 Layout under the root (mods.taskdocs.settings.dir, default ~/.local/share/jsmd/taskdocs):
 
