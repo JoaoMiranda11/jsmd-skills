@@ -31,6 +31,21 @@ git -C jsmd-skills checkout main && git -C jsmd-skills pull   # back to the late
 What each version changed is in [`CHANGELOG.md`](CHANGELOG.md) and on the
 [releases page](https://github.com/JoaoMiranda11/jsmd-skills/releases).
 
+## Start here
+
+You don't need to learn the full table or configure anything to try the skill. Pick one of these five modes after
+installing:
+
+| Mode | What it does | Example |
+|---|---|---|
+| `review` | Rates your diff on five risk axes, recommends a rigor level (1–5), and reviews it | `/jsmd review` |
+| `investigate` | Reproduces a failure and finds the root cause before changing code | `/jsmd investigate why CI fails on test_auth` |
+| `grill` | Interviews you about a plan until no open questions remain | `/jsmd grill this caching plan` |
+| `implement` | Builds a ticket or small task with rigor sized to its risk | `/jsmd implement ticket 03` |
+| `pr` | Writes the PR body from your branch (marks unreviewed diffs) | `/jsmd pr` |
+
+See [Use](#use) for every mode, or [Settings](#settings) when you want to customize defaults.
+
 ## Settings
 
 Personal settings live in one JSON file, `~/.config/jsmd/config.json` (or under `$XDG_CONFIG_HOME`), outside every
