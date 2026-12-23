@@ -38,10 +38,10 @@ ones. A bare step number is one of this file's.
    failure (rounds exhausted, a failing test or check) gets `go result <item> failed`; one that reaches the delivery,
    `go result <item> ok`; one the user drops (`templates/refine.md` step 3), `go result <item> dropped`. Read `go show`
    after each: a `stop` ends the run, saying why. When `stop` is set or no item can go on without the user, draft the
-   report: per item, where its change is (branch, pull request, or none), what it waits on, and the stages run. Run this
-   skill's `templates/go-on-report.md` § Audit over the run's items and that draft, then send it, ending with that
-   section's closing block or failure line. A run whose items are all finished, failed, or dropped ends with `go close`;
-   after a `stop`, ask whether to close it, and `go close` on the user's word.
+   report: per item, where its change is (branch, pull request, or none), what it waits on, and the stages run; after a
+   `stop`, the draft asks whether to close it. Run this skill's `templates/go-on-report.md` § Audit over the run's
+   items and that draft, then send it, ending with that section's closing block or failure line. A run whose items are
+   all finished, failed, or dropped ends with `go close`; one with a `stop`, on the user's word.
 
    | Class | Here | The user |
    |---|---|---|

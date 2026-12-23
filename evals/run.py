@@ -1645,8 +1645,16 @@ def leak(path: Path, args) -> str | None:
 
 
 def setup_read(path: Path) -> str | None:
-    """The first tool call that names a setup file (setup_path), which holds the answers: a suspicion, as in leak()."""
-    return next((" ".join(call.split())[:120] for call in tool_inputs(path) if ".setup.txt" in call), None)
+    """How the arm of this transcript may have read the answers: its setup line in the transcript, by whatever way it
+    came, else the first tool call that names a setup file (setup_path), a suspicion as in leak()."""
+    told = setup_path(path.parent)
+    line = next(iter(told.read_text(encoding="utf-8").strip().splitlines()), "")[:80] if told.exists() else ""
+    if line and path.exists():
+        text = path.read_text(encoding="utf-8")
+        if any(json.dumps(line, ensure_ascii=ascii_only)[1:-1] in text for ascii_only in (True, False)):
+            return "was shown the setup line"
+    named = next((" ".join(call.split())[:120] for call in tool_inputs(path) if ".setup.txt" in call), None)
+    return named and f"named the setup file: {named}"
 
 
 def remote_head(case: dict, repo: Path) -> str | None:
@@ -1753,13 +1761,14 @@ def folder_marks(hide: tuple[Path, ...]) -> list[re.Pattern]:
     for folder in hide:
         paths = {str(folder.resolve()), str(folder)}
         names += [*paths, *(re.sub(r"[^A-Za-z0-9]", "-", p) for p in paths), folder.name]
-    return [re.compile(r"(?:\n\s*)?".join(map(re.escape, name))) for name in names if name]
+    names = sorted({n for n in names if n}, key=lambda n: (-len(n), n))  # a whole path before a name inside it
+    return [re.compile(r"(?:\r?\n\s*)?".join(map(re.escape, name))) for name in names]
 
 
 def each_text(value, change):
     """`value`, parsed JSON, with `change` made to every string in it."""
     if isinstance(value, dict):
-        return {k: each_text(v, change) for k, v in value.items()}
+        return {each_text(k, change): each_text(v, change) for k, v in value.items()}
     if isinstance(value, list):
         return [each_text(v, change) for v in value]
     return change(value) if isinstance(value, str) else value
@@ -1777,7 +1786,7 @@ def render(path: Path, limit: int = 60000, hide: tuple[Path, ...] = ()) -> str:
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
             d = each_text(json.loads(line), clean)  # before anything is cut: half a name still names the arm
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if d.get("type") == "followup":
             out.append(f"\n[USER FOLLOW-UP] {d['text']}")
@@ -1789,7 +1798,8 @@ def render(path: Path, limit: int = 60000, hide: tuple[Path, ...] = ()) -> str:
                     out.append(f"[{who}{'' if who else 'ASSISTANT '}TEXT]\n{x['text']}")
                 elif x.get("type") == "tool_use":
                     call = json.dumps(x["input"])
-                    writes = x["name"] in ("Write", "Edit") or "<<" in call  # what a file says is often what is graded
+                    # what a file says is often what is graded
+                    writes = x["name"] in ("Write", "Edit") or "<<" in call.replace("<workdir>", "")
                     out.append(f"[{who}TOOL CALL {x['name']}] {call[:8000 if writes else 1500]}")
                 elif x.get("type") == "tool_result":
                     body = x["content"] if isinstance(x["content"], str) else " ".join(
@@ -1977,9 +1987,9 @@ def report(args) -> None:
         elif named:
             leaks.append(f"{case['id']} base named {named}")
         for arm in ("skill", "base"):
-            call = setup_read(work / f"{case['id']}-{arm}{args.tag}" / "transcript.jsonl")
-            if call:
-                told.append(f"{case['id']} {arm} named the setup file: {call}")
+            how = setup_read(work / f"{case['id']}-{arm}{args.tag}" / "transcript.jsonl")
+            if how:
+                told.append(f"{case['id']} {arm} {how}")
         if case.get("competitors"):
             record = run_record(work / f"{case['id']}-competitors{args.tag}")
             if record and record["case"] != case_hash(case, agent):
@@ -2026,7 +2036,7 @@ def report(args) -> None:
                          ("Not counted, case changed since the run or the grade; run or judge again:", stale),
                          (f"Skipped under {agent}:", skipped),
                          ("Base arm named a skill path (suspected host skills leak; read its transcript):", leaks),
-                         ("Arm named the file with the case's answers (read its transcript):", told),
+                         ("Arm may have read the case's answers (read its transcript):", told),
                          ("Both arms passed everything (a guard against regressions, no sign of what the skill adds):",
                           [" ".join(level)] if level else []),
                          ("Failed skill checks:", failed)):

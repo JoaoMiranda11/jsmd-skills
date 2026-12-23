@@ -1581,6 +1581,7 @@ def test_lead_end_writes_the_final_reports_of_an_earlier_day_in_that_days_ledger
     end = text_of(raw("modes/lead.md"), "## end", "## Stop")
     assert "with `lead.py --day <date> row set` when the day you close is an earlier one" in end
     assert "write to neither ledger, but for the `end` of that day" in text("templates/lead.md")
+    assert "After the answer, and on a yes after that `end`, today's ledger is the one to write" in text("templates/lead.md")
 
 
 def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
@@ -1590,7 +1591,10 @@ def test_run_report_audit_is_one_fresh_read_only_pass_with_a_closing_line():
     # both claimed the last line of the report: the arms put the skipped checks after the audit
     assert "Then the checks you skipped, unless `focus` put them before the result (shared rule 9)." in report
     # nothing goes after the closing block, and a stopped run also asks something: the question has a place above it
-    assert "with the question the mode orders with this report (resume, close the run, new failures in the final" in report
+    assert "with the question the mode orders with this report (resume, close the run)" in report
+    assert "and new ones go here as a question" in report  # beside the check it asks about
+    go = text("mods/roles/templates/orchestrate-go.md")
+    assert "after a `stop`, the draft asks whether to close it" in go
     assert "at its end (above the audit that closes a run's report), or with `focus` on, before" in text("SKILL.md")
     for part in (
             "Run it once for each report you send, right before sending it: in `go-on`, Loop step 4's `finished` "

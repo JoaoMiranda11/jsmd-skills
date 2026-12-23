@@ -421,9 +421,10 @@ def test_the_judge_never_sees_an_arms_name_in_a_transcripts_path(tmp_path):
 @pytest.mark.parametrize("shown", [
     lambda folder: f"(default: {folder.parent}/zzz01-skill\n                        --t1/state/jsmd/watch)",
     lambda folder: f"(default: {str(folder)[:9]}\n      {str(folder)[9:]}/state)",
+    lambda folder: f"(default: {folder.parent}/zzz01-skill-\r\n      -t1/state)",
     lambda folder: "x" * (1200 - len(str(folder.parent)) - 9) + str(folder),
     lambda folder: f"../../zzz01-skill--t1/state and {folder.name}.setup.txt",
-], ids=["wrapped at its hyphen", "wrapped inside the path", "cut by the length", "by its name alone"])
+], ids=["wrapped at its hyphen", "wrapped inside the path", "wrapped with CRLF", "cut by the length", "by its name alone"])
 @pytest.mark.parametrize("line", [
     lambda text: {"type": "user", "message": {"content": [{"type": "tool_result", "content": text}]}},
     lambda text: {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}},
@@ -646,6 +647,54 @@ def test_report_lists_a_leaking_base_arm_that_has_no_run_record(out, monkeypatch
     (out / "work" / "zzz01-base-norecord" / "run.json").unlink()
     run.report(args_for(out, "-norecord"))
     assert "zzz01 base named /x/.claude/skills/jsmd/SKILL.md" in capsys.readouterr().out
+
+
+def tool_call(name, given):
+    return json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": given}]}})
+
+
+def test_what_the_judge_reads_is_cleaned_in_the_names_of_the_fields_too(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-made-up-1")
+    folder, log = tmp_path / "work" / "zzz01-skill", tmp_path / "transcript.jsonl"
+    log.write_text(tool_call("mcp__x", {f"{folder}/f": "v", "sk-made-up-1": "w"}))
+    assert '{"<workdir>/f": "v", "[REDACTED]": "w"}' in run.render(log, hide=(folder,))
+
+
+def test_a_hidden_folder_read_from_is_no_heredoc(tmp_path):
+    """`<` before <workdir> looks like `<<`, whose calls are shown longer, since what they write is graded."""
+    folder, log = tmp_path / "work" / "zzz01-skill", tmp_path / "transcript.jsonl"
+    log.write_text(tool_call("Bash", {"command": f"wc -l <{folder}/a.txt " + "x" * 3000}))
+    assert len(run.render(log, hide=(folder,))) < 1600
+    log.write_text(tool_call("Bash", {"command": f"cat > {folder}/a.txt <<'E'\n" + "x" * 3000}))
+    assert len(run.render(log, hide=(folder,))) > 3000
+
+
+def test_a_line_nested_too_deep_does_not_stop_the_judge(tmp_path):
+    log = tmp_path / "transcript.jsonl"
+    deep = '{"type": "user", "message": {"content": []}, "toolUseResult": ' + "[" * 1500 + "]" * 1500 + "}"
+    log.write_text(deep + "\n" + tool_call("Bash", {"command": "ls"}))
+    assert '[TOOL CALL Bash] {"command": "ls"}' in run.render(log, hide=(tmp_path / "work" / "zzz01-skill",))
+
+
+def test_a_copied_arms_whole_path_is_hidden_when_it_has_the_name_of_another(tmp_path):
+    hide = (tmp_path / "work/zzz01-skill", Path("/runs/skill-arm/work/zzz01-skill"))
+    log = tmp_path / "transcript.jsonl"
+    log.write_text(tool_call("Bash", {"command": "cd /runs/skill-arm/work/zzz01-skill/repo"}))
+    assert "cd <workdir>/repo" in run.render(log, hide=hide)
+
+
+@pytest.mark.parametrize("arm", ["skill", "base"])
+def test_report_names_an_arm_that_was_shown_the_answers(out, monkeypatch, capsys, arm):
+    """`grep -r x ../..` names no file, and prints the setup line."""
+    case = a_case(setup="The \"answer\" is 5 of 10, é.")
+    ran(out, case, monkeypatch)
+    log = out / "work" / f"zzz01-{arm}" / "transcript.jsonl"
+    shown = {"type": "tool_result", "content": "../../zzz01-base.setup.txt:The \"answer\" is 5 of 10, é."}
+    for ascii_only in (True, False):
+        log.write_text(json.dumps({"type": "user", "message": {"content": [shown]}}, ensure_ascii=ascii_only) + "\n",
+                       encoding="utf-8")
+        run.report(args_for(out))
+        assert f"zzz01 {arm} was shown the setup line" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("arm", ["skill", "base"])

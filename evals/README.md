@@ -100,7 +100,8 @@ reply.
 session invokes is jsmd, with no judge, so give it that one `expect` line.
 
 The `setup` line goes to `work/<case folder>.setup.txt`, beside the folder: copy it with a copied arm. It holds the
-answers, and nothing stops an arm that looks above its own folder, so `report` names one whose calls name the file.
+answers, and nothing stops an arm that looks above its own folder, so `report` names one that was shown the line or
+whose calls name the file.
 Each arm writes `run.json` (round, source sha, case hash, exit code, first skill). `judge` refuses an arm that
 exited non-zero or ran other case text than the file holds now, and `report` names each arm's round and sha and
 marks an arm copied from another round as reused. A case whose input changed (anything but `expect` and
