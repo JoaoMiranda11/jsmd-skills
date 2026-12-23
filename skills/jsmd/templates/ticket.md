@@ -17,8 +17,8 @@ Effort: <suggested effort for a leaf, as the dispatch setting of its class names
 <state before the actor acts: branch, commit, data, configuration>
 
 ## Touches
-- [NEW|MODIFY|DELETE] <path>: <short reason; a symbol id after the path only when the path is ambiguous or
-  shared; a path with a space in backticks>
+- [NEW|MODIFY|DELETE] <path>: <short reason; a symbol id after the path only when the path is ambiguous or shared;
+  a path with a space in backticks>
 
 ## Acceptance criteria
 - [ ] Given <starting state>, when <actor> <action>, then <visible result>.

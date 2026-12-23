@@ -1738,7 +1738,8 @@ def test_a_check_keeps_stdout_before_stderr_and_all_of_a_long_output(script_comm
     spec = importlib.util.spec_from_file_location("go_on_mod", script_command("go_on.py")[1])
     go_on = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(go_on)
-    code = "import sys; print('e' * 9, file=sys.stderr); print('x' * 300000); sys.stdout.buffer.write(b'\\xff')"
+    code = ("import sys; print('e' * 9, file=sys.stderr); print('x' * 300000, end='', flush=True); "
+            "sys.stdout.buffer.write(b'\\xff')")
     found, output, _ = go_on.execute(shlex.join([sys.executable, "-c", code]), tmp_path, 30)
     assert found == 0
     assert output.count("x") == 300000 and output.rstrip().endswith("\ufffd" + "e" * 9)
