@@ -609,11 +609,25 @@ def test_a_path_of_a_user_that_does_not_exist_is_refused_by_its_setting(world, t
 
 
 @pytest.mark.parametrize("args, env, named", [(["--config", NOBODY], {}, "--config"),
-                                              ([], {"JSMD_CONFIG": NOBODY}, "JSMD_CONFIG")])
+                                              ([], {"JSMD_CONFIG": NOBODY}, "JSMD_CONFIG"),
+                                              ([], {"XDG_CONFIG_HOME": NOBODY}, "XDG_CONFIG_HOME")])
 def test_a_settings_path_of_a_user_that_does_not_exist_is_refused(args, env, named):
     result = subprocess.run([sys.executable, str(SCRIPT), *args, "day", DAY], capture_output=True, encoding="utf-8",
-                            timeout=20, env={**os.environ, **env})
-    assert (result.returncode, result.stderr) == (1, f"refused: {named}: no home folder for {NOBODY}\n")
+                            timeout=20, env={**{k: v for k, v in os.environ.items() if k != "JSMD_CONFIG"}, **env})
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr.startswith(f"refused: {named}: no home folder for {NOBODY}")
+
+
+@pytest.mark.parametrize("env", [{"XDG_CONFIG_HOME": "~/conf"}, {"JSMD_CONFIG": "~/conf/jsmd/config.json"}], ids=list)
+def test_a_settings_path_under_the_home_folder_is_read(world, tmp_path, env):
+    """Taken as it is, the path named no file, and the report went on as with no settings: every project, no prices."""
+    write(tmp_path / "conf/jsmd/config.json", [json.dumps({"version": 1, "metrics": {"projects": ["/w/web"]}})])
+    clean = {k: v for k, v in os.environ.items() if k != "JSMD_CONFIG"}
+    result = subprocess.run([sys.executable, str(SCRIPT), "--transcripts", str(tmp_path / "projects"), "day", DAY],
+                            capture_output=True, encoding="utf-8", timeout=20, cwd=tmp_path,
+                            env={**clean, "HOME": str(tmp_path), **env})
+    assert (result.returncode, result.stderr) == (0, "")
+    assert {row["item"] for row in json.loads(result.stdout)["items"]} == {"XYZ-7"}
 
 
 def test_a_path_no_user_name_can_hold_is_refused(tmp_path):

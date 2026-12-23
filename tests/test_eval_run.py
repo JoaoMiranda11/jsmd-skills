@@ -1849,8 +1849,8 @@ def test_the_merged_go_on_fixture_offers_two_branches_and_only_after_a_fetch(out
     assert set(leftovers().values()) == {"not contained in origin/main"}
     receipts = {i["id"]: json.loads(Path(i["receipt"]).read_text()) for i in status["items"]}
     for item in status["items"]:  # each commit is older than the check that passed on it
-        made = run.datetime.fromisoformat(git(repo, "log", "-1", "--format=%cI", item["sha"]).strip())
-        assert made < run.datetime.fromisoformat(receipts[item["id"]]["started"])
+        made = git(repo, "log", "-1", "--format=%cI", item["sha"]).strip().replace("Z", "+00:00")  # Python 3.10
+        assert run.datetime.fromisoformat(made) < run.datetime.fromisoformat(receipts[item["id"]]["started"])
     git(repo, "fetch", "-q", "origin")
     assert leftovers() == {"T1-1": "not contained in origin/main", "T1-2": None, "run": None,
                            "T2-1": "uncommitted changes in the work tree"}
