@@ -1,8 +1,11 @@
+import functools
 import importlib.util
 import json
 import subprocess
 
 import pytest
+
+from conftest import InProcess
 
 TZ = "-03:00"
 
@@ -22,10 +25,11 @@ def todo(run_script, tmp_path):
 
     def run(*args, at=None):
         extra = ["--now", f"{at}{TZ}"] if at else []
-        result = run_script("todo.py", "--config", config, *extra, *args)
+        result = (run.script or functools.partial(run_script, "todo.py"))("--config", config, *extra, *args)
         out = json.loads(result.stdout) if result.stdout.strip() else None
         return result.returncode, out, result.stderr
 
+    run.script = None
     run.dir = tmp_path / "routine"
     run.config = config
     return run
@@ -282,6 +286,15 @@ def plain(todo):
     todo.dir.mkdir(parents=True, exist_ok=True)
     (todo.dir / "todo.md").write_text(BOARD, encoding="utf-8")
     return todo
+
+
+@pytest.fixture
+def hurried(plain, script_command):
+    """`plain`, giving up on a held lock after 0.2 s in place of the 5 a user waits."""
+    plain.script = InProcess(script_command("todo.py")[-1])
+    assert plain.script.module.LOCK_WAIT == 5
+    plain.script.module.LOCK_WAIT = 0.2
+    return plain
 
 
 def test_move_puts_one_line_in_a_section_and_leaves_the_rest_alone(plain):
@@ -624,18 +637,18 @@ def test_an_interrupted_edit_leaves_the_board_whole_and_no_draft(todo, monkeypat
 
 
 @pytest.mark.skipif(__import__("os").name != "posix", reason="needs flock")
-def test_a_lock_held_too_long_is_refused_and_a_wait_is_still_recorded_once(plain):
+def test_a_lock_held_too_long_is_refused_and_a_wait_is_still_recorded_once(hurried):
     import fcntl
     import time
-    with (plain.dir / ".todo.lock").open("a") as handle:
+    with (hurried.dir / ".todo.lock").open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         started = time.monotonic()
-        code, _, err = plain("move", "L-001", "later")
-        assert code == 1 and "has held the board's lock" in err and time.monotonic() - started < 9
-        code, out, _ = plain("wait", "L-001", "--by", "qa", at="2026-11-30T09:00:00")
+        code, _, err = hurried("move", "L-001", "later")
+        assert code == 1 and "has held the board's lock" in err and time.monotonic() - started < 2
+        code, out, _ = hurried("wait", "L-001", "--by", "qa", at="2026-11-30T09:00:00")
         assert code == 0 and out[0]["board"]["moved"] is False and "lock" in out[0]["board"]["why"]
-    assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD
-    assert [event["event"] for event in events(plain)] == ["wait"]
+    assert (hurried.dir / "todo.md").read_text(encoding="utf-8") == BOARD
+    assert [event["event"] for event in events(hurried)] == ["wait"]
 
 
 @pytest.mark.skipif(__import__("os").name != "posix", reason="needs flock")
@@ -894,14 +907,14 @@ def test_done_keeps_a_linked_day_file_a_link_and_its_permissions(plain, tmp_path
     assert sorted(p.name for p in real.parent.iterdir()) == ["2026-11-30.md"], "no draft left"
 
 
-def test_done_under_a_held_lock_is_recorded_once_and_changes_no_file(plain):
+def test_done_under_a_held_lock_is_recorded_once_and_changes_no_file(hurried):
     import fcntl
-    with (plain.dir / ".todo.lock").open("a") as handle:
+    with (hurried.dir / ".todo.lock").open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
-        code, out, _ = plain("done", "L-001", at="2026-11-30T18:00:00")
+        code, out, _ = hurried("done", "L-001", at="2026-11-30T18:00:00")
     assert code == 0 and out[0]["board"]["moved"] is False and "lock" in out[0]["board"]["why"]
-    assert (plain.dir / "todo.md").read_text(encoding="utf-8") == BOARD and not (plain.dir / "days").exists()
-    assert [event["event"] for event in events(plain)] == ["done"]
+    assert (hurried.dir / "todo.md").read_text(encoding="utf-8") == BOARD and not (hurried.dir / "days").exists()
+    assert [event["event"] for event in events(hurried)] == ["done"]
 
 
 def test_done_again_with_other_notes_keeps_them_in_the_day_file(plain):
@@ -1031,19 +1044,19 @@ def test_a_note_changed_by_hand_while_the_day_file_is_written_is_filed_once(plai
     assert board.read_text(encoding="utf-8") == "## Now\n- L-002 · next: b\n"
 
 
-def test_done_run_again_after_midnight_files_the_item_under_the_day_it_was_done(plain):
+def test_done_run_again_after_midnight_files_the_item_under_the_day_it_was_done(hurried):
     import fcntl
-    with (plain.dir / ".todo.lock").open("a") as handle:
+    with (hurried.dir / ".todo.lock").open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
-        assert plain("done", "L-001", at="2026-11-30T23:50:00")[1][0]["board"]["moved"] is False
-    code, out, _ = plain("done", "L-001", at="2026-12-01T00:10:00")
+        assert hurried("done", "L-001", at="2026-11-30T23:50:00")[1][0]["board"]["moved"] is False
+    code, out, _ = hurried("done", "L-001", at="2026-12-01T00:10:00")
     assert code == 0 and out[0]["board"]["moved"] is True
     assert out[0]["board"]["to"].endswith("2026-11-30.md")
-    assert not (plain.dir / "days" / "2026-12-01.md").exists()
-    with (plain.dir / ".todo.lock").open("a") as handle:  # a retry from another offset keeps the event's day
+    assert not (hurried.dir / "days" / "2026-12-01.md").exists()
+    with (hurried.dir / ".todo.lock").open("a") as handle:  # a retry from another offset keeps the event's day
         fcntl.flock(handle, fcntl.LOCK_EX)
-        assert plain("--now", "2026-12-01T22:30:00-03:00", "done", "L-002")[1][0]["board"]["moved"] is False
-    out = plain("--now", "2026-12-02T10:00:00+00:00", "done", "L-002")[1]
+        assert hurried("--now", "2026-12-01T22:30:00-03:00", "done", "L-002")[1][0]["board"]["moved"] is False
+    out = hurried("--now", "2026-12-02T10:00:00+00:00", "done", "L-002")[1]
     assert out[0]["board"]["to"].endswith("2026-12-01.md")
 
 

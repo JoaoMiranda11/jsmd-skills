@@ -39,7 +39,6 @@ Produce or review an agent-facing document: skill, AGENTS.md, CLAUDE.md, or prom
 - The document or review is complete and the user has approved any edit.
 
 ## Pitfalls
-- Do not recast a mechanical rule as prose an agent must remember.
 - Do not replace a broad rule with examples from one run.
 - Do not assume the steps of a skill share shell variables across tool calls: a value a later step needs goes to a file,
   or the steps go into one script.

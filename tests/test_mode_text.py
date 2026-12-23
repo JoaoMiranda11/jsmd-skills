@@ -1,4 +1,5 @@
 """Checks rules that live in the text of mode files and templates, where one file points at another."""
+import json
 import re
 from pathlib import Path
 
@@ -2332,3 +2333,53 @@ def test_go_on_resume_shows_the_state_before_the_yes():
 def test_todo_setup_sends_a_new_local_item_to_the_script():
     setup = text("modes/todo.md").split("## Setup")[1].split("## The tracker rule")[0]
     assert "`todo.py add --name`" in setup and "a tracker item's new line" in setup and "a new item, a removed one" not in setup
+
+
+@pytest.mark.parametrize(("path", "line"), [
+    ("modes/write.md", "Do not recast a mechanical rule"),
+    ("modes/memory.md", "Do not create a second note for the same subject"),
+    ("modes/memory.md", "Do not delete a note that should be revoked"),
+    ("modes/wayfind.md", "Parallel sessions repeat answered questions"),
+    ("modes/cite.md", "only loosely related"),
+    ("mods/roles/modes/orchestrate.md", "A second copy of `lead`"),
+])
+def test_pitfalls_that_repeat_a_step_are_gone(path, line):
+    """G060, G065, G068, G090, G091, G094: each said again what a numbered step already orders."""
+    assert line not in text(path)
+
+
+def test_the_steps_those_pitfalls_repeated_still_say_it():
+    assert "Put mechanical rules in checks" in text("modes/write.md")
+    assert "do not duplicate" in text("modes/memory.md") and "Revoke, never delete" in text("modes/memory.md")
+    assert "Do not repeat answered questions" in text("modes/wayfind.md")
+    assert "Drop any item scoring below 5" in text("modes/cite.md")
+    assert "nothing else of theirs is restated or changed here" in text("mods/roles/modes/orchestrate.md")
+
+
+def test_the_measured_size_of_the_session_rules_is_current(tmp_path, run_script):
+    """G069: the two numbers in DESIGN.md stayed as the mode files grew."""
+    design = " ".join((SKILL.parents[1] / "docs/DESIGN.md").read_text(encoding="utf-8").split())
+    said = re.search(r"about ([\d,]+) characters for `focus` and ([\d,]+) for `lean`", design)
+    tokens = re.search(r"roughly (\d+) and (\d+) tokens", design)
+    for mode, number, count in zip(("focus", "lean"), said.groups(), tokens.groups()):
+        config = tmp_path / f"{mode}.json"
+        config.write_text(json.dumps({"version": 1, "reply": {mode: True}}), encoding="utf-8")
+        printed = run_script("config.py", "--file", config, "session").stdout
+        rules = printed[printed.index("## Steps"):].split("\n- Before answering a request")[0]
+        assert abs(len(rules) - int(number.replace(",", ""))) < 150, (mode, len(rules))
+        assert abs(len(rules) / 4 - int(count)) < 40, (mode, len(rules) / 4)
+
+
+def test_the_eval_budget_in_the_docs_follows_the_case_files():
+    """G059: README.md gave the size the suite had 28% earlier."""
+    root = SKILL.parents[1]
+    cases = [json.loads(line) for path in sorted((root / "evals").glob("*.jsonl"))
+             for line in path.read_text(encoding="utf-8").splitlines()]
+    rivals = sum(bool(case.get("competitors")) for case in cases)  # run in an arm of their own, and not judged
+    judged = len(cases) - rivals
+    sessions = 2 * judged + rivals
+    for name in ("README.md", "evals/README.md", "evals/run.py"):
+        body = " ".join((root / name).read_text(encoding="utf-8").split())
+        said = re.search(r"about (\d+) sessions plus (\d+) judge calls", body)
+        assert abs(int(said[1]) - sessions) <= sessions / 20, (name, sessions)
+        assert abs(int(said[2]) - judged) <= judged / 20, (name, judged)

@@ -282,8 +282,9 @@ line in the work repo's AGENTS.md, such as "for releases, suggest `/jsmd deploy`
 ## Evals
 
 `evals/` holds the cases and `evals/run.py` runs them: each case in two isolated headless sessions, with and
-without the skill, graded blind by a judge model. A full run is about 240 sessions plus 120 judge calls, so it costs
-real tokens; `run.py --help` and [evals/README.md](evals/README.md) say how to run a subset.
+without the skill, graded blind by a judge model (the few cases against rival skills take one session and no judge).
+A full run is about 330 sessions plus 160 judge calls, so it costs real tokens; `run.py --help` and
+[evals/README.md](evals/README.md) say how to run a subset.
 
 ## Design
 

@@ -3,6 +3,8 @@ import subprocess
 
 import pytest
 
+from conftest import InProcess
+
 SETTINGS = {"version": 1, "comms": {
     "places": [
         {"match": "D*", "circle": "me"},
@@ -84,8 +86,9 @@ def test_check_with_no_fact_has_nothing_to_check(comms):
     assert out["dest"]["circle"] is None
 
 
-def test_sample_is_one_in_n_and_seedable(comms):
-    picks = [comms("sample", "--seed", str(seed))[1]["review"] for seed in range(200)]
+def test_sample_is_one_in_n_and_seedable(comms, script_command):
+    script = InProcess(script_command("comms.py")[-1])  # 200 processes took 9 s
+    picks = [json.loads(script("--config", comms.config, "sample", "--seed", seed).stdout)["review"] for seed in range(200)]
     assert 20 < sum(picks) < 70
     assert comms("sample", "--seed", "7")[1] == comms("sample", "--seed", "7")[1]
 
@@ -801,7 +804,7 @@ def test_a_notes_path_that_is_no_file_of_the_user_holds_no_notes_and_never_hangs
     assert NO_NOTE not in guard(strict, "chat_draft", **call)[1]
 
 
-def test_approved_gives_up_on_a_lock_another_process_holds(strict):
+def test_approved_gives_up_on_a_lock_another_process_holds(strict, script_command):
     """It used to wait for ever; the guard, which takes no lock, never waited."""
     import fcntl
     import time
@@ -809,9 +812,13 @@ def test_approved_gives_up_on_a_lock_another_process_holds(strict):
     strict.notes.parent.mkdir(parents=True, exist_ok=True)
     with open(strict.notes.with_name(strict.notes.name + ".lock"), "a") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
+        script = InProcess(script_command("comms.py")[-1])
+        assert script.module.LOCK_WAIT == 5
+        script.module.LOCK_WAIT = 0.2
         started = time.monotonic()
-        code, _, err = approved(strict, "chat_draft", **call)
-        assert code != 0 and "held by another process" in err and time.monotonic() - started < 15
+        result = script("--config", strict.config, "approved", "--tool", "chat_draft", input=json.dumps(call))
+        assert result.returncode != 0 and "held by another process" in result.stderr
+        assert 0.15 < time.monotonic() - started < 2  # it waits, then gives up
         assert guard(strict, "chat_draft", **call)[0] == "ask"
     assert approved(strict, "chat_draft", **call)[1]["noted"] is True
 

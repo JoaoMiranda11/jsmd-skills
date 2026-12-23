@@ -90,6 +90,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   test under `conditions`, and `claim` and `dispatch` refuse the item until then. `go-on resume` shows
   the run's state and asks before it starts workers again.
 - `memory`: with `.memory/` files, `aimem.py add` now writes the note and its index line.
+- `watch.py --help`: the example plan is one that `start` accepts.
 
 ## 0.13.0 (2026-12-21)
 

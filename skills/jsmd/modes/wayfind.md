@@ -39,6 +39,5 @@ Produces a map of decisions for an effort too big for one session; never product
 
 - Writing production code inside the map. A `task` ticket is a manual unblock, not a build ticket.
 - Maps over about 15 open tickets become waterfall. Cut the destination before continuing.
-- Parallel sessions repeat answered questions. Re-read the map first.
 
 Next: `spec` from the map.

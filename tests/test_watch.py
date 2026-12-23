@@ -193,3 +193,11 @@ def test_the_plan_keeps_where_the_rollback_owner_is_reached(watch, to):
     assert watch("status", "checkout-v2")[1]["plan"]["rollback_to"] == to
     code, _, err = watch.start({**PLAN, "rollback_to": {**to, "circle": "everyone"}}, slug="other")
     assert code == 1 and "rollback_to/circle" in err
+
+
+def test_the_plan_in_the_help_is_one_start_accepts(watch, run_script):
+    """G107: its threshold named a source the plan did not have."""
+    shown = run_script("watch.py", "--help").stdout.split("Plan file given to `start` (JSON):")[1]
+    plan = json.loads(shown[shown.index("{"):shown.index("\n\n")])
+    code, _, err = watch.start(plan)
+    assert code == 0, err
