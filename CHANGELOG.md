@@ -108,7 +108,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `routine end`: shows the end section and waits for your confirmation before it writes it, unless you already told it
   to write.
 - `metrics`: a transcript line that cannot be read no longer stops the report; it is left out and counted in
-  `skipped_lines`. A path with a `~user` that does not exist is refused by its setting's name, in `drift` too.
+  `skipped_lines`. A path with a `~user` that does not exist is refused by its setting's name; `drift` names the
+  settings file so, and an entry of `drift.docs` by its path.
 
 ## 0.13.0 (2026-12-21)
 

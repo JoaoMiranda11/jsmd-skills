@@ -91,8 +91,8 @@ the time of that read. Offer to adopt each other session it shows: send it this 
 ## end
 
 1. Ask each open session for a final report, and wait for the reports (a bare idle notice: see Report shape). Put each
-   one in its row, as Reactive step 1 does: step 3 reads the ledger. A `done` with no evidence (Pitfalls) keeps the
-   state the row had.
+   one in its row, as Reactive step 1 does, with `lead.py --day <date> row set` when the day you close is an earlier
+   one: step 3 reads the ledger. A `done` with no evidence (Pitfalls) keeps the state the row had.
 2. Per session, propose one of three, never the menu: close it (`lead.close`; evidence linked), keep it, or close it
    after it writes a `handoff` to `lead/handoffs/<worktree>.md` (name the path). For each closed session whose branch is
    pushed, offer to remove its worktree (`git worktree remove <path>`). Act on the user's choices.

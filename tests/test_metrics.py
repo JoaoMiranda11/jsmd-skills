@@ -299,6 +299,7 @@ def team(world, tmp_path):
                        ("a7", {"description": "Look at the code: carefully"})]:
         (agents / f"agent-{name}.meta.json").write_text(json.dumps(meta), encoding="utf-8")
     (agents / "agent-a4.meta.json").write_text("{not json", encoding="utf-8")  # a6 has no meta file at all
+    (agents / "agent-a5.meta.json").write_text("[" * 200_000, encoding="utf-8")  # nested too deep to read
     return world
 
 
@@ -537,7 +538,8 @@ def test_half_an_emoji_does_not_stop_the_report(tmp_path, command):
     write(tmp_path / "p/x/bbb.jsonl", [line("assistant", 0, cwd="/w/half \ud83d", branch="main", msg_id="c")])
     (tmp_path / "config.json").write_text('{"version": 1}', encoding="utf-8")
     result = subprocess.run([sys.executable, str(SCRIPT), "--config", str(tmp_path / "config.json"), "--transcripts",
-                             str(tmp_path / "p"), *command], capture_output=True, encoding="utf-8", timeout=20)
+                             str(tmp_path / "p"), *command], capture_output=True, encoding="utf-8", timeout=20,
+                            env={**os.environ, "TZ": "UTC"})
     assert (result.returncode, result.stderr) == (0, "")
     assert "half \\ud83d" in result.stdout or "abc-12 \\ud83d" in result.stdout  # as JSON writes it, so it reads back
     assert "skipped_lines" not in json.loads(result.stdout)  # the line is measured, its tokens included
@@ -550,7 +552,8 @@ def test_two_folders_that_differ_in_half_an_emoji_stay_two_groups(tmp_path):
                                                line("assistant", 5, cwd=cwd, branch="main", msg_id=name)])
     (tmp_path / "config.json").write_text('{"version": 1}', encoding="utf-8")
     result = subprocess.run([sys.executable, str(SCRIPT), "--config", str(tmp_path / "config.json"), "--transcripts",
-                             str(tmp_path / "p"), "day", DAY], capture_output=True, encoding="utf-8", timeout=20)
+                             str(tmp_path / "p"), "day", DAY], capture_output=True, encoding="utf-8", timeout=20,
+                            env={**os.environ, "TZ": "UTC"})
     pairs = json.loads(result.stdout, object_pairs_hook=lambda found: found)
     assert "project:?" in result.stdout and "project:\\ud83d" in result.stdout, pairs
 
@@ -625,7 +628,7 @@ def test_a_settings_path_under_the_home_folder_is_read(world, tmp_path, env):
     clean = {k: v for k, v in os.environ.items() if k != "JSMD_CONFIG"}
     result = subprocess.run([sys.executable, str(SCRIPT), "--transcripts", str(tmp_path / "projects"), "day", DAY],
                             capture_output=True, encoding="utf-8", timeout=20, cwd=tmp_path,
-                            env={**clean, "HOME": str(tmp_path), **env})
+                            env={**clean, "HOME": str(tmp_path), "TZ": "UTC", **env})
     assert (result.returncode, result.stderr) == (0, "")
     assert {row["item"] for row in json.loads(result.stdout)["items"]} == {"XYZ-7"}
 

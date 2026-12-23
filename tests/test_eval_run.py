@@ -418,6 +418,26 @@ def test_the_judge_never_sees_an_arms_name_in_a_transcripts_path(tmp_path):
     assert "<workdir>-shop/abc.jsonl" in run.render(log, hide=(folder,)) and "skill" in run.render(log)
 
 
+@pytest.mark.parametrize("shown", [
+    lambda folder: f"(default: {folder.parent}/zzz01-skill\n                        --t1/state/jsmd/watch)",
+    lambda folder: f"(default: {str(folder)[:9]}\n      {str(folder)[9:]}/state)",
+    lambda folder: "x" * (1200 - len(str(folder.parent)) - 9) + str(folder),
+    lambda folder: f"../../zzz01-skill--t1/state and {folder.name}.setup.txt",
+], ids=["wrapped at its hyphen", "wrapped inside the path", "cut by the length", "by its name alone"])
+@pytest.mark.parametrize("line", [
+    lambda text: {"type": "user", "message": {"content": [{"type": "tool_result", "content": text}]}},
+    lambda text: {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}},
+    lambda text: {"type": "item.completed", "item": {"type": "command_execution", "command": "ls", "exit_code": 0,
+                                                     "aggregated_output": text}},
+], ids=["result", "text", "codex"])
+def test_the_judge_never_sees_an_arms_name_in_a_folder_wrapped_or_cut(tmp_path, shown, line):
+    """`watch.py --help` prints its default folder, which argparse wraps, and a long output is cut at any character."""
+    folder = tmp_path / "work" / "zzz01-skill--t1"
+    log = tmp_path / "transcript.jsonl"
+    log.write_text(json.dumps(line(shown(folder))))
+    assert "zzz01-s" in run.render(log) and "zzz01-s" not in run.render(log, hide=(folder,))
+
+
 def test_the_judge_can_tell_a_subagents_lines_from_the_runs_own(tmp_path):
     """They come in the same stream: a removal the subagent made was graded as the main agent's."""
     def said(kind, block, parent):
@@ -626,6 +646,19 @@ def test_report_lists_a_leaking_base_arm_that_has_no_run_record(out, monkeypatch
     (out / "work" / "zzz01-base-norecord" / "run.json").unlink()
     run.report(args_for(out, "-norecord"))
     assert "zzz01 base named /x/.claude/skills/jsmd/SKILL.md" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("arm", ["skill", "base"])
+def test_report_names_an_arm_that_named_the_setup_file(out, monkeypatch, capsys, arm):
+    """It holds the answers, two folders above the one the arm works in."""
+    case = a_case(setup="The answer is 5 of 10.")
+    ran(out, case, monkeypatch)
+    run.report(args_for(out))
+    assert "setup file" not in capsys.readouterr().out
+    log = out / "work" / f"zzz01-{arm}" / "transcript.jsonl"
+    log.write_text(json.dumps(claude_line("Bash", {"command": "cat ../../*.setup.txt"})) + "\n")
+    run.report(args_for(out))
+    assert f"zzz01 {arm} named the setup file" in capsys.readouterr().out
 
 
 def leak_of(tmp_path, *lines, out=None, tag="-t", arm=None):
@@ -1472,9 +1505,12 @@ def test_diverge_compares_only_the_ids_given(tmp_path, monkeypatch, capsys):
     assert [e["id"] for e in result["unconfirmed"]] == ["zzz02"] and not result["missing"]
 
 
-def test_readme_says_remote_cases_are_skipped_under_codex():
-    text = (ROOT / "evals" / "README.md").read_text(encoding="utf-8")
-    assert "Hooks and `remote` cases are skipped under Codex" in text
+def test_readme_says_which_cases_are_skipped_under_codex():
+    text = " ".join((ROOT / "evals" / "README.md").read_text(encoding="utf-8").split())
+    assert "Hooks cases, `remote` cases, and the case that fetches (rul73) are skipped under Codex" in text
+    others = [c["id"] for c in run.load_cases() if run.skip_reason(c, "codex")
+              and not any(c.get(k) for k in ("hooks", "remote", "competitors"))]
+    assert others == ["rul73"]
 
 
 # orchestrate auto (SKILLS-36): the five routing cases and their two fixtures
@@ -1799,6 +1835,14 @@ def test_the_live_routes_are_outside_git_and_one_already_matches(out):
     subprocess.run([*tool, "set", "card", "20"], cwd=repo, check=True, capture_output=True)
     assert "card timeout_s=20" in show() and git(repo, "status", "--porcelain", "--untracked-files=no") == ""
     assert repo not in (case_dir / "live/routes.json").parents
+
+
+@pytest.mark.parametrize("own", ['{"version": 1, "mods": {"taskdocs": {"settings": {"slug_words": 1}}}}', "not JSON"])
+def test_the_taskdocs_fixture_ignores_the_operators_settings(out, tmp_path, monkeypatch, own):
+    (tmp_path / "own.json").write_text(own, encoding="utf-8")
+    monkeypatch.setenv("JSMD_CONFIG", str(tmp_path / "own.json"))
+    case_dir, *_ = ready(out, case_with("taskdocs", "show"))
+    assert (case_dir / "taskdocs/ABC-90-checkout-speed/ABC-123-checkout-slow-after-gateway-retry").is_dir()
 
 
 def test_the_taskdocs_fixture_turns_the_mod_on_with_one_item(out):

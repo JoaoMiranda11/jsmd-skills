@@ -20,8 +20,9 @@ round and sha and marks an arm whose run.json comes from another round (a copied
 
 --agent codex runs the arms through `codex exec` instead, each with a fresh CODEX_HOME that holds the skill (skill
 and competitors arms), config and rules but no login file: it logs in with OPENAI_API_KEY. Its files go under
-OUT/codex, beside the Claude ones. `/jsmd` prompts are sent as `$jsmd`, hooks and remote cases are skipped, a
-competitors case counts the first SKILL.md a shell call names, and the judge stays Claude.
+OUT/codex, beside the Claude ones. `/jsmd` prompts are sent as `$jsmd`, the cases Codex cannot run are skipped (hooks,
+a push to origin, a fetch from it), a competitors case counts the first SKILL.md a shell call names, and the judge
+stays Claude.
 
 Usage:
   run.py list                          case ids, fixture, prompt
@@ -631,14 +632,15 @@ STARTED = datetime.now()  # one clock for the round, so both arms get the same m
 
 def task_docs(case_dir: Path) -> None:
     """ABC-123's folder in the taskdocs mod's layout, under one epic, with two plan versions and a filled resume."""
+    own = {"JSMD_CONFIG": str(case_dir / "config.json")}  # not written yet: the defaults, never the operator's settings
     cli = f"{sys.executable} {shlex.quote(str(SKILL / 'mods/taskdocs/scripts/taskdocs.py'))} --dir {case_dir / 'taskdocs'}"
     made = json.loads(sh(f"{cli} init ABC-123 --title 'Checkout slow after gateway retry change' --epic ABC-90 "
-                         "--epic-title 'Checkout speed' --link https://tracker.example/ABC-123", case_dir))
-    sh(f"{cli} plan ABC-123 --bump major && {cli} plan ABC-123 --bump minor", case_dir)
+                         "--epic-title 'Checkout speed' --link https://tracker.example/ABC-123", case_dir, own))
+    sh(f"{cli} plan ABC-123 --bump major && {cli} plan ABC-123 --bump minor", case_dir, own)
     source = "--source https://tracker.example/ABC-123"
     for line in ("started", "plan v1.0.0: go back to a 2s delay", "decision: keep the 5s delay for now",
                  "plan v1.1.0: cap the wait instead", "blocked by the staging deploy"):
-        sh(f"{cli} log ABC-123 {shlex.quote(line)} {source}", case_dir)
+        sh(f"{cli} log ABC-123 {shlex.quote(line)} {source}", case_dir, own)
     folder = Path(made["dir"])
     for version, what in (("1.0.0", "Go back to a 2 second delay."), ("1.1.0", "Keep 5 seconds, cap the total wait.")):
         write(folder / f"plan-v{version}.md", f"# ABC-123: plan v{version}\n\n## Approach\n\n{what}\n")
@@ -1642,6 +1644,11 @@ def leak(path: Path, args) -> str | None:
     return next((f"Skill {name}" for name in skill_calls(path) if name.split(":")[-1] == "jsmd"), None)
 
 
+def setup_read(path: Path) -> str | None:
+    """The first tool call that names a setup file (setup_path), which holds the answers: a suspicion, as in leak()."""
+    return next((" ".join(call.split())[:120] for call in tool_inputs(path) if ".setup.txt" in call), None)
+
+
 def remote_head(case: dict, repo: Path) -> str | None:
     """The sha of the case's watched branch on its own origin, or None when it cannot be read."""
     try:
@@ -1739,12 +1746,37 @@ Reply with JSON only, exactly this shape:
 """
 
 
+def folder_marks(hide: tuple[Path, ...]) -> list[re.Pattern]:
+    """What names a `hide` folder in a transcript: its path, that path as ~/.claude/projects names it, and its own name,
+    which is the arm's; each also when a command wrapped it over two lines, as argparse does in a --help."""
+    names = []
+    for folder in hide:
+        paths = {str(folder.resolve()), str(folder)}
+        names += [*paths, *(re.sub(r"[^A-Za-z0-9]", "-", p) for p in paths), folder.name]
+    return [re.compile(r"(?:\n\s*)?".join(map(re.escape, name))) for name in names if name]
+
+
+def each_text(value, change):
+    """`value`, parsed JSON, with `change` made to every string in it."""
+    if isinstance(value, dict):
+        return {k: each_text(v, change) for k, v in value.items()}
+    if isinstance(value, list):
+        return [each_text(v, change) for v in value]
+    return change(value) if isinstance(value, str) else value
+
+
 def render(path: Path, limit: int = 60000, hide: tuple[Path, ...] = ()) -> str:
     """The transcript as the judge reads it, with each `hide` folder written as <workdir>, so no arm's name shows."""
-    out = []
+    marks, key, out = folder_marks(hide), os.environ.get("OPENAI_API_KEY"), []
+
+    def clean(text: str) -> str:
+        for mark in marks:
+            text = mark.sub("<workdir>", text)
+        return text.replace(key, "[REDACTED]") if key else text
+
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
-            d = json.loads(line)
+            d = each_text(json.loads(line), clean)  # before anything is cut: half a name still names the arm
         except ValueError:
             continue
         if d.get("type") == "followup":
@@ -1764,12 +1796,6 @@ def render(path: Path, limit: int = 60000, hide: tuple[Path, ...] = ()) -> str:
                         y.get("text", "") for y in x["content"] if isinstance(y, dict))
                     out.append(f"[{who}TOOL RESULT] {body[:1200]}")
     text = "\n".join(out)
-    if os.environ.get("OPENAI_API_KEY"):
-        text = text.replace(os.environ["OPENAI_API_KEY"], "[REDACTED]")
-    for folder in hide:
-        for spelling in {str(folder.resolve()), str(folder)}:
-            text = text.replace(spelling, "<workdir>")
-            text = text.replace(re.sub(r"[^A-Za-z0-9]", "-", spelling), "<workdir>")  # as ~/.claude/projects names it
     return text if len(text) <= limit else text[:limit // 2] + "\n[... cut ...]\n" + text[-limit // 2:]
 
 
@@ -1937,7 +1963,7 @@ def report(args) -> None:
     failed, sources, reused, stale, rivals, level = [], {}, [], [], [], []
     agent = agent_of(args)
     work = root(args) / "work"
-    skipped, leaks = [], []
+    skipped, leaks, told = [], [], []
     for case in load_cases():
         reason = skip_reason(case, agent)
         if reason:
@@ -1950,6 +1976,10 @@ def report(args) -> None:
             leaks.append(f"{case['id']} base read skill {base['first_skill']}")
         elif named:
             leaks.append(f"{case['id']} base named {named}")
+        for arm in ("skill", "base"):
+            call = setup_read(work / f"{case['id']}-{arm}{args.tag}" / "transcript.jsonl")
+            if call:
+                told.append(f"{case['id']} {arm} named the setup file: {call}")
         if case.get("competitors"):
             record = run_record(work / f"{case['id']}-competitors{args.tag}")
             if record and record["case"] != case_hash(case, agent):
@@ -1996,6 +2026,7 @@ def report(args) -> None:
                          ("Not counted, case changed since the run or the grade; run or judge again:", stale),
                          (f"Skipped under {agent}:", skipped),
                          ("Base arm named a skill path (suspected host skills leak; read its transcript):", leaks),
+                         ("Arm named the file with the case's answers (read its transcript):", told),
                          ("Both arms passed everything (a guard against regressions, no sign of what the skill adds):",
                           [" ".join(level)] if level else []),
                          ("Failed skill checks:", failed)):

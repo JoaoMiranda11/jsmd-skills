@@ -7,7 +7,8 @@ Used by `modes/go-on.md` Loop step 4 and `stop`, and by `orchestrate go` step 5
 2. Failed and held items, each with its reason; for a failed item, the model it ran on (its last brief's `MODEL`
    line, `briefs/<attempt>.md`, unless a note on the item names another the tool used) and an offer to rerun it on
    a costlier one in a new `go-on start` holding only that item (`dispatch` refuses a `failed` item).
-3. Open asks, and the notes on no item.
+3. Open asks, with the question the mode orders with this report (resume, close the run, new failures in the final
+   check), and the notes on no item.
 4. Run branches, with PR links when `allow` has them.
 5. The final check. With a `baseline.log`, only failing names it lacks are failures.
 6. Busy and budget minutes, and `reached_user`. Then the checks you skipped, unless `focus` put them before the result

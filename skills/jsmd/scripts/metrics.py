@@ -297,7 +297,7 @@ def agent_label(path: Path) -> dict:
     meta = path.with_name(path.stem + ".meta.json")
     try:
         data = json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         data = {}
     data = data if isinstance(data, dict) else {}
     description, kind = data.get("description"), data.get("agentType")
