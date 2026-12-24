@@ -67,7 +67,8 @@ push.
 
 ## Verify
 
-Run typecheck, lint, the relevant suite, and locally the command behind each failing check that can run here.
+Run typecheck, lint, the relevant suite, and locally the command behind each failing check that can run here. When a fix
+changes what the code does when it runs, run it too, as `templates/implement-reference.md` § Run it says.
 Show each command with its output (shared rule 4); a check you could not run is reported as not run. When a
 check fails, go back to § Fix for that item; an item still failing after that is reported as not fixed, with its
 output.

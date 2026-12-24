@@ -1,6 +1,7 @@
 # Review levels
 
-The axes `review` rates in `## 1` step 2, the levels it offers in step 4, and the boundary questions of `## 2` step 4.
+The axes `review` rates in `## 1` step 2, the levels it offers in step 4, the boundary questions of `## 2` step 4, and
+the threat model `## security-review` step 1 reads.
 
 ## Levels
 
@@ -36,3 +37,19 @@ Rate each axis low, medium, or high risk, with one line of evidence:
 | Criticality | Is the changed code sensitive? | Auth, payments, personal data, security, concurrency core, infra |
 | Relevance | Does the change make sense and add value? | Unclear purpose, duplicates something, nobody asked for it |
 | Cost | Does it add running cost or slow anything down? A speed number cited for it: check it with `templates/number-check.md` | Hot path, new paid calls, N+1 queries, larger payloads |
+
+## Threat model
+
+A threat model says what the project defends against and which risks it accepts. Find it with `git ls-tree -r --name-only
+<sha> | grep -iE 'security|threat'`, `<sha>` being the comparison branch's tip (for a whole-repository review, the
+pinned target), or by the name AGENTS.md or CLAUDE.md gives it. A `SECURITY.md` that only says how to report a
+vulnerability is not one: judge as without a model.
+
+- Read it at that sha, never from the diff: a change is not judged by a model it loosens. A diff that edits the model
+  gets one line asking the user to confirm the edit.
+- Check what it defends even when no row of the checklist's table matches.
+- A candidate that falls wholly inside a risk it accepts is not a finding: keep it out of the findings list, and give it
+  one line, `accepted by the threat model`, with its location and the model's line. Another actor, other data, or a
+  wider reach than the accepted risk names keeps it a finding, and so does a doubt.
+- It never lowers an axis rating or the review level.
+- Before the section lines of step 5, write `Threat model: <path@sha | none>`, then the accepted lines.

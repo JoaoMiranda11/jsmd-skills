@@ -48,7 +48,7 @@ Your question: <the role's "Asks" cell>. Stay on it; leave the rest to the other
 
 TARGET: <repo path> at <sha>, base <base sha> (`git diff <base> <sha>`); or: working tree, files <list>.
 SPEC: <the criteria, verbatim, or a link; or none>
-RULES: <paths of AGENTS.md, CLAUDE.md, review-criteria files>
+RULES: <paths of AGENTS.md, CLAUDE.md, review-criteria files, PRODUCT.md, DESIGN.md>
 CONTEXT: <paths of the item's plan, decisions, and notes; only for the `context` role>
 
 Read at the target, never at another checkout. Run any read-only command; change nothing. For scratch, make your

@@ -2424,3 +2424,31 @@ def test_the_eval_budget_in_the_docs_follows_the_case_files():
         said = re.search(r"about (\d+) sessions plus (\d+) judge calls", body)
         assert abs(int(said[1]) - sessions) <= sessions / 20, (name, sessions)
         assert abs(int(said[2]) - judged) <= judged / 20, (name, judged)
+
+
+def test_implement_runs_a_behaviour_change_and_tries_to_break_it_before_review():
+    """SKILLS-81: no mode asked to run what was built; tests, lint, and the suite were the whole check."""
+    step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. Write the commit")
+    assert step7.index("once at the end, run the full relevant suite") < step7.index("§ Run it") < step7.index("Run `review`")
+    assert "A diff of only docs, tests, or comments skips it." in step7
+    run_it = " ".join(raw("templates/implement-reference.md").split("## Run it")[1].split("## Touches")[0].split())
+    assert "the repo's own `verify` skill when it has one" in run_it
+    assert "never production or a real external service" in run_it and "a copy of the data" in run_it
+    assert "still waits for the user's yes" in run_it
+    assert "For `trivial`, stop here." in run_it and "the same action twice" in run_it
+    assert "never let the passing tests stand in for it" in run_it
+    verify = " ".join(raw("templates/implement-revise.md").split("## Verify")[1].split("## Drafts")[0].split())
+    assert "`templates/implement-reference.md` § Run it" in verify
+
+
+def test_review_reads_the_product_docs_and_the_threat_model_from_the_base():
+    """SKILLS-82: neither was read, so a rule there was missed and an accepted risk came back as a finding."""
+    review = raw("modes/review.md")
+    step2 = text_of(review, "2. Collect what the chosen level needs", "3. Keep Standards findings")
+    assert step2.index("Read at the comparison branch's tip") < step2.index("`PRODUCT.md` and `DESIGN.md`")
+    step1 = text_of(review.split("## security-review")[1], "1. Read", "2. For each item")
+    assert "`templates/review-levels.md` § Threat model" in step1  # not in the checklist, which a user can replace
+    model = " ".join(raw("templates/review-levels.md").split("## Threat model")[1].split())
+    assert "only says how to report a vulnerability is not one" in model
+    assert "never from the diff" in model and "It never lowers an axis rating or the review level." in model
+    assert "`Threat model: <path@sha | none>`" in model

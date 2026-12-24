@@ -118,6 +118,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   of its description. When it states none, the section stays empty and an open question says so.
 - `drift`: a doc whose file name is not UTF-8 no longer stops the report, in a folder or in a repo at a ref, nor does
   one whose name holds a carriage return, nor an output that is not UTF-8: the JSON is UTF-8 in any locale.
+- `implement`: before `review`, a change in what the code does when it runs is run as its user would, on a copy of the
+  data, and the agent tries to break it: odd input, the same action twice, a stop halfway. It uses the repo's own
+  `verify` skill when there is one, and the report says what ran and what it showed, or that nothing could run. A
+  `trivial` change gets one run; a diff of only docs, tests, or comments, none. `implement revise` does it for its
+  fixes.
+- `review`: `PRODUCT.md` and `DESIGN.md` count as standards, and `security-review` reads the repo's threat model, at
+  the comparison branch's tip: a risk the model accepts gets one line instead of a finding, a branch that edits the
+  model is still judged by the old one, and a `SECURITY.md` that only says how to report a vulnerability is not a
+  model.
 
 ## 0.13.0 (2026-12-21)
 

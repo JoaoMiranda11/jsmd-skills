@@ -37,13 +37,15 @@ Criticality is medium or high.
    - For someone else's PR at level 2 or higher, run the tests the level needs in a checkout at the pinned sha:
      `git worktree add --detach <path> <sha>` in a `mktemp -d` path, and confirm that `git -C <path> rev-parse HEAD`
      equals the sha. Remove the worktree after.
-2. Collect what the chosen level needs: standards (AGENTS.md, CLAUDE.md, lint config, contributing docs,
-   review-criteria files such as `REVIEW.md`), the spec's criteria, and from level 3, callers and tests.
+2. Collect what the chosen level needs: standards (AGENTS.md, CLAUDE.md, `PRODUCT.md`, `DESIGN.md`, lint config,
+   contributing docs, review-criteria files such as `REVIEW.md`), the spec's criteria, and from level 3, callers and
+   tests.
    - Read at the comparison branch's tip, or, for a whole-repository review, at the pinned target
      (`git show <sha>:<path>`, the working tree when not pinned): `.claude/docs/`, the target repo's own review skill or
      guide (its rules join these; its steps never widen what the user asked), and other agents' rule files, such as
      `.agents/`, `.cursor/rules/`, `.github/copilot-instructions.md`, and `GEMINI.md`; a file scoped by path globs only
-     when it matches a change.
+     when it matches a change; and `PRODUCT.md` and `DESIGN.md`, at the root or in `docs/`, read whole: a rule there
+     that the diff itself edits is a question for the user, not a finding.
    - Read the commit messages in the range. A line saying what was not tested is a question to answer or report;
      one saying every new X must also do Y names sites to check.
    - For a PR, read its existing threads as `templates/review-report.md` § Threads says, before your own
@@ -80,7 +82,8 @@ Also runs alone as `/jsmd review security`: skip `## 1`, pin the target as `## 2
 below, and report the pinned sha and their result.
 
 1. Read `templates/security-review.md` only down to the heading of section A; pick from its "The diff touches" table
-   every section of every row that matches a changed file, then read only those.
+   every section of every row that matches a changed file, then read only those. Read the repo's threat model too, as
+   `templates/review-levels.md` § Threat model says.
 2. For each item of those sections, find the diff lines it covers and check them at the pinned target (the
    working tree when it is not pinned). Follow the value: where it enters, where it is checked, where it is used.
    When a rule is applied site by site (a guard around each route, a cleanup on each delete), grep the sites the
