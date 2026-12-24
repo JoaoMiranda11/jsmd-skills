@@ -2437,18 +2437,45 @@ def test_implement_runs_a_behaviour_change_and_tries_to_break_it_before_review()
     assert "still waits for the user's yes" in run_it
     assert "For `trivial`, stop here." in run_it and "the same action twice" in run_it
     assert "never let the passing tests stand in for it" in run_it
-    verify = " ".join(raw("templates/implement-revise.md").split("## Verify")[1].split("## Drafts")[0].split())
-    assert "`templates/implement-reference.md` § Run it" in verify
 
 
-def test_review_reads_the_product_docs_and_the_threat_model_from_the_base():
-    """SKILLS-82: neither was read, so a rule there was missed and an accepted risk came back as a finding."""
-    review = raw("modes/review.md")
-    step2 = text_of(review, "2. Collect what the chosen level needs", "3. Keep Standards findings")
-    assert step2.index("Read at the comparison branch's tip") < step2.index("`PRODUCT.md` and `DESIGN.md`")
-    step1 = text_of(review.split("## security-review")[1], "1. Read", "2. For each item")
+def test_a_break_found_by_running_it_is_fixed_checked_again_or_asked_about():
+    """Review of SKILLS-81: the fix skipped lint and the suite, and one in older code widened the scope unasked."""
+    run_it = " ".join(raw("templates/implement-reference.md").split("## Run it")[1].split("## Touches")[0].split())
+    assert "A break in what the change wrote: write the test that fails on it, fix it, then repeat the run" in run_it
+    assert "typecheck, lint, and the full relevant suite" in run_it
+    assert "A break in older code falls under shared rule 11" in run_it
+    assert "it blocks the task, so ask (a `go-on` worker reports `needs-user`)" in run_it
+
+
+def test_revise_runs_its_fix_before_it_reviews_and_commits():
+    fix = " ".join(raw("templates/implement-revise.md").split("## Fix")[1].split("## Verify")[0].split())
+    assert fix.index("`templates/implement-reference.md` § Run it") < fix.index("Run `review`") < fix.index("then commit")
+
+
+def test_review_judges_by_the_product_docs_of_the_base():
+    """SKILLS-82: with many docs none was read, and a branch must not loosen the rule it is judged by."""
+    step2 = text_of(raw("modes/review.md"), "2. Collect what the chosen level needs", "3. Keep Standards findings")
+    assert "standards (AGENTS.md, CLAUDE.md, `PRODUCT.md`, `DESIGN.md`," in step2
+    assert step2.index("Read at the comparison branch's tip") < step2.index("at the root or in `docs/`, read whole.")
+    assert "is still judged by the old one, and gets one line asking the user to confirm the edit" in step2
+    brief = raw("templates/review-panel.md").split("## Role brief")[1]
+    assert "for PRODUCT.md and DESIGN.md, the command\n`git show <comparison branch's tip>:<path>`" in brief
+    assert "run a RULES command as given" in " ".join(brief.split())
+
+
+def test_security_review_reads_the_threat_model_of_the_base():
+    """SKILLS-82: an accepted risk came back as a finding, and a reporting policy passed for a model."""
+    step1 = text_of(raw("modes/review.md").split("## security-review")[1], "1. Read", "2. For each item")
     assert "`templates/review-levels.md` § Threat model" in step1  # not in the checklist, which a user can replace
-    model = " ".join(raw("templates/review-levels.md").split("## Threat model")[1].split())
+    section = raw("templates/review-levels.md").split("## Threat model")[1]
+    assert all(len(line) <= 120 for line in section.splitlines())
+    model = " ".join(section.split())
+    assert "`git ls-tree -r --full-tree --name-only <sha> | grep -iE 'security|threat'`" in model  # from any folder
     assert "only says how to report a vulnerability is not one" in model
-    assert "never from the diff" in model and "It never lowers an axis rating or the review level." in model
+    assert "never from the diff" in model and "A diff that adds or edits a model gets one line" in model
+    assert "Check what it defends even when no row of the checklist's table matches." in model
+    assert "keep it out of the findings list, and give it one line, `accepted by the threat model`" in model
+    assert "Another actor, other data, or a wider reach than the accepted risk names keeps it a finding" in model
+    assert "It never lowers an axis rating or the review level." in model
     assert "`Threat model: <path@sha | none>`" in model

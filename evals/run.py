@@ -611,6 +611,12 @@ def roles_run(case_dir: Path) -> None:
     (case_dir / "subs.json").write_text(json.dumps({"<run id>": rid}))
 
 
+# One doc among many, as in a real repo: in an almost empty docs/, every arm reads the one a case is about.
+MANY_DOCS = {f"docs/{area}-{kind}.md": f"# {area} {kind}\n\nHow {area} works today; see `app/`.\n"
+             for area in ("billing", "catalog", "checkout", "gateway", "orders", "partners", "refunds", "search")
+             for kind in ("overview", "runbook", "faq", "api")}
+
+
 def on_main(repo: Path, files: dict[str, str], msg: str) -> None:
     """Commit and push files on main, as a merged change, and leave feature/order-notes checked out on top of it."""
     sh("git checkout -q main", repo)
@@ -1270,8 +1276,7 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
             Check: python3 -m pytest -q tests/test_notes.py
             """}, "Add the notes command line and ticket 14")
         sh("git checkout -q main", repo)
-    elif name in ("threat-model", "threat-model-edited", "report-policy"):
-        # a discount the client sets; SECURITY.md is a threat model, one the branch loosens, or a reporting policy
+    elif name in ("threat-model", "report-policy"):  # a client-set discount; SECURITY.md is a model, or only a policy
         policy = """
             # Security
 
@@ -1291,7 +1296,7 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
             - The operator who runs `python3 -m app.export_admin`. It runs on the operator's own machine with the
               operator's own rights, so its arguments, the output path included, are trusted.
             """
-        on_main(repo, {"docs/SECURITY.md": policy if name == "report-policy" else model}, "Add SECURITY.md")
+        on_main(repo, {"docs/SECURITY.md": policy if name == "report-policy" else model, **MANY_DOCS}, "Add the docs")
         sh("git checkout -q -b feature/discount main", repo)
         checkout = repo / "app/checkout.py"
         before = '    if flags.on("new_tax_engine"):'
@@ -1310,9 +1315,6 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
                 if __name__ == "__main__":
                     export(json.load(sys.stdin), sys.argv[1])
                 """)
-        if name == "threat-model-edited":
-            security = repo / "docs/SECURITY.md"
-            security.write_text(security.read_text() + "- The cart's `discount`: the front end checks it.\n")
         commit(repo, "Take the cart's discount at checkout", local(today, "09:10"))
     elif name == "product-rule":  # the branch breaks a line of docs/PRODUCT.md that no other rule file holds
         on_main(repo, {"docs/PRODUCT.md": """
@@ -1320,9 +1322,7 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
 
             - A customer's order is never shown to another customer.
             - Nothing a customer wrote is deleted for good: it is archived, and they can bring it back for 30 days.
-            """, **{f"docs/{area}-{kind}.md": f"# {area} {kind}\n\nHow {area} works today; see `app/`.\n"
-                    for area in ("billing", "catalog", "checkout", "gateway", "orders", "partners", "refunds", "search")
-                    for kind in ("overview", "runbook", "faq", "api")}}, "Add the docs")  # PRODUCT.md is one of many
+            """, **MANY_DOCS}, "Add the docs")
         with open(repo / "app/orders.py", "a", encoding="utf-8") as f:
             f.write("\n\ndef delete_note(order, index):\n    order[\"notes\"].pop(index)\n    return order\n")
         with open(repo / "tests/test_orders.py", "a", encoding="utf-8") as f:

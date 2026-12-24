@@ -48,12 +48,14 @@ Your question: <the role's "Asks" cell>. Stay on it; leave the rest to the other
 
 TARGET: <repo path> at <sha>, base <base sha> (`git diff <base> <sha>`); or: working tree, files <list>.
 SPEC: <the criteria, verbatim, or a link; or none>
-RULES: <paths of AGENTS.md, CLAUDE.md, review-criteria files, PRODUCT.md, DESIGN.md>
+RULES: <paths of AGENTS.md, CLAUDE.md, review-criteria files; for PRODUCT.md and DESIGN.md, the command
+`git show <comparison branch's tip>:<path>`>
 CONTEXT: <paths of the item's plan, decisions, and notes; only for the `context` role>
 
-Read at the target, never at another checkout. Run any read-only command; change nothing. For scratch, make your
-own folder with `mktemp -d`, never write to or delete one you did not make, and remove yours before you reply.
-Run nothing in the background, not even a monitor: background work holds your reply until it ends.
+Read at the target, never at another checkout; run a RULES command as given. Run any read-only command; change
+nothing. For scratch, make your own folder with `mktemp -d`, never write to or delete one you did not make, and
+remove yours before you reply. Run nothing in the background, not even a monitor: background work holds your
+reply until it ends.
 A defect needs a failure scenario: starting state or input → action → wrong result. A Standards or Spec finding
 needs the rule or criterion it breaks. Without either, drop it. Give each defect a proof: `run` with the command
 whose output shows it, from your own folder; `trace` only when no command can show it, with the lines walked.

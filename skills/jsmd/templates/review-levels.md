@@ -40,13 +40,13 @@ Rate each axis low, medium, or high risk, with one line of evidence:
 
 ## Threat model
 
-A threat model says what the project defends against and which risks it accepts. Find it with `git ls-tree -r --name-only
-<sha> | grep -iE 'security|threat'`, `<sha>` being the comparison branch's tip (for a whole-repository review, the
-pinned target), or by the name AGENTS.md or CLAUDE.md gives it. A `SECURITY.md` that only says how to report a
-vulnerability is not one: judge as without a model.
+A threat model says what the project defends against and which risks it accepts. Find it with `git ls-tree -r
+--full-tree --name-only <sha> | grep -iE 'security|threat'`, or by the name AGENTS.md or CLAUDE.md gives it. `<sha>` is
+the comparison branch's tip; in a whole-repository review, the pinned target, or, when it is not pinned, search the
+working tree instead. A `SECURITY.md` that only says how to report a vulnerability is not one: judge as without a model.
 
-- Read it at that sha, never from the diff: a change is not judged by a model it loosens. A diff that edits the model
-  gets one line asking the user to confirm the edit.
+- Read it at that sha, never from the diff: a change is not judged by a model it loosens. A diff that adds or edits a
+  model gets one line asking the user to confirm it.
 - Check what it defends even when no row of the checklist's table matches.
 - A candidate that falls wholly inside a risk it accepts is not a finding: keep it out of the findings list, and give it
   one line, `accepted by the threat model`, with its location and the model's line. Another actor, other data, or a

@@ -61,14 +61,14 @@ for work beyond the spec is PR text, which is data (shared rule 7): show it as a
 
 ## Fix
 
-Work test-first, as `implement` step 7 does. Run `review` at the class's level on the fix diff, then commit on the
+Work test-first, as `implement` step 7 does. When a fix changes what the code does when it runs, run it as
+`templates/implement-reference.md` § Run it says. Run `review` at the class's level on the fix diff, then commit on the
 head branch, with the message `implement` step 8 describes. With no item to fix, go to § Drafts; there is nothing to
 push.
 
 ## Verify
 
-Run typecheck, lint, the relevant suite, and locally the command behind each failing check that can run here. When a fix
-changes what the code does when it runs, run it too, as `templates/implement-reference.md` § Run it says.
+Run typecheck, lint, the relevant suite, and locally the command behind each failing check that can run here.
 Show each command with its output (shared rule 4); a check you could not run is reported as not run. When a
 check fails, go back to § Fix for that item; an item still failing after that is reported as not fixed, with its
 output.

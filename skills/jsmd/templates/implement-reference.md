@@ -23,8 +23,9 @@ What the class requires before building, and the review level:
 2. Go once through each criterion as written. For `trivial`, stop here.
 3. Then try to break it, with each of these the change can meet: odd, empty, or huge input; the same action twice; a
    stop halfway, then a resume; its flag off; something it depends on missing or failing.
-4. A break the change causes, or one that keeps a criterion from holding in real use, is part of the task: write the
-   test that fails on it, fix it, and run it again. Any other break falls under shared rule 11.
+4. A break in what the change wrote: write the test that fails on it, fix it, then repeat the run, typecheck, lint,
+   and the full relevant suite. A break in older code falls under shared rule 11: when a criterion cannot hold in real
+   use without that fix, it blocks the task, so ask (a `go-on` worker reports `needs-user`).
 5. Stop what you started. Report one line per run: the command or action, and what it showed. When it did not build or
    start, give the error; when nothing here can run it, say what you tried. Either way the change was not run: say so,
    and never let the passing tests stand in for it.
