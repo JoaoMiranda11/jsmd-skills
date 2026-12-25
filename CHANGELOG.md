@@ -118,6 +118,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   names the file, in every script. It was a traceback up to Python 3.12, and on 3.14 the scripts went on without your
   settings and did not say so. The `roles` and `taskdocs` mods no longer take an invalid file for no settings when its
   path holds the words "not set" or "no settings file".
+- Output that is not UTF-8 (`PYTHONIOENCODING` or the locale): the session start, a mode, `/jsmd` alone and the
+  `roles` and `taskdocs` mods no longer stop at a character it does not hold, or at an accent in your settings. What
+  `config.py` and the mods' scripts print is UTF-8 in any locale.
 - Names that are not UTF-8: a settings file in such a folder no longer stops `config.py`, nor such a file
   `find_quote.py`. The byte is printed as `\udcXX`. `deployed.py show` prints such a file, and `grep` gives its name in
   that form, which `show`, `grep`, and `log` take back.

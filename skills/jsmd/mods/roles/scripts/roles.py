@@ -458,7 +458,8 @@ class Refused(Exception):
 def config_run(*args: str) -> subprocess.CompletedProcess:
     """What config.py answers. A settings path of nobody stops here, before a caller looks for NO_SETTINGS: the line
     ends in the path, which may end in them."""
-    result = subprocess.run([sys.executable, str(CONFIG), *args], capture_output=True, encoding="utf-8", timeout=10)
+    result = subprocess.run([sys.executable, str(CONFIG), *args], capture_output=True, encoding="utf-8", timeout=10,
+                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})  # else its errors come in the locale's
     if result.returncode == NO_HOME:
         sys.exit(result.stderr.removesuffix("\n"))
     return result
@@ -4082,6 +4083,8 @@ STATE_COMMANDS = {"start": command_start, "next": command_next, "done": command_
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.stdout:  # None when it is closed
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # as config.py prints, in any locale
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -409,6 +410,78 @@ def test_the_check_command_names_a_file_whose_path_is_not_utf8(config, latin_fil
     printed = subprocess.run(["bash", "-c", command.split(" python3 ")[0] + '; printf %s "$JSMD_CONFIG"'],
                              capture_output=True).stdout
     assert printed == os.fsencode(file.resolve())
+
+
+# an output that is not UTF-8
+
+ENCODINGS = [{"PYTHONIOENCODING": "ascii"}, {"PYTHONIOENCODING": "latin-1"},
+             {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}]
+
+
+@pytest.fixture
+def accented(tmp_path):
+    """A settings file with focus on and an accent in what each mod reads."""
+    there = str(tmp_path / "ação")
+    file = tmp_path / "config.json"
+    file.write_text(json.dumps({
+        "version": 1, "reply": {"focus": True, "notes": ["Diga ação"]},
+        "conduct": {"rules": [{"when": "a ação começa", "do": "avise"}]},
+        "mods": {"taskdocs": {"settings": {"dir": there}},
+                 "roles": {"settings": {"map": f"{there}.json", "threads_dir": there}}},
+    }, ensure_ascii=False), encoding="utf-8")
+    return file
+
+
+@pytest.mark.parametrize("encoding", ENCODINGS, ids=str)
+@pytest.mark.parametrize("command, says", [(["session"], "✓"), (["session", "--json"], "✓"),
+                                           (["modes"], "a ação começa"), (["commands"], "| Command |")])
+def test_the_session_hook_and_the_router_print_utf8_in_any_locale(accented, command, says, encoding):
+    """SKILLS-79: `session --json` was a UnicodeEncodeError, and one `·` lost the whole table of `commands`."""
+    env = {"JSMD_CONFIG": str(accented)}
+    result = run("scripts/config.py", *command, env={**env, **encoding})
+    assert (result.returncode, result.stderr) == (0, "") and says in result.stdout
+    assert result.stdout == run("scripts/config.py", *command, env={**env, "PYTHONIOENCODING": "utf-8"}).stdout
+
+
+@pytest.mark.parametrize("encoding", ENCODINGS[:2], ids=str)  # the last one also takes no accent in a file name
+@pytest.mark.parametrize("script, command, said", [
+    ("mods/taskdocs/scripts/taskdocs.py", ["init", "ABC-1", "--title", "x"], "ação"),
+    ("mods/roles/scripts/threads.py", ["list"], "[]"),
+    ("mods/roles/scripts/roles.py", ["check"], "ação.json"),
+])
+def test_the_mods_read_and_print_utf8_in_any_locale(accented, script, command, said, encoding, tmp_path):
+    """SKILLS-79: config.py wrote in the locale's encoding what they read as UTF-8."""
+    shutil.copy(SKILL / "mods/roles/roles.json", tmp_path / "ação.json")
+    shutil.copytree(SKILL / "mods/roles/prompts", tmp_path / "prompts")
+    result = run(script, *command, env={"JSMD_CONFIG": str(accented), **encoding})
+    assert (result.returncode, result.stderr) == (0, "") and said in result.stdout
+
+
+@pytest.mark.skipif(os.name != "posix", reason="closes a file descriptor of the child")
+@pytest.mark.parametrize("script, args", [
+    ("scripts/config.py", ["session"]), ("scripts/config.py", ["set", "reply.lean", "true"]),
+    ("mods/taskdocs/scripts/taskdocs.py", ["list"]), ("mods/roles/scripts/threads.py", ["list"]),
+    ("mods/roles/scripts/roles.py", ["list"]), ("scripts/find_quote.py", ["Diga ação sempre", "config.json"]),
+])
+def test_a_closed_stdout_does_not_stop_the_script(accented, script, args, tmp_path):
+    """The session hook must never fail, and `set` writes the file all the same."""
+    accented.write_text('{"version": 1, "reply": {"notes": ["Diga ação sempre"]}}', encoding="utf-8")
+    result = subprocess.run([sys.executable, str(SKILL / script), *args], stdin=subprocess.DEVNULL, timeout=20,
+                            stderr=subprocess.PIPE, preexec_fn=lambda: os.close(1), cwd=tmp_path,
+                            env={**os.environ, "JSMD_CONFIG": str(accented)})
+    assert (result.returncode, result.stderr) == (0, b"")
+    if args[0] == "set":
+        assert json.loads(accented.read_text(encoding="utf-8"))["reply"]["lean"] is True
+
+
+@pytest.mark.parametrize("script", [script for script, row in SCRIPTS.items() if row[0] is None])
+def test_the_mods_read_an_error_of_config_in_any_locale(script, tmp_path):
+    """The error goes to stderr, which config.py leaves in the locale's encoding."""
+    file = tmp_path / "ação.json"
+    file.write_text("{", encoding="utf-8")
+    result = subprocess.run([sys.executable, str(SKILL / script), *SCRIPTS[script][1]], capture_output=True, timeout=20,
+                            input=b"{}", env={**os.environ, "JSMD_CONFIG": str(file), "PYTHONIOENCODING": "latin-1"})
+    assert result.returncode == 1 and "ação.json" in result.stderr.decode("latin-1")
 
 
 @pytest.mark.parametrize("name", VARIABLES)

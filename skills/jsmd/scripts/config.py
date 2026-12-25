@@ -1342,8 +1342,10 @@ def command_branch(habits: dict, kind: str | None, title: str | None, ticket: st
 
 
 def main(argv: list[str] | None = None) -> int:
-    # a byte of a path that is not UTF-8 is a lone surrogate here, printed as `\udcXX`
-    sys.stdout.reconfigure(errors="backslashreplace")
+    # UTF-8 in any locale, as the hook, the router and the mods read it; a byte of a path that is not UTF-8 is a lone
+    # surrogate here, printed as `\udcXX`
+    if sys.stdout:  # None when it is closed
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog=__doc__.split("\n\n", 2)[2], formatter_class=argparse.RawDescriptionHelpFormatter,

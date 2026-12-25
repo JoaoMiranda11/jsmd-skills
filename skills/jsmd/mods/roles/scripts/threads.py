@@ -94,7 +94,8 @@ class Parser(argparse.ArgumentParser):
 def settings(folder: str | None, max_age: int | None) -> tuple[str, int]:
     """The records' folder, as written (not yet expanded), and the max age in minutes."""
     result = subprocess.run([sys.executable, str(CONFIG), "get", "mods.roles.settings"],
-                            capture_output=True, encoding="utf-8", timeout=10)
+                            capture_output=True, encoding="utf-8", timeout=10,
+                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})  # else its errors come in the locale's
     if result.returncode == NO_HOME:  # before the words below: the line ends in a path, which may end in them
         sys.exit(result.stderr.removesuffix("\n"))
     # the end of the line, never a part of it: an error of the file quotes its path, which may hold the words
@@ -518,6 +519,8 @@ def run(args, folder_text: str, max_age: int) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.stdout:  # None when it is closed
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # as config.py prints, in any locale
     parser = Parser(description=__doc__.split("\n\n")[0], epilog=__doc__.split("\n\n", 1)[1],
                     formatter_class=argparse.RawDescriptionHelpFormatter)
     common = Parser(add_help=False)

@@ -81,7 +81,8 @@ LOCK_UNSUPPORTED = {errno.ENOSYS, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOLCK} 
 
 def settings(root: str | None) -> dict:
     result = subprocess.run([sys.executable, str(CONFIG), "get", "mods.taskdocs.settings"],
-                            capture_output=True, encoding="utf-8", timeout=10)
+                            capture_output=True, encoding="utf-8", timeout=10,
+                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})  # else its errors come in the locale's
     if result.returncode == NO_HOME:  # before the words below: the line ends in a path, which may end in them
         sys.exit(result.stderr.removesuffix("\n"))
     # the end of the line, never a part of it: an error of the file quotes its path, which may hold the words
@@ -377,6 +378,8 @@ def command_list(root: Path, epic: str | None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.stdout:  # None when it is closed
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # as config.py prints, in any locale
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,
