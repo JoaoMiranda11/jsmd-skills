@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import time
 from datetime import date
@@ -357,6 +358,47 @@ def test_the_report_is_utf8_whatever_the_encoding_of_the_output(world, encoding,
     assert result.returncode == 0, result.stderr
     assert "café.md" in {os.path.basename(doc["doc"]) for doc in json.loads(result.stdout.decode("utf-8"))["docs"]}
     assert "café.md".encode() in result.stdout
+
+
+@pytest.mark.parametrize("byte", ["\x1e", "\x1f"])
+def test_a_commit_keeps_its_files_whatever_control_byte_a_name_or_subject_holds(world, byte):
+    """SKILLS-80: `\\x1e` ended the commit there: `ValueError: not enough values to unpack`. The commits beside it, with
+    no files and an empty subject, are told apart from it too."""
+    if os.name != "posix":
+        pytest.skip("Windows takes no control character in a file name")
+    upstream = world.tmp / "upstream"
+    commit_with_subject(world, b"")
+    commit(upstream, f"app/retry/a{byte}b.py", "x\n", f"Split{byte}retry")
+    commit(upstream, "app/retry/c.py", "x\n", "Next")
+    commit_with_subject(world, b"Empty commit")
+    code, out, err = world()
+    assert (code, err) == (0, "")
+    assert out["repos"][0]["commits"] == 8
+    found = {c["subject"]: c["files"] for c in by_doc(out)["retry.back.md"]["commits"]}
+    assert found == {"Add retry policy": ["app/retry/policy.py"], f"Split{byte}retry": [f"app/retry/a{byte}b.py"],
+                     "Next": ["app/retry/c.py"]}
+
+
+def test_signed_commits_are_read_when_git_is_set_to_show_signatures(world):
+    """git writes the check of a signature outside the format, before the commit."""
+    if not shutil.which("ssh-keygen"):
+        pytest.skip("needs ssh-keygen to sign a commit")
+    key, clone = world.tmp / "key", world.clone
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    git(clone, "checkout", "-q", "origin/main")
+    for name, value in (("gpg.format", "ssh"), ("user.signingkey", f"{key}.pub"), ("log.showSignature", "true")):
+        git(clone, "config", name, value)
+    for number in (1, 2):
+        (clone / "app" / "retry" / f"{number}.py").write_text("x\n")
+        git(clone, "add", ".")
+        git(clone, "commit", "-q", "-S", "-m", f"Signed {number}")
+    settings = {"version": 1, "deployed": {"repos": [{"path": str(clone), "ref": "HEAD"}]},
+                "drift": {"docs": [str(world.docs)]}}
+    code, out, err = world(settings=settings)
+    assert (code, err) == (0, "")
+    found = {c["subject"]: c["files"] for c in by_doc(out)["retry.back.md"]["commits"]}
+    assert found == {"Add retry policy": ["app/retry/policy.py"], "Signed 1": ["app/retry/1.py"],
+                     "Signed 2": ["app/retry/2.py"]}
 
 
 def test_a_commit_that_names_a_file_that_is_not_utf8_is_printed(world, latin_name):

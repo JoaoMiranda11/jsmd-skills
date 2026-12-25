@@ -117,7 +117,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `taskdocs start`: only what the ticket labels as acceptance criteria or "done when" becomes one, no longer the rest
   of its description. When it states none, the section stays empty and an open question says so.
 - `drift`: a doc whose file name is not UTF-8 no longer stops the report, in a folder or in a repo at a ref, nor does
-  one whose name holds a carriage return, nor an output that is not UTF-8: the JSON is UTF-8 in any locale.
+  one whose name holds a carriage return, nor an output that is not UTF-8: the JSON is UTF-8 in any locale. A commit
+  that touches a file with a control character in its name, or has one in its subject, no longer stops it either.
 - `implement`: before `review`, a change in what the code does when it runs is run as its user would, on a copy of the
   data, and the agent tries to break it: odd input, the same action twice, a stop halfway. It uses the repo's own
   `verify` skill when there is one, and the report says what ran and what it showed, or that nothing could run. A
