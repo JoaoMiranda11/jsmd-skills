@@ -20,12 +20,16 @@ Commands:
 show, grep, and log take --sha SHA: read that commit instead of the ref's tip. It must be a full or abbreviated
 hash of the tip or of a commit in its history. Take it from `ref` once and pass it to every read, so one
 answer never mixes two commits when the ref moves. Under `lock`, a read without --sha and any --fetch are denied.
+
+In a file name, a byte that is not UTF-8 is printed as `\\udcXX`, XX being the byte; PATH and PATHSPEC take it so too, in
+single quotes: 'app/caf\\udce9.py'.
 """
 
 import argparse
 from fnmatch import fnmatchcase
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -58,6 +62,21 @@ def deployed_settings(config_file: Path | None) -> dict:
 def as_text(output: bytes) -> str:
     """Text that can be printed: a byte that is not UTF-8 is replaced, and every line break is `\\n`."""
     return output.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def shown(name: bytes) -> str:
+    """A file name as it is printed: a byte that is not UTF-8 becomes `\\udcXX`, which given_name() reads back."""
+    return name.decode("utf-8", "surrogateescape").encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def given_name(repo: dict, head: dict, path: str) -> str:
+    """The path an argument names: as given, unless no file has that name and it holds the `\\udcXX` of shown()."""
+    name = re.sub(rb"\\udc([89a-f][0-9a-f])", lambda byte: bytes.fromhex(byte[1].decode()), os.fsencode(path))
+    if name == os.fsencode(path) or subprocess.run(
+            ["git", "-C", str(repo["path"]), "cat-file", "-e", f"{head['sha']}:{path}"],
+            capture_output=True).returncode == 0:
+        return path
+    return os.fsdecode(name)
 
 
 def git_bytes(repo: Path, *args: str, timeout: int = 30) -> bytes:
@@ -134,8 +153,9 @@ def capped(lines: list[str]) -> str:
 
 
 def show(repo: dict, head: dict, path: str, span: str | None) -> str:
+    path = given_name(repo, head, path)
     kind = subprocess.run(["git", "-C", str(repo["path"]), "cat-file", "-t", f"{head['sha']}:{path}"],
-                          capture_output=True, encoding="utf-8").stdout.strip()
+                          capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
     if kind != "blob":
         raise Refused(f"{path} is not a file at {head['short']}" + (f" (it is a {kind})" if kind else ""))
     text = git(repo["path"], "show", f"{head['sha']}:{path}")
@@ -146,22 +166,25 @@ def show(repo: dict, head: dict, path: str, span: str | None) -> str:
             first, last = (int(n) for n in span.split("-", 1))
         except ValueError:
             raise Refused(f"--lines must look like 10-40, got {span!r}") from None
-    return capped([f"{path}:{n}@{head['short']}: {lines[n - 1]}" for n in range(max(first, 1), min(last, len(lines)) + 1)])
+    name = shown(os.fsencode(path))
+    return capped([f"{name}:{n}@{head['short']}: {lines[n - 1]}" for n in range(max(first, 1), min(last, len(lines)) + 1)])
 
 
 def grep(repo: dict, head: dict, patterns: list[str], paths: list[str], flags: list[str],
          names: bool = False) -> str:
     wanted = [part for pattern in patterns for part in ("-e", pattern)]
+    paths = [given_name(repo, head, path) for path in paths]
     if names:  # -z -l: "<sha>:<path>\0" per file
-        out = git(repo["path"], "grep", "-z", "-l", "-I", *flags, *wanted, head["sha"], "--", *paths)
-        files = [where.split(":", 1)[1] for where in filter(None, out.split("\0"))]
+        out = git_bytes(repo["path"], "grep", "-z", "-l", "-I", *flags, *wanted, head["sha"], "--", *paths)
+        files = [shown(where.split(b":", 1)[1]) for where in filter(None, out.split(b"\0"))]
         return capped([f"{path}@{head['short']}" for path in files]) if files else f"not found at {head['short']}"
-    out = git(repo["path"], "grep", "-z", "-n", "-I", *flags, *wanted, head["sha"], "--", *paths)
+    out = git_bytes(repo["path"], "grep", "-z", "-n", "-I", *flags, *wanted, head["sha"], "--", *paths)
     lines = []
-    for line in filter(None, out.split("\n")):  # -z: "<sha>:<path>\0<line>\0<text>", so a ':' in the path stays in the path
-        where, number, text = line.split("\0", 2)
-        path = where.split(":", 1)[1]
-        lines.append(f"{path}:{number}@{head['short']}: {text}")
+    for line in filter(None, out.split(b"\n")):  # -z: "<sha>:<path>\0<line>\0<text>", so a ':' in the path stays in the path
+        where, number, text = line.split(b"\0", 2)
+        path = shown(where.split(b":", 1)[1])
+        text = as_text(text).rstrip("\n")  # a line that ends in "\r\n"
+        lines.append(f"{path}:{number.decode()}@{head['short']}: {text}")
     return capped(lines) if lines else f"not found at {head['short']}"
 
 
@@ -396,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise Refused("grep needs a pattern: `grep <repo> <pattern> [paths]`, or one or more `-e <pattern>`")
             print(grep(repo, head, patterns, paths, flags, names=args.l))
         else:
-            spec = ["--", args.path] if args.path else []
+            spec = ["--", given_name(repo, head, args.path)] if args.path else []
             out = git(repo["path"], "log", f"-n{args.n}", "--date=short", "--format=%h %ad %an: %s",
                       head["sha"], *spec)
             print(f"log at {head['short']} ({head['ref']}):\n{out.rstrip() or 'no commits'}")

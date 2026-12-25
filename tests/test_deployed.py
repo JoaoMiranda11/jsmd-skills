@@ -65,6 +65,42 @@ def test_bytes_that_are_not_utf8_are_replaced_in_what_is_printed(deployed, repo,
         assert result.returncode == 0 and "caf\ufffd open" in result.stdout, result.stderr
 
 
+def commit_named(tmp_path, repo, files):
+    """Commit files given by the bytes of their names, with their content, and make them the deployed ref."""
+    upstream = tmp_path / "upstream"
+    if os.name != "posix" or os.fsdecode(b"\xe9") != "\udce9":
+        pytest.skip("needs file names that can hold bytes that are not UTF-8")
+    for name, text in files.items():
+        try:
+            (upstream / os.fsdecode(name)).write_bytes(text)
+        except OSError as error:
+            pytest.skip(f"the file system refused the name: {error}")
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "names")
+    git(repo, "fetch", "-q")
+    return git(repo, "rev-parse", "origin/main")[:9]
+
+
+def test_a_file_whose_name_is_not_utf8_is_shown_and_found_by_a_name_that_show_takes(deployed, repo, tmp_path):
+    """SKILLS-75: `show` was a UnicodeEncodeError, and `grep` printed the byte as U+FFFD, which names no file."""
+    short = commit_named(tmp_path, repo, {b"app/n\xe9.py": b"LIMIT = 7\r\n"})
+    name, line = r"app/n\udce9.py", rf"app/n\udce9.py:1@{short}: LIMIT = 7" + "\n"
+    for args, said in ((("show", "api", os.fsdecode(b"app/n\xe9.py")), line), (("grep", "api", "LIMIT"), line),
+                       (("grep", "api", "-l", "LIMIT"), f"{name}@{short}\n"), (("show", "api", name), line),
+                       (("grep", "api", "LIMIT", name), line)):
+        result = deployed(*args)
+        assert (result.returncode, result.stdout, result.stderr) == (0, said, "")
+    assert " t: names" in deployed("log", "api", name).stdout
+    missing = deployed("show", "api", r"app/z\udce9.py")
+    assert (missing.returncode, missing.stdout) == (1, "")
+    assert missing.stderr == rf"refused: app/z\udce9.py is not a file at {short}" + "\n"
+
+
+def test_a_name_that_holds_the_escape_as_written_wins_over_the_one_it_stands_for(deployed, repo, tmp_path):
+    commit_named(tmp_path, repo, {rb"n\udce9.py": b"written\n", b"n\xe9.py": b"escaped\n"})
+    assert deployed("show", "api", r"n\udce9.py").stdout.endswith(": written\n")
+
+
 def test_show_reads_the_deployed_file_with_citations(deployed, repo):
     short = git(repo, "rev-parse", "origin/main")[:9]
     result = deployed("show", "api", "app/retry.py", "--lines", "1-1")
