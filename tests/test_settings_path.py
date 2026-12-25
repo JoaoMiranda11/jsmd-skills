@@ -412,6 +412,67 @@ def test_the_check_command_names_a_file_whose_path_is_not_utf8(config, latin_fil
     assert printed == os.fsencode(file.resolve())
 
 
+# the other paths: options and settings
+
+@pytest.mark.parametrize("option, script, args", [
+    ("--dir", "scripts/go_on.py", ["--dir", NOBODY, "list"]),
+    ("--dir", "scripts/watch.py", ["--dir", NOBODY, "list"]),
+    ("--dir", "scripts/todo.py", ["--dir", NOBODY, "status"]),
+    ("--dir", "scripts/lead.py", ["--dir", NOBODY, "day"]),
+    ("--dir", "mods/taskdocs/scripts/taskdocs.py", ["--dir", NOBODY, "list"]),
+    ("--dir", "mods/roles/scripts/roles.py", ["next", "ABC-1", "--dir", NOBODY]),
+    ("--log", "scripts/comms.py", ["stats", "--log", NOBODY]),
+    ("--history", "scripts/estimate.py", ["2026-01-05", "--history", NOBODY]),
+    *(("--cwd", "scripts/config.py", [*command, "--cwd", NOBODY]) for command in (
+        ["backlog"], ["artifacts"], ["git"], ["branch", "--name", "x"])),
+])
+def test_an_option_with_a_user_that_does_not_exist_is_refused_by_its_name(home, option, script, args):
+    """SKILLS-74: `RuntimeError: Could not determine home directory.`"""
+    env = {"HOME": str(home), "JSMD_CONFIG": str(home / "conf/jsmd/config.json")}
+    label = "roles" if script.endswith("roles.py") else "refused"
+    for path, shown in ((NOBODY, NOBODY), ("~no\nsuch/x", r"~no\nsuch/x")):  # one line, whatever the path holds
+        result = run(script, *[path if arg == NOBODY else arg for arg in args], env=env)
+        assert (result.returncode, result.stdout) == (3 if script == "scripts/config.py" else 1, "")
+        assert result.stderr.replace("'", "") == f"{label}: {option}: no home folder for {shown}\n"
+
+
+@pytest.mark.parametrize("script", ["scripts/go_on.py", "scripts/watch.py"])
+def test_the_default_folder_of_a_user_that_does_not_exist_is_refused_by_the_variable(script):
+    result = run(script, "list", env={"XDG_STATE_HOME": NOBODY})
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr.startswith(f"refused: XDG_STATE_HOME: no home folder for '{NOBODY}/jsmd/")
+
+
+@pytest.mark.parametrize("command", ["modes", "commands"])
+def test_the_router_reads_that_its_cwd_names_nobody(command):
+    result = run("scripts/config.py", command, "--cwd", NOBODY)
+    assert (result.returncode, result.stderr) == (0, "") and result.stdout.count("\n") == 1
+    assert f"--cwd: no home folder for {NOBODY}" in result.stdout
+
+
+ROUTINE = {"dir": "/nowhere", "sources": []}
+
+
+@pytest.mark.parametrize("key, script, args, settings", [
+    ("routine.dir", "scripts/todo.py", ["status"], {"routine": {**ROUTINE, "dir": f"{NOBODY}/todo.md"}}),
+    ("routine.dir", "scripts/lead.py", ["day"], {"routine": {**ROUTINE, "dir": f"{NOBODY}/todo.md"}}),
+    *(("routine.calendar.holidays", script, args, {"routine": {**ROUTINE, "calendar": {"holidays": f"{NOBODY}/todo.md"}}})
+      for script, args in (("scripts/todo.py", ["status"]), ("scripts/estimate.py", ["2026-01-05"]))),
+    ("comms.log", "scripts/comms.py", ["stats"], {"comms": {"places": [], "log": f"{NOBODY}/todo.md"}}),
+    ("estimate.history.file", "scripts/estimate.py", ["2026-01-05"],
+     {"estimate": {"history": {"file": f"{NOBODY}/todo.md"}}}),
+    ("mods.taskdocs.settings.dir", "mods/taskdocs/scripts/taskdocs.py", ["list"],
+     {"mods": {"taskdocs": {"settings": {"dir": f"{NOBODY}/todo.md"}}}}),
+])
+def test_a_setting_with_a_user_that_does_not_exist_is_refused_by_its_key(tmp_path, key, script, args, settings):
+    """`todo.md` in the path: lead.py puts its own words in the messages of todo.py."""
+    file = tmp_path / "config.json"
+    file.write_text(json.dumps({"version": 1, **settings}), encoding="utf-8")
+    result = run(script, *args, env={"JSMD_CONFIG": str(file)})
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr.replace("'", "") == f"refused: {key}: no home folder for {NOBODY}/todo.md\n"
+
+
 # an output that is not UTF-8
 
 ENCODINGS = [{"PYTHONIOENCODING": "ascii"}, {"PYTHONIOENCODING": "latin-1"},

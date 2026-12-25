@@ -76,10 +76,15 @@ class Refused(Exception):
     """Input that would make the answer or the record wrong."""
 
 
-def comms_settings(config_file: Path | None) -> dict:
+def load_config_module():
     spec = importlib.util.spec_from_file_location("jsmd_config", Path(__file__).with_name("config.py"))
-    config = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(config)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def comms_settings(config_file: Path | None) -> dict:
+    config = load_config_module()
     try:
         path = config.settings_path(config_file)
     except config.Refused as error:
@@ -149,10 +154,9 @@ def with_one_off_circle(dest: dict, circle: str) -> dict:
 
 
 def log_path(settings: dict, override: Path | None) -> Path:
-    if override:
-        return override.expanduser()
-    if settings.get("log"):
-        return Path(settings["log"]).expanduser()
+    path, name = (override, "--log") if override else (settings.get("log"), "comms.log")
+    if path:
+        return load_config_module().home_path(path, name, Refused)
     base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
     return Path(base) / "jsmd" / "comms.jsonl"
 

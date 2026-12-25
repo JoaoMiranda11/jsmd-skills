@@ -1453,7 +1453,10 @@ def item_folder(item: str, given: str | None, create: bool) -> Path:
     if given is not None:
         if not given.strip():
             raise Refused("roles: --dir is empty; give the item's folder or leave --dir out")
-        folder = Path(given).expanduser()
+        try:
+            folder = Path(given).expanduser()
+        except (RuntimeError, UnicodeError):  # `~user` with no such user; UnicodeError: a name no user can have
+            raise Refused(f"roles: --dir: no home folder for {given!r}") from None
         if not folder.is_dir():
             raise Refused(f"roles: --dir {given} is not an existing folder")
         return folder

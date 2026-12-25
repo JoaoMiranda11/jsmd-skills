@@ -470,7 +470,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if not (args.dir or settings.get("dir")):
                 raise Refused("no routine directory: pass --dir or set routine.dir (see modes/routine.md Setup)")
-            root = (args.dir or Path(settings["dir"])).expanduser()
+            root = todo.routine_dir(args.dir, settings, Refused)  # its own: REWORD would change the path it quotes
             try:
                 now = datetime.fromisoformat(args.now) if args.now else datetime.now().astimezone()
             except ValueError:

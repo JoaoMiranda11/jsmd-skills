@@ -92,7 +92,11 @@ def settings(root: str | None) -> dict:
     merged = {**DEFAULTS, **found}
     if root:
         merged["dir"] = root
-    merged["dir"] = Path(merged["dir"]).expanduser()
+    try:
+        merged["dir"] = Path(merged["dir"]).expanduser()
+    except (RuntimeError, UnicodeError):  # `~user` with no such user; UnicodeError: a name no user can have
+        name = "--dir" if root else "mods.taskdocs.settings.dir"
+        sys.exit(f"refused: {name}: no home folder for {merged['dir']!r}")
     return merged
 
 

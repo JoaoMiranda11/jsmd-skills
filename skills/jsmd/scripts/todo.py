@@ -117,13 +117,19 @@ def routine_settings(config_file: Path | None) -> dict:
     return (data or {}).get("routine", {})
 
 
+def routine_dir(given: Path | None, settings: dict, refused: type[Exception] = Refused) -> Path:
+    """The routine directory: --dir, else routine.dir, one of which is there."""
+    path, name = (given, "--dir") if given else (settings["dir"], "routine.dir")
+    return load_config_module().home_path(path, name, refused)
+
+
 class Calendar:
     def __init__(self, settings: dict):
         calendar = settings.get("calendar", {})
         self.workdays = {DAYS.index(day) for day in calendar.get("workdays", DAYS[:5])}
         self.holidays = set()
         if calendar.get("holidays"):
-            path = Path(calendar["holidays"]).expanduser()
+            path = load_config_module().home_path(calendar["holidays"], "routine.calendar.holidays", Refused)
             if not path.is_file():
                 raise Refused(f"holidays file not found: {path}")
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -1000,7 +1006,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if not (args.dir or settings.get("dir")):
             raise Refused("no routine directory: pass --dir or set routine.dir (see modes/routine.md Setup)")
-        root = (args.dir or Path(settings["dir"])).expanduser()
+        root = routine_dir(args.dir, settings)
         if args.command == "limits":
             print(json.dumps(limits(root / "todo.md", settings, args.p1), indent=2, ensure_ascii=False))
             return 0

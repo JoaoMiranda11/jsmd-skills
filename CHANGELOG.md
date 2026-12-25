@@ -114,6 +114,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   does not exist, every script refuses in one line that says which of them gave the path, in place of a traceback. The
   session start and a mode say it and go on without the settings; `/jsmd` alone says it in place of the command table.
   `go-on` now reads the settings when `XDG_CONFIG_HOME` starts with `~`: it placed the work tree as if there were none.
+- Other paths with the `~user` of a user that does not exist are refused in one line too, by the name of the option or
+  the setting: `--dir`, `--cwd`, `--log`, `--history`, `routine.dir`, `routine.calendar.holidays`, `comms.log`,
+  `estimate.history.file`, and the folder of `taskdocs`. `drift` and `deployed.py` name the `ref` or `dir` that holds
+  half of a surrogate pair.
 - Settings file: one that is there and cannot be read (a folder you cannot enter, a name too long) is an error that
   names the file, in every script. It was a traceback up to Python 3.12, and on 3.14 the scripts went on without your
   settings and did not say so. The `roles` and `taskdocs` mods no longer take an invalid file for no settings when its

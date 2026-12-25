@@ -90,9 +90,9 @@ def read_docs(deployed, entries: list) -> list[dict]:
     docs = []
     for entry in entries:
         if isinstance(entry, dict):
-            repo, ref = folder(entry["repo"], "docs repo"), entry["ref"]
-            names = deployed.git_bytes(repo, "ls-tree", "-r", "-z", "--name-only", ref, "--",
-                                       entry.get("dir") or ".").split(b"\0")
+            repo, ref = folder(entry["repo"], "docs repo"), deployed.for_git(entry["ref"], "drift.docs: ref")
+            place = deployed.for_git(entry.get("dir") or ".", "drift.docs: dir")
+            names = deployed.git_bytes(repo, "ls-tree", "-r", "-z", "--name-only", ref, "--", place).split(b"\0")
             for name in sorted(n for n in map(os.fsdecode, names) if n.endswith((".md", ".mdx"))):
                 text = deployed.git(repo, "show", f"{ref}:{name}")
                 docs.append(doc_entry(f"{repo.name}@{ref}:{name}", Path(name).name, text,

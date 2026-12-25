@@ -278,7 +278,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         now = datetime.fromisoformat(args.now) if args.now else datetime.now().astimezone()
         now = now if now.tzinfo else now.astimezone()
-        root = args.dir.expanduser()
+        try:
+            root = args.dir.expanduser()
+        except (RuntimeError, UnicodeError):  # `~user` with no such user; UnicodeError: a name no user can have
+            name = "XDG_STATE_HOME" if args.dir == default_dir() else "--dir"
+            raise Refused(f"{name}: no home folder for {str(args.dir)!r}") from None
         if args.command == "list":
             slugs = sorted(path.parent.name for path in root.glob("*/plan.json"))
             result = [s for s in slugs if not (root / s / "closed.json").exists()]

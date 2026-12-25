@@ -92,6 +92,16 @@ def git(repo: Path, *args: str, timeout: int = 30) -> str:
     return as_text(git_bytes(repo, *args, timeout=timeout))
 
 
+def for_git(value: str, name: str) -> str:
+    """A setting's value that goes to git, refused by the setting's name when it holds half of a surrogate pair (one
+    `\\ud83d` alone in the JSON): no bytes stand for it."""
+    try:
+        os.fsencode(value)
+    except UnicodeEncodeError:
+        raise Refused(f"{name}: {value!r} holds half of a surrogate pair, which no name in git can") from None
+    return value
+
+
 def find_repo(name: str, settings: dict) -> dict:
     for entry in settings.get("repos", []):
         try:
@@ -99,7 +109,8 @@ def find_repo(name: str, settings: dict) -> dict:
         except RuntimeError:  # `~user` with no such user: the entries after it still resolve
             continue
         if name in (entry.get("name"), path.name, entry["path"], str(path)):
-            return {"name": entry.get("name") or path.name, "path": path, "ref": entry["ref"]}
+            return {"name": entry.get("name") or path.name, "path": path,
+                    "ref": for_git(entry["ref"], "deployed.repos: ref")}
     known = ", ".join(e.get("name") or Path(e["path"]).name for e in settings.get("repos", [])) or "none"
     raise Refused(f"repo {name!r} is not under deployed.repos (known: {known}); add it with its deployed ref")
 

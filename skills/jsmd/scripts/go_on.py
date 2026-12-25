@@ -2341,7 +2341,11 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             raise Refused(f"--now {args.now!r} is not an ISO 8601 time") from None
         now = now if now.tzinfo else now.astimezone()
-        root = args.dir.expanduser()
+        try:
+            root = args.dir.expanduser()
+        except (RuntimeError, UnicodeError):  # `~user` with no such user; UnicodeError: a name no user can have
+            name = "XDG_STATE_HOME" if args.dir == default_dir() else "--dir"
+            raise Refused(f"{name}: no home folder for {str(args.dir)!r}") from None
         if args.command == "plan":
             result = draft_plan(args.tickets.expanduser(), args.only)
         elif args.command == "list":

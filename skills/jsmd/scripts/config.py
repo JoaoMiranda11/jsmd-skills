@@ -60,8 +60,8 @@ another mod or extension, each mod's settings against its settings.schema.json, 
 replaces the skill's template of the same name, only for spec, ticket, adr, handoff, pr, guide, week,
 and security-review, and only one mod or extension may replace each.
 
-Every command but session, modes, and commands exits 3 when the settings path starts with the `~user` of a user that
-does not exist.
+Every command but session, modes, and commands exits 3 when the settings path or --cwd starts with the `~user` of a
+user that does not exist.
 """
 
 import argparse
@@ -117,15 +117,21 @@ def on_one_line(text: str) -> str:
     return "".join(char if char.isprintable() else char.encode("unicode_escape").decode("ascii") for char in text)
 
 
+def home_path(path: Path | str, name: str, refused: type[Exception] = Refused) -> Path:
+    """path with its `~` resolved. A `~user` with no home folder is refused by name, the option or the setting that
+    gave the path, with the caller's own exception when it passes one."""
+    try:
+        return Path(path).expanduser()
+    except (RuntimeError, UnicodeError):  # UnicodeError: a name no user can have
+        raise refused(f"{name}: no home folder for {on_one_line(str(path))}") from None
+
+
 def settings_path(given: Path | None = None, option: str = "--config") -> Path:
     """The settings file: the one `option` gave, else JSMD_CONFIG, else jsmd/config.json under XDG_CONFIG_HOME, else
     under ~/.config. A `~user` with no home folder is refused by the name of what gave the path."""
     places = [(option, given), *((name, os.environ.get(name)) for name in ("JSMD_CONFIG", "XDG_CONFIG_HOME"))]
     origin, path = next(((origin, path) for origin, path in places if path), ("HOME", "~/.config"))
-    try:
-        found = Path(path).expanduser()
-    except (RuntimeError, UnicodeError):  # UnicodeError: a name no user can have
-        raise Refused(f"{origin}: no home folder for {on_one_line(str(path))}") from None
+    found = home_path(path, origin)
     return found if origin in (option, "JSMD_CONFIG") else found / "jsmd" / "config.json"
 
 
@@ -759,7 +765,7 @@ def deployed_text(data: dict, cwd: Path) -> str:
 
 def command_modes(path: Path | None, cwd: Path) -> int:
     try:
-        path = settings_path(path, "--file")
+        path, cwd = settings_path(path, "--file"), home_path(cwd, "--cwd")
         data, loaded, problems, invalid = active(path, cwd)
         if invalid:
             print(invalid_line(path))
@@ -862,7 +868,7 @@ def commands_text(data: dict | None, loaded: list[dict]) -> str:
 
 def command_commands(path: Path | None, cwd: Path) -> int:
     try:
-        path = settings_path(path, "--file")
+        path, cwd = settings_path(path, "--file"), home_path(cwd, "--cwd")
         data, loaded, problems, invalid = active(path, cwd)
         out = [f"jsmd extension skipped: {problem}" for problem in problems]
         out += [""] if problems else []
@@ -1392,16 +1398,18 @@ def main(argv: list[str] | None = None) -> int:
                        help="directory to match against each extension's only_in (default: current)")
     args = parser.parse_args(argv)
 
-    # A session hook and the router's two calls resolve the path themselves: they say on stdout that it could not be
+    # A session hook and the router's two calls resolve the paths themselves: they say on stdout that one could not be
     # read (`session --event prompt` says nothing) and exit 0.
     if args.command == "session":
         return command_session(args.file, args.json, args.event)
     if args.command == "modes":
-        return command_modes(args.file, args.cwd.expanduser())
+        return command_modes(args.file, args.cwd)
     if args.command == "commands":
-        return command_commands(args.file, args.cwd.expanduser())
+        return command_commands(args.file, args.cwd)
     try:
         path = settings_path(args.file, "--file")
+        if "cwd" in args:
+            args.cwd = home_path(args.cwd, "--cwd")
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)
         return 3  # a code of its own: the mods' scripts go on without settings after some of the others
@@ -1412,9 +1420,9 @@ def main(argv: list[str] | None = None) -> int:
         return command_write(path, args.key, args.value if args.command == "set" else None)
     data, errors = load(path)
     if args.command == "backlog" and data is None and not errors:
-        return command_backlog(None, args.cwd.expanduser())
+        return command_backlog(None, args.cwd)
     if args.command == "artifacts" and data is None and not errors:
-        return command_artifacts(None, args.cwd.expanduser())
+        return command_artifacts(None, args.cwd)
     if data is None and not errors:
         print(f"{path}: no settings file", file=sys.stderr)
         return 1
@@ -1429,19 +1437,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{path}: valid")
         return 0
     if args.command == "backlog":
-        return command_backlog(data.get("backlog"), args.cwd.expanduser())
+        return command_backlog(data.get("backlog"), args.cwd)
     if args.command == "artifacts":
-        return command_artifacts(data.get("artifacts"), args.cwd.expanduser())
+        return command_artifacts(data.get("artifacts"), args.cwd)
     if args.command in ("git", "branch"):
         if "git" not in data:
             print("git: not set; run /jsmd config git", file=sys.stderr)
             return 1
-        habits = git_habits(data["git"], args.cwd.expanduser())
+        habits = git_habits(data["git"], args.cwd)
         if args.command == "branch":
             if args.name is None and not (args.type and args.title):
                 print("branch needs --type and --title, or --name", file=sys.stderr)
                 return 1
-            return command_branch(habits, args.type, args.title, args.id, args.cwd.expanduser(), args.name)
+            return command_branch(habits, args.type, args.title, args.id, args.cwd, args.name)
         print(json.dumps(habits, indent=2, ensure_ascii=False))
         return 0
     value = data

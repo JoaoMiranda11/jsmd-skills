@@ -224,6 +224,24 @@ def test_a_settings_path_of_a_user_that_does_not_exist_is_named(script_command, 
     assert result.stderr == f"refused: {named}: no home folder for ~nosuchuser_zz/x\n"
 
 
+@pytest.mark.parametrize("key, repos, docs", [
+    ("drift.docs: ref", {}, {"ref": "x\ud83d"}), ("drift.docs: dir", {}, {"dir": "x\ud83d"}),
+    ("deployed.repos: ref", {"ref": "x\ud83d"}, {}),
+])
+def test_half_of_a_surrogate_pair_in_the_settings_is_refused_by_its_key(world, script_command, key, repos, docs):
+    """SKILLS-74: `UnicodeEncodeError: surrogates not allowed`, from the call to git."""
+    clone = str(world.clone)
+    settings = {"version": 1, "deployed": {"repos": [{"path": clone, "ref": "origin/main", **repos}]},
+                "drift": {"docs": [{"repo": clone, "ref": "origin/main", **docs}]}}
+    code, out, err = world(settings=settings)
+    said = f"refused: {key}: 'x\\ud83d' holds half of a surrogate pair, which no name in git can\n"
+    assert (code, out, err) == (1, None, said)
+    if repos:
+        result = subprocess.run(script_command("deployed.py", "--config", world.tmp / "config.json", "ref", "api"),
+                                capture_output=True, encoding="utf-8", timeout=10)
+        assert (result.returncode, result.stdout, result.stderr) == (1, "", said)
+
+
 # names that are not UTF-8
 
 NAME = b"caf\xe9.md"  # Latin-1
