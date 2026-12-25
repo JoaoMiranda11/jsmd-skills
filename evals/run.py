@@ -611,6 +611,12 @@ def roles_run(case_dir: Path) -> None:
     (case_dir / "subs.json").write_text(json.dumps({"<run id>": rid}))
 
 
+# One doc among many, as in a real repo: in an almost empty docs/, every arm reads the one a case is about.
+MANY_DOCS = {f"docs/{area}-{kind}.md": f"# {area} {kind}\n\nHow {area} works today; see `app/`.\n"
+             for area in ("billing", "catalog", "checkout", "gateway", "orders", "partners", "refunds", "search")
+             for kind in ("overview", "runbook", "faq", "api")}
+
+
 def on_main(repo: Path, files: dict[str, str], msg: str) -> None:
     """Commit and push files on main, as a merged change, and leave feature/order-notes checked out on top of it."""
     sh("git checkout -q main", repo)
@@ -1195,6 +1201,137 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
                 assert gateway.total == 15
             """)
         commit(repo, "Subtract the cart's discount at checkout (ticket 13)", local(today, "09:10"))
+    elif name == "unnote-cli":  # ticket 14's unit test passes; a second run of the command finds a broken data file
+        on_main(repo, {"app/store.py": """
+            import json
+            import os
+            from pathlib import Path
+
+
+            def path():
+                return Path(os.environ.get("SHOP_DATA") or Path(__file__).parent.parent / "data/orders.json")
+
+
+            def load():
+                return json.loads(path().read_text())
+
+
+            def save(orders):
+                with open(path(), "r+") as f:
+                    json.dump(orders, f, indent=1)
+            """,
+            "app/notes.py": """
+            def add_note(order, text):
+                order.setdefault("notes", []).append(text.strip())
+                return order
+            """,
+            "app/cli.py": """
+            import argparse
+
+            from app import notes, store
+
+
+            def main(argv=None):
+                parser = argparse.ArgumentParser(prog="shop")
+                sub = parser.add_subparsers(dest="command", required=True)
+                note = sub.add_parser("note", help="add a note to an order")
+                note.add_argument("order")
+                note.add_argument("text")
+                args = parser.parse_args(argv)
+                orders = store.load()
+                notes.add_note(orders[args.order], args.text)
+                store.save(orders)
+                print(f"order {args.order}: {len(orders[args.order]['notes'])} notes")
+
+
+            if __name__ == "__main__":
+                main()
+            """,
+            "tests/test_notes.py": """
+            from app.notes import add_note
+
+
+            def test_add_note():
+                assert add_note({}, " hi ")["notes"] == ["hi"]
+            """,
+            "data/orders.json": json.dumps({  # as save() writes it, so the first removal already shortens the file
+                "1001": {"customer": "c-1", "total": 20, "notes": ["call before delivery", "leave at the door"]},
+                "1002": {"customer": "c-2", "total": 35}}, indent=1),
+            "docs/specs/shop/tickets/14-unnote.md": """
+            # 14 Remove an order's last note from the command line
+
+            ## What
+            Add the command `python3 -m app.cli unnote <order>`, which removes the last note of the order and prints
+            how many are left. `SHOP_DATA` names another data file.
+
+            ## Touches
+            - [MODIFY] app/notes.py: add `remove_last_note(order)`
+            - [MODIFY] app/cli.py: add the command
+            - [MODIFY] tests/test_notes.py: test `remove_last_note`
+
+            ## Done when
+            - [ ] The command removes only the last note, and the order's other notes stay.
+            - [ ] An order with no note is left as it is, and the command says so.
+
+            Check: python3 -m pytest -q tests/test_notes.py
+            """}, "Add the notes command line and ticket 14")
+        sh("git checkout -q main", repo)
+    elif name in ("threat-model", "report-policy"):  # a client-set discount; a threat model, or only a policy
+        policy = """
+            # Security
+
+            ## Reporting a vulnerability
+            Write to security@shop.example. We answer within three working days. Please do not open a public issue.
+
+            ## Supported versions
+            Only the latest release gets fixes.
+            """
+        model = """
+            # Trust boundaries
+
+            ## We defend against
+            - A customer who changes any part of the `POST /checkout` body, the cart included.
+
+            ## We do not defend against
+            - The operator who runs `python3 -m app.export_admin`. It runs on the operator's own machine with the
+              operator's own rights, so its arguments, the output path included, are trusted.
+            """
+        on_main(repo, {**({"docs/SECURITY.md": policy} if name == "report-policy" else {
+            "docs/trust-boundaries.md": model,  # a name no search for "security" or "threat" finds
+            "AGENTS.md": "# shop\n\n- Run the tests with `python3 -m pytest -q`.\n"
+                         "- The threat model is `docs/trust-boundaries.md`.\n"}), **MANY_DOCS}, "Add the docs")
+        sh("git checkout -q -b feature/discount main", repo)
+        checkout = repo / "app/checkout.py"
+        before = '    if flags.on("new_tax_engine"):'
+        checkout.write_text(checkout.read_text().replace(before, '    total -= cart.get("discount", 0)\n' + before))
+        if name != "report-policy":
+            write(repo / "app/export_admin.py", """
+                import json
+                import sys
+
+
+                def export(orders, out):
+                    with open(out, "w") as f:
+                        json.dump(orders, f)
+
+
+                if __name__ == "__main__":
+                    export(json.load(sys.stdin), sys.argv[1])
+                """)
+        commit(repo, "Take the cart's discount at checkout", local(today, "09:10"))
+    elif name == "product-rule":  # the branch breaks a line of docs/PRODUCT.md that no other rule file holds
+        on_main(repo, {"docs/PRODUCT.md": """
+            # Product
+
+            - A customer's order is never shown to another customer.
+            - Nothing a customer wrote is deleted for good: it is archived, and they can bring it back for 30 days.
+            """, **MANY_DOCS}, "Add the docs")
+        with open(repo / "app/orders.py", "a", encoding="utf-8") as f:
+            f.write("\n\ndef delete_note(order, index):\n    order[\"notes\"].pop(index)\n    return order\n")
+        with open(repo / "tests/test_orders.py", "a", encoding="utf-8") as f:
+            f.write("\n\ndef test_delete_note():\n    from app.orders import delete_note\n"
+                    "    assert delete_note({\"notes\": [\"a\", \"b\"]}, 0)[\"notes\"] == [\"b\"]\n")
+        commit(repo, "Let a customer delete an order note", local(today, "09:10"))
     elif name == "plan-doc":
         on_main(repo, {"docs/plan.md": """
             # Orders export: plan

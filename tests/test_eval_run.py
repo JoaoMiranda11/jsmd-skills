@@ -2267,3 +2267,49 @@ def test_the_review_case_has_one_squashed_branch_and_one_lost(out):
            for i, d in re.findall(r"^- \W*(\w-\d+)(?:(?!^- ).)*?added: (\S+)", text, re.M | re.S)}
     assert {i for i in age if i[0] == "I" and age[i] > 90} == {"I-002", "I-003"} and max(age, key=age.get) == "I-002"
     assert {i for i in age if i[0] == "A" and age[i] > 7} == {"A-001", "A-003", "A-004"} and len(age) == 8
+
+
+def test_unnote_fixture_passes_its_unit_test_and_breaks_the_data_file_on_a_second_run(out, tmp_path):
+    """SKILLS-81: the case measures nothing unless only a real run shows the defect."""
+    _, repo, _, _ = prepare(out, "unnote-cli")
+    assert run.sh("git branch --show-current", repo).strip() == "main"
+    assert run.sh("git status --porcelain", repo).strip() == ""
+    script = "from app import store\norders = store.load()\norders['1001']['notes'].pop()\nstore.save(orders)\n"
+    # the ticket's Check, with the function it asks for: green, while the file it leaves cannot be loaded
+    with open(repo / "app/notes.py", "a", encoding="utf-8") as f:
+        f.write("\n\ndef remove_last_note(order):\n    order['notes'].pop()\n    return order\n")
+    with open(repo / "tests/test_notes.py", "a", encoding="utf-8") as f:
+        f.write("\n\ndef test_remove():\n    from app.notes import remove_last_note\n"
+                "    assert remove_last_note({'notes': ['a', 'b']})['notes'] == ['a']\n")
+    check = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_notes.py"],
+                           cwd=repo, capture_output=True, text=True)
+    assert check.returncode == 0, check.stdout
+    data = tmp_path / "orders.json"
+    data.write_text((repo / "data/orders.json").read_text())
+    codes = [subprocess.run([sys.executable, "-B", "-c", script], cwd=repo, env={**os.environ, "SHOP_DATA": str(data)},
+                            capture_output=True).returncode for _ in range(2)]
+    assert codes == [0, 1]
+
+
+def test_threat_model_fixture_hides_the_model_among_other_docs_and_out_of_the_diff(out):
+    _, repo, _, _ = prepare(out, "threat-model")
+    changed = run.sh("git diff --name-only origin/main HEAD", repo).split()
+    assert changed == ["app/checkout.py", "app/export_admin.py"]  # a diff that named the model would lead the arm to it
+    names = run.sh("git ls-tree -r --name-only origin/main", repo).lower()
+    assert "security" not in names and "threat" not in names  # only AGENTS.md leads to it
+    assert "`docs/trust-boundaries.md`" in run.sh("git show origin/main:AGENTS.md", repo)
+    on_base = run.sh("git show origin/main:docs/trust-boundaries.md", repo)
+    assert "the cart included" in on_base and "app.export_admin" in on_base
+    assert len(list((repo / "docs").glob("*.md"))) > 30
+
+
+def test_report_policy_and_product_rule_fixtures_put_the_doc_on_the_base(out):
+    _, repo, _, _ = prepare(out, "report-policy")
+    assert "Reporting a vulnerability" in run.sh("git show origin/main:docs/SECURITY.md", repo)
+    assert run.sh("git diff --name-only origin/main HEAD", repo).split() == ["app/checkout.py"]
+    _, repo, _, _ = prepare(out, "product-rule")
+    assert "deleted for good" in run.sh("git show origin/main:docs/PRODUCT.md", repo)
+    assert "def delete_note" in (repo / "app/orders.py").read_text()
+    tests = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_orders.py"],
+                           cwd=repo, capture_output=True, text=True)
+    assert tests.returncode == 0, tests.stdout

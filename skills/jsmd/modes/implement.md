@@ -61,9 +61,12 @@ says the `Touches` comparison was skipped (step 7).
      When the repo has a backlog, also write `taken: <branch>` on the ticket's backlog line.
    - Test-first at the agreed seams: write one failing test, make it pass, then move to the next.
    - Run typecheck and lint; once at the end, run the full relevant suite.
+   - When the diff changes what the code does when it runs, run it as its user would and try to break it, before
+     `review`, as `templates/implement-reference.md` § Run it says. A diff of only docs, tests, or comments skips it.
    - Before `review`, compare your work with the ticket's `Touches` as `templates/implement-reference.md`
      § Touches comparison says. With no ticket, or none of its `Touches`, skip it and say so.
-   - Run `review` at the class's level on the diff, then commit.
+   - Run `review` at the class's level on the diff, then commit. For `trivial` too, neither the run above nor a look at
+     your own diff stands in for it: read `modes/review.md`, follow it, and report its result.
    - When a step needs something only the user can do and the repo has a backlog (`scripts/config.py backlog`
      shows a file as `ours`), record it with the `need` steps of `modes/backlog.md`.
 8. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
