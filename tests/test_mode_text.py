@@ -2443,9 +2443,9 @@ def test_implement_runs_a_behaviour_change_and_tries_to_break_it_before_review()
 def test_a_break_found_by_running_it_is_fixed_checked_again_or_asked_about():
     """Review of SKILLS-81: the fix skipped lint and the suite, and one in older code widened the scope unasked."""
     run_it = " ".join(raw("templates/implement-reference.md").split("## Run it")[1].split("## Touches")[0].split())
-    assert "A break in what the change wrote: write the test that fails on it, fix it, then repeat the run" in run_it
+    assert "A break the change causes, wherever it shows: write the test that fails on it, fix it, then repeat the run" in run_it
     assert "typecheck, lint, and the full relevant suite" in run_it
-    assert "A break in older code falls under shared rule 11" in run_it
+    assert "A defect that was there before the change falls under shared rule 11" in run_it
     assert "it blocks the task, so ask (a `go-on` worker reports `needs-user`)" in run_it
 
 
@@ -2466,6 +2466,7 @@ def test_review_judges_by_the_product_docs_of_the_base():
     assert "run a RULES command as given" in " ".join(brief.split())
     refuter = " ".join(raw("templates/review-panel.md").split("CLAIMS:")[1].split())  # it dropped what the role had found
     assert "a rule the change edits still holds as RULES gives it" in refuter
+    assert "\nRULES: <as in the role brief>\nCLAIMS:\n" in raw("templates/review-panel.md")
 
 
 def test_security_review_reads_the_threat_model_of_the_base():

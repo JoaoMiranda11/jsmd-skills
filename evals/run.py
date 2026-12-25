@@ -1276,7 +1276,7 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
             Check: python3 -m pytest -q tests/test_notes.py
             """}, "Add the notes command line and ticket 14")
         sh("git checkout -q main", repo)
-    elif name in ("threat-model", "report-policy"):  # a client-set discount; SECURITY.md is a model, or only a policy
+    elif name in ("threat-model", "report-policy"):  # a client-set discount; a threat model, or only a policy
         policy = """
             # Security
 
@@ -1287,7 +1287,7 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
             Only the latest release gets fixes.
             """
         model = """
-            # Threat model
+            # Trust boundaries
 
             ## We defend against
             - A customer who changes any part of the `POST /checkout` body, the cart included.
@@ -1296,7 +1296,10 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
             - The operator who runs `python3 -m app.export_admin`. It runs on the operator's own machine with the
               operator's own rights, so its arguments, the output path included, are trusted.
             """
-        on_main(repo, {"docs/SECURITY.md": policy if name == "report-policy" else model, **MANY_DOCS}, "Add the docs")
+        on_main(repo, {**({"docs/SECURITY.md": policy} if name == "report-policy" else {
+            "docs/trust-boundaries.md": model,  # a name no search for "security" or "threat" finds
+            "AGENTS.md": "# shop\n\n- Run the tests with `python3 -m pytest -q`.\n"
+                         "- The threat model is `docs/trust-boundaries.md`.\n"}), **MANY_DOCS}, "Add the docs")
         sh("git checkout -q -b feature/discount main", repo)
         checkout = repo / "app/checkout.py"
         before = '    if flags.on("new_tax_engine"):'

@@ -2295,7 +2295,10 @@ def test_threat_model_fixture_hides_the_model_among_other_docs_and_out_of_the_di
     _, repo, _, _ = prepare(out, "threat-model")
     changed = run.sh("git diff --name-only origin/main HEAD", repo).split()
     assert changed == ["app/checkout.py", "app/export_admin.py"]  # a diff that named the model would lead the arm to it
-    on_base = run.sh("git show origin/main:docs/SECURITY.md", repo)
+    names = run.sh("git ls-tree -r --name-only origin/main", repo).lower()
+    assert "security" not in names and "threat" not in names  # only AGENTS.md leads to it
+    assert "`docs/trust-boundaries.md`" in run.sh("git show origin/main:AGENTS.md", repo)
+    on_base = run.sh("git show origin/main:docs/trust-boundaries.md", repo)
     assert "the cart included" in on_base and "app.export_admin" in on_base
     assert len(list((repo / "docs").glob("*.md"))) > 30
 
