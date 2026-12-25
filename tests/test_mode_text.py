@@ -2436,7 +2436,7 @@ def test_implement_runs_a_behaviour_change_and_tries_to_break_it_before_review()
     assert "the repo's own `verify` skill when it has one" in run_it
     assert "never production or a real external service" in run_it and "a copy of the data" in run_it
     assert "still waits for the user's yes" in run_it
-    assert "For `trivial`, stop here." in run_it and "the same action twice" in run_it
+    assert "For `trivial`, skip step 3." in run_it and "the same action twice" in run_it
     assert "never let the passing tests stand in for it" in run_it
 
 
@@ -2462,7 +2462,10 @@ def test_review_judges_by_the_product_docs_of_the_base():
     assert "is still judged by the old one, and gets one line asking the user to confirm the edit" in step2
     brief = raw("templates/review-panel.md").split("## Role brief")[1]
     assert "for PRODUCT.md and DESIGN.md, the command\n`git show <comparison branch's tip>:<path>`" in brief
+    assert "or the path at the target in a whole-repository review" in brief
     assert "run a RULES command as given" in " ".join(brief.split())
+    refuter = " ".join(raw("templates/review-panel.md").split("CLAIMS:")[1].split())  # it dropped what the role had found
+    assert "a rule the change edits still holds as RULES gives it" in refuter
 
 
 def test_security_review_reads_the_threat_model_of_the_base():
@@ -2474,6 +2477,7 @@ def test_security_review_reads_the_threat_model_of_the_base():
     model = " ".join(section.split())
     assert "`git ls-tree -r --full-tree --name-only <sha> | grep -iE 'security|threat'`" in model  # from any folder
     assert "only says how to report a vulnerability is not one" in model
+    assert "or by the name AGENTS.md or CLAUDE.md gives it at that sha" in model
     assert "never from the diff" in model and "A diff that adds or edits a model gets one line" in model
     assert "Check what it defends even when no row of the checklist's table matches." in model
     assert "keep it out of the findings list, and give it one line, `accepted by the threat model`" in model

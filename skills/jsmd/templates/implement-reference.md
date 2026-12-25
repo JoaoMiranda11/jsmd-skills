@@ -20,7 +20,7 @@ What the class requires before building, and the review level:
    - Run against a local or test instance and a copy of the data, never production or a real external service. A step
      of the `verify` skill that pushes, deploys, sends, or installs still waits for the user's yes; a `go-on` worker
      skips it and says so.
-2. Go once through each criterion as written. For `trivial`, stop here.
+2. Go once through each criterion as written. For `trivial`, skip step 3.
 3. Then try to break it, one run for each of these the change can meet: odd, empty, or huge input; the same action
    twice; a stop halfway, then a resume; its flag off; something it depends on missing or failing.
 4. A break in what the change wrote: write the test that fails on it, fix it, then repeat the run, typecheck, lint,

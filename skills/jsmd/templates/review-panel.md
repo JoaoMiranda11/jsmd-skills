@@ -49,7 +49,7 @@ Your question: <the role's "Asks" cell>. Stay on it; leave the rest to the other
 TARGET: <repo path> at <sha>, base <base sha> (`git diff <base> <sha>`); or: working tree, files <list>.
 SPEC: <the criteria, verbatim, or a link; or none>
 RULES: <paths of AGENTS.md, CLAUDE.md, review-criteria files; for PRODUCT.md and DESIGN.md, the command
-`git show <comparison branch's tip>:<path>`>
+`git show <comparison branch's tip>:<path>`, or the path at the target in a whole-repository review>
 CONTEXT: <paths of the item's plan, decisions, and notes; only for the `context` role>
 
 Read at the target, never at another checkout; run a RULES command as given. Run any read-only command; change
@@ -77,10 +77,12 @@ covers it, or a misread of the code. If you cannot prove one wrong, try to show 
 a trace through the code with line numbers.
 
 TARGET: <repo path> at <sha>, base <base sha>; or: working tree, files <list>.
+RULES: <as in the role brief>
 CLAIMS:
 1. <file:line> · <claim> · <scenario, or rule broken> · proof: <run: command | trace | none>
 
-Read at the target. Run any read-only command and any test; change nothing outside your own `mktemp -d` folder.
+Read at the target, and a rule where RULES says: a rule the change edits still holds as RULES gives it. Run any
+read-only command and any test; change nothing outside your own `mktemp -d` folder.
 Never write to or delete a temporary folder you did not make, and remove yours before you reply.
 Run nothing in the background, not even a monitor: background work holds your reply until it ends.
 For a `run` claim, rerun its command first: `holds` needs that output, and a rerun that does not show the defect is
