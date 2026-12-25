@@ -114,6 +114,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   does not exist, every script refuses in one line that says which of them gave the path, in place of a traceback. The
   session start and a mode say it and go on without the settings; `/jsmd` alone says it in place of the command table.
   `go-on` now reads the settings when `XDG_CONFIG_HOME` starts with `~`: it placed the work tree as if there were none.
+- Settings file: one that is there and cannot be read (a folder you cannot enter, a name too long) is an error that
+  names the file, in every script. It was a traceback up to Python 3.12, and on 3.14 the scripts went on without your
+  settings and did not say so.
 - `taskdocs start`: only what the ticket labels as acceptance criteria or "done when" becomes one, no longer the rest
   of its description. When it states none, the section stays empty and an open question says so.
 - `drift`: a doc whose file name is not UTF-8 no longer stops the report, in a folder or in a repo at a ref, nor does

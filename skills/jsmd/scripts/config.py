@@ -235,11 +235,12 @@ def load_schema() -> dict:
 
 
 def load(path: Path) -> tuple[dict | None, list[str]]:
-    """Return the parsed settings and their errors; (None, []) when the file does not exist."""
-    if not path.exists():
-        return None, []
+    """Return the parsed settings and their errors; (None, []) only when the file does not exist: one that cannot be
+    read, in a closed folder or with a name too long, is an error of the file."""
     try:
         data = parse_json(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, NotADirectoryError):  # NotADirectoryError: a file where a folder of the path should be
+        return None, []
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         return None, [f"{path}: {error}"]
     return data, problems(data)
@@ -990,7 +991,7 @@ def command_write(path: Path, key: str, raw: str | None) -> int:
     try:
         with write_lock(path):
             return write_locked(path, key, raw)
-    except TimeoutError as error:
+    except OSError as error:  # TimeoutError is one
         print(error, file=sys.stderr)
         return 1
 

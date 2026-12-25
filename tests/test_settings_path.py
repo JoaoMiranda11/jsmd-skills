@@ -157,6 +157,54 @@ def test_jsmd_config_wins_over_an_xdg_config_home_that_names_nobody(home):
     assert (result.returncode, result.stdout) == (0, f"{home / 'a.json'}\n")
 
 
+# a file that is there and cannot be read
+
+@pytest.fixture(params=["closed folder", "name too long"])
+def unreadable(request, tmp_path):
+    """A settings path that names a file nobody may read, or one no file system takes."""
+    if request.param == "name too long":
+        yield tmp_path / ("a" * 300)
+        return
+    if os.name != "posix" or os.geteuid() == 0:
+        pytest.skip("needs a folder this user cannot enter")
+    closed = tmp_path / "closed"
+    closed.mkdir()
+    (closed / "c.json").write_text('{"version": 1}', encoding="utf-8")
+    closed.chmod(0)
+    yield closed / "c.json"
+    closed.chmod(0o700)
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_settings_file_that_cannot_be_read_is_an_error_of_the_file(unreadable, script):
+    """SKILLS-78: a traceback up to Python 3.12, and no settings at all, without a word, on 3.14."""
+    result = run(script, *SCRIPTS[script][1], env={"JSMD_CONFIG": str(unreadable)})
+    unavailable = 3  # aimem.py's code for any settings it cannot use
+    assert (result.returncode, result.stdout) == (unavailable if script == "scripts/aimem.py" else 1, "")
+    assert str(unreadable) in result.stderr and "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("args", [["check"], ["backlog"], ["artifacts"], ["set", "reply.focus", "true"],
+                                  ["unset", "reply"]])
+def test_config_names_the_settings_file_it_cannot_read(unreadable, args):
+    result = run("scripts/config.py", *args, env={"JSMD_CONFIG": str(unreadable)})
+    assert (result.returncode, result.stdout) == (1, "")
+    assert str(unreadable) in result.stderr and result.stderr.count("\n") == 1
+
+
+def test_the_session_hook_and_the_router_say_the_settings_file_cannot_be_read(unreadable):
+    for command in ("session", "modes", "commands"):
+        result = run("scripts/config.py", command, env={"JSMD_CONFIG": str(unreadable)})
+        assert (result.returncode, result.stderr) == (0, "")
+        assert f"jsmd settings at {unreadable} are invalid" in result.stdout
+
+
+def test_a_path_through_a_file_names_no_settings_file(tmp_path):
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    result = run("scripts/config.py", "get", "reply", env={"JSMD_CONFIG": str(tmp_path / "file" / "c.json")})
+    assert (result.returncode, result.stderr) == (1, f"{tmp_path / 'file' / 'c.json'}: no settings file\n")
+
+
 # the resolver
 
 @pytest.mark.parametrize("name", VARIABLES)
