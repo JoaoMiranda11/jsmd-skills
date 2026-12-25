@@ -24,9 +24,9 @@ What the class requires before building, and the review level:
 3. Then try to break it, one run for each of these the change can meet: odd, empty, or huge input; the same action
    twice; a stop halfway, then a resume; its flag off; something it depends on missing or failing.
 4. A break the change causes, wherever it shows: write the test that fails on it, fix it, then repeat the run,
-   typecheck, lint, and the full relevant suite. A defect that was there before the change falls under shared rule 11:
-   when a criterion cannot hold in real use without that fix, it blocks the task, so ask (a `go-on` worker reports
-   `needs-user`).
+   typecheck, lint, and the full relevant suite. A defect that was there before the change, even one only the change
+   brings out, falls under shared rule 11: when a criterion cannot hold in real use without that fix, it blocks the
+   task, so ask (a `go-on` worker reports `needs-user`).
 5. Stop what you started. Report one line per run: the command or action, and what it showed. When it did not build or
    start, give the error; when nothing here can run it, say what you tried. Either way the change was not run: say so,
    and never let the passing tests stand in for it.

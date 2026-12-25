@@ -2445,7 +2445,7 @@ def test_a_break_found_by_running_it_is_fixed_checked_again_or_asked_about():
     run_it = " ".join(raw("templates/implement-reference.md").split("## Run it")[1].split("## Touches")[0].split())
     assert "A break the change causes, wherever it shows: write the test that fails on it, fix it, then repeat the run" in run_it
     assert "typecheck, lint, and the full relevant suite" in run_it
-    assert "A defect that was there before the change falls under shared rule 11" in run_it
+    assert "A defect that was there before the change, even one only the change brings out, falls under shared rule 11" in run_it
     assert "it blocks the task, so ask (a `go-on` worker reports `needs-user`)" in run_it
 
 
