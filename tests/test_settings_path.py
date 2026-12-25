@@ -369,6 +369,48 @@ def test_a_name_that_is_not_utf8_does_not_stop_the_session_hook_or_the_router(co
     assert r"JSMD_CONFIG: no home folder for ~nob\udce9dy/x" in result.stdout
 
 
+@pytest.fixture
+def latin_file(tmp_path):
+    """A settings file in a folder whose name is not UTF-8, and the folder's name as it is printed."""
+    if os.name != "posix" or os.fsdecode(b"\xe9") != "\udce9":
+        pytest.skip("needs file names that can hold bytes that are not UTF-8")
+    folder = tmp_path / "caf\udce9"
+    try:
+        folder.mkdir()
+    except OSError as error:
+        pytest.skip(f"the file system refused the name: {error}")
+    file = folder / "c.json"
+    file.write_text('{"version": 1, "reply": {"language": "pt-BR"}}', encoding="utf-8")
+    return file, rf"{tmp_path}/caf\udce9/c.json"
+
+
+def test_a_settings_path_that_is_not_utf8_is_printed_escaped(latin_file):
+    """SKILLS-76: `UnicodeEncodeError: surrogates not allowed`."""
+    file, shown = latin_file
+    env = {"JSMD_CONFIG": str(file)}
+    for command, said in (("path", f"{shown}\n"), ("check", f"{shown}: valid\n")):
+        result = run("scripts/config.py", command, env=env)
+        assert (result.returncode, result.stdout, result.stderr) == (0, said, "")
+    start = run("scripts/config.py", "session", "--json", env=env)
+    text = json.loads(start.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert f"(source: {shown})" in text and "Reply in pt-BR" in text
+    file.write_text("{", encoding="utf-8")
+    for command in ("session", "modes", "commands"):
+        result = run("scripts/config.py", command, env=env)
+        assert (result.returncode, result.stderr) == (0, "")
+        assert f"jsmd settings at {shown} are invalid" in result.stdout
+
+
+def test_the_check_command_names_a_file_whose_path_is_not_utf8(config, latin_file):
+    """Printed with the escapes of a name, the command would check another file."""
+    file, _ = latin_file
+    command = config.check_command(SKILL / "mods" / "roles", file)
+    assert command.isascii()
+    printed = subprocess.run(["bash", "-c", command.split(" python3 ")[0] + '; printf %s "$JSMD_CONFIG"'],
+                             capture_output=True).stdout
+    assert printed == os.fsencode(file.resolve())
+
+
 @pytest.mark.parametrize("name", VARIABLES)
 def test_config_help_does_not_need_the_settings(name):
     result = run("scripts/config.py", "--help", env={name: NOBODY})

@@ -118,6 +118,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   names the file, in every script. It was a traceback up to Python 3.12, and on 3.14 the scripts went on without your
   settings and did not say so. The `roles` and `taskdocs` mods no longer take an invalid file for no settings when its
   path holds the words "not set" or "no settings file".
+- Names that are not UTF-8: a settings file in such a folder no longer stops `config.py`, nor such a file
+  `find_quote.py`. The byte is printed as `\udcXX`.
 - `taskdocs start`: only what the ticket labels as acceptance criteria or "done when" becomes one, no longer the rest
   of its description. When it states none, the section stays empty and an open question says so.
 - `drift`: a doc whose file name is not UTF-8 no longer stops the report, in a folder or in a repo at a ref, nor does

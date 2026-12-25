@@ -129,6 +129,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("paths", nargs="+", type=Path, metavar="PATH",
                         help="text files or directories to search recursively")
     args = parser.parse_args(argv)
+    # a byte that is not UTF-8, of a name or of the text, is a lone surrogate here, printed as `\udcXX`
+    if sys.stdout:  # None when it is closed
+        sys.stdout.reconfigure(errors="backslashreplace")
     if args.min_length < 0:
         parser.error("--min-length requires a nonnegative integer")
     if len(" ".join(args.quote.split())) < args.min_length:

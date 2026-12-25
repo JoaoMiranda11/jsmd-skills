@@ -664,6 +664,17 @@ def invalid_line(path: Path) -> str:
 LEAD_FILE = SKILL_DIR / "modes" / "lead.md"
 
 
+def shell_word(text: str) -> str:
+    """text as one word of a shell command. One with a byte that is not UTF-8 is written as `$'caf\\xe9'`: escaped by
+    the print, the command would name another file."""
+    try:
+        text.encode("utf-8")
+        return shlex.quote(text)
+    except UnicodeEncodeError:
+        return "$'" + re.sub(r"[^\w/. -]", lambda char: f"\\x{ord(char.group()):02x}",
+                             os.fsencode(text).decode("latin-1"), flags=re.ASCII) + "'"
+
+
 def check_command(roles: Path, path: Path | None) -> str:
     """The roles.py check the router runs, reading the settings file in use: whenever JSMD_CONFIG is set, or the
     file is not the usual one, the command names it with JSMD_CONFIG, so the check reads the same role map as this
@@ -673,7 +684,7 @@ def check_command(roles: Path, path: Path | None) -> str:
         if path is None or (not os.environ.get("JSMD_CONFIG")
                             and path.expanduser().resolve() == default_path().resolve()):
             return command
-    return f"JSMD_CONFIG={shlex.quote(str(path.expanduser().resolve()))} {command}"
+    return f"JSMD_CONFIG={shell_word(str(path.expanduser().resolve()))} {command}"
 
 
 def call_route(data: dict, loaded: list[dict], cwd: Path, path: Path | None = None) -> dict | None:
@@ -940,6 +951,7 @@ def command_session(path: Path | None, as_json: bool, event: str = "start") -> i
     if not text:
         return 0
     if as_json:
+        text = text.encode("utf-8", "backslashreplace").decode("utf-8")  # else its reader gets a lone surrogate
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "UserPromptSubmit" if event == "prompt" else "SessionStart", "additionalContext": text,
         }}, ensure_ascii=False))
@@ -1330,6 +1342,8 @@ def command_branch(habits: dict, kind: str | None, title: str | None, ticket: st
 
 
 def main(argv: list[str] | None = None) -> int:
+    # a byte of a path that is not UTF-8 is a lone surrogate here, printed as `\udcXX`
+    sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog=__doc__.split("\n\n", 2)[2], formatter_class=argparse.RawDescriptionHelpFormatter,
