@@ -2431,6 +2431,7 @@ def test_implement_runs_a_behaviour_change_and_tries_to_break_it_before_review()
     step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. Write the commit")
     assert step7.index("once at the end, run the full relevant suite") < step7.index("§ Run it") < step7.index("Run `review`")
     assert "A diff of only docs, tests, or comments skips it." in step7
+    assert "neither the run above nor a look at your own diff stands in for it" in step7  # half the trivial runs did that
     run_it = " ".join(raw("templates/implement-reference.md").split("## Run it")[1].split("## Touches")[0].split())
     assert "the repo's own `verify` skill when it has one" in run_it
     assert "never production or a real external service" in run_it and "a copy of the data" in run_it

@@ -122,7 +122,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   data, and the agent tries to break it: odd input, the same action twice, a stop halfway. It uses the repo's own
   `verify` skill when there is one, and the report says what ran and what it showed, or that nothing could run. A
   `trivial` change gets one run; a diff of only docs, tests, or comments, none. `implement revise` does it for its
-  fixes.
+  fixes. It never stands in for the `review`, which a `trivial` change gets too.
 - `review`: `PRODUCT.md` and `DESIGN.md` count as standards, and `security-review` reads the repo's threat model, at
   the comparison branch's tip: a risk the model accepts gets one line instead of a finding, a branch that edits the
   model is still judged by the old one, and a `SECURITY.md` that only says how to report a vulnerability is not a
