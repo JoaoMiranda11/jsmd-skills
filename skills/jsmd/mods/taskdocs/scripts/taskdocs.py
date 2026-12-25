@@ -82,9 +82,10 @@ LOCK_UNSUPPORTED = {errno.ENOSYS, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOLCK} 
 def settings(root: str | None) -> dict:
     result = subprocess.run([sys.executable, str(CONFIG), "get", "mods.taskdocs.settings"],
                             capture_output=True, encoding="utf-8", timeout=10)
-    if result.returncode == NO_HOME:  # before the words below: the line quotes a path, which may hold them
+    if result.returncode == NO_HOME:  # before the words below: the line ends in a path, which may end in them
         sys.exit(result.stderr.removesuffix("\n"))
-    if result.returncode != 0 and "not set" not in result.stderr and "no settings file" not in result.stderr:
+    # the end of the line, never a part of it: an error of the file quotes its path, which may hold the words
+    if result.returncode != 0 and not result.stderr.endswith((": not set\n", ": no settings file\n")):
         sys.exit(f"taskdocs settings could not be read:\n{result.stderr.strip()}")
     found = json.loads(result.stdout) if result.returncode == 0 else {}
     merged = {**DEFAULTS, **found}

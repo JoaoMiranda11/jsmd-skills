@@ -393,6 +393,9 @@ except ImportError:
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
 NO_HOME = 3  # config.py's exit code for a settings path of a user that does not exist
+# How config.py's line ends for a value or a file that is absent. Never looked for inside the line: an error of the
+# file quotes its path, which may hold the words.
+NO_SETTINGS = (": not set\n", ": not set; run /jsmd config git\n", ": no settings file\n")
 DEFAULT_MAP = MOD_DIR / "roles.json"
 CLASSES = ("trivial", "standard", "critical")
 LEVELS = tuple(str(n) for n in range(1, 6))
@@ -453,8 +456,8 @@ class Refused(Exception):
 
 
 def config_run(*args: str) -> subprocess.CompletedProcess:
-    """What config.py answers. A settings path of nobody stops here, before a caller looks for `not set` in the line:
-    it quotes the path, which may hold the words."""
+    """What config.py answers. A settings path of nobody stops here, before a caller looks for NO_SETTINGS: the line
+    ends in the path, which may end in them."""
     result = subprocess.run([sys.executable, str(CONFIG), *args], capture_output=True, encoding="utf-8", timeout=10)
     if result.returncode == NO_HOME:
         sys.exit(result.stderr.removesuffix("\n"))
@@ -466,7 +469,7 @@ def config_get(key: str) -> dict | None:
     result = config_run("get", key)
     if result.returncode == 0:
         return json.loads(result.stdout)
-    if "not set" in result.stderr or "no settings file" in result.stderr:
+    if result.stderr.endswith(NO_SETTINGS):
         return None
     error = result.stderr.strip()
     if "Traceback (most recent call last)" in error:  # config.py crashed: its last line says why, the rest is noise
@@ -3838,7 +3841,7 @@ def worktrees_used(cwd: str) -> bool:
     no use in it, and no settings file, all mean never. Any other failure stops, as config_get does."""
     result = config_run("git", "--cwd", cwd)
     if result.returncode != 0:
-        if "not set" in result.stderr or "no settings file" in result.stderr:
+        if result.stderr.endswith(NO_SETTINGS):
             return False
         sys.exit(f"roles: the settings could not be read (git):\n{result.stderr.strip()}")
     habits = json.loads(result.stdout)

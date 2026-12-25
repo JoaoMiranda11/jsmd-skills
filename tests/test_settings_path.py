@@ -262,13 +262,42 @@ def test_a_missing_file_whose_name_reads_like_a_refusal_is_no_settings(script, n
     assert "refused" not in named.stderr and named.returncode == missing.returncode
 
 
-def test_the_worktree_question_of_roles_refuses_the_path_too(monkeypatch, capsys):
-    """`go overlap` reads the role map first, which refuses before it."""
+@pytest.mark.parametrize("script", [script for script, row in SCRIPTS.items() if row[0] is None])
+@pytest.mark.parametrize("name", ["not set/c.json", "no settings file/c.json", "a: not set", "a: no settings file"])
+def test_an_invalid_file_whose_path_holds_the_words_for_no_settings_is_still_an_error(script, name, tmp_path):
+    """SKILLS-77: the words were looked for anywhere in the line, and the script went on with no settings."""
+    file = tmp_path / name
+    file.parent.mkdir(exist_ok=True)
+    file.write_text("{", encoding="utf-8")
+    result = run(script, *SCRIPTS[script][1], env={"JSMD_CONFIG": str(file)})
+    assert (result.returncode, result.stdout) == (1, "")
+    assert "could not be read" in result.stderr and str(file) in result.stderr
+
+
+@pytest.fixture
+def roles():
     spec = importlib.util.spec_from_file_location("roles_under_test", SKILL / "mods/roles/scripts/roles.py")
-    roles = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(roles)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_worktree_question_of_roles_refuses_the_path_too(roles, monkeypatch):
+    """`go overlap` reads the role map first, which refuses before it."""
     monkeypatch.setenv("JSMD_CONFIG", f"{NOBODY}/not set")
     with pytest.raises(SystemExit, match=f"^refused: JSMD_CONFIG: no home folder for {NOBODY}/not set$"):
+        roles.worktrees_used(".")
+
+
+def test_the_worktree_question_of_roles_tells_no_git_section_from_an_invalid_file(roles, monkeypatch, tmp_path):
+    file = tmp_path / "not set" / "c.json"
+    monkeypatch.setenv("JSMD_CONFIG", str(file))
+    assert roles.worktrees_used(".") is False  # no file
+    file.parent.mkdir()
+    file.write_text('{"version": 1}', encoding="utf-8")
+    assert roles.worktrees_used(".") is False  # no `git` in it
+    file.write_text("{", encoding="utf-8")
+    with pytest.raises(SystemExit, match=r"^roles: the settings could not be read \(git\):"):
         roles.worktrees_used(".")
 
 
