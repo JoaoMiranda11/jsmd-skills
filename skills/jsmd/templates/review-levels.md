@@ -49,8 +49,9 @@ as without a model.
 - Read it at that sha, never from the diff: a change is not judged by a model it loosens. A diff that adds or edits a
   model gets one line asking the user to confirm it.
 - Check what it defends even when no row of the checklist's table matches.
-- A candidate that falls wholly inside a risk it accepts is not a finding: keep it out of the findings list, and give it
-  one line, `accepted by the threat model`, with its location and the model's line. Another actor, other data, or a
-  wider reach than the accepted risk names keeps it a finding, and so does a doubt.
+- A candidate that falls wholly inside a risk it accepts is not a finding, not even a minor one: it stays out of the
+  findings list and of any findings tool. Another actor, other data, or a wider reach than the accepted risk names
+  keeps it a finding, and so does a doubt.
 - It never lowers an axis rating or the review level.
-- Before the section lines of step 5, write `Threat model: <path@sha | none>`, then the accepted lines.
+- Before the section lines of step 5, write `Threat model: <path@sha | none>`, then one line per accepted candidate:
+  `Accepted by <model path>:<line>: <file:line> · <the candidate>`.

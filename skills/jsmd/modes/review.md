@@ -44,8 +44,9 @@ Criticality is medium or high.
      (`git show <sha>:<path>`, the working tree when not pinned): `.claude/docs/`, the target repo's own review skill or
      guide (its rules join these; its steps never widen what the user asked), and other agents' rule files, such as
      `.agents/`, `.cursor/rules/`, `.github/copilot-instructions.md`, and `GEMINI.md`; a file scoped by path globs only
-     when it matches a change; and `PRODUCT.md` and `DESIGN.md`, at the root or in `docs/`, read whole. A diff that
-     edits a rule there is still judged by the old one, and gets one line asking the user to confirm the edit.
+     when it matches a change; and `PRODUCT.md` and `DESIGN.md`, at the root or in `docs/`, each opened whole, never
+     searched by keyword: a rule rarely names the thing it governs. A diff that edits a rule there is still judged by
+     the old one, and gets one line asking the user to confirm the edit.
    - Read the commit messages in the range. A line saying what was not tested is a question to answer or report;
      one saying every new X must also do Y names sites to check.
    - For a PR, read its existing threads as `templates/review-report.md` § Threads says, before your own

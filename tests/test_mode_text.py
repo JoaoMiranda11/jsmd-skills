@@ -2458,7 +2458,7 @@ def test_review_judges_by_the_product_docs_of_the_base():
     """SKILLS-82: with many docs none was read, and a branch must not loosen the rule it is judged by."""
     step2 = text_of(raw("modes/review.md"), "2. Collect what the chosen level needs", "3. Keep Standards findings")
     assert "standards (AGENTS.md, CLAUDE.md, `PRODUCT.md`, `DESIGN.md`," in step2
-    assert step2.index("Read at the comparison branch's tip") < step2.index("at the root or in `docs/`, read whole.")
+    assert step2.index("Read at the comparison branch's tip") < step2.index("each opened whole, never searched by keyword")
     assert "is still judged by the old one, and gets one line asking the user to confirm the edit" in step2
     brief = raw("templates/review-panel.md").split("## Role brief")[1]
     assert "for PRODUCT.md and DESIGN.md, the command\n`git show <comparison branch's tip>:<path>`" in brief
@@ -2481,7 +2481,8 @@ def test_security_review_reads_the_threat_model_of_the_base():
     assert "or by the name AGENTS.md or CLAUDE.md gives it at that sha" in model
     assert "never from the diff" in model and "A diff that adds or edits a model gets one line" in model
     assert "Check what it defends even when no row of the checklist's table matches." in model
-    assert "keep it out of the findings list, and give it one line, `accepted by the threat model`" in model
+    assert "it stays out of the findings list and of any findings tool" in model
+    assert "`Accepted by <model path>:<line>: <file:line> · <the candidate>`" in model
     assert "Another actor, other data, or a wider reach than the accepted risk names keeps it a finding" in model
     assert "It never lowers an axis rating or the review level." in model
     assert "`Threat model: <path@sha | none>`" in model
