@@ -250,7 +250,8 @@ another path instead. A name in a mode file, such as
   settings, brainstorm, todo, day, week, command table, lead ledger and report line, backlog, brief, security-review
   checklist, review levels, review report, review panel, go-on plan review, go-on terms, go-on level check, worker
   brief, review recipe, run report and its audit, implement revise, implement reference, round summary, number check,
-  and default branch) and `agents/investigator.md`, the subagent `investigate` and `support` hand checks to.
+  and default branch) and `agents/`: `investigator.md`, the subagent `investigate` and `support` hand checks to,
+  `reader.md`, the review panel's roles and refuters, and `builder.md`, a subagent that changes files.
 - `scripts/`: each mode names the ones it runs. `scripts/config.py` serves them all: it reads, checks, and writes the
   settings, whose shape is `config.schema.json`, and prints what is active here (`modes`) and the command table
   (`commands`).
