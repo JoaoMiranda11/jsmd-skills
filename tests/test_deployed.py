@@ -113,6 +113,31 @@ def test_a_name_that_holds_the_escape_as_written_is_taken_as_written_when_it_is_
     assert deployed("show", "api", r"n\udce9.py").stdout.endswith(": written\n")
 
 
+def test_log_of_a_printed_name_leaves_out_the_name_git_would_read_it_as(deployed, repo, tmp_path):
+    commit_named(tmp_path, repo, {b"nudce9.py": b"text\n"})
+    git(tmp_path / "upstream", "commit", "-q", "--amend", "-m", "other")
+    commit_named(tmp_path, repo, {rb"n\udce9.py": b"text\n"})
+    log = deployed("log", "api", r"n\\udce9.py").stdout
+    assert ": names" in log and ": other" not in log
+
+
+@pytest.mark.parametrize("spec, found", [
+    (r":(literal)n\udce9.py", [r"n\udce9.py"]), (r":(icase)N\udce9.PY", [r"n\udce9.py"]),
+    (r"n\udce9.*", [r"n\udce9.py"]), (r"n\\udce9.*", [r"n\\udce9.py"]), (r":(literal)n\\udce9.py", [r"n\\udce9.py"]),
+    (r":!n\udce9.py", [r"n\\udce9.py", "nudce9.py"]),
+])
+def test_a_pattern_keeps_its_meaning_around_an_escaped_name(deployed, repo, tmp_path, spec, found):
+    commit_named(tmp_path, repo, {b"n\xe9.py": b"text\n", rb"n\udce9.py": b"text\n", b"nudce9.py": b"text\n"})
+    lines = deployed("grep", "api", "-l", "text", spec).stdout.splitlines()
+    assert sorted(line.split("@")[0] for line in lines) == sorted(found)
+
+
+def test_a_printed_name_is_found_with_literal_pathspecs_set(deployed, repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_LITERAL_PATHSPECS", "1")
+    commit_named(tmp_path, repo, {b"n\xe9.py": b"text\n"})
+    assert deployed("grep", "api", "-l", "text", r"n\udce9.py").stdout.startswith(r"n\udce9.py@")
+
+
 def test_a_ref_the_locale_cannot_encode_is_not_called_a_surrogate(script_command, repo, tmp_path):
     file = tmp_path / "c.json"
     file.write_text(json.dumps({"version": 1, "deployed": {"repos": [{"path": str(repo), "ref": "café"}]}}))

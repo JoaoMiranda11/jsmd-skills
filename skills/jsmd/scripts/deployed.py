@@ -72,32 +72,39 @@ def shown(name: bytes) -> str:
     return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
-def named_by(printed: bytes) -> bytes:
-    """The file name shown() printed: an odd run of backslashes before `udcXX` ends in the escape of a byte."""
+def named_by(printed: str, pattern: bool = False) -> str:
+    """The file name shown() printed: an odd run of backslashes before `udcXX` ends in the escape of a byte. In a
+    pattern the others stay doubled, as git reads them there."""
     def read(found: re.Match) -> bytes:
         slashes, digits = found.groups()
-        last = bytes.fromhex(digits.decode()) if len(slashes) % 2 else b"udc" + digits
-        return slashes[:len(slashes) // 2] + last
-    return re.sub(rb"(\\+)udc([89a-f][0-9a-f])", read, printed)
+        byte = len(slashes) % 2
+        kept = slashes[byte:] if pattern else slashes[:len(slashes) // 2]
+        return kept + (bytes.fromhex(digits.decode()) if byte else b"udc" + digits)
+    return os.fsdecode(re.sub(rb"(\\+)udc([89a-f][0-9a-f])", read, os.fsencode(printed)))
+
+
+def exists(repo: dict, head: dict, path: str) -> bool:
+    return subprocess.run(["git", "-C", str(repo["path"]), "cat-file", "-e", f"{head['sha']}:{path}"],
+                          capture_output=True).returncode == 0
 
 
 def given_name(repo: dict, head: dict, path: str) -> str:
     """The path an argument names: the one shown() printed so, else the path as given when only that one exists."""
-    name = os.fsdecode(named_by(os.fsencode(path)))
-    if name == path:
-        return path
-
-    def exists(at: str) -> bool:
-        return subprocess.run(["git", "-C", str(repo["path"]), "cat-file", "-e", f"{head['sha']}:{at}"],
-                              capture_output=True).returncode == 0
-    return path if not exists(name) and exists(path) else name
+    name = named_by(path)
+    return path if name != path and not exists(repo, head, name) and exists(repo, head, path) else name
 
 
 def pathspec(repo: dict, head: dict, path: str) -> str:
-    """given_name() for a command that takes patterns: git reads a backslash in one as an escape, so a name shown()
-    escaped is marked literal, unless it holds a wildcard."""
+    """The path of an argument for a command that takes git's patterns. One that holds an escape of shown() and names
+    a file is marked literal, since git reads a backslash in a pattern as an escape of its own."""
+    if named_by(path) == path:
+        return path
+    if path.startswith(":"):  # the user's own `:(literal)`, `:(icase)`, `:!`
+        return named_by(path, pattern="literal" not in path.partition(")")[0])
     name = given_name(repo, head, path)
-    return name if name == path or re.search(r"[*?[]", name) else f":(literal){name}"
+    if os.environ.get("GIT_LITERAL_PATHSPECS", "").lower() not in ("", "0", "false", "no", "off"):
+        return name
+    return f":(literal){name}" if exists(repo, head, name) else named_by(path, pattern=True)
 
 
 def git_bytes(repo: Path, *args: str, timeout: int = 30) -> bytes:

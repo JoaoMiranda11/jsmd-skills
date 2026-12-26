@@ -118,12 +118,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   the setting: `--dir`, `--cwd`, `--log`, `--history`, `routine.dir`, `routine.calendar.holidays`, `comms.log`,
   `estimate.history.file`, and the folder of `taskdocs`. `drift` and `deployed.py` name the `ref` or `dir` that holds
   half of a surrogate pair.
-- Settings file: one that cannot be read (a folder you cannot enter, a file in place of a folder, a name too
-  long) is an error that
-  names the file, in every script. It was a traceback up to Python 3.12, and on 3.14 the scripts went on without your
-  settings and did not say so. The `roles` and `taskdocs` mods no longer take an invalid file for no settings when its
-  path, or an unknown key in it, holds the words "not set" or "no settings file". `config.py` exits 4 for such a file
-  (`check` still exits 1).
+- Settings file: one that cannot be read (a folder you cannot enter, a file in place of a folder, a name too long) is
+  an error that names the file, in every script. It was a traceback up to Python 3.12, and on 3.14 the scripts went on
+  without your settings and did not say so. The `roles` and `taskdocs` mods no longer take an invalid file for no
+  settings when its path, or an unknown key in it, holds the words "not set" or "no settings file". For such a file
+  `config.py get`, `git`, `branch`, `backlog` and `artifacts` exit 4 (it was 1).
 - Output that is not UTF-8 (`PYTHONIOENCODING` or the locale): the session start, a mode, `/jsmd` alone and the
   `roles` and `taskdocs` mods no longer stop at a character it does not hold, or at an accent in what `config.py` tells
   them. What `config.py` and the mods' scripts write to stdout is UTF-8 in any locale. A path with an accent still needs
