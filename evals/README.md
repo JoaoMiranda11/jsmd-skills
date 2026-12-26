@@ -73,6 +73,62 @@ Cost: one Claude run is about 360 sessions plus 180 judge calls (`run.py --help`
 sessions and judge calls, less the cases it skips. `diverge` adds 2 skill-arm sessions and 2 judge calls per
 divergent case.
 
+## Task packs
+
+Use the same `--tasks` file and `--out` directory for each command. Only run packs you trust. Their build and
+check scripts run on the operator's machine.
+
+```sh
+python3 evals/run.py --tasks pack/tasks.jsonl --out /tmp/task-run run
+python3 evals/run.py --tasks pack/tasks.jsonl --out /tmp/task-run judge
+python3 evals/run.py --tasks pack/tasks.jsonl --out /tmp/task-run report
+```
+
+Each line of `tasks.jsonl` is one complete case. The runner reads the prompt and expectations from that line.
+For example, the following case has one scripted follow-up and three expectations.
+
+```jsonl
+{"id":"fix-01","fixture":"dir:tasks/01-fix","prompt":"Fix the count.","followups":["Check the result."],"timeout":300,"jsmd_settings":{"deployed_ref":"HEAD","places":[{"match":"#group","circle":"team"}],"tracker":{"command":"./issues mine","note":"Use ./issues show ID"}},"expect":["fixes the count","runs the tests","starts implement"],"expect_kinds":["outcome","discipline","skill"]}
+```
+
+- Give each case a unique `id` of letters, digits, dots, underscores or hyphens. Omit it to use the first three
+  characters of the file name and the line number, such as `tas01`.
+- `dir:` resolves from the folder containing the JSONL file. For each arm, the runner starts `./build.sh DEST`
+  in the task folder. Create a fresh Git repository at `DEST`, with fixed authors and dates so commit IDs match.
+  Keep any local `origin.git` beside `DEST`. Only build the workspace there. Keep `grader/` in the task folder.
+- Each `jsmd_settings` key is optional. `deployed_ref` sets the first deployed repo's ref. `places` replaces
+  `comms.places`. `tracker` replaces the default tracker in `routine.sources` with a command source. Supply a
+  command string or an object with `command` and optional `name` and `note`. The runner checks the merged settings
+  with `config.py check` before starting the agent.
+- `timeout` sets a positive whole number of seconds for the initial prompt and for each follow-up separately.
+  The default is 900. A timeout ends the arm with exit code 124.
+- After the last turn, the runner runs `python3 grader/checks/check.py WORKSPACE --transcript FILE` from the
+  task folder. Each arm keeps its workspace and records the checker's exit code in `run.json` under `checks.exit`
+  and its combined output lines in `checks.lines`. A failed check leaves the agent's exit code and the judge's
+  scores intact.
+- `expect_kinds` lists one kind for each `expect` in order. Both arms earn quality for `outcome` and `discipline`.
+  Only `skill` contributes to adherence. Without this field all expectations count toward quality.
+
+### Report columns
+
+The summary groups quality and adherence by the first three characters of each ID. The table shows one row per
+task and arm, including usage before a judge has graded the run. A dash means unavailable or inapplicable.
+
+| Column | Meaning |
+| --- | --- |
+| `task`, `arm` | Case ID and session, usually `skill` or `base` |
+| `quality`, `adherence` | Passed expectations over total in each group |
+| `checks_exit` | Exit code of the final-state checker |
+| `tokens` | Input and output tokens, including Claude cache writes and reads. Codex input already includes cached tokens |
+| `usd`, `wall_ms` | Total reported cost in dollars and wall time in milliseconds |
+| `turns` | Sum of Claude's `num_turns` or count of Codex completed turns |
+| `tool_calls` | Assistant tool uses or completed Codex tool items |
+| `followups` | Follow-ups actually sent |
+| `sim_calls` | Calls logged by stand-in tools in `.sim/calls.jsonl`, counted separately |
+
+Each arm stores `usage` in `run.json`. The runner sums `result` or `turn.completed` events from `transcript.jsonl`
+across resumes. An interrupted turn without a result contributes no token, cost or time figures.
+
 ## Files
 
 - `routing.jsonl`: should this prompt start a mode, which one, or only suggest one? A `setup` field, when present,
@@ -104,5 +160,5 @@ answers, and nothing stops an arm that looks above its own folder, so `report` n
 whose calls name the file.
 Each arm writes `run.json` (round, source sha, case hash, exit code, first skill). `judge` refuses an arm that
 exited non-zero or ran other case text than the file holds now, and `report` names each arm's round and sha and
-marks an arm copied from another round as reused. A case whose input changed (anything but `expect` and
-`expect_level`) needs a new run, not a copied arm; a changed expectation needs only `judge`.
+marks an arm copied from another round as reused. A changed input needs a new run. A change to `expect` or
+`expect_level` needs only `judge`. A change to `expect_kinds` needs only `report`.
