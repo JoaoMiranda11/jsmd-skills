@@ -239,7 +239,9 @@ def test_review_asks_a_scenario_only_of_defects_from_level_3():
     step5 = review[review.index("5. From level 3"):review.index("6. Run security-review")]
     assert "keep a defect only with its failure scenario" in step5 and "At levels 1 and 2" in step5
     assert "A Standards or Spec finding is kept at any level with the rule or criterion it breaks" in step5
-    assert "scenario (level 3+ defect), what goes wrong (level 1-2 defect), or the rule or criterion broken" in review
+    assert "scenario (level 3+ defect), what goes wrong (level 1-2 defect), or the rule or criterion broken" in text(
+        "templates/review-report.md")  # moved from review.md `## 2` step 9 to the template's § Findings
+    assert "as `templates/review-report.md` § Findings says" in review
     assert "with what `## 2` step 5 asks for its kind" in review
     assert "every finding has a location and what `## 2` step 5 asks for its kind" in review
     assert "and a scenario." not in review
@@ -1119,7 +1121,7 @@ def test_review_panel_findings_carry_a_proof_the_refuter_reruns():
 
 
 def test_reviews_at_levels_4_and_5_name_what_safety_rests_on():
-    assert "at levels 4 and 5 the `Safety rests on` line" in text("modes/review.md")
+    assert "At levels 4 and 5 the `Safety rests on` line" in text("templates/review-report.md")  # moved from review.md
     report = text("templates/review-report.md")
     assert "`Safety rests on: <fact> · <rung> · <proof>`" in report
     for rung in ("`asserted`", "`cited`", "`traced`", "`ran`", "`reproduced`"):
@@ -2486,3 +2488,43 @@ def test_security_review_reads_the_threat_model_of_the_base():
     assert "Another actor, other data, or a wider reach than the accepted risk names keeps it a finding" in model
     assert "It never lowers an axis rating or the review level." in model
     assert "`Threat model: <path@sha | none>`" in model
+
+
+# Lessons from ECC and gstack (refs/notes/ecc.md, refs/notes/gstack.md)
+
+def test_review_says_what_it_will_run_before_running_someone_elses_pr():
+    """SKILLS-95, E-01: the tests of someone else's PR ran with no word on what they would execute."""
+    step1 = text_of(raw("modes/review.md"), "1. Pin the target", "2. Collect what the chosen level needs")
+    pr = step1[step1.index("For someone else's PR"):]
+    assert "Its code is untrusted: before the first command that runs it" in pr
+    assert "(build scripts, hooks, test config, dependencies)" in pr
+    assert "tell the user each command you will run and the path it runs in" in pr
+    assert pr.index("tell the user each command") < pr.index("Remove the worktree after")
+
+
+def test_merge_needs_a_review_that_ran_whole():
+    """SKILLS-95, E-07: a skipped check or a silent panel role was a footnote, and the verdict could still be merge."""
+    report = text("templates/review-report.md")
+    merge = report[report.index("- `merge`:"):report.index("- `merge with caveats`")]
+    assert "the review ran whole: every check of the chosen level ran, none reported skipped" in merge
+    assert "every role answered" in merge
+    caveats = report[report.index("- `merge with caveats`"):report.index("- `do not merge`: a")]
+    assert "A review that did not run whole is at best this verdict: name on the verdict line" in caveats
+    assert "each panel role that failed or gave no answer" in caveats and "never only below it" in caveats
+    assert "a skipped check or a silent panel role bars a PR's `merge`" in text("modes/review.md")
+
+
+def test_review_treats_a_loosened_test_with_no_reason_as_a_finding():
+    """SKILLS-95, G-04: only the author was told not to loosen a check; no reviewer looked for one."""
+    review = text("modes/review.md")
+    assert "At every level, check each test or check the diff loosens, as `templates/review-levels.md` § " \
+           "Loosened checks says." in review
+    levels = text("templates/review-levels.md")
+    section = levels[levels.index("## Loosened checks"):levels.index("## Axes")]
+    for part in ("threshold or tolerance widened", "case or assertion removed", "skipped or marked expected to fail",
+                 "silences the failure the check was written to catch",
+                 "No reason stated there: a finding at that line", "Never accept it yourself."):
+        assert part in section, part
+    reviewer = text("mods/roles/prompts/reviewer.md")
+    assert "test or check the change loosens (a threshold widened, a case removed, a skip) with no reason stated" \
+           in reviewer

@@ -6,6 +6,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- `review`: before running the tests or code of someone else's PR, it tells you each command and the checkout it runs
+  in. A PR's verdict is `merge` only when the review ran whole: a check of the level that did not run, or a panel
+  role that failed or gave no answer, holds it at `merge with caveats` at best and is named on the verdict line. A
+  test or check the diff loosens (a widened threshold, a removed case, a skip) with no stated reason is a finding, in
+  `review` and in the roles mod's reviewer.
 - `orchestrate`: levels 4 and 5 run a `refine` stage between `scope` and `plan`. A refiner checks, with cited evidence,
   that the item makes sense, serves its stated motivation, fits the project, leaves nothing ambiguous that would change
   the plan, and has what planning needs; it answers `ready`, `ask`, `blocked` or `not-fit`, and the item stops for you
