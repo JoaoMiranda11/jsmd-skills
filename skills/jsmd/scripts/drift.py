@@ -90,9 +90,9 @@ def read_docs(deployed, entries: list) -> list[dict]:
     docs = []
     for entry in entries:
         if isinstance(entry, dict):
-            repo, ref = folder(entry["repo"], "docs repo"), entry["ref"]
-            names = deployed.git_bytes(repo, "ls-tree", "-r", "-z", "--name-only", ref, "--",
-                                       entry.get("dir") or ".").split(b"\0")
+            repo, ref = folder(entry["repo"], "docs repo"), deployed.for_git(entry["ref"], "drift.docs: ref")
+            place = deployed.for_git(entry.get("dir") or ".", "drift.docs: dir")
+            names = deployed.git_bytes(repo, "ls-tree", "-r", "-z", "--name-only", ref, "--", place).split(b"\0")
             for name in sorted(n for n in map(os.fsdecode, names) if n.endswith((".md", ".mdx"))):
                 text = deployed.git(repo, "show", f"{ref}:{name}")
                 docs.append(doc_entry(f"{repo.name}@{ref}:{name}", Path(name).name, text,
@@ -106,20 +106,23 @@ def read_docs(deployed, entries: list) -> list[dict]:
 
 def commits(deployed, repo: dict, settings: dict, since: date) -> tuple[dict, list[dict]]:
     head = deployed.resolve(repo, settings)
-    # Local midnight, not the current time of that day; -z keeps paths unquoted, so globs match them as written.
+    # Local midnight, not the current time of that day; -z keeps paths unquoted, so globs match them as written. NUL is
+    # the one byte no name or subject holds. Two or more in a row come only between commits: the `:` keeps an empty
+    # subject from making a pair, and a commit's files end in one each. With log.showSignature, git would write the
+    # signature's check before the commit, out of the format.
     out = deployed.git_bytes(repo["path"], "log", "-z", "--no-merges", f"--since={since.isoformat()} 00:00:00",
-                             "--name-only", "--date=short", "--format=%x1e%h%x1f%ad%x1f%s", head["sha"])
+                             "--no-show-signature", "--name-only", "--date=short", "--format=%x00%x00%h%x00%ad%x00:%s", head["sha"])
 
     def printed(text: str) -> str:
         return deployed.as_text(text.encode("utf-8", "surrogateescape"))
 
     found = []
-    for block in out.decode("utf-8", "surrogateescape").split("\x1e")[1:]:
-        header, _, files = block.partition("\0")
-        sha, day, subject = header.split("\x1f", 2)
+    for block in filter(None, re.split("\0{2,}", out.decode("utf-8", "surrogateescape"))):
+        sha, day, subject, *files = block.split("\0")
+        subject = subject.removeprefix(":")
         found.append({"repo": repo["name"], "sha": sha, "date": day, "subject": printed(subject),
                       "raw_subject": subject,
-                      "files": [f for f in (printed(f).strip("\n") for f in files.split("\0")) if f]})
+                      "files": [f for f in (printed(f).strip("\n") for f in files) if f]})
     return head, found
 
 

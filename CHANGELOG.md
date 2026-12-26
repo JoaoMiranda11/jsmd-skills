@@ -114,10 +114,27 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   does not exist, every script refuses in one line that says which of them gave the path, in place of a traceback. The
   session start and a mode say it and go on without the settings; `/jsmd` alone says it in place of the command table.
   `go-on` now reads the settings when `XDG_CONFIG_HOME` starts with `~`: it placed the work tree as if there were none.
+- Other paths with the `~user` of a user that does not exist are refused in one line too, by the name of the option or
+  the setting: `--dir`, `--cwd`, `--log`, `--history`, `routine.dir`, `routine.calendar.holidays`, `comms.log`,
+  `estimate.history.file`, and the folder of `taskdocs`. `drift` and `deployed.py` name the `ref` or `dir` that holds
+  half of a surrogate pair.
+- Settings file: one that cannot be read (a folder you cannot enter, a file in place of a folder, a name too long) is
+  an error that names the file, in every script. It was a traceback up to Python 3.12, and on 3.14 the scripts went on
+  without your settings and did not say so. The `roles` and `taskdocs` mods no longer take an invalid file for no
+  settings when its path, or an unknown key in it, holds the words "not set" or "no settings file". For such a file
+  `config.py get`, `git`, `branch`, `backlog` and `artifacts` exit 4 (it was 1).
+- Output that is not UTF-8 (`PYTHONIOENCODING` or the locale): the session start, a mode, `/jsmd` alone and the
+  `roles` and `taskdocs` mods no longer stop at a character it does not hold, or at an accent in what `config.py` tells
+  them. What `config.py` and the mods' scripts write to stdout is UTF-8 in any locale. A path with an accent still needs
+  a locale that takes it.
+- Names that are not UTF-8: a settings file in such a folder no longer stops `config.py`, nor such a file
+  `find_quote.py`. The byte is printed as `\udcXX`. `deployed.py show` prints such a file, and `grep` gives its name in
+  that form, which `show`, `grep`, and `log` take back; a name that holds `\udcXX` as written has its backslash doubled.
 - `taskdocs start`: only what the ticket labels as acceptance criteria or "done when" becomes one, no longer the rest
   of its description. When it states none, the section stays empty and an open question says so.
 - `drift`: a doc whose file name is not UTF-8 no longer stops the report, in a folder or in a repo at a ref, nor does
-  one whose name holds a carriage return, nor an output that is not UTF-8: the JSON is UTF-8 in any locale.
+  one whose name holds a carriage return, nor an output that is not UTF-8: the JSON is UTF-8 in any locale. A commit
+  that touches a file with a control character in its name, or has one in its subject, no longer stops it either.
 - `implement`: before `review`, a change in what the code does when it runs is run as its user would, on a copy of the
   data, and the agent tries to break it: odd input, the same action twice, a stop halfway. It uses the repo's own
   `verify` skill when there is one, and the report says what ran and what it showed, or that nothing could run. A

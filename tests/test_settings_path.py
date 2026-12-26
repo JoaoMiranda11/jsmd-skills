@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -157,6 +158,68 @@ def test_jsmd_config_wins_over_an_xdg_config_home_that_names_nobody(home):
     assert (result.returncode, result.stdout) == (0, f"{home / 'a.json'}\n")
 
 
+# a file that is there and cannot be read
+
+@pytest.fixture(params=["closed folder", "name too long", "below a file"])
+def unreadable(request, tmp_path):
+    """A settings path that names a file nobody may read, or one no file system takes."""
+    if request.param == "name too long":
+        yield tmp_path / ("a" * 300)
+        return
+    if request.param == "below a file":
+        (tmp_path / "file").write_text("", encoding="utf-8")
+        yield tmp_path / "file" / "c.json"
+        return
+    if os.name != "posix" or os.geteuid() == 0:
+        pytest.skip("needs a folder this user cannot enter")
+    closed = tmp_path / "closed"
+    closed.mkdir()
+    (closed / "c.json").write_text('{"version": 1}', encoding="utf-8")
+    closed.chmod(0)
+    yield closed / "c.json"
+    closed.chmod(0o700)
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_settings_file_that_cannot_be_read_is_an_error_of_the_file(unreadable, script):
+    """SKILLS-78: a traceback up to Python 3.12, and no settings at all, without a word, on 3.14."""
+    result = run(script, *SCRIPTS[script][1], env={"JSMD_CONFIG": str(unreadable)})
+    codes = {"scripts/aimem.py": 3, "scripts/config.py": 4}  # settings it cannot use, and a file with errors
+    assert (result.returncode, result.stdout) == (codes.get(script, 1), "")
+    assert str(unreadable) in result.stderr and "Traceback" not in result.stderr
+    assert "no settings file" not in result.stderr
+
+
+@pytest.mark.parametrize("args", [["check"], ["backlog"], ["artifacts"], ["set", "reply.focus", "true"],
+                                  ["unset", "reply"]])
+def test_config_names_the_settings_file_it_cannot_read(unreadable, args):
+    result = run("scripts/config.py", *args, env={"JSMD_CONFIG": str(unreadable)})
+    assert (result.returncode, result.stdout) == (4 if args[0] in ("backlog", "artifacts") else 1, "")
+    assert str(unreadable) in result.stderr and result.stderr.count("\n") == 1
+    assert "no settings file" not in result.stderr
+
+
+def test_the_session_hook_and_the_router_say_the_settings_file_cannot_be_read(unreadable):
+    for command in ("session", "modes", "commands"):
+        result = run("scripts/config.py", command, env={"JSMD_CONFIG": str(unreadable)})
+        assert (result.returncode, result.stderr) == (0, "")
+        assert f"jsmd settings at {unreadable} are invalid" in result.stdout
+
+
+def test_a_missing_folder_is_no_settings_file(tmp_path):
+    file = tmp_path / "missing" / "c.json"
+    result = run("scripts/config.py", "get", "reply", env={"JSMD_CONFIG": str(file)})
+    assert (result.returncode, result.stderr) == (1, f"{file}: no settings file\n")
+
+
+@pytest.mark.parametrize("script, folder", [("scripts/go_on.py", "go-on"), ("scripts/watch.py", "watch")])
+def test_the_option_is_named_even_when_it_gives_the_default_place(script, folder):
+    given = f"{NOBODY}/jsmd/{folder}"
+    for args, name in (["--dir", given], "--dir"), ([], "XDG_STATE_HOME"):
+        result = run(script, *args, "list", env={"XDG_STATE_HOME": NOBODY})
+        assert result.returncode != 0 and result.stderr.startswith(f"refused: {name}: no home folder for ")
+
+
 # the resolver
 
 @pytest.mark.parametrize("name", VARIABLES)
@@ -214,13 +277,52 @@ def test_a_missing_file_whose_name_reads_like_a_refusal_is_no_settings(script, n
     assert "refused" not in named.stderr and named.returncode == missing.returncode
 
 
-def test_the_worktree_question_of_roles_refuses_the_path_too(monkeypatch, capsys):
-    """`go overlap` reads the role map first, which refuses before it."""
+@pytest.mark.parametrize("script", [script for script, row in SCRIPTS.items() if row[0] is None])
+@pytest.mark.parametrize("name", ["not set/c.json", "no settings file/c.json", "a: not set", "a: no settings file"])
+def test_an_invalid_file_whose_path_holds_the_words_for_no_settings_is_still_an_error(script, name, tmp_path):
+    """SKILLS-77: the words were looked for anywhere in the line, and the script went on with no settings."""
+    file = tmp_path / name
+    file.parent.mkdir(exist_ok=True)
+    file.write_text("{", encoding="utf-8")
+    result = run(script, *SCRIPTS[script][1], env={"JSMD_CONFIG": str(file)})
+    assert (result.returncode, result.stdout) == (1, "")
+    assert "could not be read" in result.stderr and str(file) in result.stderr
+
+
+@pytest.mark.parametrize("script", [script for script, row in SCRIPTS.items() if row[0] is None])
+@pytest.mark.parametrize("key", ["a: not set", "a: no settings file"])
+def test_an_unknown_key_that_reads_like_no_settings_is_still_an_error(script, key, tmp_path):
+    file = tmp_path / "c.json"
+    file.write_text(json.dumps({"version": 1, key: 1}), encoding="utf-8")
+    result = run(script, *SCRIPTS[script][1], env={"JSMD_CONFIG": str(file)})
+    assert (result.returncode, result.stdout) == (1, "")
+    assert "could not be read" in result.stderr and key in result.stderr
+
+
+@pytest.fixture
+def roles():
     spec = importlib.util.spec_from_file_location("roles_under_test", SKILL / "mods/roles/scripts/roles.py")
-    roles = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(roles)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_worktree_question_of_roles_refuses_the_path_too(roles, monkeypatch):
+    """`go overlap` reads the role map first, which refuses before it."""
     monkeypatch.setenv("JSMD_CONFIG", f"{NOBODY}/not set")
     with pytest.raises(SystemExit, match=f"^refused: JSMD_CONFIG: no home folder for {NOBODY}/not set$"):
+        roles.worktrees_used(".")
+
+
+def test_the_worktree_question_of_roles_tells_no_git_section_from_an_invalid_file(roles, monkeypatch, tmp_path):
+    file = tmp_path / "not set" / "c.json"
+    monkeypatch.setenv("JSMD_CONFIG", str(file))
+    assert roles.worktrees_used(".") is False  # no file
+    file.parent.mkdir()
+    file.write_text('{"version": 1}', encoding="utf-8")
+    assert roles.worktrees_used(".") is False  # no `git` in it
+    file.write_text("{", encoding="utf-8")
+    with pytest.raises(SystemExit, match=r"^roles: the settings could not be read \(git\):"):
         roles.worktrees_used(".")
 
 
@@ -290,6 +392,181 @@ def test_a_name_that_is_not_utf8_does_not_stop_the_session_hook_or_the_router(co
     result = run("scripts/config.py", command, env={"JSMD_CONFIG": "~nob\udce9dy/x"})
     assert (result.returncode, result.stderr) == (0, "")
     assert r"JSMD_CONFIG: no home folder for ~nob\udce9dy/x" in result.stdout
+
+
+@pytest.fixture
+def latin_file(tmp_path):
+    """A settings file in a folder whose name is not UTF-8, and the folder's name as it is printed."""
+    if os.name != "posix" or os.fsdecode(b"\xe9") != "\udce9":
+        pytest.skip("needs file names that can hold bytes that are not UTF-8")
+    folder = tmp_path / "caf\udce9"
+    try:
+        folder.mkdir()
+    except OSError as error:
+        pytest.skip(f"the file system refused the name: {error}")
+    file = folder / "c.json"
+    file.write_text('{"version": 1, "reply": {"language": "pt-BR"}}', encoding="utf-8")
+    return file, rf"{tmp_path}/caf\udce9/c.json"
+
+
+def test_a_settings_path_that_is_not_utf8_is_printed_escaped(latin_file):
+    """SKILLS-76: `UnicodeEncodeError: surrogates not allowed`."""
+    file, shown = latin_file
+    env = {"JSMD_CONFIG": str(file)}
+    for command, said in (("path", f"{shown}\n"), ("check", f"{shown}: valid\n")):
+        result = run("scripts/config.py", command, env=env)
+        assert (result.returncode, result.stdout, result.stderr) == (0, said, "")
+    start = run("scripts/config.py", "session", "--json", env=env)
+    text = json.loads(start.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert f"(source: {shown})" in text and "Reply in pt-BR" in text
+    file.write_text("{", encoding="utf-8")
+    for command in ("session", "modes", "commands"):
+        result = run("scripts/config.py", command, env=env)
+        assert (result.returncode, result.stderr) == (0, "")
+        assert f"jsmd settings at {shown} are invalid" in result.stdout
+
+
+def test_the_check_command_names_a_file_whose_path_is_not_utf8(config, latin_file):
+    """Printed with the escapes of a name, the command would check another file."""
+    file, _ = latin_file
+    command = config.check_command(SKILL / "mods" / "roles", file)
+    assert command.isascii()
+    printed = subprocess.run(["bash", "-c", command.split(" python3 ")[0] + '; printf %s "$JSMD_CONFIG"'],
+                             capture_output=True).stdout
+    assert printed == os.fsencode(file.resolve())
+
+
+# the other paths: options and settings
+
+@pytest.mark.parametrize("option, script, args", [
+    ("--dir", "scripts/go_on.py", ["--dir", NOBODY, "list"]),
+    ("--dir", "scripts/watch.py", ["--dir", NOBODY, "list"]),
+    ("--dir", "scripts/todo.py", ["--dir", NOBODY, "status"]),
+    ("--dir", "scripts/lead.py", ["--dir", NOBODY, "day"]),
+    ("--dir", "mods/taskdocs/scripts/taskdocs.py", ["--dir", NOBODY, "list"]),
+    ("--dir", "mods/roles/scripts/roles.py", ["next", "ABC-1", "--dir", NOBODY]),
+    ("--log", "scripts/comms.py", ["stats", "--log", NOBODY]),
+    ("--history", "scripts/estimate.py", ["2026-01-05", "--history", NOBODY]),
+    *(("--cwd", "scripts/config.py", [*command, "--cwd", NOBODY]) for command in (
+        ["backlog"], ["artifacts"], ["git"], ["branch", "--name", "x"])),
+])
+def test_an_option_with_a_user_that_does_not_exist_is_refused_by_its_name(home, option, script, args):
+    """SKILLS-74: `RuntimeError: Could not determine home directory.`"""
+    env = {"HOME": str(home), "JSMD_CONFIG": str(home / "conf/jsmd/config.json")}
+    label = "roles" if script.endswith("roles.py") else "refused"
+    for path, shown in ((NOBODY, NOBODY), ("~no\nsuch/x", r"~no\nsuch/x")):  # one line, whatever the path holds
+        result = run(script, *[path if arg == NOBODY else arg for arg in args], env=env)
+        assert (result.returncode, result.stdout) == (3 if script == "scripts/config.py" else 1, "")
+        assert result.stderr.replace("'", "") == f"{label}: {option}: no home folder for {shown}\n"
+
+
+@pytest.mark.parametrize("script", ["scripts/go_on.py", "scripts/watch.py"])
+def test_the_default_folder_of_a_user_that_does_not_exist_is_refused_by_the_variable(script):
+    result = run(script, "list", env={"XDG_STATE_HOME": NOBODY})
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr.startswith(f"refused: XDG_STATE_HOME: no home folder for '{NOBODY}/jsmd/")
+
+
+@pytest.mark.parametrize("command", ["modes", "commands"])
+def test_the_router_reads_that_its_cwd_names_nobody(command):
+    result = run("scripts/config.py", command, "--cwd", NOBODY)
+    assert (result.returncode, result.stderr) == (0, "") and result.stdout.count("\n") == 1
+    assert f"--cwd: no home folder for {NOBODY}" in result.stdout
+
+
+ROUTINE = {"dir": "/nowhere", "sources": []}
+
+
+@pytest.mark.parametrize("key, script, args, settings", [
+    ("routine.dir", "scripts/todo.py", ["status"], {"routine": {**ROUTINE, "dir": f"{NOBODY}/todo.md"}}),
+    ("routine.dir", "scripts/lead.py", ["day"], {"routine": {**ROUTINE, "dir": f"{NOBODY}/todo.md"}}),
+    *(("routine.calendar.holidays", script, args, {"routine": {**ROUTINE, "calendar": {"holidays": f"{NOBODY}/todo.md"}}})
+      for script, args in (("scripts/todo.py", ["status"]), ("scripts/estimate.py", ["2026-01-05"]))),
+    ("comms.log", "scripts/comms.py", ["stats"], {"comms": {"places": [], "log": f"{NOBODY}/todo.md"}}),
+    ("estimate.history.file", "scripts/estimate.py", ["2026-01-05"],
+     {"estimate": {"history": {"file": f"{NOBODY}/todo.md"}}}),
+    ("mods.taskdocs.settings.dir", "mods/taskdocs/scripts/taskdocs.py", ["list"],
+     {"mods": {"taskdocs": {"settings": {"dir": f"{NOBODY}/todo.md"}}}}),
+])
+def test_a_setting_with_a_user_that_does_not_exist_is_refused_by_its_key(tmp_path, key, script, args, settings):
+    """`todo.md` in the path: lead.py puts its own words in the messages of todo.py."""
+    file = tmp_path / "config.json"
+    file.write_text(json.dumps({"version": 1, **settings}), encoding="utf-8")
+    result = run(script, *args, env={"JSMD_CONFIG": str(file)})
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr.replace("'", "") == f"refused: {key}: no home folder for {NOBODY}/todo.md\n"
+
+
+# an output that is not UTF-8
+
+ENCODINGS = [{"PYTHONIOENCODING": "ascii"}, {"PYTHONIOENCODING": "latin-1"},
+             {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}]
+
+
+@pytest.fixture
+def accented(tmp_path):
+    """A settings file with focus on and an accent in what each mod reads."""
+    there = str(tmp_path / "ação")
+    file = tmp_path / "config.json"
+    file.write_text(json.dumps({
+        "version": 1, "reply": {"focus": True, "notes": ["Diga ação"]},
+        "conduct": {"rules": [{"when": "a ação começa", "do": "avise"}]},
+        "mods": {"taskdocs": {"settings": {"dir": there}},
+                 "roles": {"settings": {"map": f"{there}.json", "threads_dir": there}}},
+    }, ensure_ascii=False), encoding="utf-8")
+    return file
+
+
+@pytest.mark.parametrize("encoding", ENCODINGS, ids=str)
+@pytest.mark.parametrize("command, says", [(["session"], "✓"), (["session", "--json"], "✓"),
+                                           (["modes"], "a ação começa"), (["commands"], "| Command |")])
+def test_the_session_hook_and_the_router_print_utf8_in_any_locale(accented, command, says, encoding):
+    """SKILLS-79: `session --json` was a UnicodeEncodeError, and one `·` lost the whole table of `commands`."""
+    env = {"JSMD_CONFIG": str(accented)}
+    result = run("scripts/config.py", *command, env={**env, **encoding})
+    assert (result.returncode, result.stderr) == (0, "") and says in result.stdout
+    assert result.stdout == run("scripts/config.py", *command, env={**env, "PYTHONIOENCODING": "utf-8"}).stdout
+
+
+@pytest.mark.parametrize("encoding", ENCODINGS[:2], ids=str)  # the last one also takes no accent in a file name
+@pytest.mark.parametrize("script, command, said", [
+    ("mods/taskdocs/scripts/taskdocs.py", ["init", "ABC-1", "--title", "x"], "ação"),
+    ("mods/roles/scripts/threads.py", ["list"], "[]"),
+    ("mods/roles/scripts/roles.py", ["check"], "ação.json"),
+])
+def test_the_mods_read_and_print_utf8_in_any_locale(accented, script, command, said, encoding, tmp_path):
+    """SKILLS-79: config.py wrote in the locale's encoding what they read as UTF-8."""
+    shutil.copy(SKILL / "mods/roles/roles.json", tmp_path / "ação.json")
+    shutil.copytree(SKILL / "mods/roles/prompts", tmp_path / "prompts")
+    result = run(script, *command, env={"JSMD_CONFIG": str(accented), **encoding})
+    assert (result.returncode, result.stderr) == (0, "") and said in result.stdout
+
+
+@pytest.mark.skipif(os.name != "posix", reason="closes a file descriptor of the child")
+@pytest.mark.parametrize("script, args", [
+    ("scripts/config.py", ["session"]), ("scripts/config.py", ["set", "reply.lean", "true"]),
+    ("mods/taskdocs/scripts/taskdocs.py", ["list"]), ("mods/roles/scripts/threads.py", ["list"]),
+    ("mods/roles/scripts/roles.py", ["list"]), ("scripts/find_quote.py", ["Diga ação sempre", "config.json"]),
+])
+def test_a_closed_stdout_does_not_stop_the_script(accented, script, args, tmp_path):
+    """The session hook must never fail, and `set` writes the file all the same."""
+    accented.write_text('{"version": 1, "reply": {"notes": ["Diga ação sempre"]}}', encoding="utf-8")
+    result = subprocess.run([sys.executable, str(SKILL / script), *args], stdin=subprocess.DEVNULL, timeout=20,
+                            stderr=subprocess.PIPE, preexec_fn=lambda: os.close(1), cwd=tmp_path,
+                            env={**os.environ, "JSMD_CONFIG": str(accented)})
+    assert (result.returncode, result.stderr) == (0, b"")
+    if args[0] == "set":
+        assert json.loads(accented.read_text(encoding="utf-8"))["reply"]["lean"] is True
+
+
+@pytest.mark.parametrize("script", [script for script, row in SCRIPTS.items() if row[0] is None])
+def test_the_mods_read_an_error_of_config_in_any_locale(script, tmp_path):
+    """The error goes to stderr, which config.py leaves in the locale's encoding."""
+    file = tmp_path / "ação.json"
+    file.write_text("{", encoding="utf-8")
+    result = subprocess.run([sys.executable, str(SKILL / script), *SCRIPTS[script][1]], capture_output=True, timeout=20,
+                            input=b"{}", env={**os.environ, "JSMD_CONFIG": str(file), "PYTHONIOENCODING": "latin-1"})
+    assert result.returncode == 1 and "ação.json" in result.stderr.decode("latin-1")
 
 
 @pytest.mark.parametrize("name", VARIABLES)

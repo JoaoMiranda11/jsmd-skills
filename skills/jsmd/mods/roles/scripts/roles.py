@@ -393,6 +393,10 @@ except ImportError:
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
 NO_HOME = 3  # config.py's exit code for a settings path of a user that does not exist
+INVALID = 4  # its exit code for a settings file with errors, whose text may end in any words
+# How config.py's line ends for a value or a file that is absent. Never looked for inside the line: an error of the
+# file quotes its path, which may hold the words.
+NO_SETTINGS = (": not set\n", ": not set; run /jsmd config git\n", ": no settings file\n")
 DEFAULT_MAP = MOD_DIR / "roles.json"
 CLASSES = ("trivial", "standard", "critical")
 LEVELS = tuple(str(n) for n in range(1, 6))
@@ -453,12 +457,18 @@ class Refused(Exception):
 
 
 def config_run(*args: str) -> subprocess.CompletedProcess:
-    """What config.py answers. A settings path of nobody stops here, before a caller looks for `not set` in the line:
-    it quotes the path, which may hold the words."""
-    result = subprocess.run([sys.executable, str(CONFIG), *args], capture_output=True, encoding="utf-8", timeout=10)
+    """What config.py answers. A settings path of nobody stops here, before a caller looks for NO_SETTINGS: the line
+    ends in the path, which may end in them."""
+    result = subprocess.run([sys.executable, str(CONFIG), *args], capture_output=True, encoding="utf-8", timeout=10,
+                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})  # else its errors come in the locale's
     if result.returncode == NO_HOME:
         sys.exit(result.stderr.removesuffix("\n"))
     return result
+
+
+def absent(result: subprocess.CompletedProcess) -> bool:
+    """config.py found no such value, or no file: never a file with errors."""
+    return result.returncode != INVALID and result.stderr.endswith(NO_SETTINGS)
 
 
 def config_get(key: str) -> dict | None:
@@ -466,7 +476,7 @@ def config_get(key: str) -> dict | None:
     result = config_run("get", key)
     if result.returncode == 0:
         return json.loads(result.stdout)
-    if "not set" in result.stderr or "no settings file" in result.stderr:
+    if absent(result):
         return None
     error = result.stderr.strip()
     if "Traceback (most recent call last)" in error:  # config.py crashed: its last line says why, the rest is noise
@@ -1449,7 +1459,10 @@ def item_folder(item: str, given: str | None, create: bool) -> Path:
     if given is not None:
         if not given.strip():
             raise Refused("roles: --dir is empty; give the item's folder or leave --dir out")
-        folder = Path(given).expanduser()
+        try:
+            folder = Path(given).expanduser()
+        except (RuntimeError, UnicodeError):  # `~user` with no such user; UnicodeError: a name no user can have
+            raise Refused(f"roles: --dir: no home folder for {given!r}") from None
         if not folder.is_dir():
             raise Refused(f"roles: --dir {given} is not an existing folder")
         return folder
@@ -3838,7 +3851,7 @@ def worktrees_used(cwd: str) -> bool:
     no use in it, and no settings file, all mean never. Any other failure stops, as config_get does."""
     result = config_run("git", "--cwd", cwd)
     if result.returncode != 0:
-        if "not set" in result.stderr or "no settings file" in result.stderr:
+        if absent(result):
             return False
         sys.exit(f"roles: the settings could not be read (git):\n{result.stderr.strip()}")
     habits = json.loads(result.stdout)
@@ -4079,6 +4092,8 @@ STATE_COMMANDS = {"start": command_start, "next": command_next, "done": command_
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.stdout:  # None when it is closed
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # as config.py prints, in any locale
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,

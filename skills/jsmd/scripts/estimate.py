@@ -55,11 +55,10 @@ def settings(config_file: Path | None) -> dict:
 
 
 def history_text(path: Path | None, cfg: dict) -> str:
-    if path:
-        return path.expanduser().read_text(encoding="utf-8")
     source = cfg.get("estimate", {}).get("history", {})
-    if source.get("file"):
-        return Path(source["file"]).expanduser().read_text(encoding="utf-8")
+    file, name = (path, "--history") if path else (source.get("file"), "estimate.history.file")
+    if file:
+        return load_sibling("config").home_path(file, name, Refused).read_text(encoding="utf-8")
     if source.get("command"):
         result = subprocess.run(shlex.split(source["command"]), capture_output=True, encoding="utf-8", timeout=120)
         if result.returncode:

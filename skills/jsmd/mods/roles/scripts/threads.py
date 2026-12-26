@@ -61,6 +61,7 @@ except ImportError:
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
 NO_HOME = 3  # config.py's exit code for a settings path of a user that does not exist
+INVALID = 4  # its exit code for a settings file with errors, whose text may end in any words
 DEFAULT_MAX_AGE = 240
 VERSION = 1
 MAX_PLACE = 500
@@ -94,10 +95,13 @@ class Parser(argparse.ArgumentParser):
 def settings(folder: str | None, max_age: int | None) -> tuple[str, int]:
     """The records' folder, as written (not yet expanded), and the max age in minutes."""
     result = subprocess.run([sys.executable, str(CONFIG), "get", "mods.roles.settings"],
-                            capture_output=True, encoding="utf-8", timeout=10)
-    if result.returncode == NO_HOME:  # before the words below: the line quotes a path, which may hold them
+                            capture_output=True, encoding="utf-8", timeout=10,
+                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})  # else its errors come in the locale's
+    if result.returncode == NO_HOME:  # before the words below: the line ends in a path, which may end in them
         sys.exit(result.stderr.removesuffix("\n"))
-    if result.returncode != 0 and "not set" not in result.stderr and "no settings file" not in result.stderr:
+    # the end of the line, never a part of it: an error of the file quotes its path, which may hold the words
+    if result.returncode == INVALID or (
+            result.returncode != 0 and not result.stderr.endswith((": not set\n", ": no settings file\n"))):
         sys.exit(f"roles settings could not be read:\n{result.stderr.strip()}")
     found = json.loads(result.stdout) if result.returncode == 0 else {}
     if not isinstance(found, dict):
@@ -517,6 +521,8 @@ def run(args, folder_text: str, max_age: int) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.stdout:  # None when it is closed
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # as config.py prints, in any locale
     parser = Parser(description=__doc__.split("\n\n")[0], epilog=__doc__.split("\n\n", 1)[1],
                     formatter_class=argparse.RawDescriptionHelpFormatter)
     common = Parser(add_help=False)

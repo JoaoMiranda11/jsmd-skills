@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 
@@ -13,6 +14,23 @@ def test_single_match_keeps_indentation_and_blank_first_line(tmp_path):
     assert list(find_quote.find_matches(path, text, pattern)) == [
         find_quote.Match(str(path), 3, 3, 4, "use the exact wording here"),
     ]
+
+
+def test_a_name_or_a_text_that_is_not_utf8_is_printed_escaped(run_script, tmp_path):
+    """SKILLS-76: `UnicodeEncodeError: surrogates not allowed`, but for `--json`."""
+    if os.name != "posix" or os.fsdecode(b"\xe9") != "\udce9":
+        pytest.skip("needs file names that can hold bytes that are not UTF-8")
+    path = tmp_path / os.fsdecode(b"caf\xe9.md")
+    try:
+        path.write_bytes(b"the caf\xe9 opens at nine\n")
+    except OSError as error:
+        pytest.skip(f"the file system refused the name: {error}")
+    result = run_script("find_quote.py", "opens at nine", path)
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout == rf"{tmp_path}/caf\udce9.md:1" + "\topens at nine\n"
+    result = run_script("find_quote.py", os.fsdecode(b"the caf\xe9 opens"), path)
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout == rf"{tmp_path}/caf\udce9.md:1" + "\t" + r"the caf\udce9 opens" + "\n"
 
 
 def test_multiline_match_json_uses_original_coordinates(run_script, tmp_path):

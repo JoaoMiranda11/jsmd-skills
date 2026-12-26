@@ -65,6 +65,88 @@ def test_bytes_that_are_not_utf8_are_replaced_in_what_is_printed(deployed, repo,
         assert result.returncode == 0 and "caf\ufffd open" in result.stdout, result.stderr
 
 
+def commit_named(tmp_path, repo, files):
+    """Commit files given by the bytes of their names, with their content, and make them the deployed ref."""
+    upstream = tmp_path / "upstream"
+    if os.name != "posix" or os.fsdecode(b"\xe9") != "\udce9":
+        pytest.skip("needs file names that can hold bytes that are not UTF-8")
+    for name, text in files.items():
+        try:
+            (upstream / os.fsdecode(name)).write_bytes(text)
+        except OSError as error:
+            pytest.skip(f"the file system refused the name: {error}")
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "names")
+    git(repo, "fetch", "-q")
+    return git(repo, "rev-parse", "origin/main")[:9]
+
+
+def test_a_file_whose_name_is_not_utf8_is_shown_and_found_by_a_name_that_show_takes(deployed, repo, tmp_path):
+    """SKILLS-75: `show` was a UnicodeEncodeError, and `grep` printed the byte as U+FFFD, which names no file."""
+    short = commit_named(tmp_path, repo, {b"app/n\xe9.py": b"LIMIT = 7\r\n"})
+    name, line = r"app/n\udce9.py", rf"app/n\udce9.py:1@{short}: LIMIT = 7" + "\n"
+    for args, said in ((("show", "api", os.fsdecode(b"app/n\xe9.py")), line), (("grep", "api", "LIMIT"), line),
+                       (("grep", "api", "-l", "LIMIT"), f"{name}@{short}\n"), (("show", "api", name), line),
+                       (("grep", "api", "LIMIT", name), line)):
+        result = deployed(*args)
+        assert (result.returncode, result.stdout, result.stderr) == (0, said, "")
+    assert " t: names" in deployed("log", "api", name).stdout
+    missing = deployed("show", "api", r"app/z\udce9.py")
+    assert (missing.returncode, missing.stdout) == (1, "")
+    assert missing.stderr == rf"refused: app/z\udce9.py is not a file at {short}" + "\n"
+
+
+def test_a_name_that_holds_the_escape_as_written_is_told_from_the_one_it_stands_for(deployed, repo, tmp_path):
+    """Every name grep prints opens the file it came from, whatever backslashes the name holds."""
+    files = {b"n" + b"\\" * count + end + b".py": f"text {count} {end!r}\n".encode()
+             for count in range(4) for end in (b"\xe9", b"udce9")}
+    commit_named(tmp_path, repo, files)
+    lines = deployed("grep", "api", "text").stdout.splitlines()
+    assert len({line.split(":")[0] for line in lines}) == len(files)
+    for line in lines:
+        assert deployed("show", "api", line.split(":")[0]).stdout == line + "\n"
+        assert deployed("grep", "api", "text", line.split(":")[0]).stdout == line + "\n"
+
+
+def test_a_name_that_holds_the_escape_as_written_is_taken_as_written_when_it_is_the_only_one(deployed, repo, tmp_path):
+    commit_named(tmp_path, repo, {rb"n\udce9.py": b"written\n"})
+    assert deployed("show", "api", r"n\udce9.py").stdout.endswith(": written\n")
+
+
+def test_log_of_a_printed_name_leaves_out_the_name_git_would_read_it_as(deployed, repo, tmp_path):
+    commit_named(tmp_path, repo, {b"nudce9.py": b"text\n"})
+    git(tmp_path / "upstream", "commit", "-q", "--amend", "-m", "other")
+    commit_named(tmp_path, repo, {rb"n\udce9.py": b"text\n"})
+    log = deployed("log", "api", r"n\\udce9.py").stdout
+    assert ": names" in log and ": other" not in log
+
+
+@pytest.mark.parametrize("spec, found", [
+    (r":(literal)n\udce9.py", [r"n\udce9.py"]), (r":(icase)N\udce9.PY", [r"n\udce9.py"]),
+    (r"n\udce9.*", [r"n\udce9.py"]), (r"n\\udce9.*", [r"n\\udce9.py"]), (r":(literal)n\\udce9.py", [r"n\\udce9.py"]),
+    (r":!n\udce9.py", [r"n\\udce9.py", "nudce9.py"]),
+])
+def test_a_pattern_keeps_its_meaning_around_an_escaped_name(deployed, repo, tmp_path, spec, found):
+    commit_named(tmp_path, repo, {b"n\xe9.py": b"text\n", rb"n\udce9.py": b"text\n", b"nudce9.py": b"text\n"})
+    lines = deployed("grep", "api", "-l", "text", spec).stdout.splitlines()
+    assert sorted(line.split("@")[0] for line in lines) == sorted(found)
+
+
+def test_a_printed_name_is_found_with_literal_pathspecs_set(deployed, repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_LITERAL_PATHSPECS", "1")
+    commit_named(tmp_path, repo, {b"n\xe9.py": b"text\n"})
+    assert deployed("grep", "api", "-l", "text", r"n\udce9.py").stdout.startswith(r"n\udce9.py@")
+
+
+def test_a_ref_the_locale_cannot_encode_is_not_called_a_surrogate(script_command, repo, tmp_path):
+    file = tmp_path / "c.json"
+    file.write_text(json.dumps({"version": 1, "deployed": {"repos": [{"path": str(repo), "ref": "café"}]}}))
+    result = subprocess.run(script_command("deployed.py", "--config", file, "ref", repo.name), capture_output=True,
+                            text=True, timeout=20, env={**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0",
+                                                        "PYTHONCOERCECLOCALE": "0"})
+    assert result.returncode == 1 and "Traceback" not in result.stderr and "surrogate" not in result.stderr
+
+
 def test_show_reads_the_deployed_file_with_citations(deployed, repo):
     short = git(repo, "rev-parse", "origin/main")[:9]
     result = deployed("show", "api", "app/retry.py", "--lines", "1-1")
