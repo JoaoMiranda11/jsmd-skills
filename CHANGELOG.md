@@ -11,6 +11,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   role that failed or gave no answer, holds it at `merge with caveats` at best and is named on the verdict line. A
   test or check the diff loosens (a widened threshold, a removed case, a skip) with no stated reason is a finding, in
   `review` and in the roles mod's reviewer.
+- Two subagent definitions join `investigator.md` in `templates/agents/`: `reader` (Bash and Read) and `builder`
+  (Bash, Read, Edit, Write). The review panel starts its roles and refuters as `reader` where it is installed, so
+  they begin with a smaller context; elsewhere they run as before. The README installs all three with one command.
 - `orchestrate`: levels 4 and 5 run a `refine` stage between `scope` and `plan`. A refiner checks, with cited evidence,
   that the item makes sense, serves its stated motivation, fits the project, leaves nothing ambiguous that would change
   the plan, and has what planning needs; it answers `ready`, `ask`, `blocked` or `not-fit`, and the item stops for you
