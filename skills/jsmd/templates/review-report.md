@@ -1,7 +1,19 @@
 # Review report
 
-What `review` adds to its report: the severity scale for every review, the safety line at levels 4 and 5, and for a
-pull request the earlier threads, the verdict, and how to post the review.
+What `review` adds to its report: the order of its lines and the findings' format, the severity scale for every
+review, the safety line at levels 4 and 5, and for a pull request the earlier threads, the verdict, and how to post
+the review.
+
+## Findings
+
+After the level, the axis ratings and the pinned sha of `## 2` step 9:
+
+1. At levels 4 and 5 the `Safety rests on` line (§ Safety).
+2. The findings by severity, security-review ones included, numbered from 1, one line each: `file:line` · severity ·
+   defect in one sentence · scenario (level 3+ defect), what goes wrong (level 1-2 defect), or the rule or criterion
+   broken. If you wrote the diff, say so.
+3. The security-review result.
+4. For a PR, the verdict (§ Verdict).
 
 ## Severity
 
@@ -51,10 +63,13 @@ earlier findings. Findings the fix diff introduces come after, numbered on from 
 
 One line after the findings, for a PR only. A finding here includes each `open` thread, at its severity:
 
-- `merge`: no `critical` or `high` finding, and every required check passes.
+- `merge`: no `critical` or `high` finding, every required check passes, and the review ran whole: every check of
+  the chosen level ran, none reported skipped, and at level 5 or in `review`'s `## panel` every role answered.
 - `merge with caveats`: no `critical` finding, no required check failing because of the diff, and each `high` finding
   accepted by the user with a reason; list them, and each failing or pending check, with what clears it. A `high`
-  finding not accepted makes it `do not merge`.
+  finding not accepted makes it `do not merge`. A review that did not run whole is at best this verdict: name on
+  the verdict line each check of the level that did not run and each panel role that failed or gave no answer (the
+  ones `templates/review-panel.md` step 7 lists last), never only below it.
 - `do not merge`: a `critical` finding, or a required check failing because of the diff.
 
 Under it: the state of each required check (`gh pr checks <n> --required`), a check failing for a reason outside

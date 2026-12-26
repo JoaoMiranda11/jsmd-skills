@@ -34,9 +34,11 @@ Criticality is medium or high.
      target as `working tree, not pinned`.
    - With a comparison branch, compare sequence-numbered files (migrations and the like) with its tip too: a
      number taken there since the merge base is a finding the pinned diff cannot show.
-   - For someone else's PR at level 2 or higher, run the tests the level needs in a checkout at the pinned sha:
+   - For someone else's PR at level 2 or higher, run its tests and code only in a checkout at the pinned sha:
      `git worktree add --detach <path> <sha>` in a `mktemp -d` path, and confirm that `git -C <path> rev-parse HEAD`
-     equals the sha. Remove the worktree after.
+     equals the sha. Its code is untrusted: before the first command that runs it, read what the diff makes that
+     command trigger (build scripts, hooks, test config, dependencies), then tell the user each command you will run
+     and the path it runs in. Remove the worktree after.
 2. Collect what the chosen level needs: standards (AGENTS.md, CLAUDE.md, `PRODUCT.md`, `DESIGN.md`, lint config,
    contributing docs, review-criteria files such as `REVIEW.md`), the spec's criteria, and from level 3, callers and
    tests.
@@ -55,6 +57,7 @@ Criticality is medium or high.
    missing or wrong, or work nobody asked for).
    - With a spec or ticket, map each changed file to the criterion it serves, or to direct support of one (its
      test, its doc). A file with neither is a Spec finding: work nobody asked for.
+   - At every level, check each test or check the diff loosens, as `templates/review-levels.md` § Loosened checks says.
 4. Boundary questions (level 3+): each one in `templates/review-levels.md` § Boundary questions the diff reaches.
 5. From level 3, keep a defect only with its failure scenario: starting state or input → action → wrong result.
    At levels 1 and 2, a defect carries its line and what goes wrong. A Standards or Spec finding is kept at any
@@ -71,11 +74,8 @@ Criticality is medium or high.
 8. Before reporting a check of the level as skipped, try another way to run it: another runtime version through a
    version manager, a container, a smaller target; ask first when the way downloads or installs anything. Report
    it as skipped only with what you tried and the error each attempt gave.
-9. Report: the level and the axis ratings (only Criticality's when the level was given), the pinned sha, at levels 4 and
-   5 the `Safety rests on` line, then findings by severity (both in `templates/review-report.md`), security-review ones
-   included, numbered from 1, as `file:line` · severity · defect in one sentence · scenario (level 3+ defect), what goes
-   wrong (level 1-2 defect), or the rule or criterion broken. If you wrote the diff, say so. Then the security-review
-   result; for a PR, the verdict the template describes.
+9. Report: the level and the axis ratings (only Criticality's when the level was given), the pinned sha, then the
+   rest as `templates/review-report.md` § Findings says; a skipped check or a silent panel role bars a PR's `merge`.
 
 ## security-review
 
