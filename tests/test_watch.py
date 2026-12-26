@@ -201,3 +201,15 @@ def test_the_plan_in_the_help_is_one_start_accepts(watch, run_script):
     plan = json.loads(shown[shown.index("{"):shown.index("\n\n")])
     code, _, err = watch.start(plan)
     assert code == 0, err
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ({"thresholds": None}, "thresholds: an object"),
+    ({"thresholds": []}, "thresholds: an object"),
+    ({"thresholds": {"errors": 5}}, "thresholds/errors: numbers as"),
+    ({"baseline": None}, "baseline: an object"),
+])
+def test_start_refuses_thresholds_or_a_baseline_that_is_not_an_object(watch, change, error):
+    """#147: `start` took `"thresholds": null`, and then every `round` stopped with AttributeError."""
+    code, _, err = watch.start({**PLAN, **change})
+    assert code == 1 and error in err and "Traceback" not in err

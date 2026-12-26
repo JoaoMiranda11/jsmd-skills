@@ -542,6 +542,41 @@ def test_the_mods_read_and_print_utf8_in_any_locale(accented, script, command, s
     assert (result.returncode, result.stderr) == (0, "") and said in result.stdout
 
 
+def legacy_code_page_cases(tmp_path):
+    """(script, args, cwd, what stdout says) per script whose output may hold what the user wrote."""
+    settings = tmp_path / "config.json"
+    settings.write_text('{"version": 1}', encoding="utf-8")
+    history = tmp_path / "history.csv"
+    history.write_text("id,started,ready,deployed,size,type\nA,2026-11-02,2026-11-04,2026-11-05,S,x\n", encoding="utf-8")
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"change": "a → b", "rollback": "r", "rounds": ["+15m"], "done_when": "all-green",
+                                "sources": [{"name": "e", "kind": "paste", "how": "h", "metric": "m"}]}))
+    watch = ["--dir", str(tmp_path / "watch"), "--now", "2026-11-30T10:00-03:00"]
+    assert run("scripts/watch.py", *watch, "start", "s1", "--plan", str(plan)).returncode == 0
+    (tmp_path / "quote.txt").write_text("the quote → is here\n", encoding="utf-8")
+    common = ["--config", str(settings)]
+    return {
+        "lead": ("scripts/lead.py", [*common, "--dir", str(tmp_path / "lead→"), "--day", "2026-01-05", "day"], None,
+                 "lead→"),
+        "watch": ("scripts/watch.py", [*watch, "status", "s1"], None, "a → b"),
+        "estimate": ("scripts/estimate.py", [*common, "--history", str(history), "--size", "M→", "2026-12-01"], None,
+                     "M→"),
+        "metrics": ("scripts/metrics.py", [*common, "--transcripts", str(tmp_path), "item", "X→"], None, "X→"),
+        "find_quote": ("scripts/find_quote.py", ["the quote → is", str(tmp_path / "quote.txt")], None, "the quote → is"),
+    }
+
+
+@pytest.mark.parametrize("name", ["lead", "watch", "estimate", "metrics", "find_quote"])
+def test_the_scripts_print_utf8_under_a_legacy_code_page(tmp_path, name):
+    """#139: under cp1252 a script stopped with UnicodeEncodeError while printing, after any write it had made, or
+    printed `\\u2192` for the text it was given."""
+    script, args, cwd, says = legacy_code_page_cases(tmp_path)[name]
+    result = subprocess.run([sys.executable, str(SKILL / script), *args], capture_output=True, timeout=20, cwd=cwd,
+                            env={**os.environ, "PYTHONIOENCODING": "cp1252", "HOME": str(tmp_path)})
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    assert says in result.stdout.decode("utf-8")
+
+
 @pytest.mark.skipif(os.name != "posix", reason="closes a file descriptor of the child")
 @pytest.mark.parametrize("script, args", [
     ("scripts/config.py", ["session"]), ("scripts/config.py", ["set", "reply.lean", "true"]),

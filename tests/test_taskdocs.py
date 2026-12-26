@@ -531,3 +531,87 @@ def test_an_id_that_prefixes_another_finds_its_own_folder(td):
     assert "hello" in (Path(own) / "timeline.md").read_text(encoding="utf-8")
     assert "hello" not in (Path(longer["dir"]) / "timeline.md").read_text(encoding="utf-8")
     assert json.loads(td("where", "ABC-1-2").stdout)["dir"] == longer["dir"]
+
+
+def test_an_epic_is_not_found_by_the_start_of_another_epics_name(td):
+    """#147: epics matched by name prefix, so an item of epic `combat` was filed inside `combat-ai`."""
+    assert td("init", "A-1", "--title", "One", "--epic", "combat-ai").returncode == 0
+    made = td("init", "B-1", "--title", "Two", "--epic", "combat")
+    assert made.returncode == 0, made.stderr
+    assert json.loads(made.stdout)["epic_dir"] == str(td.root / "combat")
+    assert [r["item"] for r in json.loads(td("list", "--epic", "combat").stdout)] == ["B-1-two"]
+    assert [r["item"] for r in json.loads(td("list", "--epic", "combat-ai").stdout)] == ["A-1-one"]
+    assert td("init", "B-2", "--title", "Three", "--epic", "combat").returncode == 0  # finds its own folder again
+    assert sorted(p.name for p in (td.root / "combat").iterdir() if p.is_dir()) == ["B-1-two", "B-2-three"]
+
+
+def test_an_epic_whose_folder_name_another_epic_holds_is_refused(td):
+    assert td("init", "A-1", "--title", "One", "--epic", "combat", "--epic-title", "AI").returncode == 0
+    refused = td("init", "B-1", "--title", "Two", "--epic", "combat-ai")
+    assert refused.returncode == 1 and "combat-ai" in refused.stderr and "holds epic combat" in refused.stderr
+    assert not list(td.root.glob("**/B-1*"))
+    assert td("init", "A-2", "--title", "Two", "--epic", "combat").returncode == 0
+    assert sorted(p.name for p in (td.root / "combat-ai").iterdir() if p.is_dir()) == ["A-1-one", "A-2-two"]
+
+
+@pytest.mark.parametrize("heading", ["# combat-ai:\n", "\ufeff# combat-ai: AI\n"])
+def test_an_epic_made_before_its_id_file_is_told_by_a_bare_or_marked_heading(td, heading):
+    """Review of #147: `# combat-ai:` with nothing after it, or a byte order mark, hid the owner, and the `.id` then
+    written gave the folder to epic `combat` for good."""
+    old = td.root / "combat-ai"
+    old.mkdir(parents=True)
+    (old / "epic.md").write_text(heading + "\n## Goal\n", encoding="utf-8")
+    made = td("init", "B-1", "--title", "Two", "--epic", "combat")
+    assert made.returncode == 0, made.stderr
+    assert json.loads(made.stdout)["epic_dir"] == str(td.root / "combat")
+    assert not (old / ".id").exists() and not list(old.glob("B-1*"))
+
+
+def test_a_new_epic_keeps_its_id_and_is_found_by_it_after_its_heading_changes(td):
+    """Second review of #147: nothing showed the `.id` was written or read; the heading alone made the tests pass."""
+    assert td("init", "A-1", "--title", "One", "--epic", "combat", "--epic-title", "AI").returncode == 0
+    epic = td.root / "combat-ai"
+    assert (epic / ".id").read_text(encoding="utf-8") == "combat\n"
+    (epic / "epic.md").write_text("# Renamed by hand: x\n", encoding="utf-8")
+    again = td("init", "A-2", "--title", "Two", "--epic", "combat")
+    assert again.returncode == 0, again.stderr
+    assert json.loads(again.stdout)["epic_dir"] == str(epic)
+    assert [r["item"] for r in json.loads(td("list", "--epic", "combat").stdout)] == ["A-1-one", "A-2-two"]
+
+
+def test_an_epic_named_with_spaces_around_it_is_found_again(td):
+    """Second review of #147: the `.id` held the id trimmed and the argument was not, so a second init was refused.
+    Passes on main, which has no `.id`: it guards an intermediate version of this branch."""
+    assert td("init", "A-1", "--title", "One", "--epic", " combat ").returncode == 0
+    again = td("init", "A-2", "--title", "Two", "--epic", " combat ")
+    assert again.returncode == 0, again.stderr
+    assert [r["item"] for r in json.loads(td("list", "--epic", " combat ").stdout)] == ["A-1-one", "A-2-two"]
+
+
+def test_an_old_epic_whose_id_holds_a_colon_is_told_by_its_whole_heading(td):
+    """Second review of #147: `# combat: ai: ` was read as epic `combat`, so `combat: ai` lost its folder."""
+    old = td.root / "combat-ai"
+    old.mkdir(parents=True)
+    (old / "epic.md").write_text("# combat: ai: \n\n## Goal\n", encoding="utf-8")
+    made = td("init", "A-1", "--title", "One", "--epic", "combat: ai")
+    assert made.returncode == 0, made.stderr
+    assert json.loads(made.stdout)["epic_dir"] == str(old)
+    assert [r["item"] for r in json.loads(td("list", "--epic", "combat: ai").stdout)] == ["A-1-one"]
+    other = td("init", "B-1", "--title", "Two", "--epic", "combat")
+    assert other.returncode == 0 and json.loads(other.stdout)["epic_dir"] == str(td.root / "combat")
+
+
+def test_an_epic_made_before_its_id_file_is_told_by_its_items(td):
+    """Third review of #147: a title ending in `:` (`AI :robot_face:`) made the heading read as part of the id, so the
+    epic's item was lost and a second `combat` folder was made. The item's scope.md says `Epic: combat`. The folder
+    is laid out as main's taskdocs.py made it. Passes on main: it guards an intermediate version of this branch."""
+    epic = td.root / "combat-ai-robot-face"
+    (epic / "A-1-one").mkdir(parents=True)
+    (epic / "epic.md").write_text("# combat: AI :robot_face:\n\n## Goal\n", encoding="utf-8")
+    (epic / "A-1-one" / ".id").write_text("A-1\n", encoding="utf-8")
+    (epic / "A-1-one" / "scope.md").write_text("# A-1: One\n\nTracker: none · Epic: combat · Opened: 2026-12-01\n",
+                                               encoding="utf-8")
+    assert [r["item"] for r in json.loads(td("list", "--epic", "combat").stdout)] == ["A-1-one"]
+    again = td("init", "A-2", "--title", "Two", "--epic", "combat")
+    assert again.returncode == 0 and json.loads(again.stdout)["epic_dir"] == str(epic)
+    assert sorted(p.name for p in td.root.iterdir() if p.is_dir()) == ["combat-ai-robot-face"]

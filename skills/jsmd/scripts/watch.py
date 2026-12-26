@@ -104,9 +104,14 @@ def check_plan(plan: dict) -> list[str]:
                 errors.append(f"sources/{index}: needs {key}")
     if len(set(names)) != len(names):
         errors.append("sources: names must be unique")
-    for name, rule in (plan.get("thresholds") or {}).items():
+    for key in ("thresholds", "baseline"):  # each round reads them as objects
+        if not isinstance(plan.get(key, {}), dict):
+            errors.append(f"{key}: an object keyed by source name; leave it out when there is none")
+    for name, rule in (plan.get("thresholds") if isinstance(plan.get("thresholds"), dict) else {}).items():
         if name not in names:
             errors.append(f"thresholds/{name}: no such source")
+        elif not isinstance(rule, dict):
+            errors.append(f"thresholds/{name}: numbers as green_below+red_above or green_above+red_below")
         elif set(rule) == {"green_below", "red_above"} and all(map(is_number, rule.values())):
             if rule["green_below"] > rule["red_above"]:
                 errors.append(f"thresholds/{name}: green_below must not exceed red_above")
@@ -115,7 +120,7 @@ def check_plan(plan: dict) -> list[str]:
                 errors.append(f"thresholds/{name}: green_above must not be under red_below")
         else:
             errors.append(f"thresholds/{name}: numbers as green_below+red_above or green_above+red_below")
-    for name, value in (plan.get("baseline") or {}).items():
+    for name, value in (plan.get("baseline") if isinstance(plan.get("baseline"), dict) else {}).items():
         if name not in names or not is_number(value):
             errors.append(f"baseline/{name}: a number for a known source")
     rounds = plan.get("rounds")
@@ -257,6 +262,9 @@ def verdict(plan: dict, rounds: list[dict]) -> tuple[bool, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # UTF-8 in any locale, as config.py prints: a legacy code page stopped a print after the write
+    if sys.stdout:  # None when it is closed; stderr keeps the locale's encoding, as in config.py
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,

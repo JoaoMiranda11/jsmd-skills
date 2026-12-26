@@ -107,6 +107,8 @@ def iter_files(paths: list[Path]) -> Iterator[Path]:
 def read_text(path: Path) -> str | None:
     with path.open("rb") as source:
         prefix = source.read(8192)
+        if prefix.startswith((b"\xff\xfe", b"\xfe\xff")):  # UTF-16 text, which holds NUL bytes; the mark is dropped
+            return (prefix + source.read()).decode("utf-16", errors="replace")
         if b"\0" in prefix:
             return None
         return (prefix + source.read()).decode("utf-8", errors="surrogateescape")
@@ -131,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     # a byte that is not UTF-8, of a name or of the text, is a lone surrogate here, printed as `\udcXX`
     if sys.stdout:  # None when it is closed
-        sys.stdout.reconfigure(errors="backslashreplace")
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # UTF-8 in any locale, as config.py
     if args.min_length < 0:
         parser.error("--min-length requires a nonnegative integer")
     if len(" ".join(args.quote.split())) < args.min_length:
