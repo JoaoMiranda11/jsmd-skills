@@ -832,6 +832,40 @@ def test_the_budget_counts_busy_time_only_and_resume_adds_minutes(go):
     assert go("claim", "r1", "T2", m=111)[0] == 0
 
 
+@pytest.mark.parametrize("final_check", [None, "true"])
+def test_a_run_done_over_its_budget_reports_final_and_finished_not_budget(go, plain, final_check):
+    go.start(plan(limits={"max_minutes": 30}, **({"final_check": final_check} if final_check else {})))
+    go("claim", "r1", "T1", m=0)
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1", m=0)
+    assert go("next", "r1", m=31)[1]["stop"] == "budget"  # still running: the limit holds
+    assert go("check", "r1", "T1@1", "--cwd", plain, m=31)[1]["pass"]
+    if final_check:
+        assert go("next", "r1", m=32)[1]["stop"] == "final"
+        assert go("check", "r1", "--final", "--cwd", plain, m=32)[1]["stop"] == "finished"
+    out = go("next", "r1", m=33)[1]
+    assert out["stop"] == "finished" and out["used"]["busy_minutes"] == 31
+    assert out["reached_user"]["budget_stops"] == 0
+
+
+def test_a_run_whose_last_failure_trips_the_breaker_is_finished(go):
+    go.start(plan(limits={"attempts": 1, "breaker": 1}))
+    go("claim", "r1", "T1")
+    go("fail", "r1", "T1@1", "--reason", "red")
+    out = go("next", "r1")[1]
+    assert out["stop"] == "finished" and out["reached_user"]["breaker_stops"] == 0
+
+
+def test_a_done_run_over_its_budget_waits_for_an_open_question_not_for_minutes(go, plain):
+    go.start(plan(limits={"max_minutes": 30}))
+    go("claim", "r1", "T1", m=0)
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1", m=0)
+    go("check", "r1", "T1@1", "--cwd", plain, m=31)
+    go("ask", "r1", "--text", "Merge where?", m=32)
+    assert go("next", "r1", m=33)[1]["stop"] is None  # it waits on the answer, not on more minutes
+    go("answer", "r1", "Q1", "--text", "main", m=34)
+    assert go("next", "r1", m=35)[1]["stop"] == "finished"
+
+
 def test_overlapping_attempts_count_once(go):
     go.start(plan(item("T1"), item("T2")))
     go("claim", "r1", "T1", m=0)
@@ -1676,6 +1710,72 @@ def test_a_timed_out_check_takes_its_children_with_it(tmp_path, script_command):
     time.sleep(0.2)
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="uses POSIX process groups")
+def test_a_check_ends_when_its_shell_does_not_when_a_server_it_left_closes_the_output(go, plain):
+    go.start(plan(item("T1", check="sleep 60 & echo server $!; echo ready; true"), limits={"attempt_minutes": 1}))
+    go("claim", "r1", "T1")
+    go("attach", "r1", "T1@1", "--worker", "w-T1@1")
+    begun = time.monotonic()
+    code, out, err = go("check", "r1", "T1@1", "--cwd", plain)
+    assert code == 0, err
+    assert time.monotonic() - begun < 30
+    assert out["exit"] == 0 and out["pass"] and out["item_state"] == "done"
+    log = Path(out["log"]).read_text(encoding="utf-8")
+    assert "ready" in log
+    pid = int(log.split("server ", 1)[1].split()[0])
+    for _ in range(50):  # killed; where nothing reaps orphans it stays listed as a zombie
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        if not state or state.startswith("Z"):
+            break
+        time.sleep(0.1)
+    assert not state or state.startswith("Z")
+
+
+def load_go_on(script_command):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("go_on_mod", script_command("go_on.py")[1])
+    go_on = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(go_on)
+    return go_on
+
+
+@pytest.mark.skipif(os.name != "posix", reason="writes to /dev/stdout")
+def test_a_check_that_redirects_to_its_own_stdout_keeps_the_lines_before(script_command, tmp_path):
+    found, output, _ = load_go_on(script_command).execute(
+        "echo first; echo second > /dev/stdout; echo third", tmp_path, 30)
+    assert found == 0 and output == "first\nsecond\nthird\n"
+
+
+@pytest.mark.skipif(os.name != "posix" or not shutil.which("setsid"), reason="uses setsid")
+def test_a_check_ends_even_when_a_process_that_left_its_group_holds_the_output(script_command, tmp_path):
+    begun = time.monotonic()
+    found, output, _ = load_go_on(script_command).execute(
+        "setsid sh -c 'sleep 3; yes | head -c 9000000' & echo ready", tmp_path, 30)
+    assert found == 0 and output == "ready\n" and time.monotonic() - begun < 2.5
+
+
+def test_a_check_keeps_a_line_end_of_each_stream(script_command, tmp_path):
+    found, output, _ = load_go_on(script_command).execute("printf 'A\\r'; printf '\\nB' >&2", tmp_path, 30)
+    assert found == 0 and output == "A\n\nB"
+
+
+def test_a_check_gives_its_line_ends_as_one_kind(script_command, tmp_path):
+    code = "import sys; sys.stdout.buffer.write(b'a\\r\\nb\\rc\\n')"
+    assert load_go_on(script_command).execute(shlex.join([sys.executable, "-c", code]), tmp_path, 30)[1] == "a\nb\nc\n"
+
+
+def test_a_check_keeps_stdout_before_stderr_and_all_of_a_long_output(script_command, tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("go_on_mod", script_command("go_on.py")[1])
+    go_on = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(go_on)
+    code = ("import sys; print('e' * 9, file=sys.stderr); print('x' * 300000, end='', flush=True); "
+            "sys.stdout.buffer.write(b'\\xff')")
+    found, output, _ = go_on.execute(shlex.join([sys.executable, "-c", code]), tmp_path, 30)
+    assert found == 0
+    assert output.count("x") == 300000 and output.rstrip().endswith("\ufffd" + "e" * 9)
 
 
 def test_start_reuses_the_empty_dir_a_crash_left(go, tmp_path):

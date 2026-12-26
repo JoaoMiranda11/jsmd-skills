@@ -154,7 +154,8 @@ below the top of its repository runs the check at the same place in the work tre
 git, the check runs in that dir and sha is null. The final check runs in DIR: on the run branch when items are in
 git, in any dir when none is; uncommitted tracked changes are refused there too, and sha is kept when DIR is in git.
 While a check runs, a second check of the same attempt (or of final) is refused. The check runs in its own process
-group, killed when it ends, times out, or this script gets Ctrl-C or SIGTERM. Nothing is written when HEAD moved
+group and ends when its shell does; what it left running is killed then, on a time out, and when this script gets
+Ctrl-C or SIGTERM. Nothing is written when HEAD moved
 or the tree changed while the check ran, when the attempt stopped running, or when the final check is no longer due
 (a question opened meanwhile).
 
@@ -220,9 +221,9 @@ a --now earlier than the last event; next, status, and list accept any --now.
 
 Stop: stopped (until resume), breaker (limits.breaker failed attempts in a row), budget (busy minutes reached
 max_minutes plus resumed minutes), final (every item done or skipped, every done item merged, no question open, and
-the final check pending), finished (nothing left to do; final reports passed, failed, blocked, or none). An open ask
-on an item that is done, failed, skipped, or held no longer holds the run; a run-level open ask holds both final and
-finished.
+the final check pending), finished (nothing left to do; final reports passed, failed, blocked, or none). With no
+item left to run, neither breaker nor budget stops the run. An open ask on an item that is done, failed, skipped, or
+held no longer holds the run; a run-level open ask holds both final and finished.
 
 Reached the user: `next` counts what the run put before the user, as far as the manager recorded it: every ask by
 kind, answered or not (an ask recorded before kinds existed is a question), and every budget or breaker stop: those
@@ -235,9 +236,11 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 import importlib.util
 import json
+import locale
 import os
 from pathlib import Path
 import re
+import selectors
 import shlex
 import shutil
 import signal
@@ -764,15 +767,14 @@ class State:
         states = [state for state, _ in self.states.values()]
         if self.stopped:
             return "stopped"
+        if all(s in TERMINAL for s in states):  # before the limits: with nothing left to run, no minutes are missing
+            if self.pending_asks() or self.unmerged():
+                return None
+            return "final" if self.final() == "pending" else "finished"
         if self.tripped:
             return "breaker"
         if self.busy_minutes() >= self.budget():
             return "budget"
-        settled = not self.pending_asks() and not self.unmerged()
-        if self.final() == "pending" and all(s in ("done", "skipped") for s in states) and settled:
-            return "final"
-        if all(s in TERMINAL for s in states) and settled:
-            return "finished"
         return None
 
     def reached_user(self, stop: str | None) -> dict:
@@ -980,12 +982,6 @@ def worktree_for(item: dict, given: Path | None) -> str:
     return str(path)
 
 
-def as_text(output) -> str:
-    if isinstance(output, bytes):
-        return output.decode("utf-8", "replace")
-    return output or ""
-
-
 def end_group(process: subprocess.Popen) -> None:
     """Kill what the check left running: on POSIX its whole process group, elsewhere the shell."""
     try:
@@ -997,24 +993,80 @@ def end_group(process: subprocess.Popen) -> None:
         pass  # already gone
 
 
+def collect(process: subprocess.Popen, timeout: int) -> tuple:
+    """Wait for a check's shell on POSIX, reading its two pipes meanwhile; return its exit code (or "timeout") and
+    what each pipe gave. The check ends when its shell does: once the group is dead the pipes close at once, and
+    one that a process outside the group still holds is read for a second more, then closed."""
+    pipes = [process.stdout.fileno(), process.stderr.fileno()]
+    chunks: dict[int, list] = {fd: [] for fd in pipes}
+    reading = set(pipes)
+    for fd in pipes:
+        os.set_blocking(fd, False)
+
+    watch = selectors.DefaultSelector()  # not select(): it refuses a descriptor past 1023
+    for fd in pipes:
+        watch.register(fd, selectors.EVENT_READ)
+
+    def pump(wait: float) -> None:
+        if not reading:
+            time.sleep(wait)
+            return
+        for key, _ in watch.select(wait):
+            try:
+                chunk = os.read(key.fd, 65536)
+            except BlockingIOError:
+                continue
+            if chunk:
+                chunks[key.fd].append(chunk)
+            else:
+                reading.discard(key.fd)
+                watch.unregister(key.fd)
+
+    limit = time.monotonic() + timeout
+    code = None
+    while process.poll() is None:
+        left = limit - time.monotonic()
+        if left <= 0:
+            code = "timeout"
+            break
+        pump(min(left, 0.05))
+    end_group(process)
+    process.wait()
+    last = time.monotonic() + 1
+    while reading and time.monotonic() < last:
+        pump(0.05)
+    watch.close()
+    process.stdout.close()
+    process.stderr.close()
+    return process.returncode if code is None else code, [b"".join(chunks[fd]) for fd in pipes]
+
+
 def execute(cmd: str, cwd: Path, timeout: int, env: dict | None = None) -> tuple:
     """Run a check command; return its exit code (or "timeout"), its output, and the seconds it took. The check
     runs in its own process group, killed when it ends or times out, so no test server outlives it."""
     begun = time.monotonic()
+    posix = os.name == "posix"
     process = subprocess.Popen(cmd, shell=True, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               text=True, errors="replace", start_new_session=os.name == "posix")
+                               start_new_session=posix)
     try:
-        stdout, stderr = process.communicate(timeout=timeout)
-        code = process.returncode
-    except subprocess.TimeoutExpired:
-        end_group(process)
-        stdout, stderr = process.communicate()
-        code = "timeout"
+        if posix:
+            code, parts = collect(process, timeout)  # it kills the group itself
+        else:
+            try:
+                parts = process.communicate(timeout=timeout)
+                code = process.returncode
+            except subprocess.TimeoutExpired:
+                end_group(process)
+                parts = process.communicate()
+                code = "timeout"
+            end_group(process)
     except BaseException:  # Ctrl-C, SIGTERM turned into SystemExit: nothing the check started may outlive us
         end_group(process)
         raise
-    end_group(process)
-    return code, as_text(stdout) + as_text(stderr), time.monotonic() - begun
+    seconds = time.monotonic() - begun
+    encoding = locale.getpreferredencoding(False)
+    text = "".join(part.decode(encoding, "replace").replace("\r\n", "\n").replace("\r", "\n") for part in parts)
+    return code, text, seconds
 
 
 class Terminate:
