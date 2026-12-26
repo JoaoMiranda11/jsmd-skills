@@ -99,9 +99,17 @@ tool is listed there (settings missing or empty), it asks on every call the matc
 
 The guard is not tested under Codex yet.
 
-To hold an investigating subagent to deployed code, copy `skills/jsmd/templates/agents/investigator.md` into
-`~/.claude/agents/`. It gets only Bash, and its own hook (`deployed.py lock`) lets through only `deployed.py`'s read
-commands. Without it, `investigate` reads through `deployed.py` itself, with no mechanical lock.
+In Claude Code, install the skill's three subagent definitions so the subagents it starts begin with a small context:
+
+```sh
+mkdir -p ~/.claude/agents && cp skills/jsmd/templates/agents/*.md ~/.claude/agents/
+```
+
+`reader` (Bash and Read) runs the review panel's roles and refuters; `builder` (Bash, Read, Edit, Write) is for a
+subagent that changes files. Without them, the same briefs run in a general subagent.
+The `investigator` holds an investigating subagent to deployed code. It gets only Bash, and its own hook
+(`deployed.py lock`) lets through only `deployed.py`'s read commands. Without it, `investigate` reads through
+`deployed.py` itself, with no mechanical lock.
 A copy in a project's `.claude/agents/` runs its hook only in a folder already trusted in an interactive session
 (`claude -p` does not grant trust). Without the hook, every Bash call of the subagent is refused, so it fails closed.
 
