@@ -236,9 +236,11 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 import importlib.util
 import json
+import locale
 import os
 from pathlib import Path
 import re
+import selectors
 import shlex
 import shutil
 import signal
@@ -991,31 +993,80 @@ def end_group(process: subprocess.Popen) -> None:
         pass  # already gone
 
 
+def collect(process: subprocess.Popen, timeout: int) -> tuple:
+    """Wait for a check's shell on POSIX, reading its two pipes meanwhile; return its exit code (or "timeout") and
+    what each pipe gave. The check ends when its shell does: once the group is dead the pipes close at once, and
+    one that a process outside the group still holds is read for a second more, then closed."""
+    pipes = [process.stdout.fileno(), process.stderr.fileno()]
+    chunks: dict[int, list] = {fd: [] for fd in pipes}
+    reading = set(pipes)
+    for fd in pipes:
+        os.set_blocking(fd, False)
+
+    watch = selectors.DefaultSelector()  # not select(): it refuses a descriptor past 1023
+    for fd in pipes:
+        watch.register(fd, selectors.EVENT_READ)
+
+    def pump(wait: float) -> None:
+        if not reading:
+            time.sleep(wait)
+            return
+        for key, _ in watch.select(wait):
+            try:
+                chunk = os.read(key.fd, 65536)
+            except BlockingIOError:
+                continue
+            if chunk:
+                chunks[key.fd].append(chunk)
+            else:
+                reading.discard(key.fd)
+                watch.unregister(key.fd)
+
+    limit = time.monotonic() + timeout
+    code = None
+    while process.poll() is None:
+        left = limit - time.monotonic()
+        if left <= 0:
+            code = "timeout"
+            break
+        pump(min(left, 0.05))
+    end_group(process)
+    process.wait()
+    last = time.monotonic() + 1
+    while reading and time.monotonic() < last:
+        pump(0.05)
+    watch.close()
+    process.stdout.close()
+    process.stderr.close()
+    return process.returncode if code is None else code, [b"".join(chunks[fd]) for fd in pipes]
+
+
 def execute(cmd: str, cwd: Path, timeout: int, env: dict | None = None) -> tuple:
     """Run a check command; return its exit code (or "timeout"), its output, and the seconds it took. The check
-    runs in its own process group, killed when it ends or times out, so no test server outlives it. It ends when its
-    shell does: the output goes to files, since a pipe would stay open for as long as a server left behind holds it."""
+    runs in its own process group, killed when it ends or times out, so no test server outlives it."""
     begun = time.monotonic()
-    with tempfile.TemporaryFile("w+", errors="replace") as stdout, \
-            tempfile.TemporaryFile("w+", errors="replace") as stderr:
-        process = subprocess.Popen(cmd, shell=True, cwd=cwd, env=env, stdout=stdout, stderr=stderr,
-                                   start_new_session=os.name == "posix")
-        try:
-            code = process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
+    posix = os.name == "posix"
+    process = subprocess.Popen(cmd, shell=True, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               start_new_session=posix)
+    try:
+        if posix:
+            code, parts = collect(process, timeout)  # it kills the group itself
+        else:
+            try:
+                parts = process.communicate(timeout=timeout)
+                code = process.returncode
+            except subprocess.TimeoutExpired:
+                end_group(process)
+                parts = process.communicate()
+                code = "timeout"
             end_group(process)
-            process.wait()
-            code = "timeout"
-        except BaseException:  # Ctrl-C, SIGTERM turned into SystemExit: nothing the check started may outlive us
-            end_group(process)
-            raise
+    except BaseException:  # Ctrl-C, SIGTERM turned into SystemExit: nothing the check started may outlive us
         end_group(process)
-        seconds = time.monotonic() - begun
-        output = ""
-        for stream in (stdout, stderr):
-            stream.seek(0)
-            output += stream.read()
-    return code, output, seconds
+        raise
+    seconds = time.monotonic() - begun
+    encoding = locale.getpreferredencoding(False)
+    text = "".join(part.decode(encoding, "replace").replace("\r\n", "\n").replace("\r", "\n") for part in parts)
+    return code, text, seconds
 
 
 class Terminate:

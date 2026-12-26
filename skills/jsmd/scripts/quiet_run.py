@@ -21,14 +21,16 @@ SIGNAL = re.compile(
     r"timed out|undefined (?:reference|symbols?)|unresolved external)\b|\b(?-i:\w*(?:Error|Exception))\b|"
     r"\b(?-i:SIG(?:SEGV|ABRT|BUS|ILL|FPE|KILL))\b|\b(?-i:ERR)(?:!|_[A-Z])|\bExitCode=-?[1-9]|"
     r"^make(?:\[\d+\])?: \*\*\*|\*\*\*(?:Timeout|Not Run)|\[E\]\s*$|"  # make, ctest, dart
-    r"_test\.go:\d+: |^\s*(?:[-+] )?(?:expected|received)\b(?:[^:]*:\s|\s+[-+] \d)|^\s*>\s*\d+ \||"  # go, jest
+    r"referenced from:|^\s*[-+]\s{2,}\S|"  # a macOS link's symbols; a changed line of a Jest diff
+    r"_test\.go:\d+: |^\s+(?:[-+] )?(?:expected|received)\b(?:[^:]*:\s|\s+[-+] \d)|^\s*>\s*\d+ \||"  # go, jest
     r"^\s*(?:left|right): |^\s*E {3}|^\s*not ok\b|[✕×✖]|[^\s:]:\d+:\d+\b|\S\(\d+,\d+\):",
     re.IGNORECASE,
 )
 # What a run prints when nothing failed: a warning, a count of zero, or a file named after an error.
 HARMLESS = re.compile(
     r"\bwarn(?:s|ings?)?\b|\b(?:0|no|zero) (?:errors?|failures?|failed)\b|\b(?:errors?|failures?|failed)\s*[:=]\s*0\b|"
-    r"(?<!\S)(?!\S*:\d)\S*[/\\]\S*|\b(?:errors?|fail\w*|exceptions?|assert\w*|conflict)\.[a-z]{1,4}\b",
+    r"(?<!\S)(?!\S*:\d)\S*[/\\]\S*|\b(?:errors?|fail\w*|exceptions?|assert\w*|conflict|segfault|crash\w*|"
+    r"abort\w*|panic\w*|fatal|traceback|timeout)\.[a-z]{1,4}\b",
     re.IGNORECASE,
 )
 
@@ -44,9 +46,36 @@ def is_signal(line: str) -> bool:
     return bool(SIGNAL.search(visible(line)))
 
 
+# Lines that show a value or a place, kept for the reader, which a run that passed prints too.
+VALUES = re.compile(
+    r"_test\.go:\d+: .*|^\s+(?:[-+] )?(?:expected|received)\b(?:[^:]*:\s|\s+[-+] \d).*|^\s+[-+]\s+\S.*|^[-+]\s{2,}\S.*|"
+    r"^\s*(?:left|right): .*|(?::\d+(?::\d+)?|\(\d+(?:,\d+)?\)):\s*(?:warning|note)\b.*",
+    re.IGNORECASE,
+)
+DIFF_HEAD = re.compile(r"^\s*[-+] (?:Expected|Received)\s+[-+] \d")
+DIFF_LINE = re.compile(r"^\s+[-+](?:\s|$)")
+
+
 def is_failure(line: str) -> bool:
-    """A signal that can explain why the command failed: what is left of the line without its harmless parts."""
-    return bool(SIGNAL.search(HARMLESS.sub("", visible(line))))
+    """A signal that can explain why the command failed: what is left of the line without its harmless parts and
+    without the values and places of VALUES, which never do alone."""
+    text = VALUES.sub("", visible(line))
+    return bool(SIGNAL.search(text) and SIGNAL.search(HARMLESS.sub("", text)))
+
+
+def diff_lines(lines: list[str]) -> set[int]:
+    """The changed lines of a diff of text, which carry one space after the sign as a list item does: only those
+    after a diff's `- Expected` or `+ Received` header, up to the first line that is not indented, where it ends."""
+    found, inside = set(), False
+    for index, line in enumerate(lines):
+        text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line)  # with its clock times: a changed line may be one
+        if DIFF_HEAD.search(text):
+            inside = True
+        elif inside and DIFF_LINE.search(text):
+            found.add(index)
+        elif text.strip() and not text[0].isspace():
+            inside = False
+    return found
 
 
 def line_text(line: str) -> str:
@@ -57,8 +86,9 @@ def compact_lines(lines: list[str], context: int, tail: int) -> tuple[str, int]:
     """Render selected lines and report how many original lines are printed."""
     selected = bytearray(len(lines))
     end = 0
+    in_diff = diff_lines(lines)
     for index, line in enumerate(lines):
-        if is_signal(line):
+        if index in in_diff or is_signal(line):
             start = max(end, index - context)
             end = min(len(lines), index + context + 1)
             selected[start:end] = b"\x01" * (end - start)

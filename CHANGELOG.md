@@ -146,14 +146,19 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   model.
 - `go-on`: a check ends when its command does. One that leaves a server running no longer waits for the attempt's time
   limit and fails work that passed; what it left running is killed, as before.
-- `go-on`: a run whose last item ends over the time limit, or trips the breaker, goes on to the final check and to
-  `finished`, in place of asking for more minutes with nothing left to run.
-- `orchestrate go`: two items that touch the same file no longer build at once when its path has a space, and two paths
-  that share only their first word no longer wait for each other. In a ticket's `Touches`, a path with a space goes in
-  backticks.
+- `go-on`: a run whose last item ends over the time limit, or trips the breaker, goes on to the final check, when no
+  item failed, and to `finished`, in place of asking for more minutes with nothing left to run.
+- `orchestrate go`: two items that touch the same file no longer build at once when its path has a space. A path in
+  backticks is read whole, and so is one in a plan's files, but for words after its extension. A `Touches` line with a
+  space and no backticks is read up to the first space. Wherever words were dropped, or a colon cut a plan's entry or
+  a reason that itself names a path, the path is compared as a prefix, shown with a `*`: it waits for every path that
+  starts with it.
 - `quiet`: a failing run keeps the values of a failed Go, Jest, or Rust assertion, every missing symbol of a link, and
-  the line of a crash, a timeout, or an npm or make error. A warning, `0 errors`, or a file named `error.c` no longer
-  passes for the reason of a failure: with nothing else recognised, the output is raw or carries the warning.
+  the line of a crash, a timeout, or an npm or make error. A value alone is not taken for the reason, since a run that
+  passed logs such lines too: the test runner's own failure line is. A warning, `0 errors`, or a file named `error.c`
+  no longer passes for the reason of a failure: with nothing else recognised, the output is raw or carries the
+  warning. A clock time such as `12:30:01` is no longer read as a file and line, so a long run that passed may keep
+  fewer lines.
 - README: the install commands create the skills folder when it is missing, and there are commands for Windows.
 
 ## 0.13.0 (2026-12-21)

@@ -18,7 +18,7 @@ Copy or symlink `skills/jsmd` into your agent's skills directory:
 ```bash
 git clone https://github.com/JoaoMiranda11/jsmd-skills
 mkdir -p ~/.claude/skills && ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.claude/skills/jsmd   # Claude Code
-mkdir -p ~/.codex/skills && ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.codex/skills/jsmd     # Codex
+mkdir -p ~/.codex/skills && ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.codex/skills/jsmd   # Codex
 ```
 
 On Windows, in PowerShell, a junction takes the place of the symlink and needs no administrator rights (for Codex, put

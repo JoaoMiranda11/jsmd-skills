@@ -3559,35 +3559,46 @@ EXTENSION = r"\.[A-Za-z]\w*(?::[0-9]+(?:-[0-9]+)?)?"  # a file's extension, with
 def touched(entry: str, listed: bool = False) -> str | None:
     """A path named in a plan's files (`listed`) or a ## Touches line, in the one form go overlap compares: no
     bullet, tag, backticks, reason, or :line, / as the separator, normalised, no trailing /. '' for the repository
-    root; None for an entry that names nothing. A path may hold spaces. An entry of a plan's files is the path, so
-    only words after its extension are dropped. A ## Touches line with no backticks may have a symbol after the
-    path: the path ends at the first extension or / with a space after it, or, with no extension, at the first
-    space."""
+    root; None for an entry that names nothing. A path in backticks, or one with no space, is exact. An entry of a
+    plan's files is the path, spaces included; only words after its extension are dropped. A ## Touches line with a
+    space and no backticks cannot tell a path from a path and a symbol, so it is read up to the first space. Where
+    words were dropped, or a colon cut a plan's entry or a reason that names a path, the result ends in *, a
+    prefix: it overlaps every path that starts with it, so no reading of the entry is left out."""
     text = re.sub(r"^-(\s+|$)", "", entry.strip()).strip()
     if match := TAG.match(text):
         text = text[match.end():].strip()
+    prefix = False
     if text.startswith("`"):
         text = text[1:].split("`", 1)[0]
     else:
-        text = re.split(r":\s", text, maxsplit=1)[0].strip()
+        whole, reason = (re.split(r":\s", text, maxsplit=1) + [""])[:2]
+        whole, reason = whole.strip(), reason.strip()
         if listed:
-            text = re.sub(rf"({EXTENSION})\s[^/\\.]*$", r"\1", text)
-        elif match := re.match(rf".*?(?:[/\\]|{EXTENSION})(?=\s)", text):
-            text = match.group()
-        elif not re.search(rf"(?:[/\\]|{EXTENSION})$", text):
-            text = re.split(r"\s", text, maxsplit=1)[0]
+            text = re.sub(rf"({EXTENSION})\s[^/\\.]*$", r"\1", whole)
+        else:
+            text = re.split(r"\s", whole, maxsplit=1)[0]
+        # a plan's entry has no reason, and a reason that names a path may be the rest of this one
+        prefix = text != whole or bool(reason and (listed or re.search(rf"[/\\]|{EXTENSION}", reason)))
+        whole = f"{whole} {reason}"
+        if prefix and ".." in re.split(r"[/\\:\s]", whole):
+            text, prefix = ".", False  # a .. past the cut may climb anywhere: the whole repository
     text = re.sub(r"(:[0-9]+(-[0-9]+)?)?:?$", "", text.strip("`").replace("\\", "/"))
     if not text.strip():
         return None
     text = posixpath.normpath(text)
-    return "" if text == "." else text.removeprefix("./")
+    if text == ".":
+        return ""
+    return text.removeprefix("./") + ("*" if prefix else "")
 
 
 def overlaps(one: str, other: str) -> bool:
     """Whether two touched paths name a file in common: the same path, or a folder and a path inside it. The
-    repository root ('') holds every path."""
-    one, other = one.rstrip("/"), other.rstrip("/")
-    return one == other or not one or not other or other.startswith(one + "/") or one.startswith(other + "/")
+    repository root ('') holds every path. A path that ends in * is a prefix: it also overlaps what starts with it."""
+    loose = [path.endswith("*") for path in (one, other)]
+    one, other = one.rstrip("*").rstrip("/"), other.rstrip("*").rstrip("/")
+    if one == other or not one or not other or other.startswith(one + "/") or one.startswith(other + "/"):
+        return True
+    return (loose[0] and other.startswith(one)) or (loose[1] and one.startswith(other))
 
 
 def shared(ones: list[str], others: list[str]) -> list[str]:

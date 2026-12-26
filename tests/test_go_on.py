@@ -1733,6 +1733,39 @@ def test_a_check_ends_when_its_shell_does_not_when_a_server_it_left_closes_the_o
     assert not state or state.startswith("Z")
 
 
+def load_go_on(script_command):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("go_on_mod", script_command("go_on.py")[1])
+    go_on = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(go_on)
+    return go_on
+
+
+@pytest.mark.skipif(os.name != "posix", reason="writes to /dev/stdout")
+def test_a_check_that_redirects_to_its_own_stdout_keeps_the_lines_before(script_command, tmp_path):
+    found, output, _ = load_go_on(script_command).execute(
+        "echo first; echo second > /dev/stdout; echo third", tmp_path, 30)
+    assert found == 0 and output == "first\nsecond\nthird\n"
+
+
+@pytest.mark.skipif(os.name != "posix" or not shutil.which("setsid"), reason="uses setsid")
+def test_a_check_ends_even_when_a_process_that_left_its_group_holds_the_output(script_command, tmp_path):
+    begun = time.monotonic()
+    found, output, _ = load_go_on(script_command).execute(
+        "setsid sh -c 'sleep 3; yes | head -c 9000000' & echo ready", tmp_path, 30)
+    assert found == 0 and output == "ready\n" and time.monotonic() - begun < 2.5
+
+
+def test_a_check_keeps_a_line_end_of_each_stream(script_command, tmp_path):
+    found, output, _ = load_go_on(script_command).execute("printf 'A\\r'; printf '\\nB' >&2", tmp_path, 30)
+    assert found == 0 and output == "A\n\nB"
+
+
+def test_a_check_gives_its_line_ends_as_one_kind(script_command, tmp_path):
+    code = "import sys; sys.stdout.buffer.write(b'a\\r\\nb\\rc\\n')"
+    assert load_go_on(script_command).execute(shlex.join([sys.executable, "-c", code]), tmp_path, 30)[1] == "a\nb\nc\n"
+
+
 def test_a_check_keeps_stdout_before_stderr_and_all_of_a_long_output(script_command, tmp_path):
     import importlib.util
     spec = importlib.util.spec_from_file_location("go_on_mod", script_command("go_on.py")[1])
