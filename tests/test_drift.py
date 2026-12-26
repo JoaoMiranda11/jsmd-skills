@@ -429,3 +429,128 @@ def test_a_commit_that_names_a_file_that_is_not_utf8_is_printed(world, latin_nam
     assert (code, err) == (0, "")
     assert [["app/retry/caf\ufffd.md"]] == [c["files"] for doc in out["docs"] if doc["doc"].endswith("retry.back.md")
                for c in doc["commits"] if c["subject"] == "Add a note"]
+
+
+def test_a_commit_written_before_the_period_but_merged_in_it_is_reported(world):
+    """#138: `--since` filtered by commit date, so an old commit merged today was left out."""
+    upstream = world.tmp / "upstream"
+    old = date.fromordinal(date.today().toordinal() - 30).isoformat() + "T12:00:00"
+    dated = {**GIT_ENV, "GIT_AUTHOR_DATE": old, "GIT_COMMITTER_DATE": old}
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "Base before the period"], cwd=upstream,
+                   check=True, env=dated)  # main's tip at the start of the period
+    git(upstream, "checkout", "-q", "-b", "develop")
+    (upstream / "app" / "retry" / "old.py").write_text("x\n")
+    git(upstream, "add", ".")
+    subprocess.run(["git", "commit", "-q", "-m", "Old retry change"], cwd=upstream, check=True, env=dated)
+    git(upstream, "checkout", "-q", "main")
+    git(upstream, "merge", "-q", "--no-ff", "-m", "Merge develop", "develop")
+    git(world.clone, "fetch", "-q")
+    out = world("--days", "7")[1]
+    subjects = [c["subject"] for c in by_doc(out)["retry.back.md"]["commits"]]
+    assert "Old retry change" in subjects
+    assert "Add retry policy" not in subjects  # reached main before the period
+
+
+def test_a_commit_at_midnight_is_not_taken_for_the_tip_at_the_start_of_the_period(world):
+    """Review of #138 (passes on main too, whose date filter keeps it): `--before=<since> 00:00:00` took that commit
+    for the tip at the start, so it was left out."""
+    upstream = world.tmp / "upstream"
+    old = date.fromordinal(date.today().toordinal() - 3).isoformat() + "T12:00:00"
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "Base before the period"], cwd=upstream,
+                   check=True, env={**GIT_ENV, "GIT_AUTHOR_DATE": old, "GIT_COMMITTER_DATE": old})
+    midnight = f"{date.today().isoformat()}T00:00:00"
+    (upstream / "app" / "retry" / "midnight.py").write_text("x\n")
+    git(upstream, "add", ".")
+    subprocess.run(["git", "commit", "-q", "-m", "Midnight retry change"], cwd=upstream, check=True,
+                   env={**GIT_ENV, "GIT_AUTHOR_DATE": midnight, "GIT_COMMITTER_DATE": midnight})
+    git(world.clone, "fetch", "-q")
+    out = world("--since", date.today().isoformat())[1]
+    assert "Midnight retry change" in [c["subject"] for c in by_doc(out)["retry.back.md"]["commits"]]
+
+
+def test_an_old_commit_merged_at_midnight_of_the_first_day_is_in_the_period(world):
+    """#138 at the boundary: main's date filter drops the old commit, and a tip taken at midnight itself dropped it."""
+    upstream = world.tmp / "upstream"
+    old = date.fromordinal(date.today().toordinal() - 30).isoformat() + "T12:00:00"
+    dated = {**GIT_ENV, "GIT_AUTHOR_DATE": old, "GIT_COMMITTER_DATE": old}
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "Base before the period"], cwd=upstream,
+                   check=True, env=dated)
+    git(upstream, "checkout", "-q", "-b", "develop")
+    (upstream / "app" / "retry" / "old.py").write_text("x\n")
+    git(upstream, "add", ".")
+    subprocess.run(["git", "commit", "-q", "-m", "Old retry change"], cwd=upstream, check=True, env=dated)
+    git(upstream, "checkout", "-q", "main")
+    midnight = f"{date.today().isoformat()}T00:00:00"
+    subprocess.run(["git", "merge", "-q", "--no-ff", "-m", "Merge at midnight", "develop"], cwd=upstream, check=True,
+                   env={**GIT_ENV, "GIT_AUTHOR_DATE": midnight, "GIT_COMMITTER_DATE": midnight})
+    git(world.clone, "fetch", "-q")
+    out = world("--since", date.today().isoformat())[1]
+    assert "Old retry change" in [c["subject"] for c in by_doc(out)["retry.back.md"]["commits"]]
+
+
+@pytest.mark.parametrize("depth", [3, 4, 5, 6])
+def test_a_shallow_clone_does_not_report_a_released_ancestor(world, depth):
+    """Second review of #138: past the clone's depth no tip at the start is found, and a commit released long before
+    came back as a change of the period. Passes on main, whose date filter this falls back to in a shallow clone."""
+    upstream = world.tmp / "upstream2"
+    upstream.mkdir()
+    git(upstream, "init", "-q", "-b", "main")
+    old = lambda days: {**GIT_ENV, **dict.fromkeys(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"),
+                                                  date.fromordinal(date.today().toordinal() - days).isoformat()
+                                                  + "T12:00:00")}
+    (upstream / "app" / "retry").mkdir(parents=True)
+    (upstream / "app" / "retry" / "x.py").write_text("x\n")
+    git(upstream, "add", ".")
+    subprocess.run(["git", "commit", "-q", "-m", "Released retry change"], cwd=upstream, check=True, env=old(40))
+    git(upstream, "checkout", "-q", "-b", "feature")
+    (upstream / "notes.txt").write_text("f\n")
+    git(upstream, "add", ".")
+    subprocess.run(["git", "commit", "-q", "-m", "Feature notes"], cwd=upstream, check=True, env=old(30))
+    git(upstream, "checkout", "-q", "main")
+    for n in range(6):
+        commit(upstream, "log.txt", f"{n}\n", f"Recent {n}")
+    git(upstream, "merge", "-q", "--no-ff", "-m", "Merge feature", "feature")
+    shallow = world.tmp / "shallow" / "api"
+    git(world.tmp, "clone", "-q", f"--depth={depth}", f"file://{upstream}", str(shallow))
+    settings = {"version": 1, "deployed": {"repos": [{"path": str(shallow), "ref": "origin/main"}]},
+                "drift": {"docs": [str(world.docs)]}}
+    code, out, err = world("--days", "7", settings=settings)
+    assert code == 0, err
+    subjects = [c["subject"] for c in out["undocumented"]] + [c["subject"] for d in out["docs"] for c in d["commits"]]
+    assert "Released retry change" not in subjects and "Recent 5" in subjects
+
+
+@pytest.mark.parametrize("since", ["1970-01-01", "0001-01-01"])
+def test_the_earliest_dates_mean_the_whole_history(world, since):
+    """Second review of #138: 1970-01-01 gave git a date in 1969 and lost the history; 0001-01-01 was an
+    OverflowError. Passes on main, whose date filter has neither: it guards an intermediate version of this branch."""
+    code, out, err = world("--since", since)
+    assert (code, "Traceback" in err) == (0, False), err
+    assert out["repos"][0]["commits"] == 4
+
+
+@pytest.mark.skipif(not os.path.exists("/usr/share/zoneinfo/America/Santiago"), reason="needs the time zone files")
+@pytest.mark.parametrize("zone, since, commits, reported", [
+    # the last hour of 4 April comes twice there: the second one is still before midnight
+    ("America/Santiago", "2026-04-05", [("last-hour", "2026-04-04T23:30:00-04:00"),
+                                        ("midnight", "2026-04-05T00:00:00-04:00")], ["midnight"]),
+    ("America/Nuuk", "2026-03-29", [("first-hour", "2026-03-29T00:30:00-01:00")], ["first-hour"]),
+])
+def test_the_period_starts_at_local_midnight_across_a_clock_change(world, monkeypatch, zone, since, commits,
+                                                                    reported):
+    """Third review of #138: the second before midnight is not 23:59:59 of the day before on the day a clock changes.
+    Passes on main, whose date filter git reads at local midnight: it guards an intermediate version of this branch."""
+    monkeypatch.setenv("TZ", zone)
+    upstream = world.tmp / "upstream"
+    base = "2026-03-01T12:00:00+00:00"
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "Base"], cwd=upstream, check=True,
+                   env={**GIT_ENV, "GIT_AUTHOR_DATE": base, "GIT_COMMITTER_DATE": base})
+    for name, when in commits:
+        (upstream / "app" / "retry" / f"{name}.py").write_text("x\n")
+        git(upstream, "add", ".")
+        subprocess.run(["git", "commit", "-q", "-m", name], cwd=upstream, check=True,
+                       env={**GIT_ENV, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
+    git(world.clone, "fetch", "-q")
+    out = world("--since", since)[1]
+    names = {name for name, _ in commits}
+    assert [c["subject"] for c in by_doc(out)["retry.back.md"]["commits"] if c["subject"] in names] == reported

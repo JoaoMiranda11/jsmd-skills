@@ -75,6 +75,16 @@ def test_csv_history_is_read(estimate):
     assert code == 0 and out["ready"]["p85_days"] == 3
 
 
+def test_a_history_with_a_byte_order_mark_is_read(estimate):
+    """#147: a CSV saved by a spreadsheet starts with a byte order mark, and row 1 was refused for its `id`."""
+    rows = history_rows()
+    lines = ["id,started,ready,deployed,size,type"] + [
+        f"{r['id']},{r['started']},{r['ready']},{r['deployed']},{r['size']},{r['type']}" for r in rows]
+    for text in ("\ufeff" + "\n".join(lines), "\ufeff" + json.dumps(rows)):
+        code, out, err = estimate("2026-12-01", "--size", "S", text=text)
+        assert code == 0 and out["ready"]["p85_days"] == 3, err
+
+
 @pytest.mark.parametrize(("rows", "error"), [
     ([{"id": "A"}], "needs id and started"),
     ([{"id": "A", "started": "2026-11-10", "ready": "2026-11-01"}], "ready is before started"),

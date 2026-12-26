@@ -12,7 +12,8 @@ Commands:
   grep REPO PATTERN [PATHSPEC ...]   git grep at the deployed sha (-i, -F, -E), as path:line@sha: text;
                                      -e PATTERN, repeated, matches any of several (every other argument
                                      is then a path and comes after the patterns), and -l prints only
-                                     the files, as path@sha
+                                     the files, as path@sha. With no match, it names the files in UTF-16,
+                                     which git grep matches as bytes (or skips as binary), not as text
   log REPO [PATH] [-n N]             commits reachable from the deployed sha, newest first
   lock                               PreToolUse hook for the investigator subagent: allows only this script's
                                      read commands as a plain Bash command, denies everything else
@@ -64,6 +65,12 @@ def as_text(output: bytes) -> str:
     return output.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
+def line_text(line: bytes, ended: bool = True) -> str:
+    """One line of a file, as `show` and `grep` print it on one line: the CR of a CRLF is dropped, any other CR is
+    written `\\r`, and a byte that is not UTF-8 is replaced. `ended`: a line feed followed the line in the file."""
+    return (line.removesuffix(b"\r") if ended else line).decode("utf-8", "replace").replace("\r", "\\r")
+
+
 def shown(name: bytes) -> str:
     """A file name as it is printed: a byte that is not UTF-8 becomes `\\udcXX`. The backslashes before one, or before
     a `udcXX` the name holds as written, are doubled, so given_name() can tell the two apart."""
@@ -107,9 +114,9 @@ def pathspec(repo: dict, head: dict, path: str) -> str:
     return f":(literal){name}" if exists(repo, head, name) else named_by(path, pattern=True)
 
 
-def git_bytes(repo: Path, *args: str, timeout: int = 30) -> bytes:
+def git_bytes(repo: Path, *args: str, timeout: int = 30, stdin: bytes = b"") -> bytes:
     """git's output as it is, for a file name that goes back to git: in the text of git() it may name no file."""
-    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=timeout)
+    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=timeout, input=stdin)
     error = as_text(result.stderr).strip()
     if result.returncode not in (0, 1) or (result.returncode == 1 and error):
         raise Refused(f"git {args[0]} failed: {error or result.returncode}")
@@ -199,8 +206,9 @@ def show(repo: dict, head: dict, path: str, span: str | None) -> str:
                           capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
     if kind != "blob":
         raise Refused(f"{path} is not a file at {head['short']}" + (f" (it is a {kind})" if kind else ""))
-    text = git(repo["path"], "show", f"{head['sha']}:{path}")
-    lines = text.splitlines()
+    # line feeds only, as grep and git count lines
+    parts = git_bytes(repo["path"], "show", f"{head['sha']}:{path}").split(b"\n")
+    lines = [line_text(part, n < len(parts) - 1) for n, part in enumerate(parts) if n < len(parts) - 1 or part]
     first, last = 1, len(lines)
     if span:
         try:
@@ -216,17 +224,63 @@ def grep(repo: dict, head: dict, patterns: list[str], paths: list[str], flags: l
     wanted = [part for pattern in patterns for part in ("-e", pattern)]
     paths = [pathspec(repo, head, path) for path in paths]
     if names:  # -z -l: "<sha>:<path>\0" per file
-        out = git_bytes(repo["path"], "grep", "-z", "-l", "-I", *flags, *wanted, head["sha"], "--", *paths)
+        out = git_bytes(repo["path"], "grep", "--no-color", "-z", "-l", "-I", *flags, *wanted, head["sha"], "--",
+                        *paths)
         files = [shown(where.split(b":", 1)[1]) for where in filter(None, out.split(b"\0"))]
-        return capped([f"{path}@{head['short']}" for path in files]) if files else f"not found at {head['short']}"
-    out = git_bytes(repo["path"], "grep", "-z", "-n", "-I", *flags, *wanted, head["sha"], "--", *paths)
-    lines = []
-    for line in filter(None, out.split(b"\n")):  # -z: "<sha>:<path>\0<line>\0<text>", so a ':' in the path stays in the path
-        where, number, text = line.split(b"\0", 2)
-        path = shown(where.split(b":", 1)[1])
-        text = as_text(text).rstrip("\n")  # a line that ends in "\r\n"
-        lines.append(f"{path}:{number.decode()}@{head['short']}: {text}")
-    return capped(lines) if lines else f"not found at {head['short']}"
+        return capped([f"{path}@{head['short']}" for path in files]) if files else not_found(repo, head, paths)
+    out = git_bytes(repo["path"], "grep", "--no-color", "-z", "-n", "-I", *flags, *wanted, head["sha"], "--", *paths)
+    hits, start = [], 0
+    while start < len(out):  # -z: "<sha>:<path>\0<line>\0<text>\n"; a ':' or a line break may be in the path
+        number_at = out.index(b"\0", start) + 1
+        text_at = out.index(b"\0", number_at) + 1
+        end = out.find(b"\n", text_at)
+        end = len(out) if end < 0 else end
+        hits.append((out[start:number_at - 1].split(b":", 1)[1], int(out[number_at:text_at - 1]), out[text_at:end]))
+        start = end + 1
+    # git ends every line it prints with a line feed: only the file tells a last line that ends in a lone CR
+    facts = blob_facts(repo, head, {name for name, _, text in hits if text.endswith(b"\r")})
+    lines = [f"{shown(name)}:{number}@{head['short']}: "
+             + line_text(text, name not in facts or facts[name][1:] != (b"\r", number - 1))
+             for name, number, text in hits]
+    return capped(lines) if lines else not_found(repo, head, paths)
+
+
+def blob_facts(repo: dict, head: dict, names: set[bytes]) -> dict[bytes, tuple[bytes, bytes, int]]:
+    """For each file of names at the sha: its first two bytes, its last byte, and how many line feeds it holds, read
+    through one `git cat-file --batch`, by object id."""
+    if not names:
+        return {}
+    tree = git_bytes(repo["path"], "ls-tree", "-r", "-z", head["sha"])  # names from repo's folder, as grep gives
+    blobs = [(name, info.split()[2]) for info, _, name in (entry.partition(b"\t") for entry in tree.split(b"\0"))
+             if name in names]
+    facts = {}
+    with subprocess.Popen(["git", "-C", str(repo["path"]), "cat-file", "--batch"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as batch:
+        for name, oid in blobs:
+            batch.stdin.write(oid + b"\n")
+            batch.stdin.flush()
+            left = int(batch.stdout.readline().split()[2])
+            first, last, feeds = b"", b"", 0
+            while left and (chunk := batch.stdout.read(min(left, 1 << 16))):
+                first, last, feeds = (first + chunk[:2])[:2], chunk[-1:], feeds + chunk.count(b"\n")
+                left -= len(chunk)
+            batch.stdout.read(1)  # the line feed after the content
+            facts[name] = (first, last, feeds)
+        batch.stdin.close()
+    return facts
+
+
+def not_found(repo: dict, head: dict, paths: list[str]) -> str:
+    """The answer of a grep that matched nothing, naming the files under paths that start with a UTF-16 byte order
+    mark: git grep matches their bytes, or skips them as binary, and never their text."""
+    # the marks go in on stdin, as bytes: as an argument they would need a file name encoding that can hold them
+    out = git_bytes(repo["path"], "grep", "--no-color", "-z", "-l", "-a", "-F", "-f", "-", head["sha"], "--", *paths,
+                    stdin=b"\xff\xfe\n\xfe\xff\n")
+    holders = {where.split(b":", 1)[1] for where in filter(None, out.split(b"\0"))}  # a mark anywhere in the file
+    facts = blob_facts(repo, head, holders)
+    skipped = [shown(name) for name in sorted(facts) if facts[name][0] in (b"\xff\xfe", b"\xfe\xff")]
+    said = f"not found at {head['short']}"
+    return f"{said}; in UTF-16, which git grep matches as bytes, not as text: {', '.join(skipped)}" if skipped else said
 
 
 def trusted_pythons() -> set[Path]:
@@ -406,6 +460,12 @@ def command_lock() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # UTF-8 in any locale, as config.py prints; the event `lock` reads is UTF-8 too. A byte of a name that is not
+    # UTF-8 is a lone surrogate here, printed as `\udcXX`
+    if sys.stdin:  # None when it is closed
+        sys.stdin.reconfigure(encoding="utf-8")
+    if sys.stdout:  # None when it is closed; stderr keeps the locale's encoding, as in config.py
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,

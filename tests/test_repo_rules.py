@@ -309,3 +309,11 @@ def test_the_readme_install_commands_work_with_an_empty_home(tmp_path):
         assert result.returncode == 0, result.stderr
     for agent in (".claude", ".codex"):
         assert (home / agent / "skills" / "jsmd" / "SKILL.md").is_file()
+
+
+@pytest.mark.parametrize("path", sorted((SKILL.parents[1] / ".github" / "workflows").glob("*.yml")), ids=lambda p: p.name)
+def test_every_action_of_a_workflow_is_pinned_to_a_commit(path):
+    """#147: release.yml, which may write to the repo, ran actions/checkout by a tag that can move. The other
+    workflows already pass on main; the release.yml case is the one that failed."""
+    used = re.findall(r"^\s*(?:-\s+)?uses:\s*(\S+)", path.read_text(encoding="utf-8"), re.MULTILINE)
+    assert [u for u in used if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", u)] == []

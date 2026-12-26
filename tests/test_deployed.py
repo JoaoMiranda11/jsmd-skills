@@ -1,7 +1,9 @@
+import importlib.util
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
@@ -477,3 +479,184 @@ def test_grep_takes_a_config_value_with_a_space_before_the_first_e(run_script, r
     config.write_text(json.dumps({"version": 1, "deployed": {"repos": [{"path": str(repo), "ref": "origin/main"}]}}))
     result = run_script("deployed.py", f"--config={config}", "grep", repo.name, "-e", "DELAY = 5")
     assert result.returncode == 0 and "comes before the first -e" not in result.stderr, result.stderr
+
+
+def test_show_numbers_lines_by_line_feeds_as_grep_does(deployed, repo, tmp_path):
+    """#147: `show` counted a form feed, or a lone CR, as a line break, so its numbers differed from grep's and git's."""
+    upstream = tmp_path / "upstream"
+    (upstream / "page.txt").write_bytes(b"a\fb\nc target_ff\n")
+    (upstream / "mac.txt").write_bytes(b"first\rsecond\nthird target_cr\n")
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "breaks")
+    git(repo, "fetch", "-q")
+    for name, word in (("page.txt", "target_ff"), ("mac.txt", "target_cr")):
+        found = deployed("grep", "api", word).stdout.strip()
+        assert found.startswith(f"{name}:2@")
+        assert found in deployed("show", "api", name).stdout.splitlines()
+
+
+def test_every_printed_line_of_show_and_grep_starts_with_its_place(deployed, repo, tmp_path):
+    """#146: a lone CR was printed as a line break, and grep stopped with a traceback on such a match."""
+    upstream = tmp_path / "upstream"
+    (upstream / "mac.txt").write_bytes(b"first\rold mac line target_cr here\rlast\n")
+    (upstream / "dos.txt").write_bytes(b"one target_cr\r\ntwo\r\n")
+    (upstream / "n.txt").write_bytes(b"target_cr\n")
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "breaks")
+    git(repo, "fetch", "-q")
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    found = deployed("grep", "api", "target_cr")
+    assert found.returncode == 0, found.stderr
+    assert found.stdout.splitlines() == [f"dos.txt:1@{short}: one target_cr",
+                                         f"mac.txt:1@{short}: first\\rold mac line target_cr here\\rlast",
+                                         f"n.txt:1@{short}: target_cr"]
+    for name in ("mac.txt", "dos.txt"):
+        assert all(line.startswith(f"{name}:") for line in deployed("show", "api", name).stdout.splitlines())
+
+
+def test_grep_finds_a_match_in_a_file_whose_name_holds_a_line_break(deployed, repo, tmp_path):
+    """Left out of #159: the line break of the name split grep's record, and grep stopped with a traceback."""
+    upstream = tmp_path / "upstream"
+    try:
+        (upstream / "a\nb.txt").write_text("target_nl\n")
+    except OSError as error:
+        pytest.skip(f"the file system refused the name: {error}")
+    (upstream / "c.txt").write_text("target_nl too\n")
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "names")
+    git(repo, "fetch", "-q")
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    found = deployed("grep", "api", "target_nl")
+    assert (found.returncode, found.stderr) == (0, "")
+    assert found.stdout == f"a\nb.txt:1@{short}: target_nl\nc.txt:1@{short}: target_nl too\n"
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252"])
+def test_reads_are_utf8_whatever_the_encoding_of_the_output(deployed, repo, tmp_path, encoding):
+    """Left out of #159, and #139: `show`, `grep` and `log` stopped with UnicodeEncodeError on an ASCII output, and a
+    legacy code page printed other bytes."""
+    upstream = tmp_path / "upstream"
+    (upstream / "ola.txt").write_text("olá → mundo\n", encoding="utf-8")
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "Olá → mundo")
+    git(repo, "fetch", "-q")
+    config = tmp_path / "config.json"
+    deployed("ref", "api")  # writes the settings
+    for args, said in ((("show", "api", "ola.txt"), "olá → mundo"), (("grep", "api", "mundo"), "olá → mundo"),
+                       (("log", "api", "-n", "1"), "Olá → mundo")):
+        result = subprocess.run([sys.executable, str(SCRIPT), "--config", str(config), *args], capture_output=True,
+                                timeout=10, env={**os.environ, "PYTHONIOENCODING": encoding})
+        assert result.returncode == 0, result.stderr
+        assert said in result.stdout.decode("utf-8")
+
+
+def test_grep_names_the_utf16_files_it_cannot_match_as_text(deployed, repo, tmp_path):
+    """#147: text in a UTF-16 file came back as "not found", without a word about the file git grep skipped."""
+    upstream = tmp_path / "upstream"
+    (upstream / "notes16.txt").write_bytes("hello target_u16\n".encode("utf-16"))
+    (upstream / "image.bin").write_bytes(b"\x00\x01\xff\xfe target_u16")
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "utf-16")
+    git(repo, "fetch", "-q")
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    said = f"not found at {short}; in UTF-16, which git grep matches as bytes, not as text: notes16.txt\n"
+    for args in (("grep", "api", "target_u16"), ("grep", "api", "-l", "target_u16")):
+        result = deployed(*args)
+        assert (result.returncode, result.stdout, result.stderr) == (0, said, "")
+    assert deployed("grep", "api", "target_u16", "app").stdout == f"not found at {short}\n"
+
+
+def test_lock_reads_its_event_as_utf8_whatever_the_code_page(tmp_path):
+    """#139: under a legacy code page the event was misread, so a read of this script at an accented path was denied."""
+    folder = tmp_path / "ação"
+    folder.mkdir()
+    copy = folder / "deployed.py"
+    copy.write_bytes(SCRIPT.read_bytes())
+    event = {"tool_name": "Bash", "tool_input": {"command": f"python3 {copy} show api x --sha abc1234"}}
+    result = subprocess.run([sys.executable, str(copy), "lock"], input=json.dumps(event, ensure_ascii=False).encode(),
+                            capture_output=True, timeout=10, env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+    assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "allow", result.stdout
+
+
+def test_a_cr_that_ends_a_file_with_no_line_feed_is_printed(deployed, repo, tmp_path):
+    """Review of #146: the CR of a last line with no line feed was dropped as if it were half of a CRLF."""
+    upstream = tmp_path / "upstream"
+    (upstream / "tail.txt").write_bytes(b"one\r\nb target_cr\r")
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "tail")
+    git(repo, "fetch", "-q")
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    said = f"tail.txt:2@{short}: b target_cr\\r"
+    assert deployed("grep", "api", "target_cr").stdout == said + "\n"
+    assert deployed("show", "api", "tail.txt").stdout == f"tail.txt:1@{short}: one\n{said}\n"
+
+
+def load_deployed():
+    spec = importlib.util.spec_from_file_location("deployed_under_test", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_utf16_search_needs_no_file_name_decoding(repo, tmp_path, monkeypatch):
+    """Review of #147: os.fsdecode of the marks fails where it uses surrogatepass, as on Windows."""
+    upstream = tmp_path / "upstream"
+    (upstream / "notes16.txt").write_bytes("hello target_u16\n".encode("utf-16"))
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "utf-16")
+    git(repo, "fetch", "-q")
+    module = load_deployed()
+    target = {"name": "api", "path": repo, "ref": "origin/main"}
+    head = module.resolve(target, {})
+    strict = os.fsdecode
+    monkeypatch.setattr(os, "fsdecode", lambda name: name.decode("utf-8", "surrogatepass")
+                        if isinstance(name, bytes) else strict(name))
+    assert module.not_found(target, head, []).endswith("not as text: notes16.txt")
+
+
+def test_grep_reads_plain_output_when_git_is_set_to_colour_it(deployed, repo, tmp_path):
+    """Review of #147: with color.grep set to always, the names held colour codes and the UTF-16 files were missed."""
+    upstream = tmp_path / "upstream"
+    (upstream / "notes16.txt").write_bytes("hello target_u16\n".encode("utf-16"))
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "utf-16")
+    git(repo, "fetch", "-q")
+    git(repo, "config", "color.grep", "always")
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    assert deployed("grep", "api", "DELAY").stdout == f"app/retry.py:1@{short}: DELAY = 5\napp/retry.py:4@{short}:     return DELAY * n\n"
+    assert deployed("grep", "api", "-l", "DELAY").stdout == f"app/retry.py@{short}\n"
+    assert deployed("grep", "api", "target_u16").stdout.endswith("not as text: notes16.txt\n")
+
+
+def test_a_utf16_file_git_reads_as_text_is_not_called_skipped(deployed, repo, tmp_path):
+    """Second review of #147: UTF-16 text with no NUL byte, as CJK text is, is searched by git, though as bytes; the
+    answer said git had not searched it."""
+    upstream = tmp_path / "upstream"
+    (upstream / "cjk16.txt").write_bytes("\ufeff漢字の文章".encode("utf-16-le"))
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "cjk")
+    git(repo, "fetch", "-q")
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    assert deployed("grep", "api", "文章").stdout == (
+        f"not found at {short}; in UTF-16, which git grep matches as bytes, not as text: cjk16.txt\n")
+
+
+def test_a_repo_named_by_a_subfolder_reads_the_files_grep_named(run_script, repo, tmp_path):
+    """Third review of #146 and #147: grep names files from the subfolder, but they were read from the root, so a root
+    file of the same name was read instead."""
+    upstream = tmp_path / "upstream"
+    (upstream / "sub").mkdir()
+    (upstream / "sub" / "README.md").write_bytes(b"HIT\r\n")
+    (upstream / "README.md").write_bytes(b"HIT\r")
+    (upstream / "sub" / "notes16.txt").write_bytes("hello target_u16\n".encode("utf-16"))
+    git(upstream, "add", ".")
+    git(upstream, "commit", "-q", "-m", "sub")
+    git(repo, "fetch", "-q")
+    (repo / "sub").mkdir()  # the folder must exist on disk; what is read comes from the sha
+    short = git(repo, "rev-parse", "origin/main")[:9]
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"version": 1, "deployed": {"repos": [{"path": str(repo / "sub"), "name": "api",
+                                                                        "ref": "origin/main"}]}}), encoding="utf-8")
+    assert run_script("deployed.py", "--config", config, "grep", "api", "HIT").stdout == f"README.md:1@{short}: HIT\n"
+    assert run_script("deployed.py", "--config", config, "grep", "api", "target_u16").stdout.endswith(
+        "not as text: notes16.txt\n")

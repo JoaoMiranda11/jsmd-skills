@@ -157,3 +157,12 @@ def test_a_broken_link_inside_a_folder_does_not_stop_the_search(run_script, tmp_
     (tmp_path / "gone.txt").symlink_to(tmp_path / "missing.txt")
     result = run_script("find_quote.py", "the quoted words", tmp_path)
     assert result.returncode == 0 and "doc.txt:1" in result.stdout
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+def test_a_utf16_file_is_read_by_its_byte_order_mark(run_script, tmp_path, encoding):
+    """#147: a UTF-16 file was taken for binary, so its text came back as not found."""
+    (tmp_path / "notes.txt").write_bytes("\ufefffirst line\nthe quote we want here\n".encode(encoding))
+    result = run_script("find_quote.py", "--json", "the quote we want", tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert [(m["line"], m["column"]) for m in json.loads(result.stdout)] == [(2, 1)]

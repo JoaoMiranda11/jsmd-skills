@@ -354,6 +354,9 @@ def add_file(args, today: str) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # UTF-8 in any locale, as config.py prints: a legacy code page stopped a print after the write
+    if sys.stdout:  # None when it is closed; stderr keeps the locale's encoding, as in config.py
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,

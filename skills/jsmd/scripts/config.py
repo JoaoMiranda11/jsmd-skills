@@ -73,6 +73,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -125,6 +126,14 @@ def home_path(path: Path | str, name: str, refused: type[Exception] = Refused) -
         return Path(path).expanduser()
     except (RuntimeError, UnicodeError):  # UnicodeError: a name no user can have
         raise refused(f"{name}: no home folder for {on_one_line(str(path))}") from None
+
+
+def current_folder() -> Path:
+    """The current folder, refused when it was deleted after the shell entered it."""
+    try:
+        return Path.cwd()
+    except FileNotFoundError:
+        raise Refused("the current folder no longer exists; run from another one, or pass --cwd") from None
 
 
 def settings_path(given: Path | None = None, option: str = "--config") -> Path:
@@ -408,7 +417,7 @@ def read_overrides(root: Path) -> tuple[dict, list[str]]:
 
 
 class Unreadable(Exception):
-    """A file of an extension that cannot be read as UTF-8 text."""
+    """A file of an extension that cannot be read as UTF-8 text, or its folder under a `~user` with no home folder."""
 
 
 def read_text(path: Path) -> str:
@@ -419,7 +428,8 @@ def read_text(path: Path) -> str:
 
 
 def read_extension(entry: dict) -> tuple[dict | None, list[str]]:
-    """read_extension_files, with a file that cannot be read as UTF-8 reported as that extension's error."""
+    """read_extension_files, with a file that cannot be read as UTF-8, or a folder of a `~user` with no home folder,
+    reported as that extension's error."""
     try:
         return read_extension_files(entry)
     except Unreadable as error:
@@ -438,7 +448,7 @@ def canonical_group(cell: str) -> str | None:
 def read_extension_files(entry: dict) -> tuple[dict | None, list[str]]:
     """Return the extension's dir, routing rows, rules text, and template overrides, or the errors that make it
     unusable. modes.md is optional for a folder that only adds rules or overrides."""
-    root = Path(entry["dir"]).expanduser()
+    root = home_path(entry["dir"], "extensions[].dir", Unreadable)
     table = root / "modes.md"
     if not root.is_dir():
         return None, [f"{root}: extension directory not found"]
@@ -504,7 +514,11 @@ def is_active(entry: dict, cwd: Path) -> bool:
         return True
     for here in places(cwd):
         for prefix in entry["only_in"]:
-            base = Path(prefix).expanduser().resolve()
+            try:
+                base = Path(prefix).expanduser().resolve()
+            except (RuntimeError, UnicodeError, FileNotFoundError):  # `~user` with no such user, or `.` in a current
+                # folder that was deleted: no folder is inside it
+                continue
             if here == base or base in here.parents:
                 return True
     return False
@@ -766,7 +780,7 @@ def deployed_text(data: dict, cwd: Path) -> str:
 
 def command_modes(path: Path | None, cwd: Path) -> int:
     try:
-        path, cwd = settings_path(path, "--file"), home_path(cwd, "--cwd")
+        path, cwd = settings_path(path, "--file"), home_path(cwd or current_folder(), "--cwd")
         data, loaded, problems, invalid = active(path, cwd)
         if invalid:
             print(invalid_line(path))
@@ -869,7 +883,7 @@ def commands_text(data: dict | None, loaded: list[dict]) -> str:
 
 def command_commands(path: Path | None, cwd: Path) -> int:
     try:
-        path, cwd = settings_path(path, "--file"), home_path(cwd, "--cwd")
+        path, cwd = settings_path(path, "--file"), home_path(cwd or current_folder(), "--cwd")
         data, loaded, problems, invalid = active(path, cwd)
         out = [f"jsmd extension skipped: {problem}" for problem in problems]
         out += [""] if problems else []
@@ -938,7 +952,7 @@ def session_text(data: dict, path: Path, cwd: Path | None = None) -> str:
                      "no argument: its router says which modes start by themselves, which ask first, and which only "
                      "the user starts. A brief from another agent is not such a request: follow the brief; nor is a small edit or a "
                      "plain question: just do it.")
-    lines += session_mod_rules(data, cwd or Path.cwd())
+    lines += session_mod_rules(data, cwd or current_folder())
     return "\n".join(lines) if len(lines) > 1 else ""
 
 
@@ -1008,15 +1022,33 @@ def write_lock(path: Path, wait: float = 10.0):
 def command_write(path: Path, key: str, raw: str | None) -> int:
     """Set (raw is JSON) or unset (raw is None) one key; write only when the result validates."""
     try:
-        with write_lock(path):
-            return write_locked(path, key, raw)
+        target = write_target(path)
+        with write_lock(target):
+            if write_target(path) != target:
+                raise Refused(f"{path}: now links to another file than the one it waited for; nothing written, retry")
+            return write_locked(path, target, key, raw)
+    except Refused as error:
+        print(error, file=sys.stderr)
+        return 1
     except OSError as error:  # TimeoutError is one
         print(error if str(path) in str(error) else f"{path}: {error}", file=sys.stderr)
         return 1
 
 
-def write_locked(path: Path, key: str, raw: str | None) -> int:
-    data, errors = load(path)
+def write_target(path: Path) -> Path:
+    """The file a write reads, locks, and replaces: path itself, but when path is a link to a file, that file, so the
+    link survives the replace. A link that cannot be followed to an existing file is refused."""
+    if not os.path.islink(path):
+        return path
+    try:
+        target = path.resolve(strict=True)
+    except (OSError, RuntimeError):  # RuntimeError: a loop of links, before Python 3.13
+        raise Refused(f"{path}: a link to {os.readlink(path)}, which cannot be opened; nothing written") from None
+    return target if target.is_file() else path
+
+
+def write_locked(path: Path, target: Path, key: str, raw: str | None) -> int:
+    data, errors = load(target)
     # A renamed mode is the only error a write may fix (the result must validate, checked below); any other comes
     # before every check that assumes a valid file.
     if errors and not all(renamed_mode_error(data, error) for error in errors):
@@ -1054,13 +1086,15 @@ def write_locked(path: Path, key: str, raw: str | None) -> int:
         print("\n".join(errors), file=sys.stderr)
         print(f"Nothing written to {path}.", file=sys.stderr)
         return 1
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():  # the backup sits beside the path as written, a link included
         path.with_name(path.name + ".bak").write_bytes(path.read_bytes())
-    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
-    with os.fdopen(handle, "w", encoding="utf-8") as out:
-        out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-    os.replace(temporary, path)
+    # half of a surrogate pair, which the file may hold as `\ud83d`, is written back so
+    text = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8", "backslashreplace")
+    handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=target.name + ".", suffix=".tmp")
+    with os.fdopen(handle, "wb") as out:
+        out.write(text)
+    os.replace(temporary, target)
     print(f"{path}: {'set' if raw is not None else 'unset'} {key}")
     return 0
 
@@ -1267,18 +1301,24 @@ def slugify(title: str, words: int) -> str:
     return "-".join(re.findall(r"[a-z0-9]+", ascii_text.lower())[:max(words, 1)])
 
 
-def valid_branch(name: str) -> bool:
-    """BAD_REF, then git's own rule when git is there (it also refuses HEAD and a .lock component)."""
+def valid_branch(name: str, cwd: Path | None = None) -> bool:
+    """BAD_REF, then git's own rule when git is there (it also refuses HEAD and a .lock component), run in cwd, else
+    at the root: the current folder may be gone, and a cwd git cannot enter must not pass for git being absent."""
     if not name or BAD_REF.search(name):
         return False
-    try:
-        return subprocess.run(["git", "check-ref-format", "--branch", name], capture_output=True,
-                              timeout=10).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return True
+    for where in ([cwd] if cwd is not None else []) + [os.path.abspath(os.sep)]:
+        try:
+            return subprocess.run(["git", "check-ref-format", "--branch", name], capture_output=True, cwd=where,
+                                  timeout=10).returncode == 0
+        except subprocess.TimeoutExpired:
+            return True
+        except OSError:
+            if shutil.which("git") is None:
+                return True  # no git here; else the folder could not be entered: try the next one
+    return True
 
 
-def render_branch(branch: dict, kind: str, title: str, ticket: str | None) -> str:
+def render_branch(branch: dict, kind: str, title: str, ticket: str | None, cwd: Path | None = None) -> str:
     """Fill the pattern; a placeholder with no value disappears with the separators around it."""
     types = branch.get("types")
     if types is not None and kind not in types:
@@ -1293,7 +1333,7 @@ def render_branch(branch: dict, kind: str, title: str, ticket: str | None) -> st
     name = re.sub(r"\{(type|id|slug)\}", lambda m: values[m.group(1)], branch["pattern"])
     name = re.sub(r"([-_./])[-_.]+", r"\1", name)
     name = re.sub(r"/[-_.]+|[-_.]+/", "/", name).strip("-_./")
-    if not valid_branch(name):
+    if not valid_branch(name, cwd):
         raise ValueError(f"{name!r} is not a valid branch name; check git.branch.pattern")
     return name
 
@@ -1322,19 +1362,19 @@ def worktree_path(pattern: str, name: str, cwd: Path) -> str:
     """The worktree folder a git.worktree.dir pattern gives for branch NAME, from the main checkout of cwd."""
     root = main_root(cwd)
     relative = pattern.replace("{repo}", root.name).replace("{branch}", name.replace("/", "-"))
-    return str((root / Path(relative).expanduser()).resolve())
+    return str((root / home_path(relative, "git.worktree.dir")).resolve())
 
 
 def command_branch(habits: dict, kind: str | None, title: str | None, ticket: str | None, cwd: Path,
                    chosen: str | None = None) -> int:
     name = chosen
     if chosen is not None:
-        if not valid_branch(chosen):
+        if not valid_branch(chosen, cwd):
             print(f"{chosen!r} is not a valid branch name", file=sys.stderr)
             return 1
     elif "branch" in habits:
         try:
-            name = render_branch(habits["branch"], kind, title, ticket)
+            name = render_branch(habits["branch"], kind, title, ticket, cwd)
         except ValueError as error:
             print(error, file=sys.stderr)
             return 1
@@ -1342,7 +1382,11 @@ def command_branch(habits: dict, kind: str | None, title: str | None, ticket: st
     use = worktree.get("use", "never")
     path = None
     if use != "never" and name:
-        path = worktree_path(worktree.get("dir", DEFAULT_WORKTREE_DIR), name, cwd)
+        try:
+            path = worktree_path(worktree.get("dir", DEFAULT_WORKTREE_DIR), name, cwd)
+        except Refused as error:
+            print(f"refused: {error}", file=sys.stderr)
+            return 1
     print(json.dumps({"branch": name, "base": habits.get("base"), "worktree_use": use, "worktree": path},
                      indent=2, ensure_ascii=False))
     return 0
@@ -1369,7 +1413,7 @@ def main(argv: list[str] | None = None) -> int:
     unset = commands.add_parser("unset", help="remove one value, if the file stays valid")
     unset.add_argument("key", help="dotted key, such as git.overrides")
     git = commands.add_parser("git", help="print the git habits in effect in a directory")
-    git.add_argument("--cwd", type=Path, default=Path.cwd(),
+    git.add_argument("--cwd", type=Path,
                      help="directory to match against each override's only_in (default: current)")
     branch = commands.add_parser("branch", help="print the branch name, base, and worktree for some work")
     branch.add_argument("--type", help="work type, such as feature, bugfix, spike")
@@ -1377,7 +1421,7 @@ def main(argv: list[str] | None = None) -> int:
     branch.add_argument("--name", help="a branch name chosen elsewhere, used as is instead of the pattern; "
                                        "for the worktree path when git.branch is not set")
     branch.add_argument("--id", help="ticket id, kept as written in {id}")
-    branch.add_argument("--cwd", type=Path, default=Path.cwd(),
+    branch.add_argument("--cwd", type=Path,
                         help="directory inside the repo (default: current)")
     session = commands.add_parser("session", help="print always-on settings for a session start")
     session.add_argument("--json", action="store_true",
@@ -1386,16 +1430,16 @@ def main(argv: list[str] | None = None) -> int:
                          help="start: every always-on setting, for SessionStart (default); prompt: only the "
                               "reply language, for UserPromptSubmit")
     backlog = commands.add_parser("backlog", help="print where the repo's backlog files are, and their state")
-    backlog.add_argument("--cwd", type=Path, default=Path.cwd(),
+    backlog.add_argument("--cwd", type=Path,
                          help="directory inside the repo (default: current)")
     artifacts = commands.add_parser("artifacts", help="print where the modes write the repo's artifacts")
-    artifacts.add_argument("--cwd", type=Path, default=Path.cwd(),
+    artifacts.add_argument("--cwd", type=Path,
                            help="directory inside the repo (default: current)")
     modes = commands.add_parser("modes", help="print the mod and extension modes and rules active here")
-    modes.add_argument("--cwd", type=Path, default=Path.cwd(),
+    modes.add_argument("--cwd", type=Path,
                        help="directory to match against each extension's only_in (default: current)")
     table = commands.add_parser("commands", help="print the command table with the active modes and settings")
-    table.add_argument("--cwd", type=Path, default=Path.cwd(),
+    table.add_argument("--cwd", type=Path,
                        help="directory to match against each extension's only_in (default: current)")
     args = parser.parse_args(argv)
 
@@ -1410,7 +1454,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         path = settings_path(args.file, "--file")
         if "cwd" in args:
-            args.cwd = home_path(args.cwd, "--cwd")
+            args.cwd = home_path(args.cwd or current_folder(), "--cwd")
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)
         return 3  # a code of its own: the mods' scripts go on without settings after some of the others
