@@ -988,9 +988,30 @@ def test_mod_honours_only_in(run_script, tmp_path):
     assert "taskdocs" not in run_script("config.py", "--file", path, "modes", "--cwd", tmp_path).stdout
 
 
+def test_gamedev_modes_and_review_rules_only_in_the_game_folder(run_script, tmp_path):
+    game, other = tmp_path / "game", tmp_path / "game-tools"
+    (game / "scenes").mkdir(parents=True)
+    other.mkdir()
+    off = write(tmp_path, {"version": 1})
+    assert run_script("config.py", "--file", off, "modes", "--cwd", game).stdout == ""
+    path = write(tmp_path, {"version": 1, "mods": {"gamedev": {"only_in": [str(game)]}}})
+    assert run_script("config.py", "--file", path, "check").returncode == 0
+    mod = config.MODS_DIR / "gamedev"
+    rules = (mod / "rules.md").read_text(encoding="utf-8").strip()
+    assert "`review`" in rules
+    for cwd in (game, game / "scenes"):
+        out = run_script("config.py", "--file", path, "modes", "--cwd", cwd).stdout
+        for name in ("playtest", "perf"):
+            row = next(line for line in out.splitlines() if line.startswith(f"| `{name}` |"))
+            assert str(mod / "modes" / f"{name}.md") in row
+        assert rules in out
+    for cwd in (tmp_path, other):
+        assert run_script("config.py", "--file", path, "modes", "--cwd", cwd).stdout == ""
+
+
 def test_unknown_mod_fails_check_and_is_skipped_by_modes(run_script, tmp_path):
     path = write(tmp_path, {"version": 1, "mods": {"nope": {}}, "conduct": {"asks": "thread"}})
-    error = "mods/nope: no such mod (available: remote, roles, taskdocs)"
+    error = "mods/nope: no such mod (available: gamedev, remote, roles, taskdocs)"
     result = run_script("config.py", "--file", path, "check")
     assert result.returncode == 1 and error in result.stderr
     out = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)
@@ -1509,6 +1530,14 @@ def test_commands_prints_the_default_table_with_no_mod_extension_or_label_for_th
     assert "**Run without me**" in result.stdout and "Your modes" not in result.stdout
     assert starts_of(rows, "grill") == "asks" and starts_of(rows, "review") == "itself"
     assert rows[-1][1] == "`/jsmd` · `/jsmd help`"
+
+
+def test_gamedev_commands_stay_off_by_default_and_start_only_when_named(run_script, tmp_path):
+    off = table_of(commands(run_script, tmp_path).stdout)
+    on = table_of(commands(run_script, tmp_path, {"mods": {"gamedev": {}}}).stdout)
+    for name in ("playtest", "perf"):
+        assert name not in {mode_of(row) for row in off}
+        assert starts_of(on, name) == "you"
 
 
 def test_commands_shows_the_roles_rows_inside_run_without_me_and_not_taskdocs(run_script, tmp_path):
