@@ -14,6 +14,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - Two subagent definitions join `investigator.md` in `templates/agents/`: `reader` (Bash and Read) and `builder`
   (Bash, Read, Edit, Write). The review panel starts its roles and refuters as `reader` where it is installed, so
   they begin with a smaller context; elsewhere they run as before. The README installs all three with one command.
+- The optional `gamedev` mod adds `playtest`, `perf` and game checks in `review` from level 3.
 - `orchestrate`: levels 4 and 5 run a `refine` stage between `scope` and `plan`. A refiner checks, with cited evidence,
   that the item makes sense, serves its stated motivation, fits the project, leaves nothing ambiguous that would change
   the plan, and has what planning needs; it answers `ready`, `ask`, `blocked` or `not-fit`, and the item stops for you
