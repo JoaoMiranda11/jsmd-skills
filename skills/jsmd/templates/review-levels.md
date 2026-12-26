@@ -1,7 +1,7 @@
 # Review levels
 
-The axes `review` rates in `## 1` step 2, the levels it offers in step 4, the boundary questions of `## 2` step 4, and
-the threat model `## security-review` step 1 reads.
+The axes `review` rates in `## 1` step 2, the levels it offers in step 4, the loosened checks of `## 2` step 3, the
+boundary questions of `## 2` step 4, and the threat model `## security-review` step 1 reads.
 
 ## Levels
 
@@ -25,6 +25,17 @@ From level 3, ask each one the diff reaches:
 - Each new or changed environment variable or flag: read its deployed values where they are kept (infra files at
   the deployed sha through `scripts/deployed.py`, or the platform's settings when the user can read them); report
   a value you could not read as unverified. For a renamed one, check the old name is no longer set.
+
+## Loosened checks
+
+At every level, find each hunk that makes a test or check weaker: a threshold or tolerance widened, a case or
+assertion removed, an expected value replaced by what the code now returns, a test skipped or marked expected to
+fail, a lint rule or CI step turned off or made non-blocking.
+
+- Ask whether it silences the failure the check was written to catch. Read the reason in the diff, its commit
+  messages, or the PR's description.
+- No reason stated there: a finding at that line, naming what the check caught before.
+- A reason stated: one line asking the user to confirm it. Never accept it yourself.
 
 ## Axes
 
