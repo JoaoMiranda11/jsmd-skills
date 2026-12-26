@@ -261,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__.split("\n\n")[0],
         epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--dir", type=Path, help="watch directory (default: %(default)s)", default=default_dir())
+    parser.add_argument("--dir", type=Path, help=f"watch directory (default: {default_dir()})".replace("%", "%%"))
     parser.add_argument("--now", help="ISO 8601 time to act at, instead of the clock (for tests)")
     commands = parser.add_subparsers(dest="command", required=True)
     start_cmd = commands.add_parser("start", help="open a watch from a plan file")
@@ -279,10 +279,10 @@ def main(argv: list[str] | None = None) -> int:
         now = datetime.fromisoformat(args.now) if args.now else datetime.now().astimezone()
         now = now if now.tzinfo else now.astimezone()
         try:
-            root = args.dir.expanduser()
+            root = (args.dir or default_dir()).expanduser()
         except (RuntimeError, UnicodeError):  # `~user` with no such user; UnicodeError: a name no user can have
-            name = "XDG_STATE_HOME" if args.dir == default_dir() else "--dir"
-            raise Refused(f"{name}: no home folder for {str(args.dir)!r}") from None
+            name = "--dir" if args.dir else "XDG_STATE_HOME"
+            raise Refused(f"{name}: no home folder for {str(args.dir or default_dir())!r}") from None
         if args.command == "list":
             slugs = sorted(path.parent.name for path in root.glob("*/plan.json"))
             result = [s for s in slugs if not (root / s / "closed.json").exists()]

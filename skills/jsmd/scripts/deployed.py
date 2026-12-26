@@ -65,18 +65,39 @@ def as_text(output: bytes) -> str:
 
 
 def shown(name: bytes) -> str:
-    """A file name as it is printed: a byte that is not UTF-8 becomes `\\udcXX`, which given_name() reads back."""
-    return name.decode("utf-8", "surrogateescape").encode("utf-8", "backslashreplace").decode("utf-8")
+    """A file name as it is printed: a byte that is not UTF-8 becomes `\\udcXX`. The backslashes before one, or before
+    a `udcXX` the name holds as written, are doubled, so given_name() can tell the two apart."""
+    text = name.decode("utf-8", "surrogateescape")
+    text = re.sub(r"\\+(?=udc[89a-f][0-9a-f]|[\udc80-\udcff])", lambda slashes: slashes[0] * 2, text)
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def named_by(printed: bytes) -> bytes:
+    """The file name shown() printed: an odd run of backslashes before `udcXX` ends in the escape of a byte."""
+    def read(found: re.Match) -> bytes:
+        slashes, digits = found.groups()
+        last = bytes.fromhex(digits.decode()) if len(slashes) % 2 else b"udc" + digits
+        return slashes[:len(slashes) // 2] + last
+    return re.sub(rb"(\\+)udc([89a-f][0-9a-f])", read, printed)
 
 
 def given_name(repo: dict, head: dict, path: str) -> str:
-    """The path an argument names: as given, unless no file has that name and it holds the `\\udcXX` of shown()."""
-    name = re.sub(rb"\\udc([89a-f][0-9a-f])", lambda byte: bytes.fromhex(byte[1].decode()), os.fsencode(path))
-    if name == os.fsencode(path) or subprocess.run(
-            ["git", "-C", str(repo["path"]), "cat-file", "-e", f"{head['sha']}:{path}"],
-            capture_output=True).returncode == 0:
+    """The path an argument names: the one shown() printed so, else the path as given when only that one exists."""
+    name = os.fsdecode(named_by(os.fsencode(path)))
+    if name == path:
         return path
-    return os.fsdecode(name)
+
+    def exists(at: str) -> bool:
+        return subprocess.run(["git", "-C", str(repo["path"]), "cat-file", "-e", f"{head['sha']}:{at}"],
+                              capture_output=True).returncode == 0
+    return path if not exists(name) and exists(path) else name
+
+
+def pathspec(repo: dict, head: dict, path: str) -> str:
+    """given_name() for a command that takes patterns: git reads a backslash in one as an escape, so a name shown()
+    escaped is marked literal, unless it holds a wildcard."""
+    name = given_name(repo, head, path)
+    return name if name == path or re.search(r"[*?[]", name) else f":(literal){name}"
 
 
 def git_bytes(repo: Path, *args: str, timeout: int = 30) -> bytes:
@@ -94,11 +115,13 @@ def git(repo: Path, *args: str, timeout: int = 30) -> str:
 
 def for_git(value: str, name: str) -> str:
     """A setting's value that goes to git, refused by the setting's name when it holds half of a surrogate pair (one
-    `\\ud83d` alone in the JSON): no bytes stand for it."""
+    `\\ud83d` alone in the JSON), or a character the locale has no bytes for."""
+    if re.search(r"[\ud800-\udfff]", value):
+        raise Refused(f"{name}: {value!r} holds half of a surrogate pair, which no name in git can")
     try:
         os.fsencode(value)
-    except UnicodeEncodeError:
-        raise Refused(f"{name}: {value!r} holds half of a surrogate pair, which no name in git can") from None
+    except UnicodeEncodeError as error:
+        raise Refused(f"{name}: {ascii(value)} cannot be given to git in this locale ({error.encoding})") from None
     return value
 
 
@@ -184,7 +207,7 @@ def show(repo: dict, head: dict, path: str, span: str | None) -> str:
 def grep(repo: dict, head: dict, patterns: list[str], paths: list[str], flags: list[str],
          names: bool = False) -> str:
     wanted = [part for pattern in patterns for part in ("-e", pattern)]
-    paths = [given_name(repo, head, path) for path in paths]
+    paths = [pathspec(repo, head, path) for path in paths]
     if names:  # -z -l: "<sha>:<path>\0" per file
         out = git_bytes(repo["path"], "grep", "-z", "-l", "-I", *flags, *wanted, head["sha"], "--", *paths)
         files = [shown(where.split(b":", 1)[1]) for where in filter(None, out.split(b"\0"))]
@@ -430,7 +453,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise Refused("grep needs a pattern: `grep <repo> <pattern> [paths]`, or one or more `-e <pattern>`")
             print(grep(repo, head, patterns, paths, flags, names=args.l))
         else:
-            spec = ["--", given_name(repo, head, args.path)] if args.path else []
+            spec = ["--", pathspec(repo, head, args.path)] if args.path else []
             out = git(repo["path"], "log", f"-n{args.n}", "--date=short", "--format=%h %ad %an: %s",
                       head["sha"], *spec)
             print(f"log at {head['short']} ({head['ref']}):\n{out.rstrip() or 'no commits'}")

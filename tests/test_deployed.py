@@ -96,9 +96,30 @@ def test_a_file_whose_name_is_not_utf8_is_shown_and_found_by_a_name_that_show_ta
     assert missing.stderr == rf"refused: app/z\udce9.py is not a file at {short}" + "\n"
 
 
-def test_a_name_that_holds_the_escape_as_written_wins_over_the_one_it_stands_for(deployed, repo, tmp_path):
-    commit_named(tmp_path, repo, {rb"n\udce9.py": b"written\n", b"n\xe9.py": b"escaped\n"})
+def test_a_name_that_holds_the_escape_as_written_is_told_from_the_one_it_stands_for(deployed, repo, tmp_path):
+    """Every name grep prints opens the file it came from, whatever backslashes the name holds."""
+    files = {b"n" + b"\\" * count + end + b".py": f"text {count} {end!r}\n".encode()
+             for count in range(4) for end in (b"\xe9", b"udce9")}
+    commit_named(tmp_path, repo, files)
+    lines = deployed("grep", "api", "text").stdout.splitlines()
+    assert len({line.split(":")[0] for line in lines}) == len(files)
+    for line in lines:
+        assert deployed("show", "api", line.split(":")[0]).stdout == line + "\n"
+        assert deployed("grep", "api", "text", line.split(":")[0]).stdout == line + "\n"
+
+
+def test_a_name_that_holds_the_escape_as_written_is_taken_as_written_when_it_is_the_only_one(deployed, repo, tmp_path):
+    commit_named(tmp_path, repo, {rb"n\udce9.py": b"written\n"})
     assert deployed("show", "api", r"n\udce9.py").stdout.endswith(": written\n")
+
+
+def test_a_ref_the_locale_cannot_encode_is_not_called_a_surrogate(script_command, repo, tmp_path):
+    file = tmp_path / "c.json"
+    file.write_text(json.dumps({"version": 1, "deployed": {"repos": [{"path": str(repo), "ref": "café"}]}}))
+    result = subprocess.run(script_command("deployed.py", "--config", file, "ref", repo.name), capture_output=True,
+                            text=True, timeout=20, env={**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0",
+                                                        "PYTHONCOERCECLOCALE": "0"})
+    assert result.returncode == 1 and "Traceback" not in result.stderr and "surrogate" not in result.stderr
 
 
 def test_show_reads_the_deployed_file_with_citations(deployed, repo):

@@ -160,11 +160,15 @@ def test_jsmd_config_wins_over_an_xdg_config_home_that_names_nobody(home):
 
 # a file that is there and cannot be read
 
-@pytest.fixture(params=["closed folder", "name too long"])
+@pytest.fixture(params=["closed folder", "name too long", "below a file"])
 def unreadable(request, tmp_path):
     """A settings path that names a file nobody may read, or one no file system takes."""
     if request.param == "name too long":
         yield tmp_path / ("a" * 300)
+        return
+    if request.param == "below a file":
+        (tmp_path / "file").write_text("", encoding="utf-8")
+        yield tmp_path / "file" / "c.json"
         return
     if os.name != "posix" or os.geteuid() == 0:
         pytest.skip("needs a folder this user cannot enter")
@@ -180,17 +184,19 @@ def unreadable(request, tmp_path):
 def test_a_settings_file_that_cannot_be_read_is_an_error_of_the_file(unreadable, script):
     """SKILLS-78: a traceback up to Python 3.12, and no settings at all, without a word, on 3.14."""
     result = run(script, *SCRIPTS[script][1], env={"JSMD_CONFIG": str(unreadable)})
-    unavailable = 3  # aimem.py's code for any settings it cannot use
-    assert (result.returncode, result.stdout) == (unavailable if script == "scripts/aimem.py" else 1, "")
+    codes = {"scripts/aimem.py": 3, "scripts/config.py": 4}  # settings it cannot use, and a file with errors
+    assert (result.returncode, result.stdout) == (codes.get(script, 1), "")
     assert str(unreadable) in result.stderr and "Traceback" not in result.stderr
+    assert "no settings file" not in result.stderr
 
 
 @pytest.mark.parametrize("args", [["check"], ["backlog"], ["artifacts"], ["set", "reply.focus", "true"],
                                   ["unset", "reply"]])
 def test_config_names_the_settings_file_it_cannot_read(unreadable, args):
     result = run("scripts/config.py", *args, env={"JSMD_CONFIG": str(unreadable)})
-    assert (result.returncode, result.stdout) == (1, "")
+    assert (result.returncode, result.stdout) == (4 if args[0] in ("backlog", "artifacts") else 1, "")
     assert str(unreadable) in result.stderr and result.stderr.count("\n") == 1
+    assert "no settings file" not in result.stderr
 
 
 def test_the_session_hook_and_the_router_say_the_settings_file_cannot_be_read(unreadable):
@@ -200,10 +206,18 @@ def test_the_session_hook_and_the_router_say_the_settings_file_cannot_be_read(un
         assert f"jsmd settings at {unreadable} are invalid" in result.stdout
 
 
-def test_a_path_through_a_file_names_no_settings_file(tmp_path):
-    (tmp_path / "file").write_text("", encoding="utf-8")
-    result = run("scripts/config.py", "get", "reply", env={"JSMD_CONFIG": str(tmp_path / "file" / "c.json")})
-    assert (result.returncode, result.stderr) == (1, f"{tmp_path / 'file' / 'c.json'}: no settings file\n")
+def test_a_missing_folder_is_no_settings_file(tmp_path):
+    file = tmp_path / "missing" / "c.json"
+    result = run("scripts/config.py", "get", "reply", env={"JSMD_CONFIG": str(file)})
+    assert (result.returncode, result.stderr) == (1, f"{file}: no settings file\n")
+
+
+@pytest.mark.parametrize("script, folder", [("scripts/go_on.py", "go-on"), ("scripts/watch.py", "watch")])
+def test_the_option_is_named_even_when_it_gives_the_default_place(script, folder):
+    given = f"{NOBODY}/jsmd/{folder}"
+    for args, name in (["--dir", given], "--dir"), ([], "XDG_STATE_HOME"):
+        result = run(script, *args, "list", env={"XDG_STATE_HOME": NOBODY})
+        assert result.returncode != 0 and result.stderr.startswith(f"refused: {name}: no home folder for ")
 
 
 # the resolver
@@ -273,6 +287,16 @@ def test_an_invalid_file_whose_path_holds_the_words_for_no_settings_is_still_an_
     result = run(script, *SCRIPTS[script][1], env={"JSMD_CONFIG": str(file)})
     assert (result.returncode, result.stdout) == (1, "")
     assert "could not be read" in result.stderr and str(file) in result.stderr
+
+
+@pytest.mark.parametrize("script", [script for script, row in SCRIPTS.items() if row[0] is None])
+@pytest.mark.parametrize("key", ["a: not set", "a: no settings file"])
+def test_an_unknown_key_that_reads_like_no_settings_is_still_an_error(script, key, tmp_path):
+    file = tmp_path / "c.json"
+    file.write_text(json.dumps({"version": 1, key: 1}), encoding="utf-8")
+    result = run(script, *SCRIPTS[script][1], env={"JSMD_CONFIG": str(file)})
+    assert (result.returncode, result.stdout) == (1, "")
+    assert "could not be read" in result.stderr and key in result.stderr
 
 
 @pytest.fixture

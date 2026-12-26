@@ -61,6 +61,7 @@ except ImportError:
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
 NO_HOME = 3  # config.py's exit code for a settings path of a user that does not exist
+INVALID = 4  # its exit code for a settings file with errors, whose text may end in any words
 DEFAULT_MAX_AGE = 240
 VERSION = 1
 MAX_PLACE = 500
@@ -99,7 +100,8 @@ def settings(folder: str | None, max_age: int | None) -> tuple[str, int]:
     if result.returncode == NO_HOME:  # before the words below: the line ends in a path, which may end in them
         sys.exit(result.stderr.removesuffix("\n"))
     # the end of the line, never a part of it: an error of the file quotes its path, which may hold the words
-    if result.returncode != 0 and not result.stderr.endswith((": not set\n", ": no settings file\n")):
+    if result.returncode == INVALID or (
+            result.returncode != 0 and not result.stderr.endswith((": not set\n", ": no settings file\n"))):
         sys.exit(f"roles settings could not be read:\n{result.stderr.strip()}")
     found = json.loads(result.stdout) if result.returncode == 0 else {}
     if not isinstance(found, dict):

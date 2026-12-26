@@ -61,7 +61,8 @@ replaces the skill's template of the same name, only for spec, ticket, adr, hand
 and security-review, and only one mod or extension may replace each.
 
 Every command but session, modes, and commands exits 3 when the settings path or --cwd starts with the `~user` of a
-user that does not exist.
+user that does not exist. get, git, branch, backlog, and artifacts exit 4 when the settings file is invalid or cannot
+be read.
 """
 
 import argparse
@@ -242,10 +243,10 @@ def load_schema() -> dict:
 
 def load(path: Path) -> tuple[dict | None, list[str]]:
     """Return the parsed settings and their errors; (None, []) only when the file does not exist: one that cannot be
-    read, in a closed folder or with a name too long, is an error of the file."""
+    read, in a closed folder, below a file, or with a name too long, is an error of the file."""
     try:
         data = parse_json(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, NotADirectoryError):  # NotADirectoryError: a file where a folder of the path should be
+    except FileNotFoundError:
         return None, []
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         return None, [f"{path}: {error}"]
@@ -1010,7 +1011,7 @@ def command_write(path: Path, key: str, raw: str | None) -> int:
         with write_lock(path):
             return write_locked(path, key, raw)
     except OSError as error:  # TimeoutError is one
-        print(error, file=sys.stderr)
+        print(error if str(path) in str(error) else f"{path}: {error}", file=sys.stderr)
         return 1
 
 
@@ -1428,7 +1429,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if errors:
         print("\n".join(errors), file=sys.stderr)
-        return 1
+        # a code of its own: an unknown key may be named `x: not set`, which reads like the line for an absent one
+        return 1 if args.command == "check" else 4
     if args.command == "check":
         problems = mod_problems(data)
         if problems:

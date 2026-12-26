@@ -393,6 +393,7 @@ except ImportError:
 MOD_DIR = Path(__file__).resolve().parents[1]
 CONFIG = MOD_DIR.parents[1] / "scripts" / "config.py"
 NO_HOME = 3  # config.py's exit code for a settings path of a user that does not exist
+INVALID = 4  # its exit code for a settings file with errors, whose text may end in any words
 # How config.py's line ends for a value or a file that is absent. Never looked for inside the line: an error of the
 # file quotes its path, which may hold the words.
 NO_SETTINGS = (": not set\n", ": not set; run /jsmd config git\n", ": no settings file\n")
@@ -465,12 +466,17 @@ def config_run(*args: str) -> subprocess.CompletedProcess:
     return result
 
 
+def absent(result: subprocess.CompletedProcess) -> bool:
+    """config.py found no such value, or no file: never a file with errors."""
+    return result.returncode != INVALID and result.stderr.endswith(NO_SETTINGS)
+
+
 def config_get(key: str) -> dict | None:
     """The settings value at key, None when it or the settings file is absent; any other failure stops."""
     result = config_run("get", key)
     if result.returncode == 0:
         return json.loads(result.stdout)
-    if result.stderr.endswith(NO_SETTINGS):
+    if absent(result):
         return None
     error = result.stderr.strip()
     if "Traceback (most recent call last)" in error:  # config.py crashed: its last line says why, the rest is noise
@@ -3845,7 +3851,7 @@ def worktrees_used(cwd: str) -> bool:
     no use in it, and no settings file, all mean never. Any other failure stops, as config_get does."""
     result = config_run("git", "--cwd", cwd)
     if result.returncode != 0:
-        if result.stderr.endswith(NO_SETTINGS):
+        if absent(result):
             return False
         sys.exit(f"roles: the settings could not be read (git):\n{result.stderr.strip()}")
     habits = json.loads(result.stdout)

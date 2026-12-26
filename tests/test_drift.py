@@ -224,17 +224,17 @@ def test_a_settings_path_of_a_user_that_does_not_exist_is_named(script_command, 
     assert result.stderr == f"refused: {named}: no home folder for ~nosuchuser_zz/x\n"
 
 
-@pytest.mark.parametrize("key, repos, docs", [
-    ("drift.docs: ref", {}, {"ref": "x\ud83d"}), ("drift.docs: dir", {}, {"dir": "x\ud83d"}),
-    ("deployed.repos: ref", {"ref": "x\ud83d"}, {}),
-])
-def test_half_of_a_surrogate_pair_in_the_settings_is_refused_by_its_key(world, script_command, key, repos, docs):
+@pytest.mark.parametrize("half", ["\ud83d", "\udce9"])  # the second is also how Python holds a byte of a name
+@pytest.mark.parametrize("key, field", [("drift.docs: ref", "ref"), ("drift.docs: dir", "dir"),
+                                        ("deployed.repos: ref", "ref")])
+def test_half_of_a_surrogate_pair_in_the_settings_is_refused_by_its_key(world, script_command, key, field, half):
     """SKILLS-74: `UnicodeEncodeError: surrogates not allowed`, from the call to git."""
-    clone = str(world.clone)
+    clone, given = str(world.clone), {field: f"x{half}"}
+    repos, docs = (given, {}) if key.startswith("deployed") else ({}, given)
     settings = {"version": 1, "deployed": {"repos": [{"path": clone, "ref": "origin/main", **repos}]},
                 "drift": {"docs": [{"repo": clone, "ref": "origin/main", **docs}]}}
     code, out, err = world(settings=settings)
-    said = f"refused: {key}: 'x\\ud83d' holds half of a surrogate pair, which no name in git can\n"
+    said = f"refused: {key}: {'x' + half!r} holds half of a surrogate pair, which no name in git can\n"
     assert (code, out, err) == (1, None, said)
     if repos:
         result = subprocess.run(script_command("deployed.py", "--config", world.tmp / "config.json", "ref", "api"),

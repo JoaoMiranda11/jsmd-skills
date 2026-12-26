@@ -18,9 +18,9 @@ def test_single_match_keeps_indentation_and_blank_first_line(tmp_path):
 
 def test_a_name_or_a_text_that_is_not_utf8_is_printed_escaped(run_script, tmp_path):
     """SKILLS-76: `UnicodeEncodeError: surrogates not allowed`, but for `--json`."""
-    path = tmp_path / os.fsdecode(b"caf\xe9.md")
-    if os.name != "posix" or path.name != "caf\udce9.md":
+    if os.name != "posix" or os.fsdecode(b"\xe9") != "\udce9":
         pytest.skip("needs file names that can hold bytes that are not UTF-8")
+    path = tmp_path / os.fsdecode(b"caf\xe9.md")
     try:
         path.write_bytes(b"the caf\xe9 opens at nine\n")
     except OSError as error:
