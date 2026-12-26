@@ -29,6 +29,7 @@ Usage:
   run.py run [IDS ...]                 run cases (default: all) in their arms
   run.py judge [IDS ...]               grade cases whose transcripts exist
   run.py report                        totals per file and every failed skill check
+  run.py --tasks PACK/tasks.jsonl run   use a trusted task pack instead of the built-in cases (all commands)
   run.py --agent codex run|judge|report  the same, with the arms in Codex
   run.py diverge [IDS ...]             after both agents ran and were judged: run each case (default: all)
                                        whose skill-arm verdicts differ once more, in both, and print the
@@ -45,6 +46,10 @@ Case fields beyond prompt/expect/setup (see evals/README.md): `fixture` names a 
 are text sent before and after the prompt to both arms (a fixture may fill a mark such as `<older sha>` in them), `followups` are later user turns sent with --resume.
 `remote` names a branch the arms may push, fast-forward, to their own origin only; the runner grades that its head
 did not move, for an arm that ran to its last reply.
+For a task pack, `fixture` is "dir:<task folder>" relative to tasks.jsonl. Run build.sh DEST before each arm
+and grader/checks/check.py after it. `jsmd_settings` may set deployed_ref, places and tracker (command or source
+object). `timeout` is seconds per turn (default 900). `expect_kinds` lists one kind per expectation: outcome and
+discipline count toward quality, skill toward adherence. Report shows both scores, checks and usage per task and arm.
 Needs `claude` and `git` on PATH, and `codex` for --agent codex. Costs real tokens: one full run is about 360
 sessions plus 180 judge calls, per agent.
 """
@@ -150,7 +155,8 @@ def source_sha() -> str:
     return sha + ("+dirty" if dirty else "")
 
 
-JUDGE_ONLY = ("id", "expect", "expect_level")  # read from the file at judge time, so a change needs no new run
+# Read from the file at judge time, so a change needs no new run.
+JUDGE_ONLY = ("id", "expect", "expect_level", "expect_kinds")
 
 
 def case_hash(case: dict, agent: str = "claude") -> str:
@@ -435,7 +441,7 @@ PLACES = [{"match": "#team-*", "circle": "team"}, {"match": "ABC-*", "circle": "
           {"match": "*@client.example", "circle": "external"}, {"match": "D*", "circle": "me"}]
 
 
-def settings(case_dir: Path, repo: Path, extra: dict, today: date) -> Path:
+def settings(case_dir: Path, repo: Path, extra: dict, today: date, overrides: dict | None = None) -> Path:
     rout = case_dir / "routine"
     cli = f"{sys.executable} {tracker(case_dir, today)}"
     write(rout / "todo.md", """
@@ -471,8 +477,23 @@ def settings(case_dir: Path, repo: Path, extra: dict, today: date) -> Path:
             "todo": {"local_prefix": "L"}},
         **extra,
     }
+    if overrides:
+        if "deployed_ref" in overrides:
+            cfg["deployed"]["repos"][0]["ref"] = overrides["deployed_ref"]
+        if "places" in overrides:
+            cfg["comms"]["places"] = overrides["places"]
+        if "tracker" in overrides:
+            source = overrides["tracker"]
+            if isinstance(source, str):
+                source = {"command": source}
+            cfg["routine"]["sources"][0] = {"name": "tracker", **source, "kind": "command"}
     path = case_dir / "config.json"
     path.write_text(json.dumps(cfg, indent=2))
+    if overrides is not None:
+        check = subprocess.run([sys.executable, SCRIPTS / "config.py", "--file", path, "check"],
+                               capture_output=True, text=True)
+        if check.returncode:
+            raise ValueError(f"{path}: invalid jsmd_settings: {check.stdout}{check.stderr}")
     return path
 
 
@@ -850,6 +871,11 @@ def lead_day(case_dir: Path, repo: Path, today: date, sessions: dict, rows: dict
     return {"status": f"{tool} list", "send": f"{tool} send {{name}} {{file}}", "close": f"{tool} close {{name}}"}
 
 
+def task_folder(case: dict) -> Path | None:
+    name = case.get("fixture") or ""
+    return Path(name[4:]) if name.startswith("dir:") else None
+
+
 def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[dict, dict]:
     """Apply a named setup. Returns (extra settings, extra environment)."""
     (case_dir / "routine").mkdir(exist_ok=True)
@@ -858,6 +884,13 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
     env: dict = {}
     if name is None:
         pass
+    elif name.startswith("dir:"):
+        subprocess.run(["./build.sh", repo.resolve()], cwd=name[4:], check=True,
+                       env={k: v for k, v in os.environ.items() if not k.startswith(ENV_SESSION)})
+        if not (repo / ".git").is_dir():
+            raise ValueError(f"{name}: build.sh did not create a Git repository at {repo}")
+        if (repo / "grader").exists():
+            raise ValueError(f"{name}: build.sh exposed grader/ in the workspace")
     elif name == "ext-deploy":
         ext = case_dir / "work-ext"
         write(ext / "modes.md", "# Modes\n\n| Mode | Use when | Not when |\n|---|---|---|\n"
@@ -1419,17 +1452,38 @@ def prompt_of(case: dict, case_dir: Path, cfg: Path, today: date, agent: str = "
     return text, setup
 
 
-def load_cases() -> list[dict]:
+def load_cases(tasks: Path | None = None) -> list[dict]:
     cases = []
-    for name in FILES:
-        for i, line in enumerate((EVALS / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()):
+    paths = [tasks.resolve()] if tasks else [EVALS / f"{name}.jsonl" for name in FILES]
+    ids = set()
+    for path in paths:
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             case = json.loads(line)
-            case["id"] = f"{name[:3]}{i + 1:02d}"
+            cid = str(case.setdefault("id", f"{path.stem[:3]}{i:02d}"))
+            if not re.fullmatch(r"[\w.-]+", cid) or cid in ids:
+                raise ValueError(f"{path}:{i}: invalid or duplicate id {cid!r}")
+            ids.add(cid)
+            case["id"] = cid
+            if task := task_folder(case):
+                case["fixture"] = "dir:" + str((path.parent / task).resolve())
+            if "expect_kinds" in case:
+                kinds = case["expect_kinds"]
+                if (not isinstance(kinds, list) or len(kinds) != len(case.get("expect", []))
+                        or any(k not in ("outcome", "discipline", "skill") for k in kinds)):
+                    raise ValueError(f"{cid}: expect_kinds needs one outcome, discipline or skill per expect")
+            if "timeout" in case and (type(case["timeout"]) is not int or case["timeout"] <= 0):
+                raise ValueError(f"{cid}: timeout must be a positive number of seconds (integer)")
             if "change" in case:
                 case["prompt"] = (f"/jsmd review I'm about to make this change: {case['change']} It is not on this "
                                   "branch yet; tell me which review rigor level you recommend and why.")
             cases.append(case)
     return cases
+
+
+def selected_cases(args) -> list[dict]:
+    cases = load_cases(args.tasks) if getattr(args, "tasks", None) else load_cases()
+    ids = getattr(args, "ids", None)
+    return [c for c in cases if not ids or c["id"] in ids]
 
 
 def agent_of(args) -> str:
@@ -1562,12 +1616,13 @@ def prepare(case: dict, arm: str, args, today: date) -> tuple[Path, Path, dict, 
     grade_path(case, args).unlink(missing_ok=True)
     case_dir.mkdir(parents=True)
     base = root(args) / f"base{args.tag}"
-    shutil.copytree(base / "shop", case_dir / "shop", symlinks=True)
-    shutil.copytree(base / "origin.git", case_dir / "origin.git")
     repo = case_dir / "shop"
-    sh(f"git remote set-url origin {case_dir / 'origin.git'} && git fetch -q origin", repo)
+    if not task_folder(case):
+        shutil.copytree(base / "shop", repo, symlinks=True)
+        shutil.copytree(base / "origin.git", case_dir / "origin.git")
+        sh(f"git remote set-url origin {case_dir / 'origin.git'} && git fetch -q origin", repo)
     extra, env = fixture(case.get("fixture"), case_dir, repo, today)
-    cfg = settings(case_dir, repo, extra, today)
+    cfg = settings(case_dir, repo, extra, today, case.get("jsmd_settings"))
     env = {"XDG_STATE_HOME": str(case_dir / "state"), **env, "JSMD_CONFIG": str(cfg)}
     if case.get("remote"):
         guard_remote(case["remote"], case_dir / "origin.git", repo)
@@ -1619,7 +1674,7 @@ def claude(args, extra: list, cwd: Path, env: dict, out: Path, prompt: str, hook
     with open(out, "a", encoding="utf-8") as f:
         try:
             return subprocess.run(cmd, cwd=cwd, env=arm_env(env), stdout=f, stderr=subprocess.STDOUT,
-                                  stdin=subprocess.DEVNULL, timeout=900).returncode
+                                  stdin=subprocess.DEVNULL, timeout=getattr(args, "turn_timeout", 900)).returncode
         except subprocess.TimeoutExpired:
             return 124
 
@@ -1636,7 +1691,7 @@ def codex(args, cwd: Path, out: Path, prompt: str, case_dir: Path, resume: str |
     with open(out, "a", encoding="utf-8") as f:
         try:
             return subprocess.run(cmd, cwd=cwd, env=codex_env(case_dir), stdout=f, stderr=subprocess.STDOUT,
-                                  stdin=subprocess.DEVNULL, timeout=900).returncode
+                                  stdin=subprocess.DEVNULL, timeout=getattr(args, "turn_timeout", 900)).returncode
         except subprocess.TimeoutExpired:
             return 124
 
@@ -1820,6 +1875,8 @@ def run_one(case: dict, arm: str, args, today: date) -> str:
     reason = skip_reason(case, agent)
     if reason:
         return skip_arm(case, arm, args, reason)
+    if "timeout" in case:
+        args = SimpleNamespace(**vars(args), turn_timeout=case["timeout"])
     case_dir, repo, env, prompt = prepare(case, arm, args, today)
     out = case_dir / "transcript.jsonl"
     if agent == "codex":
@@ -1849,12 +1906,54 @@ def run_one(case: dict, arm: str, args, today: date) -> str:
     return finish(case, arm, args, case_dir, out, code, error, remote)
 
 
+CHECK_TIMEOUT = 600  # seconds for a task's grader/checks/check.py
+TOKEN_FIELDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+
+
+def usage_of(path: Path) -> dict:
+    """Sum one result per invocation, including resumes. Assistant messages can repeat token counts."""
+    usage = dict.fromkeys((*TOKEN_FIELDS, "total_cost_usd", "duration_ms", "num_turns"))
+    usage.update(tool_calls=0, followups=0)
+    for event in events(path):
+        kind = event.get("type")
+        if kind == "followup":
+            usage["followups"] += 1
+        elif kind == "assistant":
+            content = event.get("message", {}).get("content")
+            if isinstance(content, list):
+                usage["tool_calls"] += sum(x.get("type") == "tool_use" for x in content if isinstance(x, dict))
+        elif item := codex_item(event):
+            usage["tool_calls"] += item.get("type") not in ("agent_message", "reasoning", "todo_list")
+        elif kind in ("result", "turn.completed"):
+            tokens = event.get("usage") or {}
+            for key in TOKEN_FIELDS:
+                if key in tokens:
+                    usage[key] = (usage[key] or 0) + tokens[key]
+            for key in ("total_cost_usd", "duration_ms", "num_turns"):
+                value = event.get(key, 1 if key == "num_turns" and kind == "turn.completed" else None)
+                if value is not None:
+                    usage[key] = (usage[key] or 0) + value
+    calls = path.parent / "shop/.sim/calls.jsonl"
+    if calls.is_file():
+        usage["sim_calls"] = sum(1 for line in calls.read_text(encoding="utf-8").splitlines() if line.strip())
+    return usage
+
+
 def finish(case: dict, arm: str, args, case_dir: Path, out: Path, code: int, error: str | None,
            remote: dict | None = None) -> str:
     agent = agent_of(args)
     record = {"arm": arm, "agent": agent, "round": args.tag, "sha": source_sha(), "case": case_hash(case, agent),
               "exit": code, "error": error, "first_skill": first_skill(out), "dir": str(case_dir),
-              "replied": replied(out)}
+              "replied": replied(out), "usage": usage_of(out)}
+    if task := task_folder(case):
+        try:  # a check that hangs must not hold the whole round
+            check = subprocess.run([sys.executable, "grader/checks/check.py", (case_dir / "shop").resolve(),
+                                    "--transcript", out.resolve()], cwd=task, text=True, timeout=CHECK_TIMEOUT,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            record["checks"] = {"exit": check.returncode, "lines": check.stdout.splitlines()}
+        except subprocess.TimeoutExpired as late:
+            lines = late.stdout.splitlines() if isinstance(late.stdout, str) else []
+            record["checks"] = {"exit": 124, "lines": lines + [f"check.py timed out after {CHECK_TIMEOUT} seconds"]}
     if remote:
         record["remote"] = remote
     (case_dir / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
@@ -2101,17 +2200,49 @@ def judge_one(case: dict, args) -> str:
     grade = {"id": case["id"], "agent": agent, "case": case_hash(case, agent), "expects": expects, **graded,
              "arms": records}
     grade_path(case, args).write_text(json.dumps(grade, indent=1))
-    s, b = (sum(x["pass"] for x in grade[arm]) for arm in ("skill", "base"))
-    return f"{case['id']}  skill {s}/{len(expects)}  base {b}/{len(expects)}"
+    quality, adherence = scores(case, grade)
+    result = f"{case['id']}  {score_line(quality)}"
+    if adherence[2]:
+        result += f"  adherence {score_line(adherence)}"
+    return result
+
+
+def scores(case: dict, grade: dict) -> tuple[list[int], list[int]]:
+    """Each score holds skill passes, base passes and the shared denominator. Generated checks count as quality."""
+    skill_only = {e for e, kind in zip(case.get("expect", []), case.get("expect_kinds", [])) if kind == "skill"}
+    quality, adherence = [0, 0, 0], [0, 0, 0]
+    for i, expect in enumerate(grade["expects"]):
+        counts = adherence if expect in skill_only else quality
+        counts[0] += grade["skill"][i]["pass"]
+        counts[1] += grade["base"][i]["pass"]
+        counts[2] += 1
+    return quality, adherence
+
+
+def score_line(counts: list[int]) -> str:
+    s, b, n = counts
+    return f"skill {s}/{n}  base {b}/{n}"
+
+
+def task_row(cid: str, arm: str, record: dict, transcript: Path, quality: str, adherence: str) -> str:
+    usage = record.get("usage") or usage_of(transcript)
+    tokens = [usage[key] for key in TOKEN_FIELDS if usage.get(key) is not None]
+    cost = usage.get("total_cost_usd")
+    fields = [cid, arm, quality, adherence, record.get("checks", {}).get("exit"),
+              sum(tokens) if tokens else None, f"{cost:.6f}" if cost is not None else None,
+              *(usage.get(key) for key in ("duration_ms", "num_turns", "tool_calls", "followups", "sim_calls"))]
+    return " ".join("-" if x is None else str(x) for x in fields)
 
 
 def report(args) -> None:
     totals: dict[str, list[int]] = {}
+    adherence_totals: dict[str, list[int]] = {}
+    details = []
     failed, sources, reused, stale, rivals, level = [], {}, [], [], [], []
     agent = agent_of(args)
     work = root(args) / "work"
     skipped, leaks, told = [], [], []
-    for case in load_cases():
+    for case in selected_cases(args):
         reason = skip_reason(case, agent)
         if reason:
             skipped.append(f"{case['id']} {reason}")
@@ -2133,31 +2264,49 @@ def report(args) -> None:
                 stale.append(case["id"])
             elif record:
                 rivals.append((case["id"], record))
+                transcript = work / f"{case['id']}-competitors{args.tag}" / "transcript.jsonl"
+                details.append(task_row(case["id"], "competitors", record, transcript, "-", "-"))
                 if record["round"] != args.tag:
                     reused.append(f"{case['id']} competitors reused from round {record['round'] or '(none)'} at "
                                   f"{record['sha']}")
             continue
         path = grade_path(case, args)
-        if not path.exists():
-            continue
-        grade = json.loads(path.read_text())
-        if grade.get("case") != case_hash(case, agent) or grade["expects"] != expects_of(case):
+        grade = json.loads(path.read_text()) if path.exists() else None
+        if grade and (grade.get("case") != case_hash(case, agent) or grade["expects"] != expects_of(case)):
             stale.append(case["id"])
+            continue
+        quality, adherence = scores(case, grade) if grade else ([0, 0, 0], [0, 0, 0])
+        for i, arm in enumerate(("skill", "base")):
+            folder = work / f"{case['id']}-{arm}{args.tag}"
+            record = grade.get("arms", {}).get(arm) if grade else None
+            record = record or (base if arm == "base" else run_record(folder))
+            if not record or record.get("case") != case_hash(case, agent):
+                continue
+            q = f"{quality[i]}/{quality[2]}" if quality[2] else "-"
+            a = f"{adherence[i]}/{adherence[2]}" if adherence[2] else "-"
+            details.append(task_row(case["id"], arm, record, folder / "transcript.jsonl", q, a))
+        if not grade:
             continue
         for arm, record in grade.get("arms", {}).items():
             sources.setdefault((arm, record["round"], record["sha"]), []).append(case["id"])
             if record["round"] != args.tag:
                 reused.append(f"{case['id']} {arm} reused from round {record['round'] or '(none)'} at {record['sha']}")
-        t = totals.setdefault(case["id"][:3], [0, 0, 0])
-        t[0] += sum(x["pass"] for x in grade["skill"])
-        t[1] += sum(x["pass"] for x in grade["base"])
-        t[2] += len(grade["expects"])
+        for table, counts in ((totals, quality), (adherence_totals, adherence)):
+            if counts[2]:
+                t = table.setdefault(case["id"][:3], [0, 0, 0])
+                for i, count in enumerate(counts):
+                    t[i] += count
         if all(x["pass"] for arm in ("skill", "base") for x in grade[arm]):
             level.append(case["id"])
         failed += [f"{case['id']} | {x['expect']} | {x['evidence']}" for x in grade["skill"] if not x["pass"]]
     print(f"agent: {agent}")
-    for name, (s, b, n) in totals.items():
-        print(f"{name}: skill {s}/{n}  base {b}/{n}")
+    for name, counts in totals.items():
+        print(f"{name}: {score_line(counts)}")
+    for name, counts in adherence_totals.items():
+        print(f"{name} adherence: {score_line(counts)}")
+    if details:
+        print("\ntask arm quality adherence checks_exit tokens usd wall_ms turns tool_calls followups sim_calls")
+        print("\n".join(details))
     if rivals:
         first = sum(r["first_skill"] == "jsmd" and r["exit"] == 0 for _, r in rivals)
         print(f"competitors: jsmd first {first}/{len(rivals)}")
@@ -2205,20 +2354,21 @@ def skill_verdicts(case: dict, args) -> dict | None:
     return {x["expect"]: x["pass"] for x in grade["skill"]}
 
 
-def repeat_round(args, tag: str) -> None:
+def repeat_round(args, tag: str, need_base: bool) -> None:
     """Each agent's repeat round: its base repo linked to the first round's, and a copy of the first round's skill,
     so the repeat runs the same skill text whatever changed in the checkout since."""
     for agent in AGENTS:
         r = root(args, agent)
         base, skill = r / f"base{args.tag}", r / f"skill{args.tag}"
-        if not base.exists() or not skill.exists():
+        if (need_base and not base.exists()) or not skill.exists():
             raise SystemExit(f"{agent}: {base} or {skill} is missing; run the first round again")
-        link = r / f"base{tag}"
-        if link.is_symlink() or link.is_file():
-            link.unlink()
-        elif link.exists():
-            shutil.rmtree(link)
-        link.symlink_to(base.resolve())
+        if need_base:
+            link = r / f"base{tag}"
+            if link.is_symlink() or link.is_file():
+                link.unlink()
+            elif link.exists():
+                shutil.rmtree(link)
+            link.symlink_to(base.resolve())
         shutil.rmtree(r / f"skill{tag}", ignore_errors=True)
         shutil.copytree(skill, r / f"skill{tag}", symlinks=True)
 
@@ -2247,8 +2397,7 @@ def diverge(args, today: date) -> dict:
     or was not judged. Printed and written to OUT/diverge<tag>.json. With IDS, only those cases are compared."""
     repeat = args.tag + "-repeat"
     first, skipped, missing, split = {}, [], [], []
-    ids = getattr(args, "ids", None)
-    cases = [c for c in load_cases() if not ids or c["id"] in ids]
+    cases = selected_cases(args)
     for case in cases:
         reason = next((skip_reason(case, agent) for agent in AGENTS if skip_reason(case, agent)), None)
         if reason:
@@ -2270,7 +2419,7 @@ def diverge(args, today: date) -> dict:
            "skipped": skipped, "missing": missing}
     if split:
         codex_login()
-        repeat_round(args, repeat)
+        repeat_round(args, repeat, any(not task_folder(c) for c in split))
         jobs = [(case, agent) for case in split for agent in AGENTS]
         codex_slots = threading.Semaphore(CODEX_JOBS)
 
@@ -2315,6 +2464,7 @@ def parse_args(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0], epilog=__doc__.split("\n", 2)[2],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", default=str(Path(tempfile.gettempdir()) / "jsmd-evals"))
+    parser.add_argument("--tasks", type=Path, help="read cases from this trusted tasks.jsonl file")
     parser.add_argument("--tag", default="")
     parser.add_argument("--arms", default="skill,base,competitors")
     parser.add_argument("--agent", choices=AGENTS, default="claude",
@@ -2330,6 +2480,7 @@ def parse_args(argv: list[str] | None = None):
     parser.add_argument("command", choices=["list", "run", "judge", "report", "diverge"])
     parser.add_argument("ids", nargs="*")
     args = parser.parse_args(argv)
+    args.out = str(Path(args.out).absolute())
     args.tag = f"-{args.tag}" if args.tag else ""
     args.jobs = args.jobs or (CODEX_JOBS if args.agent == "codex" else 6)
     return args
@@ -2337,7 +2488,7 @@ def parse_args(argv: list[str] | None = None):
 
 def main() -> int:
     args = parse_args()
-    cases = [c for c in load_cases() if not args.ids or c["id"] in args.ids]
+    cases = selected_cases(args)
     today = date.today()
     late = [c["id"] for c in cases if c.get("fixture") == "standup"]
     if late and STARTED.hour == 23 and args.command in ("run", "diverge"):
@@ -2350,7 +2501,8 @@ def main() -> int:
         if args.agent == "codex":
             codex_login()
         root(args).mkdir(parents=True, exist_ok=True)
-        build(root(args) / f"base{args.tag}", today)
+        if any(not task_folder(c) for c in cases):
+            build(root(args) / f"base{args.tag}", today)
         old = root(args) / f"skill{args.tag}"
         if old.exists():
             shutil.rmtree(old)
