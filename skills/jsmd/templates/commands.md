@@ -12,6 +12,8 @@
 | | `/jsmd triage` | A category and state for each issue or PR that came from outside | asks |
 | **Build** | `/jsmd implement` · `implement revise <PR>` | Commits for one ticket, rigor sized to risk; `revise` answers a PR's comments and failing checks | asks |
 | | `/jsmd investigate` | The cause of a failure, reproduced before any fix | itself |
+| | `/jsmd playtest` | A session script and a decision per game build from player observations (mod `gamedev`) | you |
+| | `/jsmd perf` | A game performance capture, budgets per system and a comparison across builds (mod `gamedev`) | you |
 | | `/jsmd review [1-5]` · `review panel` · `review security` · `review post` | Findings on a diff at a rigor level; `panel` adds role reviewers and refuters; `post` puts it on someone else's PR | itself |
 | | `/jsmd pr` | The PR body; an unreviewed branch is marked as such | itself |
 | | `/jsmd lean` · `lean always` | Every code change is the smallest one that solves the task | asks |

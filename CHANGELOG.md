@@ -6,6 +6,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- The optional `gamedev` mod adds `playtest`, `perf` and game checks in `review` from level 3.
 - `orchestrate`: levels 4 and 5 run a `refine` stage between `scope` and `plan`. A refiner checks, with cited evidence,
   that the item makes sense, serves its stated motivation, fits the project, leaves nothing ambiguous that would change
   the plan, and has what planning needs; it answers `ready`, `ask`, `blocked` or `not-fit`, and the item stops for you
