@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -301,7 +302,7 @@ def test_session_hook_runs_no_map_check(monkeypatch, tmp_path):
 
 
 def test_session_falls_back_to_lead_when_the_route_fails(tmp_path):
-    # `only_in` with an unknown user's home passes `check` but makes is_active raise while the route is built
+    # `only_in` with an unknown user's home passes `check`, and is_active reads it as no folder: the mod is off
     path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"},
                             "mods": {"roles": {"only_in": ["~nosuchuser_zz/x"]}}})
     data, errors = config.load(path)
@@ -310,6 +311,20 @@ def test_session_falls_back_to_lead_when_the_route_fails(tmp_path):
     assert "runs the jsmd skill's lead mode (/jsmd lead, skills/jsmd/modes/lead.md)." in text
     assert "orchestrate" not in text
     assert config.command_session(path, False) == 0
+
+
+def test_session_falls_back_to_lead_when_building_the_route_raises(monkeypatch, tmp_path):
+    # the test above no longer raises, since is_active reads an unknown user's home as no folder: this one does
+    path = write(tmp_path, {"version": 1, "lead": {"call": "Chief"}, "mods": {"roles": {}}})
+    data, _ = config.load(path)
+
+    def broken(*_):
+        raise RuntimeError("no route")
+
+    monkeypatch.setattr(config, "call_route", broken)
+    text = config.session_text(data, path, tmp_path)
+    assert "runs the jsmd skill's lead mode (/jsmd lead, skills/jsmd/modes/lead.md)." in text
+    assert "orchestrate" not in text
 
 
 def test_call_check_command_survives_a_skill_path_with_spaces(monkeypatch, capsys, tmp_path):
@@ -522,6 +537,21 @@ def test_set_and_unset_write_nothing_when_the_result_is_invalid(run_script, tmp_
     result = run_script("config.py", "--file", path, *args)
     assert result.returncode == 1 and error in result.stderr
     assert path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("args", [("set", "reply.focus", "true"), ("unset", "git.base")])
+def test_set_and_unset_write_through_a_linked_settings_file(run_script, tmp_path, args):
+    """#145: the write replaced the link with a regular file, and the linked file kept the old settings."""
+    (tmp_path / "dotfiles").mkdir()
+    real = write(tmp_path / "dotfiles", {"version": 1, "git": {"base": "main"}})
+    link = tmp_path / "cfg" / "config.json"
+    link.parent.mkdir()
+    link.symlink_to(real)
+    result = run_script("config.py", "--file", link, *args)
+    assert result.returncode == 0, result.stderr
+    assert link.is_symlink() and link.resolve() == real.resolve()
+    data = json.loads(real.read_text(encoding="utf-8"))
+    assert data.get("reply") == {"focus": True} if args[0] == "set" else "base" not in data["git"]
 
 
 def test_unset_removes_a_key(run_script, tmp_path):
@@ -1720,3 +1750,196 @@ def test_backlog_names_the_gitignore_line_that_keeps_a_file_in_git(run_script, t
     files = json.loads(run_script("config.py", "--file", tmp_path / "none.json", "backlog", "--cwd", repo).stdout)["files"]
     assert (files["todo"]["pattern"], files["todo"]["taken_back"]) == (None, ".gitignore:!TODO.md")
     assert (files["ideas"]["pattern"], files["ideas"]["taken_back"]) == ("/.jsmd/IDEAS.md", None)
+
+
+def test_an_extension_dir_of_a_user_that_does_not_exist_is_that_extensions_error(run_script, tmp_path):
+    """Left out of #159: `check` stopped with a traceback, and `modes` dropped every extension."""
+    ext = extension(tmp_path / "ext")
+    path = write(tmp_path, {"version": 1, "extensions": [{"dir": "~nosuchuser_zz/ext"}, {"dir": str(ext)}]})
+    check = run_script("config.py", "--file", path, "check")
+    assert (check.returncode, check.stdout) == (1, "")
+    assert check.stderr == "extensions[].dir: no home folder for ~nosuchuser_zz/ext\n"
+    modes = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)
+    assert modes.returncode == 0 and "~nosuchuser_zz/ext" in modes.stdout and "`deploy`" in modes.stdout
+
+
+def test_an_only_in_of_a_user_that_does_not_exist_matches_no_folder(run_script, tmp_path):
+    """Left out of #159: `modes` and `commands` could not read any extension."""
+    ext = extension(tmp_path / "ext")
+    path = write(tmp_path, {"version": 1, "extensions": [
+        {"dir": str(ext), "only_in": ["~nosuchuser_zz/x", str(tmp_path / "work")]}]})
+    (tmp_path / "work").mkdir()
+    inside = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path / "work")
+    outside = run_script("config.py", "--file", path, "modes", "--cwd", tmp_path)
+    assert inside.returncode == 0 and "`deploy`" in inside.stdout
+    assert (outside.returncode, outside.stdout) == (0, "")
+
+
+def test_a_worktree_dir_of_a_user_that_does_not_exist_is_refused_by_its_key(run_script, tmp_path):
+    """Left out of #159: `branch` stopped with a traceback."""
+    path = write(tmp_path, {"version": 1, "git": {"worktree": {"use": "always", "dir": "~nosuchuser_zz/{branch}"}}})
+    result = run_script("config.py", "--file", path, "branch", "--cwd", tmp_path, "--name", "feat/x")
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr == "refused: git.worktree.dir: no home folder for ~nosuchuser_zz/feat-x\n"
+
+
+def test_a_current_folder_deleted_since_the_shell_entered_it(script_command, tmp_path):
+    """Left out of #159: every command stopped with a traceback, even one that needs no folder."""
+    path = write(tmp_path, {"version": 1, "git": {"base": "main"}})
+    gone = tmp_path / "gone"
+
+    def run(*args):
+        gone.mkdir()
+        command = " ".join(shlex.quote(str(part)) for part in script_command("config.py", *args))
+        return subprocess.run(["sh", "-c", f'cd {shlex.quote(str(gone))} && rmdir "$PWD" && exec {command}'],
+                              capture_output=True, encoding="utf-8", timeout=10,
+                              env={**os.environ, "JSMD_CONFIG": str(path)})
+    found = run("path")
+    assert (found.returncode, found.stdout) == (0, f"{path}\n")
+    assert run("get", "git.base").stdout == '"main"\n'
+    assert run("set", "git.base", '"develop"').returncode == 0
+    said = "the current folder no longer exists; run from another one, or pass --cwd"
+    refused = run("git")
+    assert (refused.returncode, refused.stdout, refused.stderr) == (3, "", f"refused: {said}\n")
+    assert json.loads(run("git", "--cwd", tmp_path).stdout) == {"base": "develop"}
+    modes = run("modes")
+    assert modes.returncode == 0 and said in modes.stdout and "Traceback" not in modes.stderr
+    session = run("session")
+    assert session.returncode == 0 and said in session.stdout and "Traceback" not in session.stderr
+
+
+def test_set_keeps_half_of_a_surrogate_pair_the_file_already_holds(run_script, tmp_path):
+    """Left out of #159: `set` stopped with UnicodeEncodeError and left a temporary file beside the settings."""
+    path = tmp_path / "config.json"
+    path.write_text('{"version": 1, "reply": {"notes": ["a \\ud83d b"]}}', encoding="utf-8")
+    result = run_script("config.py", "--file", path, "set", "git.base", '"main"')
+    assert (result.returncode, result.stderr) == (0, "")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["reply"]["notes"] == ["a \ud83d b"] and data["git"] == {"base": "main"}
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["config.json", "config.json.bak"]
+
+
+def test_set_refuses_a_link_whose_target_cannot_be_opened(run_script, tmp_path):
+    """Review of #145: `gone/../settings` is missing to the system, but resolve() took it for `settings` and wrote it."""
+    settings = write(tmp_path, {"version": 1, "git": {"base": "main"}})
+    link = tmp_path / "link.json"
+    link.symlink_to(f"gone/../{settings.name}")
+    before = settings.read_text(encoding="utf-8")
+    result = run_script("config.py", "--file", link, "set", "git.base", '"dev"')
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr == f"{link}: a link to gone/../{settings.name}, which cannot be opened; nothing written\n"
+    assert settings.read_text(encoding="utf-8") == before and not (tmp_path / "config.json.bak").exists()
+
+
+def test_a_write_through_a_link_takes_the_lock_of_the_file_it_links_to(tmp_path, monkeypatch):
+    """Review of #145: a writer through the link and one through the file took two locks, and one lost its change."""
+    real = write(tmp_path, {"version": 1})
+    link = tmp_path / "link.json"
+    link.symlink_to(real)
+    locked, take = [], config.write_lock
+    monkeypatch.setattr(config, "write_lock", lambda path, *args: (locked.append(path), take(path, *args))[1])
+    assert config.command_write(link, "git.base", '"dev"') == 0
+    assert locked == [real.resolve()]
+
+
+def test_branch_and_git_in_a_deleted_folder_with_a_cwd_given(script_command, tmp_path):
+    """Review: `branch --name` ran git check-ref-format in the deleted folder, and an only_in of `.` stopped `git`."""
+    path = write(tmp_path, {"version": 1, "git": {"base": "main", "overrides": [{"only_in": ["."], "base": "dev"}]}})
+    gone, work = tmp_path / "gone", tmp_path / "work"
+    work.mkdir()
+
+    def run(*args):
+        gone.mkdir()
+        command = " ".join(shlex.quote(str(part)) for part in script_command("config.py", *args))
+        return subprocess.run(["sh", "-c", f'cd {shlex.quote(str(gone))} && rmdir "$PWD" && exec {command}'],
+                              capture_output=True, encoding="utf-8", timeout=10,
+                              env={**os.environ, "JSMD_CONFIG": str(path)})
+    branch = run("branch", "--name", "feat/x", "--cwd", work)
+    assert (branch.returncode, branch.stderr) == (0, "") and json.loads(branch.stdout)["branch"] == "feat/x"
+    habits = run("git", "--cwd", work)
+    assert (habits.returncode, habits.stderr) == (0, "") and json.loads(habits.stdout) == {"base": "main"}
+
+
+def test_set_refuses_when_the_link_moved_while_it_waited_for_the_lock(tmp_path, monkeypatch):
+    """Second review of #145: the link was pointed at another file during the wait, and `set` read that one and
+    wrote the first."""
+    first, second = (tmp_path / "first.json"), (tmp_path / "second.json")
+    first.write_text('{"version": 1, "git": {"base": "one"}}', encoding="utf-8")
+    second.write_text('{"version": 1, "git": {"base": "two"}}', encoding="utf-8")
+    link = tmp_path / "link.json"
+    link.symlink_to(first)
+    take = config.write_lock
+
+    @contextlib.contextmanager
+    def moved(path, *args):
+        with take(path, *args):
+            link.unlink()
+            link.symlink_to(second)
+            yield
+    monkeypatch.setattr(config, "write_lock", moved)
+    assert config.command_write(link, "reply.focus", "true") == 1
+    assert json.loads(first.read_text(encoding="utf-8")) == {"version": 1, "git": {"base": "one"}}
+    assert json.loads(second.read_text(encoding="utf-8")) == {"version": 1, "git": {"base": "two"}}
+
+
+@pytest.mark.parametrize("where", ["missing", "a-file"])
+@pytest.mark.parametrize("name", ["HEAD", "foo.lock/a"])
+def test_branch_refuses_a_name_git_refuses_whatever_the_cwd(run_script, tmp_path, where, name):
+    """Second review: a --cwd git could not enter was taken for git being absent, so any name passed. Passes on main,
+    which runs git in the current folder: it guards an intermediate version of this branch."""
+    path = write(tmp_path, {"version": 1, "git": {"base": "main"}})
+    (tmp_path / "a-file").write_text("x\n")
+    result = run_script("config.py", "--file", path, "branch", "--cwd", tmp_path / where, "--name", name)
+    assert (result.returncode, result.stdout) == (1, "") and "is not a valid branch name" in result.stderr
+
+
+def test_set_makes_the_missing_folder_of_a_relative_path_as_main_does(script_command, tmp_path):
+    """Third review of #145: `../settings/config.json`, with `settings` missing, was refused; main makes the folder."""
+    work = tmp_path / "work"
+    work.mkdir()
+    result = subprocess.run(script_command("config.py", "--file", "../settings/config.json", "set", "reply.focus",
+                                           "true"), cwd=work, capture_output=True, encoding="utf-8", timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert json.loads((tmp_path / "settings" / "config.json").read_text(encoding="utf-8"))["reply"] == {"focus": True}
+
+
+def test_set_through_a_folder_link_that_cannot_be_followed_fails_as_on_main(run_script, tmp_path):
+    """Third review of #145: through `cfg -> gone/../real`, set wrote real/config.json, which `get` by the same path
+    could not read; main stops, as the folder cannot be made."""
+    (tmp_path / "real").mkdir()
+    (tmp_path / "cfg").symlink_to("gone/../real")
+    given = tmp_path / "cfg" / "config.json"
+    result = run_script("config.py", "--file", given, "set", "reply.focus", "true")
+    assert result.returncode == 1 and "File exists" in result.stderr
+    assert list((tmp_path / "real").iterdir()) == []
+
+
+def test_the_backup_of_a_write_through_a_link_sits_beside_the_link(run_script, tmp_path):
+    """Third review of #145: the `.bak` went beside the linked file, and through a `back.bak` link it overwrote
+    another file; main puts it beside the path as written."""
+    back, history = write(tmp_path, {"version": 1}), tmp_path / "history"
+    history.write_text("keep\n")
+    (tmp_path / "config.json.bak").symlink_to(history)
+    (tmp_path / "sub").mkdir()
+    link = tmp_path / "sub" / "s5.json"
+    link.symlink_to(f"../{back.name}")
+    result = run_script("config.py", "--file", link, "set", "reply.focus", "true")
+    assert result.returncode == 0, result.stderr
+    assert history.read_text() == "keep\n" and json.loads((tmp_path / "sub" / "s5.json.bak").read_text()) == {
+        "version": 1}
+    assert link.is_symlink() and json.loads(back.read_text())["reply"] == {"focus": True}
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a folder its user cannot enter")
+def test_branch_refuses_head_with_a_cwd_it_cannot_enter(run_script, tmp_path):
+    """Third review: a --cwd git could not enter was taken for git being absent, so HEAD passed; main refuses it.
+    Passes on main: it guards an intermediate version of this branch."""
+    path = write(tmp_path, {"version": 1, "git": {"base": "main"}})
+    work = tmp_path / "work"
+    work.mkdir()
+    work.chmod(0)
+    try:
+        result = run_script("config.py", "--file", path, "branch", "--cwd", work, "--name", "HEAD")
+    finally:
+        work.chmod(0o755)
+    assert result.returncode == 1 and "is not a valid branch name" in result.stderr

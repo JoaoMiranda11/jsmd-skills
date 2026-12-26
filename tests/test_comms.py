@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 
 import pytest
@@ -849,3 +850,30 @@ def test_a_filesystem_without_flock_writes_unlocked_and_a_failing_lock_refuses(t
     else:
         with pytest.raises(module.Refused, match="No locks available|ENOLCK"):
             module.approve(settings, "chat_draft", call, now)
+
+
+def test_guard_reads_its_event_as_utf8_whatever_the_code_page(script_command, tmp_path):
+    """#139: under a legacy code page the event was misread, so an accented internal term let the call through."""
+    settings = json.loads(json.dumps(SETTINGS))
+    settings["comms"]["internal_terms"] = ["projeto-ação"]
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps(settings), encoding="utf-8")
+    event = {"tool_name": "chat_draft", "tool_input": {"channel_id": "C-EXT1", "thread_ts": "1",
+                                                        "text": "o projeto-ação atrasou"}}
+    result = subprocess.run(script_command("comms.py", "--config", config, "guard"),
+                            input=json.dumps(event, ensure_ascii=False).encode("utf-8"), capture_output=True,
+                            timeout=10, env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+    hook = json.loads(result.stdout)["hookSpecificOutput"]
+    assert hook["permissionDecision"] == "ask" and "internal term" in hook["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "cp1252"])
+def test_approved_refuses_input_that_is_not_utf8(script_command, tmp_path, encoding):
+    """Review of #139: stdin read as UTF-8 made a call's arguments in cp1252 a UnicodeDecodeError traceback."""
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps(SETTINGS), encoding="utf-8")
+    result = subprocess.run(script_command("comms.py", "--config", config, "approved", "--tool", "chat_send"),
+                            input='{"channel_id": "#general", "text": "olá"}'.encode("cp1252"), capture_output=True,
+                            timeout=10, env={**os.environ, "PYTHONIOENCODING": encoding})
+    assert (result.returncode, result.stdout) == (1, b"")
+    assert result.stderr.decode("utf-8", "replace").startswith("refused: stdin is not UTF-8")

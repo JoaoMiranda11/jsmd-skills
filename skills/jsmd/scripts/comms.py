@@ -533,6 +533,12 @@ def command_guard(config_file: Path | None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # UTF-8 in any locale, as config.py prints: a legacy code page stopped a print after the write, and misread the
+    # event the guard reads
+    if sys.stdin:  # None when it is closed
+        sys.stdin.reconfigure(encoding="utf-8")
+    if sys.stdout:  # None when it is closed; stderr keeps the locale's encoding, as in config.py
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -597,6 +603,9 @@ def main(argv: list[str] | None = None) -> int:
                 tool_input = json.loads(sys.stdin.read() or "null")
             except json.JSONDecodeError as error:
                 raise Refused(f"stdin is not JSON ({error.msg}); pass the call's arguments as one object") from None
+            except UnicodeDecodeError as error:
+                raise Refused(f"stdin is not UTF-8 ({error.reason} at byte {error.start}); pass the call's arguments "
+                              "as UTF-8") from None
             result = approve(settings, args.tool, tool_input, datetime.now().astimezone())
         elif args.command == "sample":
             every = settings.get("review_every", 5)

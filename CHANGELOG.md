@@ -144,6 +144,30 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   the comparison branch's tip: a risk the model accepts gets one line instead of a finding, a branch that edits the
   model is still judged by the old one, and a `SECURITY.md` that only says how to report a vulnerability is not a
   model.
+- `drift`: a commit written before the period and merged in it is reported. The ref's tip at the start of the period
+  is taken to be the last commit on its first-parent line dated before the period, and every commit after it counts.
+  A fast-forward or a reset to commits dated before the period, or a ref created at one, is still not seen. In a
+  shallow clone, whose tip at the start may lie past its depth, only the commits dated in the period count, as before;
+  a start on or before 1970-01-02, or more `--days` than the calendar holds, takes the whole history.
+- Scripts: `todo`, `comms`, `lead`, `watch`, `estimate`, `metrics`, `aimem`, `deployed`, and `find_quote` print UTF-8
+  under any code page, so `todo add` no longer writes the item and then stops. `comms guard`, `comms approved`, and
+  `deployed lock` read stdin as UTF-8 under any code page: an internal term with an accent is no longer missed, and
+  input that is not UTF-8 is refused (`approved`), asks (`guard`), or is denied (`lock`).
+- `config`: `set` and `unset` given a link to a settings file read, lock, and replace that file, so the link survives;
+  the `.bak` stays beside the path as given. A link that cannot be followed to an existing file, or that was moved to
+  another file while they waited for the lock, is refused. They keep half of a surrogate pair the file already holds.
+  `branch` checks a name with git in its `--cwd`, else at the root. Every command works from a folder deleted after the
+  shell entered it, `branch` and `git` with `--cwd` included, but one that needs the folder, which says so; there an
+  `only_in` of `.` matches no folder. An extension's `dir` or `git.worktree.dir` of a `~user` that does not exist is
+  refused by its key, and such an `only_in` matches no folder instead of dropping every extension.
+- `deployed`: `show` counts lines by line feeds only, as `grep` and git do; a lone CR, one that ends a file included,
+  prints as `\r`, so every line keeps its `path:line@sha` prefix; `grep` no longer stops on such a line or on a file
+  name with a line break, reads git's plain output where `color.grep` is set to always, and when it finds nothing
+  names the files in UTF-16, which git grep matches as bytes, not as text.
+- `find_quote` reads a UTF-16 file by its byte order mark; `estimate` reads a history with one, as a spreadsheet saves
+  it; `watch start` refuses `thresholds` or `baseline` that is not an object; and `taskdocs` keeps each epic's id in its
+  folder, so an item of epic `combat` is no longer filed in `combat-ai`; an older epic is told by the `Epic:` of its
+  items, else by the whole heading of its `epic.md`, so an id may hold `: `.
 
 ## 0.13.0 (2026-12-21)
 

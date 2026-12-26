@@ -427,3 +427,14 @@ def test_a_revoked_note_goes_back_to_the_index_as_revoked(aimem, repo):
     index.unlink()
     assert aimem(*args, settings=FILES)[0] == 0
     assert index.read_text(encoding="utf-8") == f"{out['id']} · s · one · revoked\n"
+
+
+def test_get_prints_utf8_under_a_legacy_code_page(aimem, server, repo, script_command, tmp_path):
+    """#139: under cp1252 a note's text outside the code page stopped `get` with UnicodeEncodeError."""
+    _, added, _ = add(aimem, repo, "a.py prints → one line.")
+    result = subprocess.run(script_command("aimem.py", "--config", tmp_path / "config.json", "get", added["id"]),
+                            cwd=repo.path, capture_output=True, timeout=10,
+                            env={**{k: v for k, v in os.environ.items() if not k.startswith("AI_MEMORY")},
+                                 "PYTHONIOENCODING": "cp1252"})
+    assert result.returncode == 0, result.stderr
+    assert "a.py prints → one line." in result.stdout.decode("utf-8")
