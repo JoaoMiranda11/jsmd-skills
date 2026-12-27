@@ -2528,3 +2528,27 @@ def test_review_treats_a_loosened_test_with_no_reason_as_a_finding():
     reviewer = text("mods/roles/prompts/reviewer.md")
     assert "test or check the change loosens (a threshold widened, a case removed, a skip) with no reason stated" \
            in reviewer
+
+
+def test_lean_agent_definitions_sit_beside_the_investigator():
+    """SKILLS-93: a generic subagent starts with a context several times larger than one with few tools."""
+    tools = {"investigator": "Bash", "reader": "Bash, Read", "builder": "Bash, Read, Edit, Write"}
+    for name, line in tools.items():
+        definition = raw(f"templates/agents/{name}.md")
+        front = definition.split("\n---\n")[0].splitlines()
+        assert front[:2] == ["---", f"name: {name}"] and f"tools: {line}" in front
+        assert "Start it only when a jsmd mode asks for it." in definition
+    for name in ("reader", "builder"):
+        assert "Reply in the shape the brief names and nothing else" in raw(f"templates/agents/{name}.md")
+    assert "change nothing" in text("templates/agents/reader.md")
+
+
+def test_the_review_panel_starts_its_roles_and_refuters_as_the_reader_only_where_installed():
+    panel = text("templates/review-panel.md")
+    assert ("Start each as the `reader` agent type where the harness has it installed (`templates/agents/reader.md`)"
+            in panel)
+    assert ("where it has no such type, start a plain subagent with the same brief, and do not report the missing type"
+            in panel)
+    assert "A refuter runs as the `reader` on the same terms as the roles." in panel
+    readme = " ".join((SKILL.parents[1] / "README.md").read_text(encoding="utf-8").split())
+    assert "cp skills/jsmd/templates/agents/*.md ~/.claude/agents/" in readme
