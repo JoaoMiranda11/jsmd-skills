@@ -9,7 +9,7 @@ What the class requires before building; the review level comes from `templates/
 | Class | Before building |
 |---|---|
 | `trivial` | nothing more |
-| `standard` | a `brief` in the conversation, a ticket file in the repo as `tickets` writes it, or a plan file (offer a brief if none); any open question goes to `grill` |
+| `standard` | a `brief` in the conversation, a ticket file in the repo as `tickets` writes it, a tracker item, a plan file, or a request that states a result a check can show (offer a brief if none); any open question goes to `grill` |
 | `critical` | one of those and a finished `grill`; the plan as a tracker comment, drafted through `comms` and posted only on the user's yes, or for a ticket file, a plan file next to it |
 
 ## Run it
@@ -33,20 +33,21 @@ What the class requires before building; the review level comes from `templates/
 
 ## Light review
 
-The review of `implement` step 7 at levels 1 and 2, on your own diff in the working tree:
+The review of `implement` step 7 at levels 1 and 2. The diff is `git diff <base>` plus the untracked files, `<base>`
+as § Touches comparison gives it; in `revise`, the fix diff.
 
-1. Read the diff once, with the untracked files whole: obvious bugs, and every criterion covered. Rate the axes again
-   on the diff as built; when `templates/review-levels.md` § Level now gives level 3 or higher, stop here and follow
-   `modes/review.md` instead.
+1. Read the diff once, the untracked files whole: obvious bugs, and every criterion covered. With a ticket or spec, a
+   changed file that serves no criterion, and is not its test or doc, is a finding: work nobody asked for.
 2. Check each test or check the diff loosens, as `templates/review-levels.md` § Loosened checks says.
 3. At level 2, check the rules the diff falls under: AGENTS.md, CLAUDE.md, `.claude/docs/`, other agents' rule files
-   (`.agents/`, `.cursor/rules/`, `.github/copilot-instructions.md`, `GEMINI.md`), `REVIEW.md`, `PRODUCT.md`,
-   `DESIGN.md`, and the lint config; a rule file the diff edits is read at the comparison branch's tip. Run the tests
-   the diff adds, changes, or covers.
-4. When Criticality as built is medium or high, open `modes/review.md` only for its `## security-review` and run it.
-5. Report one line: `Review: level <n> · <findings, each with file:line and what goes wrong | none>`, then the lines
-   `## security-review` step 5 asks when it ran. A finding is fixed and its check rerun before the commit, or
-   reported as not fixed.
+   (`.agents/`, `.cursor/rules/`, `.github/copilot-instructions.md`, `GEMINI.md`), `REVIEW.md`, contributing docs,
+   `PRODUCT.md`, `DESIGN.md`, and the lint config. A rule file the diff edits is read at `<base>`, and the edit
+   gets one line asking the user to confirm it. Run the tests the diff adds, changes, or covers; before reporting
+   one as skipped, try another way to run it.
+4. When Criticality as built is medium or high, open `modes/review.md` and run its `## security-review`.
+5. Report one line: `Review: level <n> · <findings, each with file:line and what goes wrong | none>`, then each
+   question for the user from steps 2 and 3, then the lines `## security-review` step 5 asks when it ran. A finding
+   is fixed and its check rerun before the commit, or reported as not fixed.
 
 ## Touches comparison
 

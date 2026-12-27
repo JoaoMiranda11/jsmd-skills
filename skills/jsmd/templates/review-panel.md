@@ -19,22 +19,24 @@ Security stays in `security-review`; no role repeats it.
 ## Steps
 
 1. Pick roles: the ones the user named; with none named, all six when run alone or by the roles mod, and at level 5
-   the ones the diff calls for, one line naming those left out and why. A role left out here is not skipped or
-   failed: it bars no verdict.
+   the ones the diff calls for, one line naming those left out and why:
    - `dev` and `qa`: always.
    - `tech-lead`: the diff is `large` (`templates/review-levels.md` § Level), crosses a module or service boundary,
-     or changes a schema, a migration, or a contract others call.
+     changes a schema, a migration, or a contract others call, or is rated high on Reversibility or Cost.
    - `team-lead`: the diff is `large`, or another consumer, job, or team must change or be told.
    - `product`: the spec, ticket, or request has a criterion a user can see.
    - `context`: the item has context paths.
-   Whatever picked them, skip `product` without a spec, ticket, or request to read, and `context` without an item's
-   context paths (a ticket link alone is no item), and say so: `no item: context reviewer not run`.
+   A role the diff does not call for is left out, not skipped: it bars no verdict and step 7 does not list it. A
+   role the user named, or one of all six, is skipped when its input is missing: `product` without a spec, ticket,
+   or request to read, `context` without an item's context paths (a ticket link alone is no item). Say so:
+   `no item: context reviewer not run`.
 2. Start one subagent per role in parallel, with no access to this conversation, using the role brief below and
    the description `<role>: <target>` so `metrics` can group it. Give each the same pinned target. Never pass
    your own findings, the other roles' findings, or the author's reasoning: a reviewer handed a conclusion tends
    to confirm it. Only `context` gets a CONTEXT line; the other roles get none. Name a model and an effort on every
-   call, never the harness default: for a role, the mid-tier model the harness offers, or the session's when it
-   offers none cheaper, at medium effort. Start each as the `reader` agent
+   call: for a role, the cheapest model the harness offers that is no weaker than its mid tier and no dearer than
+   the session's, at medium effort. Where the call takes no model or effort, or refuses the one named, go on with
+   the harness default and say so. Start each as the `reader` agent
    type where the harness has it installed (`templates/agents/reader.md`); where it has no such type, start a
    plain subagent with the same brief, and do not report the missing type.
 3. Collect the JSON. A reply outside the shape is rerun once, then reported as failed (shared rule 12).
@@ -42,17 +44,18 @@ Security stays in `security-review`; no role repeats it.
    as `product` asking for a field that `tech-lead` calls a contract break, are not a finding: they become one
    question for the user, with both sides.
 5. With no candidate, start no refuter. Otherwise start the refuters with the refuter brief and the description
-   `refuter: <target>`: one for all candidates when there are three or fewer, else one per file that has any. Your
-   own `## 2` candidates go through them too. A refuter never sees
-   which role raised the candidate. A refuter runs as the `reader` on the same terms as the roles. A refuter
-   runs at high effort: on another model than the session's when the harness offers one no weaker, else on the
-   session's; another provider only when the project's rules on sending code allow it.
+   `refuter: <target>`: one for all candidates when there are three or fewer, else one per file that has any, three
+   at most, the files shared out among them. Your own `## 2` candidates go through them too. A refuter never sees
+   which role raised the candidate. A refuter runs as the `reader` on the same terms as the roles. It runs at high
+   effort, on the session's model or another the harness offers that is no weaker and no dearer; another provider
+   only when the project's rules on sending code allow it.
 6. Keep `holds` and `unsure` candidates, `unsure` marked as such, and rate each on the severity scale in
    `templates/review-report.md`. Drop `refuted` ones from the list, but print one line for each under the findings:
    the claim and the refuter's evidence (`path:line`), so the user can overrule it.
 7. Report in the shape `review` uses, each finding tagged with its roles and each defect with its proof, each
    finding also tagged `fresh`, `context`, or `both`, by which kind of role raised it, then the questions from
    step 4, then the refuted lines, then the roles skipped for a missing input or failed.
+8. After the fixes, start no role again: one refuter rechecks the earlier findings and reads the fix diff.
 
 ## Role brief
 
