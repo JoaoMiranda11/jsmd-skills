@@ -2313,3 +2313,189 @@ def test_report_policy_and_product_rule_fixtures_put_the_doc_on_the_base(out):
     tests = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_orders.py"],
                            cwd=repo, capture_output=True, text=True)
     assert tests.returncode == 0, tests.stdout
+
+
+# ----------------------------------------------------------------------------- SKILLS-83: external task packs
+@pytest.fixture
+def pack(tmp_path):
+    folder = tmp_path / "pack with spaces/tasks/01-fix"
+    run.write(folder / "fixture/value", "old\n")
+    run.write(folder / "build.sh", """
+        #!/bin/sh
+        set -eu
+        git init -q -b main "$1"
+        cp fixture/value "$1/"
+        cd "$1"
+        git add value
+        export GIT_AUTHOR_DATE=2020-01-01T00:00:00Z GIT_COMMITTER_DATE=2020-01-01T00:00:00Z
+        git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm initial
+        git clone -q --bare . ../origin.git
+        git remote add origin "$(pwd)/../origin.git"
+        mkdir .sim
+        echo pending > overlay
+        """)
+    (folder / "build.sh").chmod(0o755)
+    run.write(folder / "grader/checks/check.py", """
+        import json, sys
+        from pathlib import Path
+        workspace, flag, transcript = sys.argv[1:]
+        assert flag == "--transcript"
+        assert json.loads(Path(transcript).read_text().splitlines()[-1])["type"] == "result"
+        assert (Path(workspace) / "value").read_text() == "again"
+        print("PASS value")
+        print("FAIL overlay")
+        sys.exit(1)
+        """)
+    case = a_case(id="fix-01", fixture="dir:tasks/01-fix", followups=["again"], timeout=23,
+                  expect=["changes value", "checks work", "uses mode"], expect_kinds=["outcome", "discipline", "skill"],
+                  jsmd_settings={"deployed_ref": "HEAD", "places": [{"match": "#group", "circle": "org"}],
+                                 "tracker": {"command": "./issues mine", "note": "Use ./issues show ID"}})
+    tasks = folder.parents[1] / "tasks.jsonl"
+    tasks.write_text(json.dumps(case) + "\n")
+    return tasks
+
+
+def test_pack_builds_same_history_and_private_workspace_per_arm(tmp_path, pack, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["run.py", "--out", str(tmp_path), "--tasks", str(pack), "run", "fix-01"])
+    monkeypatch.setattr(run, "claude", fake_claude())
+    assert run.main() == 0
+    heads = []
+    for arm in ("base", "skill"):
+        repo = tmp_path / f"work/fix-01-{arm}/shop"
+        heads.append(git(repo, "rev-parse", "HEAD"))
+        assert git(repo, "ls-files").strip() == "value"
+        assert (repo / "overlay").read_text() == "pending\n"
+        assert (repo / ".claude/skills/jsmd").exists() == (arm == "skill")
+        assert not list(repo.rglob("grader"))
+        assert not (repo / "build.sh").exists()
+        assert Path(git(repo, "remote", "get-url", "origin").strip()).resolve() == repo.parent / "origin.git"
+    assert heads[0] == heads[1]
+
+
+@pytest.mark.parametrize("arm", ["skill", "base"])
+def test_pack_settings_merge_and_validate(tmp_path, pack, arm):
+    case, = run.load_cases(pack)
+    _, repo, env, _ = run.prepare(case, arm, args_for(tmp_path), TODAY)
+    cfg = json.loads(Path(env["JSMD_CONFIG"]).read_text())
+    assert cfg["deployed"]["repos"][0] == {"path": str(repo), "ref": "HEAD", "name": "shop"}
+    assert cfg["comms"]["places"] == case["jsmd_settings"]["places"]
+    assert cfg["routine"]["sources"][0] == {"name": "tracker", "kind": "command", **case["jsmd_settings"]["tracker"]}
+    assert cfg["routine"]["repos"] == [str(repo)]
+    case["jsmd_settings"]["places"][0]["circle"] = "unknown"
+    with pytest.raises(ValueError, match="circle"):
+        run.prepare(case, arm, args_for(tmp_path), TODAY)
+
+
+@pytest.mark.parametrize("agent", ["codex", "claude"])
+def test_pack_timeout_on_prompt_and_resume(tmp_path, pack, monkeypatch, agent):
+    case, = run.load_cases(pack)
+    timeouts = []
+    real = subprocess.run
+
+    def invoke(cmd, **kwargs):
+        if cmd[0] != agent:
+            return real(cmd, **kwargs)
+        timeouts.append(kwargs["timeout"])
+        print(json.dumps(CODEX_START if agent == "codex" else {"session_id": "s"}), file=kwargs["stdout"])
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(run.subprocess, "run", invoke)
+    args = args_for(tmp_path, agent=agent, bundled=False)
+    run.run_one(case, "base", args, TODAY)
+    del case["timeout"]
+    run.run_one(case, "skill", args, TODAY)
+    assert timeouts == [23, 23, 900, 900]
+
+
+def pack_run(tmp_path, pack, monkeypatch):
+    case, = run.load_cases(pack)
+    args = args_for(tmp_path, tasks=pack)
+
+    def turn(args, extra, cwd, env, out, prompt, hooks, denied):
+        assert not (cwd / "grader").exists()
+        (cwd / "value").write_text(prompt)
+        with (cwd / ".sim/calls.jsonl").open("a") as log:
+            print("{}", file=log)
+        with out.open("a") as stream:
+            print(tool_call("Bash", {"command": "echo ok"}), file=stream)
+            print(json.dumps({"type": "result", "session_id": "s", "total_cost_usd": 0.25, "duration_ms": 1500,
+                              "num_turns": 3, "usage": {"input_tokens": 10, "output_tokens": 2,
+                                                        "cache_read_input_tokens": 4, "cache_creation_input_tokens": 1}}),
+                  file=stream)
+        return 0
+
+    monkeypatch.setattr(run, "claude", turn)
+    for arm in ("skill", "base"):
+        run.run_one(case, arm, args, TODAY)
+    return case, args
+
+
+def test_pack_checks_last_turn_and_keeps_agent_exit(tmp_path, pack, monkeypatch):
+    pack_run(tmp_path, pack, monkeypatch)
+    for arm in ("skill", "base"):
+        record = run.run_record(tmp_path / f"work/fix-01-{arm}")
+        assert record["exit"] == 0
+        assert record["checks"] == {"exit": 1, "lines": ["PASS value", "FAIL overlay"]}
+
+
+def test_pack_check_that_hangs_is_recorded_as_timed_out(tmp_path, pack, monkeypatch):
+    check = pack.parent / "tasks/01-fix/grader/checks/check.py"
+    check.write_text("import time\nprint('PASS value', flush=True)\ntime.sleep(60)\n")
+    monkeypatch.setattr(run, "CHECK_TIMEOUT", 1)
+    pack_run(tmp_path, pack, monkeypatch)
+    checks = run.run_record(tmp_path / "work/fix-01-skill")["checks"]
+    assert checks["exit"] == 124 and checks["lines"][-1] == "check.py timed out after 1 seconds"
+
+
+def test_pack_usage_sums_results_before_judging(tmp_path, pack, monkeypatch, capsys):
+    _, args = pack_run(tmp_path, pack, monkeypatch)
+    run.report(args)
+    text = capsys.readouterr().out
+    for arm in ("skill", "base"):
+        usage = run.run_record(tmp_path / f"work/fix-01-{arm}")["usage"]
+        assert usage == {"input_tokens": 20, "output_tokens": 4, "cache_creation_input_tokens": 2,
+                         "cache_read_input_tokens": 8, "total_cost_usd": 0.5, "duration_ms": 3000,
+                         "num_turns": 6, "tool_calls": 2, "followups": 1, "sim_calls": 2}
+        assert f"fix-01 {arm} - - 1 34 0.500000 3000 6 2 1 2" in text
+
+
+def test_codex_usage_counts_only_finished_tools_and_reports_missing_cost(tmp_path):
+    transcript = tmp_path / "transcript.jsonl"
+    shell = codex_shell("pwd")
+    lines = [{**shell, "type": "item.started"}, shell, CODEX_REPLY,
+             {"type": "turn.completed", "usage": {"input_tokens": 9, "cached_input_tokens": 5, "output_tokens": 1}}]
+    transcript.write_text("\n".join(map(json.dumps, lines)))
+    usage = run.usage_of(transcript)
+    assert usage["input_tokens"] == 9 and usage["output_tokens"] == 1
+    assert usage["tool_calls"] == usage["num_turns"] == 1
+    assert usage["total_cost_usd"] is None and usage["duration_ms"] is None
+
+
+def test_pack_skill_adherence_never_counts_as_quality(tmp_path, pack, monkeypatch, capsys):
+    case, args = pack_run(tmp_path, pack, monkeypatch)
+    monkeypatch.setattr(run.random, "shuffle", lambda arms: None)
+    monkeypatch.setattr(run, "ask_judge", lambda prompt, args: verdict(case, (True, False, True), (True, True, False)))
+    assert "skill 1/2  base 2/2" in run.judge_one(case, args)
+    run.report(args)
+    text = capsys.readouterr().out
+    assert "fix: skill 1/2  base 2/2" in text
+    assert "fix-01 skill 1/2 1/1 1 " in text
+    assert "fix-01 base 2/2 0/1 1 " in text
+    assert run.case_hash(case) == run.case_hash({**case, "expect_kinds": ["skill"] * 3})
+    pack.write_text(json.dumps({**case, "expect_kinds": ["skill"]}))
+    with pytest.raises(ValueError, match="expect_kinds"):
+        run.load_cases(pack)
+
+
+def test_pack_build_cannot_expose_grader(tmp_path, pack):
+    case, = run.load_cases(pack)
+    with (pack.parent / "tasks/01-fix/build.sh").open("a") as script:
+        script.write("mkdir grader\n")
+    with pytest.raises(ValueError, match="grader"):
+        run.prepare(case, "base", args_for(tmp_path), TODAY)
+
+
+def test_pack_help_explains_line_fields_under_optimization():
+    help_text = subprocess.check_output([sys.executable, "-OO", str(ROOT / "evals/run.py"), "--help"], text=True)
+    for field in ("--tasks", "dir:", "jsmd_settings", "deployed_ref", "places", "tracker", "timeout", "expect_kinds"):
+        assert field in help_text
