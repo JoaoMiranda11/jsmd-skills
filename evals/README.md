@@ -69,7 +69,7 @@ once more, in both agents, from the first round's skill copy. It prints one JSON
 
 It refuses when an agent has no grades for the tag, and never runs more than 2 Codex sessions at once.
 
-Cost: one Claude run is about 360 sessions plus 180 judge calls (`run.py --help`). A Codex run is about as many
+Cost: one Claude run is about 380 sessions plus 190 judge calls (`run.py --help`). A Codex run is about as many
 sessions and judge calls, less the cases it skips. `diverge` adds 2 skill-arm sessions and 2 judge calls per
 divergent case.
 

@@ -50,8 +50,8 @@ For a task pack, `fixture` is "dir:<task folder>" relative to tasks.jsonl. Run b
 and grader/checks/check.py after it. `jsmd_settings` may set deployed_ref, places and tracker (command or source
 object). `timeout` is seconds per turn (default 900). `expect_kinds` lists one kind per expectation: outcome and
 discipline count toward quality, skill toward adherence. Report shows both scores, checks and usage per task and arm.
-Needs `claude` and `git` on PATH, and `codex` for --agent codex. Costs real tokens: one full run is about 360
-sessions plus 180 judge calls, per agent.
+Needs `claude` and `git` on PATH, and `codex` for --agent codex. Costs real tokens: one full run is about 380
+sessions plus 190 judge calls, per agent.
 """
 
 import argparse
