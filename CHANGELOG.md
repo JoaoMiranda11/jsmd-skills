@@ -6,13 +6,26 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- `review panel` at level 5 starts the roles the diff calls for (`dev` and `qa` always, the others by its size, what
+  it touches, and a high Reversibility or Cost) and names the ones left out, which hold back no verdict; run alone it
+  still starts all six. Each reviewer and refuter call names a model, never dearer than the session's, and an effort.
+  Refuters are fewer: none with no candidate, one for up to three candidates, else one per file and three at most.
+  After fixes no role starts again: one refuter rechecks the earlier findings and reads the fix.
+- `review` and `implement` rate an axis by what the changed lines do, not by the file they are in: wording, comments,
+  private renames, and tests are low; `high` needs a wide or lasting effect. Evidence is given only for an axis not
+  rated low. Test files no longer count in the size of a diff.
+- `implement` waits before building only for a `critical` change, a spike, a `dispatch` model other than the
+  session's, something its class requires that is missing, or an open choice that changes what is built; `implement
+  revise` waits as before. A request that states a result a check can show, or a tracker item, is enough for a
+  `standard` change. It rates the change again as built, and waits before the commit when the class rose. At review
+  levels 1 and 2 it runs a short review of its own diff. Its report below level 4 fits in ten lines besides the
+  lines its steps ask for, and it writes no notes or summary file of its own.
 - `review` and `implement`: the review level comes from the axis ratings and the size of the diff. A small diff (at
   most 50 changed lines in 3 files) with a medium axis and none high gets level 2, and one with two or more high axes
   gets level 4 in place of the panel; a large diff with every axis low gets level 2. One high axis stays at level 4
   whatever the size. `implement` takes the size from the diff as built.
-- `implement`: a `trivial` change shows its class and how it would run, then goes on without waiting for an answer.
-  Its final report opens with what was built and the check; class, level, and size take one line, and the axis
-  ratings are not repeated.
+- `implement`: the final report opens with what was built and the check; class, level, and size take one line,
+  and the axis ratings are not repeated.
 - `review`: before running the tests or code of someone else's PR, it tells you each command and the checkout it runs
   in. A PR's verdict is `merge` only when the review ran whole: a check of the level that did not run, or a panel
   role that failed or gave no answer, holds it at `merge with caveats` at best and is named on the verdict line. A

@@ -81,8 +81,8 @@ mod's mode name. Its settings live in the mod's entry and are checked against th
 `critical`), so building and reviewing never disagree on how risky a change is. The class decides which modes must
 have run first; the review level comes from the same ratings and the size of the diff, so a small change to
 sensitive code is not reviewed like a large one. The class also picks the recommended model and effort from
-`dispatch` in the settings, but the agent asks before a `standard` or `critical` change: model names go stale, and
-the cost is the user's call. A `trivial` change shows the recommendation and goes on.
+`dispatch` in the settings, and the agent waits when that names another model than the session's or the change is
+`critical`: model names go stale, and the cost is the user's call. Otherwise it shows the recommendation and goes on.
 
 `implement` reviews before it commits, so `review` accepts a working tree as its target: it diffs against the base
 and reports `working tree, not pinned` instead of a sha. The base is the one the `git` settings name, else the

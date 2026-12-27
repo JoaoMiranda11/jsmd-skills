@@ -5,12 +5,12 @@ Produces findings on a diff, ranked by severity, at a rigor level (1 minimal to 
 ## 1. Pick the level
 
 A level the user gave (`/jsmd review 4`) or the calling step names (`implement` step 7) is the pick: go on to `## 2`
-in this reply, still rating Criticality from the changed file list (step 2), for the security-review rule. Otherwise:
+in this reply, still rating Criticality on the changed lines (step 2), for the security-review rule. Otherwise:
 
-1. Read only the changed file list (for uncommitted work, `## 2` step 1's), the diff size, and the ticket or spec.
+1. Read the changed file list (for uncommitted work, `## 2` step 1's), the diff and its size, and the ticket or spec.
    - For a whole repository, take that diff size as `## 2` step 1 says.
-2. Rate each axis (Impact, Reversibility, Criticality, Relevance, Cost) low, medium, or high risk, with one
-   line of evidence, as `templates/review-levels.md` § Axes lays them out.
+2. Rate each axis (Impact, Reversibility, Criticality, Relevance, Cost) low, medium, or high risk by what the
+   changed lines do, as `templates/review-levels.md` § Axes lays them out.
 3. Recommend exactly the level `templates/review-levels.md` § Level gives for those ratings and the diff's size.
    Never adjust the recommendation yourself: a reason to go higher or lower is a separate line under the axis
    ratings, for the user to weigh. Doubtful relevance also goes at the top of the report as a question: should this

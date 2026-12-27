@@ -6,8 +6,8 @@ the review.
 
 ## Findings
 
-The level, the size when `## 1` took it, and the axis ratings of `## 2` step 9 share one line, with evidence only
-for an axis not rated low. Called from `implement` step 7, leave the ratings out: its step 2 showed them. After that
+The level, the size when `## 1` took it, and the axis ratings of `## 2` step 9 share one line, with evidence only for
+an axis not rated low. Called from `implement` step 7, leave the ratings out unless that step changed them. After that
 line and the pinned sha:
 
 1. At levels 4 and 5 the `Safety rests on` line (§ Safety).

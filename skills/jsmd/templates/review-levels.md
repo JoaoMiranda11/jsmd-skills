@@ -12,15 +12,15 @@ reads.
 | 2 Light | Documented standards; run the tests the diff touches |
 | 3 Standard | Read callers and tests; boundary questions; a failure scenario per defect |
 | 4 Strict | Runs twice, out of order, concurrently; duplicated rules in other layers or repos; cost and performance of the changed paths; a rollback step that works |
-| 5 Maximum | The panel (`## panel`): reviewers in roles, one given the item's context, and a refuter for each finding; full suite and benchmarks; re-review after fixes |
+| 5 Maximum | The panel (`## panel`): reviewers in roles, one given the item's context, as many as the diff calls for, and refuters for the findings; full suite and benchmarks; re-review after fixes |
 
 ## Level
 
 The level comes from the axis ratings and the size of the diff, never from the ratings alone. Size leaves out
-lockfiles, vendored code, and generated or binary assets: `small` is at most 50 changed lines in at most 3 files,
-`large` is over 400 changed lines or over 10 files, and anything between is `medium`. Uncommitted work counts the
-lines of its untracked files too. When only a class is known (`implement`), read `trivial` as all low, `standard` as
-any medium, and `critical` as one high, or as two or more when that many axes were rated high.
+lockfiles, vendored code, generated or binary assets, and test files: `small` is at most 50 changed lines in at most 3
+files, `large` is over 400 changed lines or over 10 files, and anything between is `medium`. Uncommitted work counts
+the lines of its untracked files too. When only a class is known (`implement`), read `trivial` as all low, `standard`
+as any medium, and `critical` as one high, or as two or more when that many axes were rated high.
 
 | Axis ratings | small | medium | large |
 |---|---|---|---|
@@ -58,7 +58,18 @@ fail, a lint rule or CI step turned off or made non-blocking.
 
 ## Axes
 
-Rate each axis low, medium, or high risk, with one line of evidence:
+Rate each axis by what the changed lines do, never by where the file lives:
+
+- `low`: nothing a user, a caller, or a stored record can tell apart. The wording of a message, a comment, or a log
+  line; a rename of a name nothing outside the diff reads; a test.
+- `medium`: behaviour changes, with limited reach, and a revert undoes it.
+- `high`: a named effect that is wide or lasting. The lines change what the code checks, grants, charges, deletes,
+  keeps, sends outside, exposes, or locks, for most users or past what a revert undoes. Which data a log line or a
+  message carries counts as exposing; its wording does not.
+- A dependency or runtime bump is rated by what the dependency does; a renamed column, public field, or environment
+  variable by who reads it.
+
+An axis rated medium or high carries one line of evidence naming that effect; `low` needs none.
 
 | Axis | Question | High risk looks like |
 |---|---|---|
