@@ -4,6 +4,7 @@ __doc__ = """Keep one folder of documents per tracker item, grouped by epic, for
 Layout under the root (mods.taskdocs.settings.dir, default ~/.local/share/jsmd/taskdocs):
 
   <EPIC>-<slug>/epic.md                    the epic's goal and one row per task
+  <EPIC>-<slug>/.id                        the epic's exact id, so `combat` is never found in `combat-ai`
   <EPIC>-<slug>/<ID>-<slug>/scope.md       problem, acceptance criteria, in and out, decisions
                             timeline.md    one line per event, append only
                             plan-vX.Y.Z.md one file per plan version, never edited after the next exists
@@ -168,27 +169,15 @@ def folder_name(item: str, title: str | None, words: int) -> str:
     return f"{safe}-{slug}" if slug else safe
 
 
-def find(parent: Path, item: str) -> Path | None:
-    """The folder named <item> or <item>-<slug> under parent, matched without case."""
-    safe = safe_id(item).lower()
-    if not parent.is_dir():
-        return None
-    for path in sorted(parent.iterdir()):
-        name = path.name.lower()
-        if path.is_dir() and (name == safe or name.startswith(safe + "-")):
-            return path
-    return None
-
-
-def owner(folder: Path) -> str | None:
-    """The id an item folder belongs to: its `.id` file, else (missing or blank) the `# <id>: ` heading of its
-    scope.md, else None (unknown, as for a folder made before either existed)."""
+def owner(folder: Path, heading_in: str = "scope.md") -> str | None:
+    """The id an item folder, or an epic's with heading_in epic.md, belongs to: its `.id` file, else (missing or
+    blank) the `# <id>: ` heading of that file, else None (unknown, as for a folder made before either existed)."""
     with contextlib.suppress(OSError, UnicodeDecodeError):
         if text := (folder / ".id").read_text(encoding="utf-8").strip():
             return text
     with contextlib.suppress(OSError, UnicodeDecodeError):
-        with (folder / "scope.md").open(encoding="utf-8") as handle:
-            heading = re.match(r"# (.+?): ", handle.readline())
+        with (folder / heading_in).open(encoding="utf-8-sig") as handle:  # a byte order mark is not the heading's
+            heading = re.match(r"# (.+?):(?:\s|$)", handle.readline())  # `# <id>: ` or, with no title, `# <id>:`
         return heading.group(1) if heading else None
     return None
 
@@ -210,6 +199,42 @@ def find_item(root: Path, item: str) -> Path | None:
         if held_by is not None and held_by.lower() == item.lower():
             return path
     return next((path for path, held_by in found if held_by is None), None)
+
+
+def holds_epic(folder: Path, epic: str) -> bool | None:
+    """Whether the folder is the epic's: by its `.id`, else by the `Epic:` an item's scope.md names, else by the
+    `# <id>: <title>` heading of its epic.md, else None (unknown). Ids compare without case or the spaces around
+    them. An id may hold `: `, so the heading is matched against this id: one that ends in `:` has no title, and
+    then the id is all of it (a title that ends in `:` is told by an item)."""
+    wanted = epic.strip()
+    with contextlib.suppress(OSError, UnicodeDecodeError):
+        if text := (folder / ".id").read_text(encoding="utf-8").strip():
+            return text.lower() == wanted.lower()
+    with contextlib.suppress(OSError):
+        for scope in sorted(folder.glob("*/scope.md")):
+            with contextlib.suppress(OSError, UnicodeDecodeError):
+                named = re.search(r"· Epic: (.*?) · Opened: ", scope.read_text(encoding="utf-8"))
+                if named:
+                    return named.group(1).strip().lower() == wanted.lower()
+    with contextlib.suppress(OSError, UnicodeDecodeError):
+        with (folder / "epic.md").open(encoding="utf-8-sig") as handle:  # a byte order mark is not the heading's
+            line = handle.readline().rstrip()
+        if not line.startswith("# "):
+            return None
+        found = re.fullmatch(rf"\s*{re.escape(wanted)}\s*:(?:\s+(.*))?", line[2:], re.IGNORECASE | re.DOTALL)
+        return found is not None and not (found.group(1) or "").endswith(":")
+    return None
+
+
+def find_epic(root: Path, epic: str) -> Path | None:
+    """The epic's folder, as find_item finds an item's: `combat-ai` may be epic `combat-ai` or epic `combat` with
+    its title's slug, and only its owner tells."""
+    if not root.is_dir():
+        return None
+    safe = safe_id(epic).lower()
+    found = [(path, holds_epic(path, epic)) for path in sorted(root.iterdir()) if path.is_dir()
+             and (path.name.lower() == safe or path.name.lower().startswith(safe + "-"))]
+    return next((path for path, held in found if held), None) or next((p for p, held in found if held is None), None)
 
 
 def plans(folder: Path) -> list[tuple[tuple[int, int, int], Path]]:
@@ -330,11 +355,20 @@ def create(conf: dict, item: str, title: str, epic: str | None, epic_title: str 
                   file=sys.stderr)
             return 1
     if epic:
-        epic_dir = find(root, epic) or root / folder_name(epic, epic_title, words)
+        found = find_epic(root, epic)
+        epic_dir = found or root / folder_name(epic, epic_title, words)
+        if holds_epic(epic_dir, epic) is False:
+            held = owner(epic_dir, "epic.md")  # a guess from the heading: named only when the folder agrees
+            held = f"epic {held}" if held and holds_epic(epic_dir, held) else "another epic"
+            print(f"{item} was not created: {epic_dir} holds {held}; give epic {epic} "
+                  "another --epic-title", file=sys.stderr)
+            return 1
     else:
         epic_dir = root / conf["no_epic"]
     folder = epic_dir / folder_name(item, title, words)
     folder.mkdir(parents=True)
+    if epic and not found:  # only a folder this init made: an older one keeps its epic.md heading
+        (epic_dir / ".id").write_text(epic + "\n", encoding="utf-8")
     fields = {"id": item, "title": title, "link": link or "none", "epic": epic or "none",
               "date": now()[:10], "epic_title": epic_title or ("" if epic else "items without an epic")}
     (folder / ".id").write_text(item + "\n", encoding="utf-8")
@@ -371,7 +405,7 @@ def command_plan(folder: Path, item: str, bump: str) -> int:
 
 def command_list(root: Path, epic: str | None) -> int:
     rows = []
-    epics = [find(root, epic)] if epic else sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+    epics = [find_epic(root, epic)] if epic else sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
     for epic_dir in filter(None, epics):
         for folder in sorted(p for p in epic_dir.iterdir() if p.is_dir()):
             timeline = folder / "timeline.md"

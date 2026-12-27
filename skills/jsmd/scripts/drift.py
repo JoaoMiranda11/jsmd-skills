@@ -15,8 +15,10 @@ A section with no bullets is deliberate: the doc has no code source, so no commi
 reported as missing one. A doc without that section is linked weakly: only when its file name
 (before the first dot) appears as a word in a commit subject.
 
-Commits: those reachable from each repo's deployed ref (deployed.py's settings) since the start date, merges left
-out. Usage:
+Commits: those reachable from each repo's deployed ref (deployed.py's settings) and not from the last commit on its
+first-parent line dated before local midnight of the start date, whatever their own date, merges left out. A
+fast-forward or a reset to commits dated before then, or a ref created at one, is not seen. In a shallow clone, only
+the commits dated from the start date on. A start on or before 1970-01-02 takes the whole history. Usage:
   drift.py [--since YYYY-MM-DD | --days N] [--repo NAME ...]
 Prints JSON, in UTF-8 whatever the locale: docs with the commits that touch them, commits that touch no doc
 (undocumented), docs without a Source of truth section, `unparsed`: {doc, line} for each bullet of that section that is
@@ -29,7 +31,7 @@ a repo's name, and the values of `git`: `caf\\udce9.md` is the file `$'caf\\xe9.
 
 import argparse
 import contextlib
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from fnmatch import fnmatchcase
 import importlib.util
 from itertools import product
@@ -40,6 +42,7 @@ import re
 import subprocess
 import sys
 
+EARLIEST = date(1970, 1, 2)  # on or before it, in any time zone, no commit is older than the period
 HEADING = re.compile(r"^##\s+source of truth\s*$", re.IGNORECASE)
 CLOSE = re.compile(r"(-->|\*/\})\s*$")
 BULLET = re.compile(r"^\s*[-*]\s+(?:([A-Za-z0-9._-]+):\s*)?`?([^`\s]+)`?\s*(?:\([^()]*\)\s*)?$")
@@ -110,8 +113,23 @@ def commits(deployed, repo: dict, settings: dict, since: date) -> tuple[dict, li
     # the one byte no name or subject holds. Two or more in a row come only between commits: the `:` keeps an empty
     # subject from making a pair, and a commit's files end in one each. With log.showSignature, git would write the
     # signature's check before the commit, out of the format.
-    out = deployed.git_bytes(repo["path"], "log", "-z", "--no-merges", f"--since={since.isoformat()} 00:00:00",
-                             "--no-show-signature", "--name-only", "--date=short", "--format=%x00%x00%h%x00%ad%x00:%s", head["sha"])
+    # The period holds what reached the ref in it, whatever the commit's date: log from the ref's tip at its start,
+    # strictly before local midnight, as an instant: on the day a clock changes the second before midnight is not
+    # 23:59:59 of the day before (--before takes a commit made at that very second; dates hold whole seconds).
+    # From 1970-01-02 back that is the whole history. In a shallow clone the tip may lie past the clone's depth, and
+    # everything the clone holds would count: there the commit date decides, as it did before.
+    if since <= EARLIEST:
+        span = [head["sha"]]
+    else:
+        midnight = int(datetime.combine(since, datetime.min.time()).astimezone().timestamp())
+        if deployed.git(repo["path"], "rev-parse", "--is-shallow-repository").strip() == "true":
+            span = [f"--since=@{midnight}", head["sha"]]
+        else:
+            start = deployed.git(repo["path"], "rev-list", "-1", "--first-parent", f"--before=@{midnight - 1}",
+                                 head["sha"]).strip()
+            span = [f"{start}..{head['sha']}" if start else head["sha"]]
+    out = deployed.git_bytes(repo["path"], "log", "-z", "--no-merges", "--no-show-signature", "--name-only",
+                             "--date=short", "--format=%x00%x00%h%x00%ad%x00:%s", *span)
 
     def printed(text: str) -> str:
         return deployed.as_text(text.encode("utf-8", "surrogateescape"))
@@ -172,7 +190,10 @@ def main(argv: list[str] | None = None) -> int:
         drift = (data or {}).get("drift", {})
         if not drift.get("docs"):
             raise RuntimeError("no docs: set drift.docs to the folders (or {repo, ref, dir}) holding the docs")
-        since = args.since or date.today() - timedelta(days=args.days or drift.get("days", 7))
+        try:
+            since = args.since or date.today() - timedelta(days=args.days or drift.get("days", 7))
+        except OverflowError:  # more days than the calendar holds: the whole history
+            since = date.min
         names = args.repo or [e.get("name") or Path(e["path"]).name for e in cfg_all.get("repos", [])]
         if not names:
             raise RuntimeError("no repos: list them under deployed.repos")

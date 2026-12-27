@@ -1,6 +1,7 @@
 import functools
 import importlib.util
 import json
+import os
 import subprocess
 
 import pytest
@@ -1408,3 +1409,12 @@ def test_a_refused_add_creates_no_board(todo, tmp_path):
     (todo.dir / "todo.md").symlink_to(tmp_path / "gone/todo.md")
     code, _, err = todo("add", "--name", "a", "--section", "now")
     assert code == 1 and "refused" in err and "Traceback" not in err
+
+
+def test_add_prints_utf8_whatever_the_code_page(script_command, tmp_path):
+    """#139: under a legacy code page `add` wrote the item and then stopped while printing, so a retry added it twice."""
+    command = script_command("todo.py", "--dir", tmp_path / "rt", "add", "--name", "Fix save → load", "--section", "now")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    result = subprocess.run(command, capture_output=True, timeout=10, env=env)
+    assert result.returncode == 0, result.stderr
+    assert "Fix save → load" in json.dumps(json.loads(result.stdout.decode("utf-8")), ensure_ascii=False)
