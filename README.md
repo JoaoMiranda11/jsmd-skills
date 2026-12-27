@@ -17,9 +17,22 @@ Copy or symlink `skills/jsmd` into your agent's skills directory:
 
 ```bash
 git clone https://github.com/JoaoMiranda11/jsmd-skills
-ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.claude/skills/jsmd   # Claude Code
-ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.codex/skills/jsmd    # Codex
+mkdir -p ~/.claude/skills && ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.claude/skills/jsmd   # Claude Code
+mkdir -p ~/.codex/skills && ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.codex/skills/jsmd   # Codex
 ```
+
+On Windows, in PowerShell, a junction takes the place of the symlink and needs no administrator rights (for Codex, put
+`.codex` in place of `.claude`):
+
+```powershell
+git clone https://github.com/JoaoMiranda11/jsmd-skills
+New-Item -ItemType Directory -Force "$HOME\.claude\skills"
+New-Item -ItemType Junction -Path "$HOME\.claude\skills\jsmd" -Target "$PWD\jsmd-skills\skills\jsmd"
+```
+
+The skill is not tested on Windows yet, and its scripts can fail there on text outside the system's code page
+([#139](https://github.com/JoaoMiranda11/jsmd-skills/issues/139)). Where `python3` is not a command, use `py` in the
+commands below.
 
 `main` moves with every merge. To stay on a release instead, check out its tag; the symlink keeps working:
 

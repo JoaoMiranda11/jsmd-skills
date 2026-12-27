@@ -4466,6 +4466,43 @@ def test_touched_paths_compare_in_one_normal_form():
     assert module.shared(["a/x.py", "c"], ["b", "c/d/e.py", "a"]) == ["a/x.py", "c/d/e.py"]
 
 
+def test_a_path_with_a_space_is_read_whole_in_a_plan_and_in_backticks():
+    module = load_roles_module()
+    for entry in ("Assets/My Game/Player.cs", "./Assets/My Game/Player.cs", "Assets\\My Game\\Player.cs",
+                  "Assets/My Game/Player.cs:12-30", "`Assets/My Game/Player.cs`"):
+        assert module.touched(entry, listed=True) == "Assets/My Game/Player.cs", entry
+    assert module.touched("Assets/My Game/Player.cs: jump", listed=True) == "Assets/My Game/Player.cs*"
+    assert module.touched("- [MODIFY] `Assets/My Game/Player.cs`: jump") == "Assets/My Game/Player.cs"
+    assert module.touched("Assets/My Game/", listed=True) == module.touched("- [NEW] `Assets/My Game/`: z") \
+        == "Assets/My Game"
+    assert module.touched("Assets/My Game", listed=True) == "Assets/My Game"
+    assert module.touched("Assets/v1.0 Files/a.cs", listed=True) == "Assets/v1.0 Files/a.cs"
+
+
+def test_an_entry_that_lost_words_is_a_prefix_and_overlaps_every_reading_of_it():
+    module = load_roles_module()
+    for entry, path in (("- [MODIFY] a/x.py Thing.run: r", "a/x.py*"), ("- a/x.py and b/y.py", "a/x.py*"),
+                        ("- [MODIFY] a/Makefile build: r", "a/Makefile*"), ("- [MODIFY] docs/ the intro: r", "docs*"),
+                        ("- [MODIFY] Makefile build.release: r", "Makefile*"),
+                        ("- [MODIFY] Makefile build/release: r", "Makefile*"),
+                        ("- [MODIFY] Assets/My Game/Player.cs: jump", "Assets/My*"), ("- a/x.py: r", "a/x.py"),
+                        ("- [MODIFY] docs/Release: notes.md: edit", "docs/Release*"),
+                        ("- [MODIFY] src/My Game/../Player.cs: edit", ""),
+                        ("- [MODIFY] src/My Game/../../Player.cs: edit", ""), ("- [MODIFY] src/My Game/..:", ""), ("- a/x.py", "a/x.py")):
+        assert module.touched(entry) == path, entry
+    for entry, path in (("a/x.py", "a/x.py"), ("a/x.py Thing", "a/x.py*"), ("a/x.py (new)", "a/x.py*"),
+                        ("docs/v1.beta notes", "docs/v1.beta*"), ("a/x.py: r", "a/x.py*"),
+                        ("docs/Release: notes.md", "docs/Release*")):
+        assert module.touched(entry, listed=True) == path, entry
+    for one, other in (("Makefile*", "Makefile"), ("Assets/My*", "Assets/My Game/Player.cs"), ("Assets/My*", "Assets"),
+                       ("docs/v1.beta*", "docs/v1.beta notes/page.md"), ("a/x.py*", "a/x.py"), ("a/x*", "a/x.py*"),
+                       ("docs/Release*", "docs/Release: notes.md"), ("", "Player.cs")):
+        assert module.overlaps(one, other) and module.overlaps(other, one), (one, other)
+    for one, other in (("Makefile*", "src/Makefile"), ("a/x.py*", "a/y.py"), ("Assets/My*", "Assets/Other/a.cs"),
+                       ("a/x.py", "a/x.pyi")):
+        assert not module.overlaps(one, other) and not module.overlaps(other, one), (one, other)
+
+
 def stage_file(folder, name, data):
     (folder / "stages").mkdir(parents=True, exist_ok=True)
     path = folder / "stages" / name
@@ -4693,6 +4730,15 @@ def test_go_overlap_reads_touches_and_compares_the_normal_form(settings, team):
     granted(overlap(team, "A-1"))
     held(overlap(team, "B-1"), "B-1 waits for A-1: both touch a/x.py")
     held(overlap(team, "C-1", "--request", ticket), "C-1 waits for A-1: both touch a/x.py")
+
+
+def test_go_overlap_compares_paths_with_spaces_whole(settings, team):
+    with_git(settings, team, "parallel")
+    build_items(team, "A-1", "B-1", "C-1", plans={"A-1": ["Assets/My Game/Player.cs"], "C-1": ["Assets/My Level.unity"]})
+    stage_file(item_dir(team, "B-1"), "request.md", touches("- [MODIFY] `Assets/My Game/Player.cs`: jump"))
+    granted(overlap(team, "A-1"))
+    held(overlap(team, "B-1"), "B-1 waits for A-1: both touch Assets/My Game/Player.cs")
+    granted(overlap(team, "C-1"))
 
 
 def test_go_overlap_lets_items_with_no_file_in_common_build_together(settings, team):

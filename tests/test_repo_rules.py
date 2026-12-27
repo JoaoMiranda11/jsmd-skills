@@ -291,3 +291,21 @@ def test_the_readme_holds_the_same_command_table_as_the_template():
     assert table_block(SKILL.parents[1] / "README.md") == table_block(COMMANDS)
     legend = COMMANDS.read_text(encoding="utf-8").split("\n\n")[0]
     assert legend in (SKILL.parents[1] / "README.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="runs the README's POSIX commands")
+def test_the_readme_install_commands_work_with_an_empty_home(tmp_path):
+    repo = SKILL.parents[1]
+    block = (repo / "README.md").read_text(encoding="utf-8").split("## Install", 1)[1].split("```bash\n", 1)[1]
+    commands = [line for line in block.split("```", 1)[0].splitlines() if not line.startswith("git clone ")]
+    assert len(commands) == 2
+    home, here = tmp_path / "home", tmp_path / "here"
+    home.mkdir()
+    here.mkdir()
+    (here / "jsmd-skills").symlink_to(repo)
+    for command in commands:
+        result = subprocess.run(command, shell=True, cwd=here, env={**os.environ, "HOME": str(home)},
+                                capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+    for agent in (".claude", ".codex"):
+        assert (home / agent / "skills" / "jsmd" / "SKILL.md").is_file()

@@ -130,10 +130,172 @@ def test_help_names_the_raw_cap(run_script):
     "\x1b[31mE   1 != 2\x1b[0m", "--- FAIL: TestName", "✕ opens the panel",
     "× opens the panel", "thread 'test' panicked", "src/x.js:14:7", "x.ts(2,3):",
     "fatal: bad revision", "WARNING: stale result", "ValueError: bad value",
-    "not ok 3 - x",
+    "not ok 3 - x", "main.cpp:(.text+0x5): undefined reference to `f()'",
+    'Undefined symbols for architecture arm64:', "x.obj : unresolved external symbol f",
+    "    > 12 |   expect(x).toBe(1);",
+    "handle_crash: Program crashed with signal 11", "Segmentation fault (core dumped)",
+    "Aborted", "received SIGSEGV", "npm ERR! code ELIFECYCLE", "ERR_PNPM_NO_MATCHING_VERSION  none",
+    "make: *** No rule to make target 'x'", "3/9 Test #3: slow ...***Timeout 10.01 sec", "the job timed out",
+    "00:02 +1 -1: adds [E]", "AutomationTool exiting with ExitCode=25",
 ])
 def test_signal_formats(line):
     assert quiet_run.is_signal(line)
+    assert quiet_run.is_failure(line) or "WARNING" in line
+
+
+@pytest.mark.parametrize("line", [
+    "    demo_test.go:12: got 1, want 2", "    Expected: 10", "    Received: 0", "    Expected number of calls: 1",
+    "  - Expected  - 1", '    -   "value": 5,', '    Expected: "aborted"', '    Received: "timed out"',
+    "    demo_test.go:9: retry timed out", "src/a.c:3:5: warning: 'fail' may fail", "  left: 1", " right: 2",
+    "    - timed out",
+])
+def test_a_value_is_kept_and_is_no_reason_for_a_failure(line):
+    # a run that passed logs such lines too; the runner's own line (`--- FAIL`, `FAIL file`, a ✕) is the reason
+    assert quiet_run.is_signal(line) and not quiet_run.is_failure(line)
+
+
+@pytest.mark.parametrize("line", [
+    "building item 12 of 40", "Expected finish at 10:30", "ok 3 - x", "PASS src/a.test.js", "timeout=30", "ExitCode=0",
+    "*** Starting the server ***", "[12:30:01] step done", "2026-01-02T12:30:01Z step done",
+    "12:30:01.250 step done", "a > b",
+])
+def test_ordinary_lines_are_no_signal(line):
+    assert not quiet_run.is_signal(line)
+
+
+@pytest.mark.parametrize("line", [
+    "WARNING: optional thing is off", "2 warnings generated.", "0 errors, 0 warnings", "Errors: 0", "no failures",
+    "[12/40] cc -c src/error.c -o build/error.o", "compiling failure.cpp",
+])
+def test_a_signal_that_explains_no_failure(line):
+    assert quiet_run.is_signal(line) and not quiet_run.is_failure(line)
+
+
+def progress(count, name="step"):
+    return "".join(f"{name} {index} done\n" for index in range(count))
+
+
+def test_every_failed_assertion_of_one_go_test_is_kept(tmp_path):
+    asserts = [f"    demo_test.go:12: case {i}: got {i}, want {i + 1}\n" for i in range(11)]
+    raw = "=== RUN   TestTable\n" + "".join(asserts) + progress(60) + "--- FAIL: TestTable (0.00s)\nFAIL\n"
+    header, _, body = split_output(quiet_run.render_output(raw, 1, tmp_path / "log"))
+    assert "kept" in header
+    assert [line for line in asserts if line not in body] == []
+
+
+def test_the_values_of_every_failed_jest_test_are_kept(tmp_path):
+    raw = progress(40) + "".join(
+        f"  ● cart › case {i}\n\n    expect(received).toBe(expected) // Object.is equality\n\n"
+        f"    Expected: {i}\n    Received: {i + 100}\n\n      10 |   a();\n      11 |   b();\n"
+        f"    > 12 |   expect(x).toBe({i});\n         |             ^\n      13 | }});\n      14 |\n      15 | c();\n\n"
+        f"      at Object.toBe (src/cart.test.js:12:24)\n\n" for i in range(3)) + progress(30)
+    _, _, body = split_output(quiet_run.render_output(raw, 1, tmp_path / "log"))
+    for i in range(3):
+        assert f"    Expected: {i}\n    Received: {i + 100}\n" in body and f"expect(x).toBe({i});" in body
+
+
+def test_every_missing_symbol_of_a_link_is_kept(tmp_path):
+    missing = [f"/usr/bin/ld: main.cpp:(.text+0x{i:x}): undefined reference to `f{i}()'\n" for i in range(14)]
+    raw = progress(40) + "".join(missing) + "collect2: error: ld returned 1 exit status\n" + progress(30)
+    _, _, body = split_output(quiet_run.render_output(raw, 1, tmp_path / "log"))
+    assert [line for line in missing if line not in body] == []
+
+
+def test_every_missing_symbol_of_a_macos_link_is_kept(tmp_path):
+    missing = [f'  "_f{i}", referenced from:\n      _main in main.o\n' for i in range(14)]
+    raw = progress(40) + "Undefined symbols for architecture arm64:\n" + "".join(missing) \
+        + "ld: symbol(s) not found for architecture arm64\n" + progress(30)
+    shown = quiet_run.render_output(raw, 1, tmp_path / "log")
+    _, _, body = split_output(shown)
+    assert shown.startswith("[quiet_run] exit=1 kept ")  # the raw output would hold them whatever the filter does
+    assert [line for line in missing if line.split("\n")[0] + "\n" not in body] == []
+
+
+def test_the_changed_lines_of_a_jest_object_diff_are_kept(tmp_path):
+    same = "".join(f'        "k{i}": {i},\n' for i in range(8))
+    raw = progress(40) + "FAIL src/a.test.js\n    expect(received).toEqual(expected) // deep equality\n\n" \
+        "    - Expected  - 1\n" \
+        "    + Received  + 1\n\n      Object {\n" + same + '    -   "value": 5,\n    +   "value": 6,\n      }\n' \
+        + progress(30)
+    shown = quiet_run.render_output(raw, 1, tmp_path / "log")
+    _, _, body = split_output(shown)
+    assert shown.startswith("[quiet_run] exit=1 kept ")
+    assert '    -   "value": 5,\n    +   "value": 6,\n' in body
+
+
+def test_a_compiler_warning_with_its_place_is_no_reason_for_a_failure(tmp_path):
+    raw = "".join(f"src/a.c:{i}:5: warning: unused variable 'x{i}' [-Wunused-variable]\n" for i in range(1, 4)) \
+        + progress(60)
+    assert quiet_run.render_output(raw, 2, tmp_path / "log").split("\n")[0].startswith("[quiet_run] exit=2 raw ")
+    assert not quiet_run.is_failure("Received: 128 bytes")
+    assert not quiet_run.is_failure("cc -c src/segfault.c -o segfault.o")
+    assert quiet_run.is_failure("thread 'main' panicked at src/main.rs:4:5:")
+    assert quiet_run.is_failure("FAIL src/cart.test.js")
+    assert not quiet_run.is_failure("    Expected finish: 10:30")
+    assert not quiet_run.is_failure("    demo_test.go:9: warmup complete")
+    assert quiet_run.is_signal("    demo_test.go:12: got 1, want 2")
+    assert quiet_run.is_failure("--- FAIL: TestDemo (0.00s)")
+
+
+def test_a_cause_after_a_value_line_of_a_run_that_logs_is_not_hidden(tmp_path):
+    for value in ("    demo_test.go:9: warmup complete\nPASS\n", "    Expected finish: 10:30\n"):
+        raw = value + progress(60) + "the widget is upside down\n" + progress(40)
+        shown = quiet_run.render_output(raw, 1, tmp_path / "log")
+        assert shown.startswith("[quiet_run] exit=1 raw ") and "the widget is upside down\n" in shown, value
+
+
+def test_the_changed_lines_of_a_jest_text_diff_are_kept(tmp_path):
+    same = "".join(f"      line {i}\n" for i in range(5))
+    raw = progress(40) + "FAIL tests/fruit.test.js\n    - Expected  - 1\n    + Received  + 1\n\n" + same \
+        + "    - apple\n    + orange\n" + same + progress(30)
+    shown = quiet_run.render_output(raw, 1, tmp_path / "log")
+    assert shown.startswith("[quiet_run] exit=1 kept ") and "    - apple\n    + orange\n" in shown
+    assert not quiet_run.diff_lines(["notes:\n", "  - apple\n"])
+    long = ["    - Expected  - 1\n", "    + Received  + 1\n", "\n"] + ["      same\n"] * 90 + ["    - old\n"]
+    assert quiet_run.diff_lines(long + ["done\n", "  - a list item\n"]) == {93}
+    assert quiet_run.diff_lines(["  - Expected  - 1\n", "  + Received  + 1\n", "  - Expected result\n"]) == {2}
+    head = ["    - Expected  - 1\n", "    + Received  + 1\n", "\n"]
+    assert quiet_run.diff_lines(head + ["      12:30:19\n", "    - 12:30:20\n", "    + 12:31:20\n", "    +\n"]) == {4, 5, 6}
+
+
+def test_a_long_line_with_no_space_costs_no_more_than_its_length(tmp_path):
+    import time
+    begun = time.monotonic()
+    quiet_run.render_output("x" * 200_000 + "\n", 1, tmp_path / "log")
+    assert time.monotonic() - begun < 1
+    assert not quiet_run.is_failure("src/a.c:3:5: warning: unused variable 'x'")
+    assert not quiet_run.is_failure("src/a.c:4:6: note: declared here")
+    assert not quiet_run.is_failure("-   copied 1 file")
+    assert not quiet_run.is_failure('-   "failed": false,')
+    assert not quiet_run.is_failure("x.cpp(7,5): warning C4101: unused variable")
+    assert not quiet_run.is_failure("tests/cart.js: Expected: 5")  # no signal with its path, so none without it
+    assert quiet_run.is_signal('      -     "deep": 5,')
+    assert quiet_run.is_failure("src/a.c:3:5: error: 'y' undeclared")
+
+
+def test_a_crash_after_a_harmless_warning_is_shown(tmp_path):
+    raw = "WARNING: optional thing is off\n" + progress(60) + "handle_crash: Program crashed with signal 11\n" \
+        + "".join(f"[{i}] /opt/engine/bin() [0x{i:x}]\n" for i in range(1, 25))
+    shown = quiet_run.render_output(raw, 134, tmp_path / "log")
+    _, _, body = split_output(shown)
+    assert shown.startswith("[quiet_run] exit=134 kept ")
+    assert "Program crashed with signal 11\n" in body
+
+
+@pytest.mark.parametrize("harmless", ["WARNING: optional thing is off", "0 errors", "cc -c src/error.c -o error.o"])
+def test_a_harmless_line_does_not_stand_for_an_unknown_failure(tmp_path, harmless):
+    raw = f"{harmless}\n" + progress(60) + "the widget is upside down\n" + progress(40)
+    header, _, body = split_output(quiet_run.render_output(raw, 3, tmp_path / "log"))
+    assert "raw 102 lines" in header and body == raw
+    raw = f"{harmless}\n" + progress(300)
+    header, second = quiet_run.render_output(raw, 3, tmp_path / "log").splitlines()[:2]
+    assert "kept" in header and second.startswith("[quiet_run] warning: exit 3 and no failure line recognised")
+
+
+def test_a_warning_in_a_run_that_passed_changes_nothing(tmp_path):
+    raw = "WARNING: optional thing is off\n" + progress(100)
+    output = quiet_run.render_output(raw, 0, tmp_path / "log")
+    assert "kept" in output.splitlines()[0] and "[quiet_run] warning:" not in output
 
 
 def test_missing_command(run_script, tmp_path):
