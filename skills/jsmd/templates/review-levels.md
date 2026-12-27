@@ -58,7 +58,10 @@ fail, a lint rule or CI step turned off or made non-blocking.
 
 ## Axes
 
-Rate each axis low, medium, or high risk, with one line of evidence:
+Rate each axis low, medium, or high risk by what the changed lines do, never by where the file lives: a typo, a
+comment, a rename, or a test in sensitive code is low unless those lines change what the code checks, grants, charges,
+stores, sends, logs, exposes, or locks. An axis rated medium or high carries one line of evidence naming that effect;
+`low` needs none.
 
 | Axis | Question | High risk looks like |
 |---|---|---|

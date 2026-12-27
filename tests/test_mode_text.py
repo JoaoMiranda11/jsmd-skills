@@ -43,7 +43,7 @@ def test_review_takes_a_level_its_calling_step_names_and_goes_on_to_the_commit()
     one = text("modes/review.md").split("## 1. Pick the level")[1].split("1. Read only")[0]
     assert ("A level the user gave (`/jsmd review 4`) or the calling step names (`implement` step 7) is the pick: "
             "go on to `## 2` in this reply") in one
-    assert "still rating Criticality from the changed file list (step 2), for the security-review rule." in one
+    assert "still rating Criticality on the changed lines (step 2), for the security-review rule." in one
     assert ("- Run `review` on the diff, then commit, at the level `templates/review-levels.md` § Level gives for "
             "the class in effect and the size of the diff as built, not as planned.") in text("modes/implement.md")
     assert "Run `review` on the fix diff at the level `implement` step 7 gives, then commit" in text(
@@ -205,9 +205,10 @@ def test_implement_accepts_a_ticket_or_plan_file_and_waits_once():
     step3 = step3_mode + " " + text("templates/implement-reference.md").split("## Touches comparison")[0]
     assert "and wait" not in step1 and "Show them with step 2's recommendation." in step1
     assert "Show class, type, axes, and this recommendation in one message." in step2
-    assert "Otherwise wait once" in step2 and "never lower it below what a high axis requires" in step2
-    assert ("For a `trivial` change that is no spike, with nothing step 3 requires missing, go on in the same reply "
-            "without waiting; the user can still stop it or raise the class.") in step2
+    assert "never lower it below what a high axis requires" in step2
+    assert ("Wait once when the class is `critical`, the type is a spike, step 3 requires something that is missing, "
+            "or the request leaves open a choice that changes what is built") in step2
+    assert "Otherwise go on in the same reply without waiting: the user can still stop it or raise the class." in step2
     assert "a ticket file in the repo as `tickets` writes it, or a plan file" in step3
     assert "for a ticket file, a plan file next to it" in step3
     assert "`<ticket-stem>.plan.md` in the ticket's folder" in step3
@@ -1844,7 +1845,7 @@ def test_tickets_rates_a_class_before_reading_dispatch_and_go_on_notes_tips_in_o
 def test_review_panel_runs_a_context_reviewer_only_with_an_item():
     panel = text("templates/review-panel.md")
     for part in ("| `context` | Does the change do what the plan and the decisions say? |",
-                 "else all six", "`no item: context reviewer not run`", "(a ticket link alone is no item)",
+                 "with none named, all six when run alone or by the roles mod", "`no item: context reviewer not run`", "(a ticket link alone is no item)",
                  "Only `context` gets a CONTEXT line; the other roles get none.",
                  "CONTEXT: <paths of the item's plan, decisions, and notes; only for the `context` role>",
                  "each finding also tagged `fresh`, `context`, or `both`, by which kind of role raised it",
@@ -2589,3 +2590,64 @@ def test_the_implement_report_does_not_repeat_the_axis_ratings():
     assert "Class, review level, and size share one line, and the axis ratings of step 2 are not repeated." in step9
     report = text("templates/review-report.md")
     assert "Called from `implement` step 7, leave the ratings out: its step 2 showed them." in report
+
+
+def test_the_panel_is_sized_by_the_diff_and_names_a_model_on_every_call():
+    """Benchmark of 2026-12-27: the six-role panel was the largest cost the skill's own text explained, and no
+    subagent call named a model or an effort."""
+    panel = text("templates/review-panel.md")
+    step1 = panel[panel.index("1. Pick roles"):panel.index("2. Start one subagent")]
+    for part in ("at level 5 the ones the diff calls for, one line naming those left out and why",
+                 "- `dev` and `qa`: always.", "- `tech-lead`: the diff is `large`",
+                 "- `team-lead`: the diff is `large`, or another consumer, job, or team must change or be told.",
+                 "- `product`: the spec, ticket, or request has a criterion a user can see.",
+                 "- `context`: the item has context paths."):
+        assert part in step1, part
+    assert "Name a model and an effort on every call, never the harness default" in panel
+    assert "With no candidate, start no refuter." in panel
+    assert "one for all candidates when there are three or fewer, else one per file that has any" in panel
+    assert "A role left out here is not skipped or failed: it bars no verdict." in step1
+    assert ("for a role, the mid-tier model the harness offers, or the session's when it offers none cheaper, at "
+            "medium effort") in panel
+    assert ("A refuter runs at high effort: on another model than the session's when the harness offers one no weaker, "
+            "else on the session's") in panel
+    assert "use it for the refuters" not in panel
+    assert "then the roles skipped for a missing input or failed." in panel
+
+
+def test_axes_are_rated_by_what_the_change_does():
+    """Benchmark of 2026-12-27: small changes in sensitive files were rated critical by the file's domain."""
+    levels = text("templates/review-levels.md")
+    assert "by what the changed lines do, never by where the file lives" in levels
+    assert ("is low unless those lines change what the code checks, grants, charges, stores, sends, logs, exposes, "
+            "or locks") in levels
+    review = text("modes/review.md")
+    assert "low, medium, or high risk by what the changed lines do" in review
+    assert "1. Read the changed file list (for uncommitted work, `## 2` step 1's), the diff and its size" in review
+    assert "from the changed file list" not in review and "Read only the changed file list" not in review
+    assert "`low` needs none" in levels
+    step1 = text_of(raw("modes/implement.md"), "1. Classify", "2. Say")
+    assert "on what the planned change does, with evidence only for an axis not rated low" in step1
+
+
+def test_implement_reviews_levels_1_and_2_without_opening_the_review_mode():
+    """Benchmark of 2026-12-27: reading the skill took a third of a simple session or more."""
+    step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. Write the commit")
+    assert ("At levels 1 and 2 follow `templates/implement-reference.md` § Light review, which opens `modes/review.md` "
+            "only for a security review; from level 3, read `modes/review.md`, follow it, and report its result.") in step7
+    light = text("templates/implement-reference.md")
+    light = light[light.index("## Light review"):light.index("## Touches comparison")]
+    for part in ("with the untracked files whole", "§ Loosened checks", "Rate the axes again on the diff as built",
+                 "now gives level 3 or higher, stop here and follow `modes/review.md` instead",
+                 "`.agents/`, `.cursor/rules/`", "a rule file the diff edits is read at the comparison branch's tip",
+                 "Run the tests the diff adds, changes, or covers.",
+                 "When Criticality as built is medium or high, open `modes/review.md` only for its "
+                 "`## security-review` and run it.", "`Review: level <n> ·",
+                 "A finding is fixed and its check rerun before the commit, or reported as not fixed."):
+        assert part in light, part
+    assert ("Do not read again a part of a mode or template file whose text is still in your context."
+            in text("SKILL.md"))
+    step9 = text_of(raw("modes/implement.md"), "9. A worker reports", "10. If a test")
+    assert ("Below level 4 it fits in ten lines besides the findings, the security-review lines, and what was not "
+            "checked.") in step9
+    assert "Write no file the request, its criteria, step 3, or a shared rule did not ask for" in step9

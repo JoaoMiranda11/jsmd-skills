@@ -6,6 +6,15 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- `review panel` at level 5 starts the roles the diff calls for (`dev` and `qa` always, the others by its size and
+  what it touches) and names the ones left out; run alone it still starts all six. Every reviewer and refuter call
+  names a model and an effort. With no candidate no refuter starts, and three candidates or fewer share one.
+- `review` and `implement` rate an axis by what the changed lines do, not by the file they are in, and give evidence
+  only for an axis not rated low.
+- `implement` waits before building only for a `critical` change, a spike, something its class requires that is
+  missing, or an open choice that changes what is built. At review levels 1 and 2 it runs a short review of its own
+  diff, opening the review mode only for a security review; its report below level 4 fits in ten lines, and it writes
+  no file nobody asked for.
 - `review` and `implement`: the review level comes from the axis ratings and the size of the diff. A small diff (at
   most 50 changed lines in 3 files) with a medium axis and none high gets level 2, and one with two or more high axes
   gets level 4 in place of the panel; a large diff with every axis low gets level 2. One high axis stays at level 4
