@@ -1,7 +1,8 @@
 # Review levels
 
-The axes `review` rates in `## 1` step 2, the levels it offers in step 4, the loosened checks of `## 2` step 3, the
-boundary questions of `## 2` step 4, and the threat model `## security-review` step 1 reads.
+The axes `review` rates in `## 1` step 2, the level step 3 recommends, the levels it offers in step 4, the loosened
+checks of `## 2` step 3, the boundary questions of `## 2` step 4, and the threat model `## security-review` step 1
+reads.
 
 ## Levels
 
@@ -12,6 +13,24 @@ boundary questions of `## 2` step 4, and the threat model `## security-review` s
 | 3 Standard | Read callers and tests; boundary questions; a failure scenario per defect |
 | 4 Strict | Runs twice, out of order, concurrently; duplicated rules in other layers or repos; cost and performance of the changed paths; a rollback step that works |
 | 5 Maximum | The panel (`## panel`): reviewers in roles, one given the item's context, and a refuter for each finding; full suite and benchmarks; re-review after fixes |
+
+## Level
+
+The level comes from the axis ratings and the size of the diff, never from the ratings alone. Size leaves out
+lockfiles, vendored code, and generated or binary assets: `small` is at most 50 changed lines in at most 3 files,
+`large` is over 400 changed lines or over 10 files, and anything between is `medium`. Uncommitted work counts the
+lines of its untracked files too. When only a class is known (`implement`), read `trivial` as all low, `standard` as
+any medium, and `critical` as one high, or as two or more when that many axes were rated high.
+
+| Axis ratings | small | medium | large |
+|---|---|---|---|
+| All low | 1 | 1 | 2 |
+| Any medium, none high | 2 | 3 | 3 |
+| One high | 4 | 4 | 4 |
+| Two or more high | 4 | 5 | 5 |
+
+Size never switches off the security-review step: it runs at levels 4 and 5, and at any level when Criticality is
+medium or high.
 
 ## Boundary questions
 

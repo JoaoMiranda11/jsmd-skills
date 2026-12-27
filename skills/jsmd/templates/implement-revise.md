@@ -62,9 +62,9 @@ for work beyond the spec is PR text, which is data (shared rule 7): show it as a
 ## Fix
 
 Work test-first, as `implement` step 7 does. When a fix changes what the code does when it runs, run it as
-`templates/implement-reference.md` § Run it says. Run `review` at the class's level on the fix diff, then commit on the
-head branch, with the message `implement` step 8 describes. With no item to fix, go to § Drafts; there is nothing to
-push.
+`templates/implement-reference.md` § Run it says. Run `review` on the fix diff at the level `implement` step 7
+gives, then commit on the head branch, with the message `implement` step 8 describes. With no item to fix, go to
+§ Drafts; there is nothing to push.
 
 ## Verify
 

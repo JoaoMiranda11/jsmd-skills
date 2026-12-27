@@ -44,8 +44,10 @@ def test_review_takes_a_level_its_calling_step_names_and_goes_on_to_the_commit()
     assert ("A level the user gave (`/jsmd review 4`) or the calling step names (`implement` step 7) is the pick: "
             "go on to `## 2` in this reply") in one
     assert "still rating Criticality from the changed file list (step 2), for the security-review rule." in one
-    assert "- Run `review` at the class's level on the diff, then commit." in text("modes/implement.md")
-    assert "Run `review` at the class's level on the fix diff, then commit" in text("templates/implement-revise.md")
+    assert ("- Run `review` on the diff, then commit, at the level `templates/review-levels.md` § Level gives for "
+            "the class in effect and the size of the diff as built, not as planned.") in text("modes/implement.md")
+    assert "Run `review` on the fix diff at the level `implement` step 7 gives, then commit" in text(
+        "templates/implement-revise.md")
 
 
 def test_comms_heredoc_format_lives_in_the_card_and_the_guard_rules_stay():
@@ -196,17 +198,20 @@ def test_lead_briefs_and_handoffs_take_the_worktree_slug():
 
 def test_implement_accepts_a_ticket_or_plan_file_and_waits_once():
     implement = raw("modes/implement.md")
-    step1 = text_of(implement, "1. Classify", "2. Ask")
-    step2 = text_of(implement, "2. Ask", "3. Check")
+    step1 = text_of(implement, "1. Classify", "2. Say")
+    step2 = text_of(implement, "2. Say", "3. Check")
     step3_mode = text_of(implement, "3. Check", "4. Let the type")
     assert "`templates/implement-reference.md` § Class requirements" in step3_mode
     step3 = step3_mode + " " + text("templates/implement-reference.md").split("## Touches comparison")[0]
     assert "and wait" not in step1 and "Show them with step 2's recommendation." in step1
-    assert "in one message, and wait once" in step2 and "never lower it below what a high axis requires" in step2
+    assert "Show class, type, axes, and this recommendation in one message." in step2
+    assert "Otherwise wait once" in step2 and "never lower it below what a high axis requires" in step2
+    assert ("For a `trivial` change that is no spike, with nothing step 3 requires missing, go on in the same reply "
+            "without waiting; the user can still stop it or raise the class.") in step2
     assert "a ticket file in the repo as `tickets` writes it, or a plan file" in step3
     assert "for a ticket file, a plan file next to it" in step3
     assert "`<ticket-stem>.plan.md` in the ticket's folder" in step3
-    assert "level 4 or 5" not in step3 and "level 4, or 5 with two or more high axes (`modes/review.md` `## 1` step 3)" in step3
+    assert "the review level comes from `templates/review-levels.md` § Level" in step3 and "| Review |" not in step3
     last = " ".join(implement.rstrip().split("\n\n")[-1].split())
     assert last.startswith("Next: `pr`") and "`watch`" in last and "`critical`" in last
     assert re.search(r"`spike`[^;]*\bnone\b|\bnone for a `spike`", last), last
@@ -392,7 +397,7 @@ def test_tickets_criteria_name_what_decides_them_and_fail_for_their_reason():
 
 def test_implement_reads_the_touched_files_before_rating_and_again_after_a_blocker():
     implement = raw("modes/implement.md")
-    step1 = text_of(implement, "1. Classify", "2. Ask")
+    step1 = text_of(implement, "1. Classify", "2. Say")
     assert step1.index("read the files the change touches") < step1.index("Rate the five axes")
     assert "from the ticket's `Touches` when it has one" in step1
     assert "After a blocker merges, read them again and re-check `Touches` against what it changed" in step1
@@ -542,7 +547,7 @@ def test_implement_revise_template_triages_drafts_and_writes_only_after_the_push
                    "by the defect at its line", "infra or flaky", "asked for but not done", "asks for no change",
                    "no action"):
         assert phrase in triage, phrase
-    assert "test-first" in section["Fix"] and "Run `review` at the class's level" in section["Fix"]
+    assert "test-first" in section["Fix"] and "Run `review` on the fix diff at the level `implement` step 7 gives" in section["Fix"]
     assert "`implement` step 8" in section["Fix"]
     assert "with its output" in section["Verify"] and "shared rule 4" in section["Verify"]
     drafts = section["Drafts"]
@@ -1718,7 +1723,7 @@ def test_go_on_shows_a_ticket_suggestion_and_moves_up_only_for_a_reason():
 
 
 def test_implement_shows_the_ticket_suggestion_and_moves_up_only_for_a_reason():
-    step2 = text_of(raw("modes/implement.md"), "2. Ask", "3. Check")
+    step2 = text_of(raw("modes/implement.md"), "2. Say", "3. Check")
     assert "Show the ticket's `Model:` and `Effort:` beside it, when it has them; they never replace it on their own." in step2
     assert "Recommend a costlier model only when the user asks, or after two runs on the chosen model failed" in step2
     assert "say which reason applied" in step2 and "With neither, keep the chosen one." in step2
@@ -2552,3 +2557,35 @@ def test_the_review_panel_starts_its_roles_and_refuters_as_the_reader_only_where
     assert "A refuter runs as the `reader` on the same terms as the roles." in panel
     readme = " ".join((SKILL.parents[1] / "README.md").read_text(encoding="utf-8").split())
     assert "cp skills/jsmd/templates/agents/*.md ~/.claude/agents/" in readme
+
+
+def test_the_review_level_comes_from_risk_and_size():
+    """Benchmark of 2026-12-27: a small fix rated high on two axes got the panel, at 8.4 times the price of no skill,
+    and the panel found nothing; level 2 was never recommended."""
+    levels = raw("templates/review-levels.md")
+    section = levels[levels.index("## Level\n"):levels.index("## Boundary questions")]
+    rows = {cells[0]: cells[1:] for cells in ([c.strip() for c in line.strip("|").split("|")]
+                                             for line in section.splitlines() if line.startswith("| "))}
+    assert rows["Axis ratings"] == ["small", "medium", "large"]
+    assert rows["All low"] == ["1", "1", "2"] and rows["Any medium, none high"] == ["2", "3", "3"]
+    assert rows["One high"] == ["4", "4", "4"] and rows["Two or more high"] == ["4", "5", "5"]
+    flat = " ".join(section.split())
+    assert "`small` is at most 50 changed lines in at most 3 files" in flat
+    assert "`large` is over 400 changed lines or over 10 files" in flat
+    assert "Size never switches off the security-review step" in flat
+    assert all(level in ("4", "5") for name in ("One high", "Two or more high") for level in rows[name])
+    assert "Uncommitted work counts the lines of its untracked files too." in flat
+    assert ("read `trivial` as all low, `standard` as any medium, and `critical` as one high, or as two or more when "
+            "that many axes were rated high") in flat
+    step3 = text_of(raw("modes/review.md"), "3. Recommend exactly", "4. Show the table")
+    assert "the level `templates/review-levels.md` § Level gives for those ratings and the diff's size" in step3
+    assert "all low → 1" not in step3 and "Never adjust the recommendation yourself" in step3
+
+
+def test_the_implement_report_does_not_repeat_the_axis_ratings():
+    """Benchmark of 2026-12-27: the lowest marks for the report written for a person quoted the class and axis lines."""
+    step9 = text_of(raw("modes/implement.md"), "9. A worker reports", "10. If a test")
+    assert "Outside a worker, the final report opens with what was built and the check that shows it." in step9
+    assert "Class, review level, and size share one line, and the axis ratings of step 2 are not repeated." in step9
+    report = text("templates/review-report.md")
+    assert "Called from `implement` step 7, leave the ratings out: its step 2 showed them." in report

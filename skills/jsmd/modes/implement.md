@@ -21,7 +21,7 @@ says the `Touches` comparison was skipped (step 7).
    - Class: every axis low → `trivial`; any medium → `standard`; any high → `critical`.
    - Type: `feature`, `bugfix`, or `spike`.
    - Show them with step 2's recommendation.
-2. Ask how to run it, every time.
+2. Say how to run it, and ask unless the change is `trivial`.
    - Recommend the entry for the class from `scripts/config.py get dispatch.<class>`: model, effort, and notes
      such as harness flags. A spike takes the next class up; `critical` stays `critical`.
    - Show the ticket's `Model:` and `Effort:` beside it, when it has them; they never replace it on their own.
@@ -29,8 +29,9 @@ says the `Touches` comparison was skipped (step 7).
      `Check:`; say which reason applied. With neither, keep the chosen one.
    - Without that setting, recommend in words ("the strongest model, high effort") and offer to fill `dispatch`.
    - The user's answer wins over the setting. Switching this session's model is the user's to do.
-   - Show class, type, axes, and this recommendation in one message, and wait once; the user may raise the class,
-     never lower it below what a high axis requires.
+   - Show class, type, axes, and this recommendation in one message. For a `trivial` change that is no spike, with
+     nothing step 3 requires missing, go on in the same reply without waiting; the user can still stop it or raise
+     the class. Otherwise wait once; the user may raise the class, never lower it below what a high axis requires.
 3. Check what the class requires before building, as `templates/implement-reference.md` § Class
    requirements lays out:
    - A plan file is `<ticket-stem>.plan.md` in the ticket's folder: what step 5 restates, and the `grill` outcome.
@@ -65,14 +66,17 @@ says the `Touches` comparison was skipped (step 7).
      `review`, as `templates/implement-reference.md` § Run it says. A diff of only docs, tests, or comments skips it.
    - Before `review`, compare your work with the ticket's `Touches` as `templates/implement-reference.md`
      § Touches comparison says. With no ticket, or none of its `Touches`, skip it and say so.
-   - Run `review` at the class's level on the diff, then commit. For `trivial` too, neither the run above nor a look at
-     your own diff stands in for it: read `modes/review.md`, follow it, and report its result.
+   - Run `review` on the diff, then commit, at the level `templates/review-levels.md` § Level gives for the class
+     in effect and the size of the diff as built, not as planned. For `trivial` too, neither the run above nor a
+     look at your own diff stands in for it: read `modes/review.md`, follow it, and report its result.
    - When a step needs something only the user can do and the repo has a backlog (`scripts/config.py backlog`
      shows a file as `ours`), record it with the `need` steps of `modes/backlog.md`.
 8. Write the commit message in the style, id placement, and language of `scripts/config.py git` (`commit`).
    Without it, use a conventional summary.
    - Add decision trailers when useful: `Constraint:`, `Rejected:`, `Not-tested:`.
 9. A worker reports done with the test command and its output, never with a marker string.
+   - Outside a worker, the final report opens with what was built and the check that shows it. Class, review level,
+     and size share one line, and the axis ratings of step 2 are not repeated.
 10. If a test is skipped inside a worktree (missing gitignored file, missing env var), treat it as not run.
 
 ## revise

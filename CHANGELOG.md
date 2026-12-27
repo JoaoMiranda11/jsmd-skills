@@ -6,6 +6,13 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- `review` and `implement`: the review level comes from the axis ratings and the size of the diff. A small diff (at
+  most 50 changed lines in 3 files) with a medium axis and none high gets level 2, and one with two or more high axes
+  gets level 4 in place of the panel; a large diff with every axis low gets level 2. One high axis stays at level 4
+  whatever the size. `implement` takes the size from the diff as built.
+- `implement`: a `trivial` change shows its class and how it would run, then goes on without waiting for an answer.
+  Its final report opens with what was built and the check; class, level, and size take one line, and the axis
+  ratings are not repeated.
 - `review`: before running the tests or code of someone else's PR, it tells you each command and the checkout it runs
   in. A PR's verdict is `merge` only when the review ran whole: a check of the level that did not run, or a panel
   role that failed or gave no answer, holds it at `merge with caveats` at best and is named on the verdict line. A

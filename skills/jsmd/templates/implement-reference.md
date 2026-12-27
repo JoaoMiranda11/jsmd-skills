@@ -4,13 +4,13 @@ Used by `modes/implement.md` steps 3 and 7.
 
 ## Class requirements
 
-What the class requires before building, and the review level:
+What the class requires before building; the review level comes from `templates/review-levels.md` § Level:
 
-| Class | Before building | Review |
-|---|---|---|
-| `trivial` | nothing more | level 1 |
-| `standard` | a `brief` in the conversation, a ticket file in the repo as `tickets` writes it, or a plan file (offer a brief if none); any open question goes to `grill` | level 3 |
-| `critical` | one of those and a finished `grill`; the plan as a tracker comment, drafted through `comms` and posted only on the user's yes, or for a ticket file, a plan file next to it | level 4, or 5 with two or more high axes (`modes/review.md` `## 1` step 3) |
+| Class | Before building |
+|---|---|
+| `trivial` | nothing more |
+| `standard` | a `brief` in the conversation, a ticket file in the repo as `tickets` writes it, or a plan file (offer a brief if none); any open question goes to `grill` |
+| `critical` | one of those and a finished `grill`; the plan as a tracker comment, drafted through `comms` and posted only on the user's yes, or for a ticket file, a plan file next to it |
 
 ## Run it
 
