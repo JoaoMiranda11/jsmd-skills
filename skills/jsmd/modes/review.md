@@ -11,12 +11,12 @@ in this reply, still rating Criticality from the changed file list (step 2), for
    - For a whole repository, take that diff size as `## 2` step 1 says.
 2. Rate each axis (Impact, Reversibility, Criticality, Relevance, Cost) low, medium, or high risk, with one
    line of evidence, as `templates/review-levels.md` § Axes lays them out.
-3. Recommend exactly the level this rule gives: all low → 1; any medium → 3; any high → 4; two or more high → 5.
+3. Recommend exactly the level `templates/review-levels.md` § Level gives for those ratings and the diff's size.
    Never adjust the recommendation yourself: a reason to go higher or lower is a separate line under the axis
    ratings, for the user to weigh. Doubtful relevance also goes at the top of the report as a question: should this
    ship at all?
 4. Show the table of `templates/review-levels.md` § Levels with the recommended level marked and the axis ratings above
-   it, and end the reply there. The review starts once the user picks.
+   it, with the size, and end the reply there. The review starts once the user picks.
 
 Each level includes everything above it. The security-review step runs at levels 4 and 5, and at any level when
 Criticality is medium or high.

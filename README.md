@@ -62,7 +62,7 @@ repo. [`skills/jsmd/config.schema.json`](skills/jsmd/config.schema.json) describ
 | `drift` | `drift` | the doc folders (or a branch of a docs repo) to check and how many days back |
 | `memory` | `memory` | where notes live: `.memory/` files (default) or an ai-memory server, with its URL, workspace and project |
 | `help` | `support` | the source and query that list open support requests (the key keeps the name `help`) |
-| `dispatch` | `implement`, `lead start`, `go-on start` | recommended model and effort per risk class; the agent still asks every time |
+| `dispatch` | `implement`, `lead start`, `go-on start` | recommended model and effort per risk class; the agent still asks, except for a `trivial` change |
 | `git` | `implement` | base branch, worktrees (`always`, `parallel`, `never`), branch name pattern, commit style; per-folder overrides |
 | `estimate` | `estimate` | where the team's delivery history comes from: a file or a command |
 | `metrics` | `metrics`, `routine end` | idle gap, item id pattern, projects counted, prices per model |

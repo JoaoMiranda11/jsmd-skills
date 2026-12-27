@@ -6,7 +6,8 @@ the review.
 
 ## Findings
 
-After the level, the axis ratings and the pinned sha of `## 2` step 9:
+The level, the size, and the axis ratings of `## 2` step 9 share one line, with evidence only for an axis not rated
+low. Called from `implement` step 7, leave the ratings out: its step 2 showed them. After that line and the pinned sha:
 
 1. At levels 4 and 5 the `Safety rests on` line (§ Safety).
 2. The findings by severity, security-review ones included, numbered from 1, one line each: `file:line` · severity ·
