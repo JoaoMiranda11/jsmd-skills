@@ -18,13 +18,15 @@ reads.
 
 The level comes from the axis ratings and the size of the diff, never from the ratings alone. Size leaves out
 lockfiles, vendored code, and generated or binary assets: `small` is at most 50 changed lines in at most 3 files,
-`large` is over 400 changed lines or over 10 files, and anything between is `medium`.
+`large` is over 400 changed lines or over 10 files, and anything between is `medium`. Uncommitted work counts the
+lines of its untracked files too. When only a class is known (`implement`), read `trivial` as all low, `standard` as
+any medium, and `critical` as one high, or as two or more when that many axes were rated high.
 
 | Axis ratings | small | medium | large |
 |---|---|---|---|
 | All low | 1 | 1 | 2 |
 | Any medium, none high | 2 | 3 | 3 |
-| One high | 3 | 4 | 4 |
+| One high | 4 | 4 | 4 |
 | Two or more high | 4 | 5 | 5 |
 
 Size never switches off the security-review step: it runs at levels 4 and 5, and at any level when Criticality is

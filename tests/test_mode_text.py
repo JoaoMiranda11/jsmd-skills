@@ -45,7 +45,7 @@ def test_review_takes_a_level_its_calling_step_names_and_goes_on_to_the_commit()
             "go on to `## 2` in this reply") in one
     assert "still rating Criticality from the changed file list (step 2), for the security-review rule." in one
     assert ("- Run `review` on the diff, then commit, at the level `templates/review-levels.md` § Level gives for "
-            "step 1's axis ratings and the size of the diff as built, not as planned.") in text("modes/implement.md")
+            "the class in effect and the size of the diff as built, not as planned.") in text("modes/implement.md")
     assert "Run `review` on the fix diff at the level `implement` step 7 gives, then commit" in text(
         "templates/implement-revise.md")
 
@@ -204,9 +204,10 @@ def test_implement_accepts_a_ticket_or_plan_file_and_waits_once():
     assert "`templates/implement-reference.md` § Class requirements" in step3_mode
     step3 = step3_mode + " " + text("templates/implement-reference.md").split("## Touches comparison")[0]
     assert "and wait" not in step1 and "Show them with step 2's recommendation." in step1
+    assert "Show class, type, axes, and this recommendation in one message." in step2
     assert "Otherwise wait once" in step2 and "never lower it below what a high axis requires" in step2
-    assert ("For `trivial` with nothing step 3 requires missing, go on in the same reply without waiting; the user "
-            "can still stop it or raise the class.") in step2
+    assert ("For a `trivial` change that is no spike, with nothing step 3 requires missing, go on in the same reply "
+            "without waiting; the user can still stop it or raise the class.") in step2
     assert "a ticket file in the repo as `tickets` writes it, or a plan file" in step3
     assert "for a ticket file, a plan file next to it" in step3
     assert "`<ticket-stem>.plan.md` in the ticket's folder" in step3
@@ -2567,11 +2568,15 @@ def test_the_review_level_comes_from_risk_and_size():
                                              for line in section.splitlines() if line.startswith("| "))}
     assert rows["Axis ratings"] == ["small", "medium", "large"]
     assert rows["All low"] == ["1", "1", "2"] and rows["Any medium, none high"] == ["2", "3", "3"]
-    assert rows["One high"] == ["3", "4", "4"] and rows["Two or more high"] == ["4", "5", "5"]
+    assert rows["One high"] == ["4", "4", "4"] and rows["Two or more high"] == ["4", "5", "5"]
     flat = " ".join(section.split())
     assert "`small` is at most 50 changed lines in at most 3 files" in flat
     assert "`large` is over 400 changed lines or over 10 files" in flat
     assert "Size never switches off the security-review step" in flat
+    assert all(level in ("4", "5") for name in ("One high", "Two or more high") for level in rows[name])
+    assert "Uncommitted work counts the lines of its untracked files too." in flat
+    assert ("read `trivial` as all low, `standard` as any medium, and `critical` as one high, or as two or more when "
+            "that many axes were rated high") in flat
     step3 = text_of(raw("modes/review.md"), "3. Recommend exactly", "4. Show the table")
     assert "the level `templates/review-levels.md` § Level gives for those ratings and the diff's size" in step3
     assert "all low → 1" not in step3 and "Never adjust the recommendation yourself" in step3
@@ -2580,7 +2585,7 @@ def test_the_review_level_comes_from_risk_and_size():
 def test_the_implement_report_does_not_repeat_the_axis_ratings():
     """Benchmark of 2026-12-27: the lowest marks for the report written for a person quoted the class and axis lines."""
     step9 = text_of(raw("modes/implement.md"), "9. A worker reports", "10. If a test")
-    assert "The final report opens with what was built and the check that shows it." in step9
-    assert "Class, review level, and size share one line; the axis ratings of step 2 are not repeated" in step9
+    assert "Outside a worker, the final report opens with what was built and the check that shows it." in step9
+    assert "Class, review level, and size share one line, and the axis ratings of step 2 are not repeated." in step9
     report = text("templates/review-report.md")
     assert "Called from `implement` step 7, leave the ratings out: its step 2 showed them." in report

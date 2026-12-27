@@ -7,9 +7,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 ## Unreleased
 
 - `review` and `implement`: the review level comes from the axis ratings and the size of the diff. A small diff (at
-  most 50 changed lines in 3 files) is reviewed one level lower than before, so level 2 is now recommended and a small
-  fix in sensitive code no longer gets the panel; a large diff with every axis low gets level 2. The security-review
-  step still runs whenever Criticality is medium or high. `implement` takes the size from the diff as built.
+  most 50 changed lines in 3 files) with a medium axis and none high gets level 2, and one with two or more high axes
+  gets level 4 in place of the panel; a large diff with every axis low gets level 2. One high axis stays at level 4
+  whatever the size. `implement` takes the size from the diff as built.
 - `implement`: a `trivial` change shows its class and how it would run, then goes on without waiting for an answer.
   Its final report opens with what was built and the check; class, level, and size take one line, and the axis
   ratings are not repeated.

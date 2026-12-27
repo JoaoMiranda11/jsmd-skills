@@ -96,6 +96,8 @@ final report that does not repeat the axis ratings.
   ladder ($0.95 against $0.57), Opus ladder ($7.36 against $6.95).
 - Why it moves little: Sonnet still rated 3 of 5 simple tasks `critical`, and the size table lowers a level by one
   step at most. The wait is skipped only for `trivial`, which those sessions did not name.
+- The table measured put a small diff with one high axis at level 3. A review of this change raised it back to 4,
+  and the benchmark did not run that version.
 
 ## How far to trust it
 
