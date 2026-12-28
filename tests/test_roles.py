@@ -5158,6 +5158,20 @@ def test_the_refine_gate_is_not_passed_by_a_role_whose_reply_says_fail(team, rea
     assert step["stage"] == "plan", "the later reply, a pass, is the one read"
 
 
+def test_the_refine_gate_says_a_reply_saved_before_the_record_must_be_saved_again(team):
+    step = at_refine(team)
+    saved(reply(team, "ABC-12", "refine", "refine", refined(), "--n", step["n"]))
+    walk(team, "ABC-12", ("done", "refine"))
+    path = next(team.state.glob("items/ABC-12-*/pipeline.json"))
+    state = json.loads(path.read_text(encoding="utf-8"))
+    del state["replies"]  # as an earlier roles.py left it
+    path.write_text(json.dumps(state), encoding="utf-8")
+    refused(team("gate", "ABC-12", "refine", "--by", "refine"),
+            "roles: refine passes the gate after refine only with verdict pass, and its reply file was saved before "
+            "replies were recorded, so reply must save it again; ask the user, then gate ABC-12 refine --by user --who "
+            "refine")
+
+
 def test_level_5_asks_the_user_after_refine_even_when_it_is_ready(team):
     step = at_refine(team, level=5)
     saved(reply(team, "ABC-12", "refine", "refine", refined(), "--n", step["n"]))

@@ -88,7 +88,8 @@ otherwise. Never inside a `go-on` worker: report `needs-user` instead.
 
 ## Stop when
 
-- Every criterion is shown passing, or, for a spike, the report is delivered.
+- Every criterion is shown passing, or, for a spike, the report is delivered, or a fix only a person can judge is
+  committed and reported `fix not confirmed`.
 - Do not close the ticket or tick criteria unless the user asks.
 - For `revise`: every listed item has a verdict, each fix is verified or reported not fixed with its output,
   replies are drafted, and the push is done, declined, or not needed.

@@ -27,7 +27,7 @@ another path instead. A name in a mode file, such as
 Skeletons the modes fill (spec, ticket, ADR, handoff, PR body, guide, audiences, voice samples, card,
 settings, brainstorm, todo, day, week, command table, lead ledger and report line, backlog, brief, security-review
 checklist, review levels, review report, review panel, go-on plan review, go-on terms, go-on level check, worker
-brief, review recipe, run report and its audit, implement revise, implement reference, round summary, number check,
+brief, review recipe, run report and its audit, implement revise, implement reference, implement proof, round summary, number check,
 and default branch), the parts only some cases need (router cases, shared rules, implement ticket, implement cases,
 review depth, and this file), and `agents/`: `investigator.md`, the subagent `investigate` and `support` hand checks to,
 `reader.md`, the review panel's roles and refuters, and `builder.md`, a subagent that changes files.
