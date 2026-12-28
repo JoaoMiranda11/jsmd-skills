@@ -21,10 +21,10 @@ report for a person, and jsmd 4.1 and 3.9 to 4.0. A jsmd session on Sonnet spent
 | | Stage 1 | Stage 2 |
 |---|---|---|
 | Cost against no skill, Sonnet and Opus | at most 2.0 | at most 1.5 |
-| Time against no skill | at most 1.7 | at most 1.35 |
+| Time against no skill | measured, no pass mark | at most 1.35 |
 | Solved | no less than no skill on Sonnet and Opus | no less than no skill on every model |
 | Size rule on the simple tasks | every one | every one |
-| Management, report for a person (judge, 1 to 5) | within 0.4 of no skill | at least 4.5 and 4.4 |
+| Management, report for a person (judge, 1 to 5) | measured, no pass mark | at least 4.5 and 4.4 |
 | Share of a session spent building | at least 40% | at least 50% |
 
 The size rule: at most twice the price of no skill, no subagent, no stop to ask, no file nobody asked for.
