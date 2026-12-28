@@ -41,7 +41,7 @@ recommends nothing.
    - When the user says an axis feels predictable, or names a premise to challenge, redo steps 4 and 5 for that
      axis only and rebuild the bundles that use it.
    - Write a note only when the user asks. With no path named: inside a repo, propose `<specs>/<slug>/brainstorm.md`
-     (the router's Where artifacts live); outside one, ask for a path. Confirm the path before writing.
+     (`templates/artifacts.md`); outside one, ask for a path. Confirm the path before writing.
    - End on the result, then one line, as a fact, naming `/jsmd grill` to converge.
 
 ## Stop when

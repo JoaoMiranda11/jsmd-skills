@@ -119,12 +119,16 @@ def test_never_unasked_modes_ask_four_options_on_a_request_to_execute():
     router = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
     never = router.split("- **Never unasked:**")[1].split("| Mode |")[0]
     assert "A request asks to execute when it tells the agent to produce, change, send, or run something now" in never
+    assert "offering the four options of `templates/router-cases.md` § Four options" in never
+    cases = " ".join((SKILL / "templates" / "router-cases.md").read_text(encoding="utf-8").split())
+    options = cases.split("## Four options")[1].split("## Roles mod")[0]
     for option in ("type `/jsmd <mode> <args>`", "do it without the mode, as plain work",
                    "delegate it to another agent", "d) cancel", "A plain yes to it picks a)"):
-        assert option in never, option
+        assert option in options, option
     assert "start no subagent or session" in never and "`conduct.start` lists it" in never
     assert "`conduct.offer: suggest`" in never and "A yes to either is not a start" in never
-    mods = router.split("## Routing")[1].split("- A mod or extension mode resolves")[0]
+    assert "`templates/router-cases.md` § Mods and extensions before you pick a mode" in router
+    mods = cases.split("## Mods and extensions")[1].split("- A mod or extension mode resolves")[0]
     assert "on a request to execute, ask the four-option question of the never-unasked tier" in mods
     design = " ".join((SKILL.parents[1] / "docs" / "DESIGN.md").read_text(encoding="utf-8").split())
     assert "suggested and never started" not in design and "are only suggested" not in design

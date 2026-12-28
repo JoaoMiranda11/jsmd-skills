@@ -66,4 +66,4 @@ Produces numbered tickets using templates/ticket.md with blocking edges, only af
 - Ticket files or tracker issues are written with acceptance criteria and blocking edges.
 
 Next: `implement` for one ticket; `go-on start` on the tickets folder (`go_on.py plan --tickets <dir>`) for the graph;
-with the roles mod on (the main chain in `SKILL.md`), also `orchestrate go`, which the user types.
+with the roles mod on (`templates/router-cases.md` § Roles mod), also `orchestrate go`, which the user types.

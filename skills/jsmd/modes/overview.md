@@ -34,7 +34,7 @@ open `go-on` and `roles` runs. Read-only.
      `stop` is neither `finished` nor `final`. Each of its `asks` is one entry: the `item`, its `kind` (question or
      confirmation), the run name as the box, the `text`. An ask whose `item` is null belongs to the run: the item
      cell is the run name. Never list `answered`.
-   - When the roles mod is on (`SKILL.md`, after the main chain), also its runs, as
+   - When the roles mod is on (`templates/router-cases.md` § Roles mod), also its runs, as
      `mods/roles/templates/overview.md` says.
    - A command that exits non-zero, or a `list` entry with `error`, is one line, `<command>: <first line of its
      error>`; the table stays as it is.

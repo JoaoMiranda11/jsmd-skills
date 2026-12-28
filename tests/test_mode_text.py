@@ -20,7 +20,10 @@ def raw(rel):
     return (SKILL / rel).read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("path", MODE_FILES, ids=lambda p: p.stem)
+POINTING = [SKILL / "SKILL.md", *MODE_FILES, *sorted(SKILL.glob("templates/*.md"))]
+
+
+@pytest.mark.parametrize("path", POINTING, ids=lambda p: str(p.relative_to(SKILL)))
 def test_every_template_section_a_mode_names_exists(path):
     for name, rest in POINTER.findall(path.read_text(encoding="utf-8")):
         template = SKILL / "templates" / name
@@ -31,10 +34,10 @@ def test_every_template_section_a_mode_names_exists(path):
 
 
 def test_review_level_table_lives_in_its_template():
-    assert "| 3 Standard |" in raw("templates/review-levels.md")
+    assert "| 3 Standard |" in raw("templates/review-depth.md")
     assert "| Level | Adds |" not in raw("modes/review.md")
     review = text("modes/review.md")
-    assert "Show the table of `templates/review-levels.md`" in review
+    assert "Show the table of `templates/review-depth.md`" in review
     assert "rule under the level table" not in review and "when the rule under `## 1` step 4 calls" in review
     assert "The security-review step runs at levels 4 and 5" in review
 
@@ -66,18 +69,22 @@ def test_implement_default_branch_and_worktree_base_live_in_a_template():
     assert "symbolic-ref" not in implement and "--is-ancestor" not in implement
     template = text("templates/default-branch.md")
     assert "git symbolic-ref --short refs/remotes/<remote>/HEAD" in template
-    assert "git merge --ff-only --no-overwrite-ignore <base-sha>" in template
-    assert "for a `go-on` worker it is the `base` its brief names, never the default branch" in template
+    worktree = text("templates/implement-cases.md").split("## Worktree base")[1]
+    assert "git merge --ff-only --no-overwrite-ignore <base-sha>" in worktree
+    assert "for a `go-on` worker it is the `base` its brief names, never the default branch" in worktree
 
 
 def test_skill_files_list_names_the_new_templates():
-    files = text("SKILL.md")
+    assert "`templates/artifacts.md` § Templates lists them" in text("SKILL.md").split("## Files")[1]
+    files = text("templates/artifacts.md").split("## Templates")[1]
     assert "review levels" in files and "default branch)" in files and "implement revise," in files
     assert "round summary" in files
     assert "go-on level check" in files
     assert "number check," in files
     assert "run report and its audit" in files
     assert "voice samples" in files
+    for name in ("router cases", "shared rules", "implement ticket", "implement cases", "review depth"):
+        assert name in files and (SKILL / "templates" / f"{name.replace(' ', '-')}.md").is_file(), name
 
 
 def test_number_check_template_asks_the_claim_first_and_ends_in_one_verdict():
@@ -202,7 +209,7 @@ def test_implement_accepts_a_ticket_or_plan_file_and_waits_once():
     step2 = text_of(implement, "2. Say", "3. Check")
     step3_mode = text_of(implement, "3. Check", "4. Let the type")
     assert "`templates/implement-reference.md` § Class requirements" in step3_mode
-    step3 = step3_mode + " " + text("templates/implement-reference.md").split("## Touches comparison")[0]
+    step3 = step3_mode + " " + text("templates/implement-reference.md").split("## Run it")[0]
     assert "and wait" not in step1 and "Show them with step 2's recommendation." in step1
     assert "Show class, type, axes, and this recommendation in one message." in step2
     assert "never lower it below what a high axis requires" in step2
@@ -230,8 +237,11 @@ def test_implement_makes_no_second_worktree_inside_a_linked_one():
     step6 = text_of(raw("modes/implement.md"), "6. Before committing", "7. For a single ticket")
     assert "`git rev-parse --path-format=absolute --git-dir`" in step6
     assert "`git rev-parse --path-format=absolute --git-common-dir`" in step6
-    assert "create no worktree, even with `worktree_use: always`" in step6
-    assert "except inside a `go-on` worker, which keeps its branch" in step6
+    assert ("(a linked worktree), or this run makes a worktree, follow `templates/implement-cases.md` § Worktree before "
+            "you make one or edit in it") in step6
+    worktree = text("templates/implement-cases.md").split("## Worktree ")[1]
+    assert "create no worktree, even with `worktree_use: always`" in worktree
+    assert "except inside a `go-on` worker, which keeps its branch" in worktree
 
 
 def test_investigate_proposes_a_mitigation_before_the_hunt():
@@ -253,7 +263,7 @@ def test_review_asks_a_scenario_only_of_defects_from_level_3():
     assert "with what `## 2` step 5 asks for its kind" in review
     assert "every finding has a location and what `## 2` step 5 asks for its kind" in review
     assert "and a scenario." not in review
-    levels = raw("templates/review-levels.md")
+    levels = raw("templates/review-depth.md")
     assert "Read at the pinned sha with callers" not in levels
     assert "| 3 Standard | Read callers and tests; boundary questions; a failure scenario per defect |" in levels
     panel = text("templates/review-panel.md")
@@ -419,8 +429,8 @@ def test_implement_step_5_points_to_the_ticket_and_adds_no_wait():
 def test_implement_compares_its_work_with_touches_before_review():
     implement = raw("modes/implement.md")
     step7_mode = text_of(implement, "7. For a single ticket", "8. Write the commit")
-    assert "`templates/implement-reference.md` § Touches comparison" in step7_mode
-    step7 = step7_mode + " " + text("templates/implement-reference.md").split("## Touches comparison")[1]
+    assert "`templates/implement-ticket.md` § Touches comparison" in step7_mode
+    step7 = step7_mode + " " + text("templates/implement-ticket.md").split("## Touches comparison")[1]
     assert step7.index("compare your work with the ticket's `Touches`") < step7.index("Run `review`")
     assert "`git diff --name-status -M <from>` and `git status --porcelain`" in step7
     assert "(a `D` with a `??` of the same file is a move)" in step7 and "add -A -N" not in step7
@@ -429,7 +439,9 @@ def test_implement_compares_its_work_with_touches_before_review():
     assert "never waiting on it" in step7
     assert "besides the line per unrelated finding (shared rule 11)" in " ".join(step7.split())
     step4 = text_of(implement, "4. Let the type", "5. Restate")
-    assert "`spike`: no production code and no PR." in step4 and "Its empty diff is no `Touches` deviation." in step4
+    assert "`spike`: follow `templates/implement-cases.md` § Spike." in step4
+    spike = text("templates/implement-cases.md").split("## Spike")[1].split("## ")[0]
+    assert "No production code and no PR." in spike and "Its empty diff is no `Touches` deviation." in spike
 
 
 def test_implement_push_checks_live_in_the_default_branch_template():
@@ -464,14 +476,16 @@ def test_todo_review_warns_that_a_moved_item_keeps_its_old_date():
 def test_implement_branch_fallbacks_live_in_the_default_branch_template():
     step6 = text_of(raw("modes/implement.md"), "6. Before committing", "7. For a single ticket")
     assert "`templates/default-branch.md` § Without settings" in step6
-    assert "`templates/default-branch.md` § Worktree base" in step6
+    assert "`templates/implement-cases.md` § Worktree" in step6
     assert "name it like the repo's recent branches" not in step6
     fallback = text("templates/default-branch.md").split("## Without settings")[1].split("## ")[0]
     assert ("`branch: null` (no pattern set): name it like the repo's recent branches, then run "
             "`scripts/config.py branch --name <name>` for its worktree path; start from the printed `base`.") in fallback
     assert ("Without `git` settings, or when `base` prints `null`, follow the repo's recent branches and start from "
             "the local default branch as § Default branch resolves it.") in fallback
-    base = text("templates/default-branch.md").split("## Worktree base")[1]
+    cases = text("templates/implement-cases.md")
+    assert "Before the first edit in a worktree made for this run, follow § Worktree base." in cases
+    base = cases.split("## Worktree base")[1]
     assert "for a `go-on` worker it is the `base` its brief names" in base
 
 
@@ -487,6 +501,9 @@ says the `Touches` comparison was skipped (step 7).
 """
 
 
+WORKER_POINTER = "Inside a `go-on` worker, read `templates/implement-ticket.md` § Worker first."
+
+
 def test_implement_revise_is_its_own_section_that_a_go_on_worker_never_runs():
     implement = raw("modes/implement.md")
     assert not (SKILL / "modes" / "revise.md").exists()
@@ -494,12 +511,12 @@ def test_implement_revise_is_its_own_section_that_a_go_on_worker_never_runs():
     assert revise.startswith("## revise `implement revise <PR>`: follow `templates/implement-revise.md`;")
     assert "`## Steps` still holds wherever it does not say otherwise" in revise
     assert "For `implement graph`:" not in implement and "integration branch" not in implement
-    assert implement.index(IMPLEMENT_GRAPH_REDIRECT) < implement.index(GO_ON_PREAMBLE) < implement.index("1. Classify")
+    assert implement.index(IMPLEMENT_GRAPH_REDIRECT) < implement.index(WORKER_POINTER) < implement.index("1. Classify")
     assert re.findall(r"^(\d+)\. ", implement.split("## Steps")[1].split("## Stop when")[0], re.MULTILINE) == [
         str(n) for n in range(1, 11)]
     assert "follow `templates/implement-revise.md`" in revise
     assert "Never inside a `go-on` worker: report `needs-user` instead." in revise
-    assert GO_ON_PREAMBLE in implement
+    assert GO_ON_PREAMBLE in raw("templates/implement-ticket.md").split("## Worker")[1].split("## Claim")[0]
     stop = text_of(implement, "## Stop when", "## Pitfalls")
     assert ("For `revise`: every listed item has a verdict, each fix is verified or reported not fixed with its "
             "output, replies are drafted, and the push is done, declined, or not needed.") in stop
@@ -1500,7 +1517,7 @@ def test_metrics_shows_the_printed_clock_and_says_parallel_only_when_it_was():
 def test_the_router_and_rule_3_say_how_to_know_a_repo_is_under_deployed():
     router = text("SKILL.md")
     rule3 = router[router.index("3. **Read the ref that runs.**"):router.index("4. **Done means verified.**")]
-    assert "`Deployed:` line" in router[:router.index("- Mod and extension modes join")]
+    assert "`Deployed:` line" in router[:router.index("§ Mods and extensions before you pick a mode")]
     assert "the `Deployed:` line of `config.py modes`" in rule3 and "`config.py get deployed.repos`" in rule3
     assert "configuration" in rule3
 
@@ -1727,7 +1744,10 @@ def test_go_on_shows_a_ticket_suggestion_and_moves_up_only_for_a_reason():
 
 def test_implement_shows_the_ticket_suggestion_and_moves_up_only_for_a_reason():
     step2 = text_of(raw("modes/implement.md"), "2. Say", "3. Check")
-    assert "Show the ticket's `Model:` and `Effort:` beside it, when it has them; they never replace it on their own." in step2
+    assert ("When it prints an entry, or the ticket has `Model:` or `Effort:`, follow `templates/implement-cases.md` "
+            "§ Model.") in step2
+    model = text("templates/implement-cases.md").split("## Model")[1].split("## ")[0]
+    assert "Show the ticket's `Model:` and `Effort:` beside it, when it has them; they never replace it on their own." in model
     assert "Recommend a costlier model only when the user asks, or after two runs on the chosen model failed" in step2
     assert "say which reason applied" in step2 and "With neither, keep the chosen one." in step2
     assert "The user's answer wins over the setting." in step2
@@ -1859,7 +1879,7 @@ def test_review_panel_runs_a_context_reviewer_only_with_an_item():
     assert "and with an item one more reviewer with its context; refuters attack each finding" in readme
     assert ("the review stage running a reviewer with no context and one with the plan, decisions, and notes,"
             in readme)
-    assert "reviewers in roles, one given the item's context" in text("templates/review-levels.md")
+    assert "reviewers in roles, one given the item's context" in text("templates/review-depth.md")
 
 
 def test_a_criterion_changed_at_a_gate_reaches_both_reviewers():
@@ -1880,9 +1900,13 @@ def router_row(rel, mode):
 
 def test_router_routes_the_call_by_the_call_line():
     router = text("SKILL.md")
-    for phrase in ("the `Call:` line of `config.py modes`", "orchestrate auto", "When the line names `orchestrate` or `orchestrate auto`, first run", "roles.py check",
-                   "the role map failed its check", "names `lead`", "`/jsmd lead`"):
+    for phrase in ("the `Call:` line of `config.py modes`", "orchestrate auto", "names `lead`",
+                   "Before you start it, read `templates/router-cases.md` § Call."):
         assert phrase in router, phrase
+    call = text("templates/router-cases.md").split("## Call")[1].split("## Four options")[0]
+    for phrase in ("When the `Call:` line names `orchestrate` or `orchestrate auto`, first run", "roles.py check",
+                   "the role map failed its check", "`/jsmd lead`"):
+        assert phrase in call, phrase
     assert "and a comma or colon names `lead`." not in router, "the call no longer always names lead"
     assert router_row("SKILL.md", "routine").startswith("Plan or end the day yourself, with no agent sessions")
     lead = router_row("SKILL.md", "lead")
@@ -1904,7 +1928,9 @@ def test_mode_files_say_where_the_call_goes():
 def test_skill_md_defines_the_roles_mod_and_keeps_the_main_chain_orchestrate():
     skill = text("SKILL.md")
     assert "The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`;" in skill
-    rule = skill[skill.index("The roles mod is on when"):]
+    assert "for an `orchestrate` row, read its § Roles mod too" in skill
+    cases = text("templates/router-cases.md")
+    rule = cases[cases.index("The roles mod is on when"):]
     for part in ("`config.py modes`", "`mods/roles/modes/orchestrate.md`", "`roles.py check`", "`orchestrate go`",
                  "`orchestrate <item>`", "work as if the mod were off"):
         assert part in rule[:900], part
@@ -2109,11 +2135,15 @@ def test_implement_says_it_skips_the_touches_comparison_without_opening_the_temp
     """G025: the line that says to say so sat in a template a run with no ticket never opened."""
     step7 = text_of(raw("modes/implement.md"), "7. For a single ticket", "8. Write the commit")
     assert "7. For a single ticket, or an item with none (a request, a `go-on` row that names no ticket):" in step7
-    assert "With a ticket, claim it:" in step7
-    worker = text_of(raw("modes/implement.md"), "Inside a `go-on` worker", "1. Classify")
+    assert "With a ticket, claim it as `templates/implement-ticket.md` § Claim says." in step7
+    ticket = raw("templates/implement-ticket.md")
+    claim = text_of(ticket, "## Claim", "## Touches comparison")
+    assert "The tracker write waits for the user's yes (shared rule 7); the ticket file does not." in claim
+    assert "or set `Status: in progress` in its file" in claim and "`taken: <branch>`" in claim
+    worker = text_of(ticket, "## Worker", "## Claim")
     assert "With no ticket, the report's `done` says the `Touches` comparison was skipped" in worker
     assert "With no ticket, or none of its `Touches`, skip it and say so." in step7
-    assert "skip it and say so" not in text("templates/implement-reference.md")
+    assert "skip it and say so" not in text("templates/implement-ticket.md")
 
 
 def test_go_on_confirmations_follow_the_comms_section_for_subagents():
@@ -2177,14 +2207,14 @@ def test_the_security_review_reads_its_table_before_any_section():
 def test_overview_loads_the_roles_block_only_with_the_mod_on():
     """G088: a quarter of the mode was about a mod most users leave off."""
     overview = text("modes/overview.md")
-    assert ("- When the roles mod is on (`SKILL.md`, after the main chain), also its runs, as "
+    assert ("- When the roles mod is on (`templates/router-cases.md` § Roles mod), also its runs, as "
             "`mods/roles/templates/overview.md` says.") in overview
     assert "`stages/decisions.md`" not in overview
 
 
 def test_the_boundary_questions_moved_with_no_new_condition():
     """The move limited them to four kinds of change; a stored null or a hand-written row type fell outside."""
-    section = text("templates/review-levels.md").split("## Boundary questions")[1].split("## Axes")[0]
+    section = text("templates/review-depth.md").split("## Boundary questions")[1].split("## Threat model")[0]
     assert section.strip().startswith("From level 3, ask each one the diff reaches:")
 
 
@@ -2442,7 +2472,7 @@ def test_implement_runs_a_behaviour_change_and_tries_to_break_it_before_review()
     assert step7.index("once at the end, run the full relevant suite") < step7.index("§ Run it") < step7.index("Run `review`")
     assert "A diff of only docs, tests, or comments skips it." in step7
     assert "neither the run above nor a look at your own diff stands in for it" in step7  # half the trivial runs did that
-    run_it = " ".join(raw("templates/implement-reference.md").split("## Run it")[1].split("## Touches")[0].split())
+    run_it = " ".join(raw("templates/implement-reference.md").split("## Run it")[1].split("## Light")[0].split())
     assert "the repo's own `verify` skill when it has one" in run_it
     assert "never production or a real external service" in run_it and "a copy of the data" in run_it
     assert "still waits for the user's yes" in run_it
@@ -2452,7 +2482,7 @@ def test_implement_runs_a_behaviour_change_and_tries_to_break_it_before_review()
 
 def test_a_break_found_by_running_it_is_fixed_checked_again_or_asked_about():
     """Review of SKILLS-81: the fix skipped lint and the suite, and one in older code widened the scope unasked."""
-    run_it = " ".join(raw("templates/implement-reference.md").split("## Run it")[1].split("## Touches")[0].split())
+    run_it = " ".join(raw("templates/implement-reference.md").split("## Run it")[1].split("## Light")[0].split())
     assert "A break the change causes, wherever it shows: write the test that fails on it, fix it, then repeat the run" in run_it
     assert "typecheck, lint, and the full relevant suite" in run_it
     assert "A defect that was there before the change, even one only the change brings out, falls under shared rule 11" in run_it
@@ -2482,8 +2512,8 @@ def test_review_judges_by_the_product_docs_of_the_base():
 def test_security_review_reads_the_threat_model_of_the_base():
     """SKILLS-82: an accepted risk came back as a finding, and a reporting policy passed for a model."""
     step1 = text_of(raw("modes/review.md").split("## security-review")[1], "1. Read", "2. For each item")
-    assert "`templates/review-levels.md` § Threat model" in step1  # not in the checklist, which a user can replace
-    section = raw("templates/review-levels.md").split("## Threat model")[1]
+    assert "`templates/review-depth.md` § Threat model" in step1  # not in the checklist, which a user can replace
+    section = raw("templates/review-depth.md").split("## Threat model")[1]
     assert all(len(line) <= 120 for line in section.splitlines())
     model = " ".join(section.split())
     assert "`git ls-tree -r --full-tree --name-only <sha> | grep -iE 'security|threat'`" in model  # from any folder
@@ -2566,7 +2596,7 @@ def test_the_review_level_comes_from_risk_and_size():
     """Benchmark of 2026-12-27: a small fix rated high on two axes got the panel, at 8.4 times the price of no skill,
     and the panel found nothing; level 2 was never recommended."""
     levels = raw("templates/review-levels.md")
-    section = levels[levels.index("## Level\n"):levels.index("## Boundary questions")]
+    section = levels[levels.index("## Level\n"):levels.index("## Loosened checks")]
     rows = {cells[0]: cells[1:] for cells in ([c.strip() for c in line.strip("|").split("|")]
                                              for line in section.splitlines() if line.startswith("| "))}
     assert rows["Axis ratings"] == ["small", "medium", "large"]
@@ -2626,7 +2656,7 @@ def test_the_panel_is_sized_by_the_diff_and_names_a_model_on_every_call():
                  "diff."):
         assert part in panel, part
     assert "use it for the refuters" not in panel and "never the harness default" not in panel
-    assert "a refuter for each finding" not in text("templates/review-levels.md")
+    assert "a refuter for each finding" not in text("templates/review-depth.md")
 
 
 def test_axes_are_rated_by_what_the_change_does():
@@ -2662,7 +2692,7 @@ def test_implement_rates_again_as_built_and_reviews_levels_1_and_2_itself():
     assert ("At levels 1 and 2 follow `templates/implement-reference.md` § Light review; from level 3, read "
             "`modes/review.md`, follow it, and report its result.") in step7
     light = text("templates/implement-reference.md")
-    light = light[light.index("## Light review"):light.index("## Touches comparison")]
+    light = light[light.index("## Light review"):]
     for part in ("The diff is `git diff <base>` plus the untracked files", "in `revise`, the fix diff",
                  "obvious bugs, and every criterion covered",
                  "a changed file that serves no criterion, and is not its test or doc, is a finding",
@@ -2686,3 +2716,51 @@ def test_implement_rates_again_as_built_and_reviews_levels_1_and_2_itself():
             "of your own.") in step9
     step2 = text_of(raw("modes/implement.md"), "2. Say", "3. Check")
     assert "Without that setting, say the build runs on this session's model; for `critical`, recommend in words" in step2
+
+
+# The short path: what a simple change reads (docs/efficiency-targets.md)
+
+def test_criticality_is_low_only_when_the_lines_reach_nothing_sensitive():
+    """Read to the letter, `medium` (behaviour changes, limited reach) made every ordinary bugfix medium on Criticality,
+    and a medium Criticality runs the security-review at any level."""
+    levels = raw("templates/review-levels.md")
+    axes = " ".join(levels[levels.index("## Axes"):].split())
+    for part in ("1. Do the changed lines decide, handle, or reach something its row below names? No: `low`, however "
+                 "much behaviour changes; the other axes carry that. In doubt, yes.",
+                 "2. Yes: the scale above. A behaviour change there is `medium` at least, however small the diff."):
+        assert part in axes, part
+    row = next(line for line in levels.splitlines() if line.startswith("| Criticality |"))
+    for ground in ("Auth", "payments", "personal data", "infra", "concurrency core", "a secret", "a permission",
+                   "a new way in", "a new or changed dependency or runtime",
+                   "outside input that reaches a query, a command, a file path, a template, or a parser"):
+        assert ground in row, ground
+    assert "at any level when Criticality is medium or high" in " ".join(levels.split())
+
+
+def test_what_only_some_cases_read_stays_out_of_the_short_path():
+    """A simple change reads these four files; each part below moved out, with its condition left behind."""
+    short = {name: text(name) for name in ("SKILL.md", "modes/implement.md", "templates/review-levels.md",
+                                           "templates/implement-reference.md")}
+    moved = {
+        "templates/router-cases.md": ("c) delegate it to another agent", "resolves `scripts/` and `templates/` against"),
+        "templates/shared-rules.md": ("never covers a message for an external place", "A dry run writes the plan"),
+        "templates/artifacts.md": ("| Rejected ideas |", "the subagent `investigate` and `support` hand checks to"),
+        "templates/implement-ticket.md": ("the brief sets the class, model", "`git diff --name-status -M <from>`"),
+        "templates/implement-cases.md": ("Its empty diff is no `Touches` deviation", "git merge --ff-only"),
+        "templates/review-depth.md": ("| Level | Adds |", "An integration built against a mock", "`Threat model: <path@sha"),
+    }
+    for template, parts in moved.items():
+        assert any(f"`{template}`" in body for body in short.values()), template
+        for part in parts:
+            assert part in text(template), part
+            assert not any(part in body for body in short.values()), part
+
+
+def test_a_conduct_rule_and_a_live_change_send_you_to_their_limits_first():
+    router = text("SKILL.md")
+    assert ("is a standing yes for this rule's own ask only. Before you act on one, read its limits in "
+            "`templates/shared-rules.md` § Standing yes.") in router
+    assert "read `templates/shared-rules.md` § Live systems before the first change and follow it" in router
+    limits = text("templates/shared-rules.md")
+    assert "It never covers a push, a merge, a delete, or a publish." in limits
+    assert "created under `umask 077`, with secret values masked" in limits

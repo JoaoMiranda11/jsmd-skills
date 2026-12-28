@@ -5,7 +5,7 @@ Produce an onboarding guide for a codebase, from zero to first PR, anchored to a
 1. Identify the repositories and production refs.
 2. Build the module/package map from the repository tree, not from docs. Order it by how much each module is
    referenced, starting from the entry points, not alphabetically.
-3. Copy `templates/guide.md` to the guide's location (see "Where artifacts live" in the router; the template
+3. Copy `templates/guide.md` to the guide's location (see `templates/artifacts.md`; the template
    itself is never edited) and fill the header.
    - Write source ref and short sha per repo.
    - Write the date the guide was written.
