@@ -933,6 +933,56 @@ def test_skip_holds_dependents_and_refuses_a_running_item(go):
     assert go.states() == {"T1": "skipped", "T2": "held", "T3": "running"}
 
 
+def unmerged_item(go, tmp_path, *more, **top):
+    """T1 done in its own work tree, its sha not in the run branch; returns the repository and that work tree."""
+    repo = dispatch_world(go, tmp_path, item("T1"), *more, **top)
+    side = Path(go("dispatch", "r1", "T1")[1]["worktree"])
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
+    commit(side, "work")
+    assert go("check", "r1", "T1@1")[1]["item_state"] == "done"
+    return repo, side
+
+
+def test_a_done_item_that_was_not_merged_can_be_skipped_and_the_run_goes_on(go, tmp_path):
+    unmerged_item(go, tmp_path, item("T2"), item("T3", after=["T2"]), item("T4", after=["T1"]), final_check="true")
+    assert go("skip", "r1", "T1", "--reason", "conflicts with main")[1] == {"item": "T1", "state": "skipped"}
+    assert go.states() == {"T1": "skipped", "T2": "ready", "T3": "waiting", "T4": "held"}
+    assert go("next", "r1")[1]["merge"] == []
+    assert "already skipped" in go("skip", "r1", "T1")[2]
+    assert "T1 is skipped, not done" in go("merged", "r1", "T1")[2]
+    go("skip", "r1", "T2")
+    code, _, err = go("note", "r1", "--text", "dependency level 0 merged nothing at abc123")
+    assert code == 0, err  # the dropped item no longer keeps its dependency level open
+
+
+def test_a_run_whose_last_unmerged_item_is_skipped_reaches_the_final_check(go, tmp_path):
+    repo, _ = unmerged_item(go, tmp_path, final_check="true")
+    assert go("next", "r1")[1]["stop"] is None
+    go("skip", "r1", "T1")
+    assert go("next", "r1")[1]["stop"] == "final"
+    git(repo, "switch", "-q", "go-on/r1/run")
+    assert go("check", "r1", "--final", "--cwd", repo)[1]["stop"] == "finished"
+
+
+def test_skip_refuses_a_done_item_whose_work_is_in_the_run_branch_or_that_has_none_to_merge(go, tmp_path, plain):
+    repo, side = unmerged_item(go, tmp_path, item("P1", dir=str(plain)))
+    git(repo, "branch", "-f", "go-on/r1/run", head(side))  # merged, and not recorded yet
+    code, _, err = go("skip", "r1", "T1")
+    assert code == 1 and f"T1 is done and {head(side)[:12]} is in go-on/r1/run: record it with merged" in err
+    assert go("merged", "r1", "T1")[0] == 0
+    assert "item T1 is already done" in go("skip", "r1", "T1")[2]
+    go("claim", "r1", "P1")
+    go("attach", "r1", "P1@1", "--worker", "w2")
+    go("check", "r1", "P1@1")
+    assert "item P1 is already done" in go("skip", "r1", "P1")[2]
+
+
+def test_a_done_item_whose_repository_is_gone_can_be_skipped(go, tmp_path):
+    repo, _ = unmerged_item(go, tmp_path)
+    repo.rename(tmp_path / "moved")
+    assert go("skip", "r1", "T1")[0] == 0 and go("next", "r1")[1]["stop"] == "finished"
+
+
 def test_the_final_check_runs_once_everything_is_done(go, repo):
     go.start(plan(item("T1", dir=str(repo), check="test -f ok"), final_check="test -f ok"))
     assert "every item done or skipped" in go("check", "r1", "--final", "--cwd", repo)[2]
@@ -1488,6 +1538,93 @@ def test_an_item_below_the_top_checks_at_the_same_place(go, repo, tmp_path):
     commit(side, "pkg/here")
     out = go("check", "r1", "T1@1")[1]
     assert out["pass"] is True and out["cwd"] == str((side / "pkg").resolve())
+
+
+def test_a_folder_that_does_not_exist_is_refused_at_start_and_before_a_claim(go, repo, tmp_path):
+    lost, notes = tmp_path / "typo", tmp_path / "notes.txt"
+    notes.write_text("a file\n", encoding="utf-8")
+    code, out, err = go.start(plan(item("T1", dir=str(lost)), item("T2", dir=str(notes)), item("T3", dir=str(repo)),
+                                   item("T4", dir="~no-such-user-here/x")))
+    assert code == 1 and out is None and err.startswith("refused: invalid plan: ")
+    assert f"item T1: dir {lost.resolve()} is not an existing folder" in err and "item T2: dir " in err
+    assert "T3" not in err and "item T4: no home folder for '~no-such-user-here/x'" in err
+    assert not (tmp_path / "state" / "r1").exists()
+    lost.mkdir()
+    assert go.start(plan(item("T1", dir=str(lost))))[0] == 0
+    lost.rmdir()
+    for verb in ("claim", "dispatch"):
+        code, _, err = go(verb, "r1", "T1")
+        assert code == 1 and "is not an existing folder" in err
+    assert go.states() == {"T1": "ready"}
+
+
+def test_a_repository_git_cannot_read_is_refused_with_its_message(go, tmp_path, monkeypatch):
+    """A git that refuses the repository as it does when another user owns it (the test cannot change the owner)."""
+    repo = dispatch_world(go, tmp_path, name="repo")
+    real, bin_dir = shutil.which("git"), tmp_path / "fakebin"
+    bin_dir.mkdir()
+    (bin_dir / "git").write_text(f"""#!/bin/sh
+case "$PWD" in {repo.resolve()}*)
+  echo "fatal: detected dubious ownership in repository at '$PWD'" >&2
+  echo "To add an exception for this directory, call:" >&2
+  exit 128;;
+esac
+exec {real} "$@"
+""", encoding="utf-8")
+    (bin_dir / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    said = "item T1: git cannot read the repository at"
+    for args in (("claim", "r1", "T1"), ("dispatch", "r1", "T1"), ("leftovers", "r1", "--in", "HEAD")):
+        code, out, err = go(*args)
+        assert code == 1 and out is None and said in err and "detected dubious ownership" in err
+        assert "To add an exception for this directory, call:" in err
+    assert go.states() == {"T1": "ready"}
+    code, _, err = go.start(plan(item("T1", dir=str(repo))), name="r2")
+    assert code == 1 and said in err and "dubious ownership" in err
+
+
+def test_a_work_tree_whose_repository_is_gone_is_not_outside_git(go, repo, tmp_path):
+    side = tmp_path / "side"
+    git(repo, "worktree", "add", "-q", "--detach", str(side))
+    repo.rename(tmp_path / "moved")
+    code, _, err = go.start(plan(item("T1", dir=str(side))))
+    assert code == 1 and "git cannot read the repository at" in err and "not a git repository: " in err
+
+
+def test_outside_git_is_read_from_git_in_english(go_on_mod, plain, tmp_path, monkeypatch):
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir()
+    (bin_dir / "git").write_text("""#!/bin/sh
+echo "warning: unable to access '/root/.config/git/config': Permission denied" >&2
+if [ "$LC_ALL" = C ]; then echo "fatal: not a git repository (or any of the parent directories): .git" >&2
+else echo "fatal: nao e um repositorio git" >&2; fi
+exit 128
+""", encoding="utf-8")
+    (bin_dir / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("LC_ALL", "pt_BR.UTF-8")
+    assert go_on_mod.in_work_tree(plain) is False
+
+
+def test_without_git_only_a_folder_below_a_git_folder_is_refused(go_on_mod, plain, repo, monkeypatch):
+    (repo / "api").mkdir()
+    monkeypatch.setattr(go_on_mod, "git", lambda *args, **options: None)
+    assert go_on_mod.in_work_tree(plain) is False
+    with pytest.raises(go_on_mod.Refused, match="git did not run in .*api, which is in a repository"):
+        go_on_mod.in_work_tree(repo / "api")
+
+
+def test_an_item_folder_gone_since_the_start_does_not_hold_the_final_check_or_leftovers(go, repo, tmp_path):
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    go.start(plan(item("T1", dir=str(repo)), item("T2", dir=str(gone)), final_check="true"))
+    go("skip", "r1", "T1")
+    go("skip", "r1", "T2")
+    gone.rmdir()
+    git(repo, "switch", "-q", "-c", "go-on/r1/run")
+    code, out, err = go("leftovers", "r1", "--in", "HEAD")
+    assert code == 0 and [row["branch"] for row in out["branches"]] == ["go-on/r1/run"], err
+    assert go("check", "r1", "--final", "--cwd", repo)[1]["stop"] == "finished"
 
 
 def old_shape(tmp_path, name="r1"):
@@ -2193,10 +2330,10 @@ def test_a_failing_worktree_remove_keeps_the_result_and_still_cleans_up(
     monkeypatch.setattr("tempfile.tempdir", str(scratch))
     real = go_on_mod.git_text
 
-    def broken(cwd, *args):
+    def broken(cwd, *args, **options):
         if args[:2] == ("worktree", "remove"):
             raise go_on_mod.Refused("boom")
-        return real(cwd, *args)
+        return real(cwd, *args, **options)
 
     monkeypatch.setattr(go_on_mod, "git_text", broken)
     run = go_on_mod.Run(tmp_path / "state", "r1")
@@ -2356,11 +2493,11 @@ def test_an_interrupt_in_one_cleanup_step_still_removes_the_copy(
     real = go_on_mod.git_text
     raised = {"done": False}
 
-    def broken(cwd, *args):
+    def broken(cwd, *args, **options):
         if args[:2] == ("worktree", "remove") and not raised["done"]:
             raised["done"] = True
             raise SystemExit(130)
-        return real(cwd, *args)
+        return real(cwd, *args, **options)
 
     monkeypatch.setattr(go_on_mod, "git_text", broken)
     run = go_on_mod.Run(tmp_path / "state", "r1")
@@ -2842,6 +2979,58 @@ def test_dispatch_outside_git_claims_and_writes_the_brief_only(go, plain, tmp_pa
     assert not (plain / "setup-ran").exists() and go.states() == {"P1": "running"}
     text = brief_of(tmp_path, "P1@1")
     assert f"WORKTREE: {plain.resolve()} · BRANCH: none" in text and "BASE:      none" in text
+
+
+@pytest.mark.parametrize("session", [False, True])
+def test_the_brief_names_the_folder_the_check_runs_in_below_the_top(go, tmp_path, session):
+    repo = make_repo(tmp_path / "mono")
+    (repo / "apps" / "web app").mkdir(parents=True)
+    commit(repo, "apps/web app/keep")
+    git(repo, "branch", "go-on/r1/run")
+    go.start(plan(item("T1", dir=str(repo / "apps" / "web app"), check="test -f built.txt"), item("T2", dir=str(repo))))
+    out = go("dispatch", "r1", "T1", *(["--no-worktree"] if session else []))[1]
+    text = brief_of(tmp_path)
+    assert ("CHECK:     test -f built.txt; the lead runs it in the folder `apps/web app` of your worktree, not at its "
+            "top, after you report done.") in text
+    go("dispatch", "r1", "T2")
+    assert "CHECK:     true; the lead runs it in your worktree after you report done." in brief_of(tmp_path, "T2@1")
+    if not session:  # a worker that follows the brief passes
+        side = Path(out["worktree"])
+        go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
+        commit(side, "apps/web app/built.txt")
+        assert go("check", "r1", "T1@1")[1]["pass"] is True
+
+
+@pytest.mark.parametrize("minutes, seconds", [(1, 600), (30, 1800)])
+def test_git_worktree_add_gets_the_setup_time_or_the_attempt_minutes(go, go_on_mod, tmp_path, monkeypatch, minutes,
+                                                                     seconds):
+    dispatch_world(go, tmp_path, limits={"attempt_minutes": minutes})
+    side, waits, real = place_of(tmp_path / "my repo"), {}, subprocess.Popen.communicate
+
+    def communicate(self, *args, timeout=None, **options):
+        waits[" ".join(map(str, self.args[1:3]))] = timeout
+        return real(self, *args, timeout=timeout, **options)
+
+    monkeypatch.setattr(go_on_mod.subprocess.Popen, "communicate", communicate)
+    command = ["--dir", str(tmp_path / "state"), "--now", T0.isoformat()]
+    assert go_on_mod.main([*command, "dispatch", "r1", "T1"]) == 0
+    assert waits.pop("worktree add") == seconds
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
+    commit(side, "work.py")
+    go("check", "r1", "T1@1")
+    assert go_on_mod.main([*command, "mutate", "r1", "T1@1"]) == 0
+    assert waits["worktree add"] == seconds
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups")
+def test_a_worktree_add_past_its_limit_says_the_limit_and_is_undone(go, go_on_mod, tmp_path, monkeypatch, capsys):
+    repo = dispatch_world(go, tmp_path)
+    slow_post_checkout(repo, tmp_path / "hook.pid")
+    monkeypatch.setattr(go_on_mod, "checkout_seconds", lambda the_plan: 1)
+    code = go_on_mod.main(["--dir", str(tmp_path / "state"), "--now", T0.isoformat(), "dispatch", "r1", "T1"])
+    err = capsys.readouterr().err
+    assert code == 1 and "the work tree failed (git worktree had no end in 1 seconds)" in err and "released" in err
+    assert worktree_count(repo) == 1 and not place_of(repo).exists() and go.states() == {"T1": "ready"}
 
 
 def test_dispatch_without_a_worktree_briefs_the_session_to_make_its_branch(go, go_on_mod, tmp_path):
@@ -3454,8 +3643,8 @@ def test_an_interrupted_worktree_add_that_cannot_be_removed_is_named(go, go_on_m
             raise KeyboardInterrupt  # after git registered the work tree
         return out
 
-    def git(cwd, *args):
-        return None if args[:2] == ("worktree", "remove") else real_git(cwd, *args)
+    def git(cwd, *args, **options):
+        return None if args[:2] == ("worktree", "remove") else real_git(cwd, *args, **options)
 
     monkeypatch.setattr(go_on_mod, "git_text", git_text)
     monkeypatch.setattr(go_on_mod, "git", git)

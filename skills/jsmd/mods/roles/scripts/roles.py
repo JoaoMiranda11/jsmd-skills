@@ -187,8 +187,9 @@ relevel, and but next and status of a dropped item, which read neither the map n
                        the same checks of the reply with no pipeline (a go-on reviewer's): STAGE and ROLE are
                        checked against level N as brief checks them, nothing is locked or saved, and file is null
   gate ITEM AFTER --by WHO [--who WHO]
-                       record that the gate next names, after AFTER, was passed. WHO is its who, or user, who
-                       passes any gate (the entry then keeps the gate's who as by and adds passed_by: user).
+                       record that the gate next names, after AFTER, was passed. WHO is its who, refused unless
+                       that role's last saved reply has verdict pass; or user, who passes any gate (the entry
+                       then keeps the gate's who as by and adds passed_by: user).
                        --who: the who of the gate meant, refused when next names another; required of --by user
                        when the level has more than one gate after AFTER
   drop ITEM --note TEXT
@@ -2357,6 +2358,24 @@ def command_done(args) -> dict:
     return next_step(data, raw, base, state, folder, profile)
 
 
+def role_verdict(raw: dict, folder: Path, step: dict) -> None:
+    """Refuse the gate's role as the one who passes it unless its last saved reply, at any stage of any level it runs
+    in, has verdict pass."""
+    who = step["who"]
+    stages = {stage["stage"] for level in raw["levels"].values() for stage in level["stages"]
+              if who in stage["roles"] or who in stage.get("text_only", [])}
+    found = [reply for stage in sorted(stages) if (reply := latest_reply(folder, stage, who)) is not None]
+    if found:
+        _, reply = max(found, key=lambda one: one[0])
+        if reply.get(VERDICT) == "pass":
+            return
+        why = f"its last reply has {f'verdict {shown(reply[VERDICT])}' if VERDICT in reply else 'no verdict'}"
+    else:
+        why = "it has no saved reply"
+    raise Refused(f"roles: {who} passes the gate after {step['after']} only with verdict pass, and {why}; ask the "
+                  f"user, then gate {step['item']} {step['after']} --by user --who {who}")
+
+
 def command_gate(args) -> dict:
     with changing(args) as (data, raw, base, folder, state, profile):
         step = next_step(data, raw, base, state, folder, profile)
@@ -2369,6 +2388,8 @@ def command_gate(args) -> dict:
         if args.by == "user" and args.who is None and len(whos) > 1:
             raise Refused(f"roles: {len(whos)} gates follow {args.after} at level {state['level']} "
                           f"({', '.join(whos)}): name the one meant with --who")
+        if args.by != "user":
+            role_verdict(raw, folder, step)
         passing = {"after": args.after, "by": step["who"], "at": now()}
         if args.by != step["who"]:
             passing["passed_by"] = args.by

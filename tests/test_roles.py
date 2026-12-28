@@ -1487,11 +1487,28 @@ def test_the_user_passes_a_gate_whose_who_is_a_role(team, copy):
 
 
 def test_a_role_gate_passed_by_its_role_has_no_passed_by(team, copy):
-    path = copy(set_in("levels", "1", "gates", value=[{"after": "build", "who": "reviewer"}]))
+    path = copy(set_in("levels", "1", "gates", value=[{"after": "review", "who": "reviewer"}]))
     walk(team, "ABC-12", ("start", "--level", 1, "--map", path), ("done", "build", "--map", path),
-         ("gate", "build", "--by", "reviewer", "--map", path))
+         ("done", "review", "--map", path))
+    refused(team("gate", "ABC-12", "review", "--by", "dev", "--map", path), "not the gate after review by dev")
+    out(team("gate", "ABC-12", "review", "--by", "reviewer", "--map", path))
     assert "passed_by" not in state_of(team)["gates"][0]
-    refused(team("gate", "ABC-12", "build", "--by", "dev", "--map", path), "not the gate after build by dev")
+
+
+def test_a_role_passes_its_gate_by_its_last_reply_at_any_stage(team, copy):
+    """The reviewer holds the gate after build: its reply of the review before the rebuild is its last one."""
+    path = copy(set_in("levels", "1", "gates", value=[{"after": "build", "who": "reviewer"}]))
+    opts = ("--map", path)
+    gate = ("gate", "ABC-12", "build", "--by", "reviewer", *opts)
+    walk(team, "ABC-12", ("start", "--level", 1, *opts), ("done", "build", *opts))
+    refused(team(*gate), "roles: reviewer passes the gate after build only with verdict pass, and it has no saved "
+                         "reply; ask the user, then gate ABC-12 build --by user --who reviewer")
+    walk(team, "ABC-12", ("gate", "build", "--by", "user", *opts), ("done", "review", "--fail", *opts),
+         ("done", "build", *opts))
+    refused(team(*gate), "its last reply has verdict fail")
+    walk(team, "ABC-12", ("gate", "build", "--by", "user", *opts), ("done", "review", *opts),
+         ("reopen", "build", *opts), ("done", "build", *opts))
+    assert out(team(*gate))["stage"] == "review", "the pass of round 2 is later than the fail of round 1"
 
 
 def test_relevel_text_only_on_a_code_item_keeps_only_the_text_only_reviewers(team):
@@ -3095,7 +3112,8 @@ def test_plan_review_off_keeps_both_gates_where_a_role_gate_after_plan_meets_the
     found = walk(team, "ABC-12", ("start", "--level", 3, "--profile", "lean", "--map", path),
                  ("done", "scope", "--map", path), ("done", "plan", "--map", path))
     assert (found["after"], found["who"], found["alignment"]) == ("plan", "plan", False)
-    found = out(team("gate", "ABC-12", "plan", "--by", "plan", "--map", path))
+    refused(team("gate", "ABC-12", "plan", "--by", "plan", "--map", path), "only with verdict pass")
+    found = out(team("gate", "ABC-12", "plan", "--by", "user", "--who", "plan", "--map", path))
     assert (found["after"], found["who"], found["alignment"]) == ("plan", "user", True)
 
 
@@ -4949,6 +4967,23 @@ def test_the_refine_gate_waits_after_refine_and_passes_by_the_role(team):
     assert step["stage"] == "plan" and "passed_by" not in state_of(team)["gates"][0]
 
 
+@pytest.mark.parametrize("readiness, needs, problem", [
+    ("not-fit", [needing("fit")], "fit"), ("ask", [needing("decision")], "ambiguity")])
+def test_the_refine_gate_is_not_passed_by_a_role_whose_reply_says_fail(team, readiness, needs, problem):
+    step = at_refine(team)
+    saved(reply(team, "ABC-12", "refine", "refine", refined(readiness, needs, problem), "--n", step["n"]))
+    walk(team, "ABC-12", ("done", "refine"))
+    before = state_of(team)
+    refused(team("gate", "ABC-12", "refine", "--by", "refine"),
+            "roles: refine passes the gate after refine only with verdict pass, and its last reply has verdict fail; "
+            "ask the user, then gate ABC-12 refine --by user --who refine")
+    assert state_of(team) == before
+    step = walk(team, "ABC-12", ("reopen", "refine"))
+    saved(reply(team, "ABC-12", "refine", "refine", refined(), "--n", step["n"]))
+    step = walk(team, "ABC-12", ("done", "refine"), ("gate", "refine", "--by", "refine"))
+    assert step["stage"] == "plan", "the later reply, a pass, is the one read"
+
+
 def test_level_5_asks_the_user_after_refine_even_when_it_is_ready(team):
     step = at_refine(team, level=5)
     saved(reply(team, "ABC-12", "refine", "refine", refined(), "--n", step["n"]))
@@ -5219,7 +5254,7 @@ def competition(team, item="X", level=5, *options):
         steps.append(("done", "situate"))
     steps.append(("done", "scope"))
     if level >= 4:
-        steps += [("done", "refine"), ("gate", "refine", "--by", "refine")]
+        steps += [("done", "refine"), ("gate", "refine", "--by", "user", "--who", "refine")]
     if level == 5:
         steps.append(("gate", "refine", "--by", "user", "--who", "user"))
     return walk(team, item, *steps)
@@ -5448,7 +5483,8 @@ def test_judge_and_shared_risk_grafts(team, repo):
     step = out(team("start", "X", "--level", 5))
     saved(reply(team, "X", "situate", "situate", situated(ask=[guessed("A"), guessed("B")]), "--n", step["n"]))
     step = walk(team, "X", ("done", "situate"), ("done", "scope"), ("done", "refine"),
-                ("gate", "refine", "--by", "refine"), ("gate", "refine", "--by", "user", "--who", "user"))
+                ("gate", "refine", "--by", "user", "--who", "refine"),
+                ("gate", "refine", "--by", "user", "--who", "user"))
     root = contest_dir(step)
     submit_plans(team, step)
     for invalid in ({"risks": ["risk"]}, {"risks": [{"text": "risk", "guarded_by": [2]}]},
@@ -5523,7 +5559,7 @@ def test_divergence_and_private_findings(team):
     notes.parent.mkdir(exist_ok=True)
     notes.write_text(line)
     assert out(team("reopen", "X", "scope", "--note", line))["stage"] == "scope"
-    step = walk(team, "X", ("done", "scope"), ("done", "refine"), ("gate", "refine", "--by", "refine"),
+    step = walk(team, "X", ("done", "scope"), ("done", "refine"), ("gate", "refine", "--by", "user", "--who", "refine"),
                 ("gate", "refine", "--by", "user", "--who", "user"))
     assert (step["phase"], step["gen"], step["saved"]) == ("rubric", 2, [])
     state = state_of(team, "X")
@@ -5567,7 +5603,8 @@ def test_relevel_into_competition(team):
     state = state_of(team, "X")
     assert [d["stage"] for d in state["done"]] == ["scope"] and not state["gates"]
     assert "plan reopened" in state["log"][-1]["what"]
-    step = walk(team, "X", ("done", "situate"), ("done", "refine"), ("gate", "refine", "--by", "refine"),
+    step = walk(team, "X", ("done", "situate"), ("done", "refine"),
+                ("gate", "refine", "--by", "user", "--who", "refine"),
                 ("gate", "refine", "--by", "user", "--who", "user"))
     assert step["gen"] == 2 and step["phase"] == "rubric"
 
@@ -5585,7 +5622,7 @@ def test_relevel_inactive_candidates(team):
 def test_relevel_competed_scope_and_resume(team, lower):
     walk(team, "X", ("start", "--level", 5), ("done", "situate"))
     saved(reply(team, "X", "scope", "scope", {"scope_check": IN_SCOPE}, "--n", 2))
-    step = walk(team, "X", ("done", "scope"), ("done", "refine"), ("gate", "refine", "--by", "refine"),
+    step = walk(team, "X", ("done", "scope"), ("done", "refine"), ("gate", "refine", "--by", "user", "--who", "refine"),
                 ("gate", "refine", "--by", "user", "--who", "user"))
     competed_plan(team, "X")
     walk(team, "X", ("done", "plan"), ("done", "plan-review"), ("gate", "plan-review", "--by", "user"))
@@ -5603,7 +5640,7 @@ def test_relevel_competed_scope_and_resume(team, lower):
     reply_refused(contest_reply(team, step, "plan", proposal(), "--candidate", 1), "--n")
     if lower == 2:
         assert back["stage"] == "refine"
-        new = walk(team, "X", ("done", "refine"), ("gate", "refine", "--by", "refine"),
+        new = walk(team, "X", ("done", "refine"), ("gate", "refine", "--by", "user", "--who", "refine"),
                    ("gate", "refine", "--by", "user", "--who", "user"))
         assert new["phase"] == "rubric" and new["gen"] > 1 and new["saved"] == []
     else:

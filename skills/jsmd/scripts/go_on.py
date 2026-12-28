@@ -25,8 +25,9 @@ Plan file given to `start` (JSON):
               "review_rounds": 2},
    "final_check": "<optional shell command run once on the integrated result>",
    "worktree_setup": "<optional shell command `dispatch` runs in each new work tree: install, build>"}
-Only goal, items (each with id, title, dir, check) and limits.max_minutes are required. One worktree_setup serves
-every repository of the plan; it can branch on $PWD.
+Only goal, items (each with id, title, dir, check) and limits.max_minutes are required. A dir must exist, and git must
+be able to read the repository it is in, if any. One worktree_setup serves every repository of the plan; it can branch
+on $PWD.
 
 An attempt is one worker dispatch, named <item>@<n>; it is running, judging, passed, failed, rejected, or released. Item
 states: ready, running, judging (check passed, a reviewer must confirm), done, failed (no attempts left), skipped,
@@ -98,7 +99,8 @@ and exits 1):
                                          except a dependency level's result note on no item, which opens the
                                          levels above it and is refused until that level is closed (each item
                                          done and merged, failed, skipped, or held)
-  skip RUN ITEM [--reason TEXT]          drop an item; its dependents become held
+  skip RUN ITEM [--reason TEXT]          drop an item; its dependents become held. A done item can be dropped while
+                                         its sha is not in the run branch, as when its merge conflicts
   stop RUN [--reason TEXT]               refuse claims until resume
   resume RUN --ack [--minutes N] [--transcript FILE]
                                          clear a stop, reset the breaker, add N minutes to the budget; the event
@@ -185,7 +187,8 @@ unless it holds a commit, releases the attempt (no attempt or breaker point spen
 run's last event if one was written meanwhile, and prints "failed: ..." and exits 1 (143 on SIGTERM); if that release
 fails too, it says the attempt may still be reserved and prints, shell-quoted, the release command to run.
 --no-worktree adds no work tree and, for an item in git, puts `git switch -c <branch> <start>` and the setup in the
-brief. Outside git: no work tree, no branch, no setup.
+brief. Outside git: no work tree, no branch, no setup. The `git worktree add` of dispatch, and of mutate, is killed
+after 600 seconds or limits.attempt_minutes, whichever is longer.
 
 Mutation: `mutate` reads sha and cwd from the attempt's passing receipt and base from its claim, and lists
 `git diff --name-status --no-renames -z base sha`. Tests (a tests/ or test/ folder, test_*.py, conftest.py, *_test.py,
@@ -865,16 +868,26 @@ class State:
                           f"({stamp(self.last)})")
 
 
-def git(cwd: Path, *args: str):
+def git(cwd: Path, *args: str, env: dict | None = None):
     try:
-        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=60)
+        return subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return None
 
 
 def in_work_tree(path: Path) -> bool:
-    inside = git(path, "rev-parse", "--is-inside-work-tree")
-    return inside is not None and inside.returncode == 0 and inside.stdout.strip() == "true"
+    """Whether a folder is in a git work tree. It is outside git only when git says it is in no repository, or when git
+    did not run and no folder above holds a .git; any other failure is refused with git's message."""
+    inside = git(path, "rev-parse", "--is-inside-work-tree", env={**os.environ, "LC_ALL": "C"})  # git in English
+    if inside is None:
+        if any(os.path.lexists(folder / ".git") for folder in (path, *path.parents)):
+            raise Refused(f"git did not run in {path}, which is in a repository")
+        return False
+    if inside.returncode == 0:
+        return inside.stdout.strip() == "true"
+    if any(line.lower().startswith("fatal: not a git repository (or any ") for line in inside.stderr.splitlines()):
+        return False  # "not a git repository: <path>" is another case: a work tree whose repository is gone
+    raise Refused(f"git cannot read the repository at {path}: {' '.join(inside.stderr.split())[:500]}")
 
 
 def common_dir(path: Path) -> Path | None:
@@ -907,10 +920,29 @@ def builds_on(path: Path, base: str, sha: str) -> bool:
     return found is not None and found.returncode == 0
 
 
+def item_path(item: dict) -> Path:
+    try:
+        return Path(item["dir"]).expanduser().resolve()
+    except RuntimeError:  # `~user` with no such user
+        raise Refused(f"item {item['id']}: no home folder for {item['dir']!r}") from None
+
+
 def item_dir(item: dict) -> tuple[Path, bool]:
-    """The item's dir, resolved, and whether it is inside a git work tree."""
-    path = Path(item["dir"]).expanduser().resolve()
-    return path, path.is_dir() and in_work_tree(path)
+    """The item's dir, resolved, and whether it is inside a git work tree. Refuses a folder that does not exist and a
+    repository git cannot read."""
+    path = item_path(item)
+    if not path.is_dir():
+        raise Refused(f"item {item['id']}: dir {path} is not an existing folder")
+    try:
+        return path, in_work_tree(path)
+    except Refused as error:
+        raise Refused(f"item {item['id']}: {error}") from None
+
+
+def homes_in_git(items) -> list[tuple[str, Path]]:
+    """The id and dir of each item in git; one whose folder is gone since the start is left out."""
+    found = [(item["id"], *item_dir(item)) for item in items if item_path(item).is_dir()]
+    return [(iid, home) for iid, home, in_git in found if in_git]
 
 
 def head_sha(cwd: Path) -> str | None:
@@ -1138,8 +1170,7 @@ def run_branch(name: str) -> str:
 def final_place(name: str, state: State, cwd: Path) -> None:
     """Refuse a final check away from the integrated result: when the plan has items in git, DIR must be a work
     tree on the run branch of one of their repositories, holding every item merged there."""
-    homes = [(iid, home) for iid, (home, in_git) in ((i, item_dir(item)) for i, item in state.items.items())
-             if in_git]
+    homes = homes_in_git(state.items.values())
     if not homes:
         return
     branch = run_branch(name)
@@ -1178,9 +1209,8 @@ def leftovers(name: str, plan: dict, ref: str) -> dict:
     """Every go-on/<run>/ branch of each repository the run's items live in; reads only. A repository where REF
     does not resolve lists its branches as not offered; REF must resolve in at least one."""
     branches, seen, homes = [], set(), []
-    for item in plan["items"]:
-        home, in_git = item_dir(item)
-        common = common_dir(home) if in_git else None
+    for _, home in homes_in_git(plan["items"]):
+        common = common_dir(home)
         if common is None or common in seen:
             continue
         seen.add(common)
@@ -1343,7 +1373,12 @@ def write_atomic(path: Path, text: str) -> None:
         raise
 
 
-def git_text(cwd: Path, *args: str, group: bool = False) -> str:
+def checkout_seconds(plan: dict) -> int:
+    """How long `git worktree add` may take: a large checkout, or one that downloads its files (Git LFS), is slow."""
+    return max(SETUP_SECONDS, plan["limits"]["attempt_minutes"] * 60)
+
+
+def git_text(cwd: Path, *args: str, group: bool = False, timeout: int = 120) -> str:
     """Stdout of a git command that must succeed; paths pass through undecoded bytes as surrogates. With `group`,
     git runs in its own process group, killed with the hooks it started on a timeout, Ctrl-C, or SIGTERM."""
     verb = next((arg for arg in args if not arg.startswith("-") and "=" not in arg), args[0])
@@ -1353,14 +1388,14 @@ def git_text(cwd: Path, *args: str, group: bool = False) -> str:
     except OSError as error:
         raise Refused(f"git {verb} did not run: {error}") from None
     try:
-        stdout, stderr = process.communicate(timeout=120)
+        stdout, stderr = process.communicate(timeout=timeout)
     except BaseException as error:
         end_group(process) if group else process.kill()
         process.wait()  # not communicate: a hook left alive could hold the pipes open
         process.stdout.close()
         process.stderr.close()
         if isinstance(error, subprocess.TimeoutExpired):
-            raise Refused(f"git {verb} did not run: {error}") from None
+            raise Refused(f"git {verb} had no end in {timeout} seconds") from None
         raise
     if process.returncode != 0:
         raise Refused(f"git {verb} failed: {os.fsdecode(stderr).strip()[-300:]}")
@@ -1501,7 +1536,7 @@ def revert_and_check(plan: dict, attempt: str, item: dict, base, receipt: dict, 
             try:
                 parent = Path(tempfile.mkdtemp(prefix="go-on-mutate-"))
                 copy = parent / "copy"
-                git_text(repo, "worktree", "add", "-q", "--detach", str(copy), sha)
+                git_text(repo, "worktree", "add", "-q", "--detach", str(copy), sha, timeout=checkout_seconds(plan))
                 where = copy / below
                 stage, code, last = ("dir", None, None) if not where.is_dir() else \
                     prepare_and_run(setup, item["check"], where, timeout)  # control, still at sha
@@ -1563,6 +1598,14 @@ def start(run: Run, plan_file: Path, now: datetime, transcript: Path | None = No
     if errors:
         raise Refused("invalid plan: " + "; ".join(errors))
     plan = normalize(plan)
+    lost = []
+    for item in plan["items"]:
+        try:
+            item_dir(item)
+        except Refused as error:
+            lost.append(str(error))
+    if lost:
+        raise Refused("invalid plan: " + "; ".join(lost))
     # Write the run aside and rename it into place: a crash leaves at most a hidden temp dir, and of two starts
     # racing for one name, the second rename meets a non-empty dir and fails.
     run.dir.parent.mkdir(parents=True, exist_ok=True)
@@ -1664,6 +1707,19 @@ def note_path(given: str, item: dict | None) -> str:
     if not path.is_file():
         raise Refused(f"--path {given!r}: no file at {path}")
     return f"{path}{line}"
+
+
+def droppable(name: str, state: State, iid: str) -> bool:
+    """Whether a done item can still be skipped: its work is a commit the run branch does not hold."""
+    sha = state.passed(iid)["sha"]
+    if not sha or iid in state.merged:
+        return False
+    home = item_path(state.items[iid])  # not item_dir: an item whose folder is gone can be dropped
+    tip = commit_of(home, f"refs/heads/{run_branch(name)}")
+    if tip is not None and builds_on(home, sha, tip):
+        raise Refused(f"item {iid} is done and {sha[:12]} is in {run_branch(name)}: record it with merged, or take "
+                      "it out of the branch first")
+    return True
 
 
 def change(run: Run, plan: dict, args, now: datetime, *, catch_up: bool = False) -> dict:
@@ -1799,7 +1855,7 @@ def change(run: Run, plan: dict, args, now: datetime, *, catch_up: bool = False)
             current = state.states[args.item][0]
             if current in ("running", "judging"):
                 raise Refused(f"item {args.item} is {current}: fail or finish the attempt first")
-            if current in ("done", "skipped"):
+            if current == "skipped" or current == "done" and not droppable(run.name, state, args.item):
                 raise Refused(f"item {args.item} is already {current}")
             run.append(now, "skip", {"item": args.item, "reason": args.reason})
             return {"item": args.item, "state": "skipped"}
@@ -1833,8 +1889,8 @@ def change(run: Run, plan: dict, args, now: datetime, *, catch_up: bool = False)
 BRIEF_TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "go-on-brief.md"
 SETUP_SECONDS = 600
 LEAD_SLOTS = ("goal", "done when", "spec", "decisions", "kept", "reply")
-SLOT = re.compile(r"<(run|attempt|item id|title|repo|worktree|branch|base|start|check|class|model|effort|notes|setup|"
-                  + "|".join(LEAD_SLOTS) + r")>")
+SLOT = re.compile(r"<(run|attempt|item id|title|repo|worktree|branch|base|start|check|check folder|class|model|effort|"
+                  r"notes|setup|" + "|".join(LEAD_SLOTS) + r")>")
 ONLY = re.compile(r"<only for ([^:]+): (.*)>")
 CONDITIONS = ("a session worker in git", "a session worker with a setup", "a retry that keeps work")
 
@@ -1894,6 +1950,15 @@ def fill_brief(block: str, values: dict, only: dict) -> tuple[str, list[str]]:
             line = found.group(2)
         lines.append(SLOT.sub(slot, line))
     return "\n".join(lines) + "\n", left
+
+
+def check_folder(home: Path, in_git: bool) -> str:
+    """Where the lead runs the item's check, in the brief's words: place_in's folder, named from the top of the
+    worker's tree."""
+    root = top_of(home) if in_git else None
+    if root is None or home == root:
+        return "your worktree"
+    return f"the folder `{home.relative_to(root).as_posix()}` of your worktree, not at its top,"
 
 
 def kept_attempt(state: State, iid: str, home: Path) -> dict | None:
@@ -1993,7 +2058,8 @@ def dispatch_steps(run: Run, plan: dict, args, now: datetime, clock: bool, guard
             if path is not None:
                 # -b makes the branch first, and an interrupted add can leave both: the undo looks for them
                 made["branch"] = made["worktree"] = True
-                git_text(home, "worktree", "add", "-q", "-b", branch, str(path), start, group=True)
+                git_text(home, "worktree", "add", "-q", "-b", branch, str(path), start, group=True,
+                         timeout=checkout_seconds(plan))
         if path is not None and setup is not None:
             stage, ran = "the setup", setup
             code, output, _ = execute(setup, path, SETUP_SECONDS)
@@ -2015,6 +2081,7 @@ def dispatch_steps(run: Run, plan: dict, args, now: datetime, clock: bool, guard
         values = {"run": run.name, "attempt": attempt, "item id": args.item, "title": item["title"],
                   "repo": str(home), "branch": branch or "none", "base": claimed["base"] or "none",
                   "start": start or "none", "check": item["check"], "setup": setup,
+                  "check folder": check_folder(home, in_git),
                   "worktree": str(path) if path else str(home) if not in_git else "the one your session opened",
                   "notes": "\n".join(part for part in parts if part) or "none",
                   "reply": None if session else "the lead, in your final message",
