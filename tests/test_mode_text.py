@@ -2747,17 +2747,44 @@ def test_criticality_is_low_only_when_the_lines_reach_nothing_sensitive():
     and a medium Criticality runs the security-review at any level."""
     levels = raw("templates/review-levels.md")
     axes = " ".join(levels[levels.index("## Axes"):].split())
-    for part in ("1. Do the changed lines decide, handle, or reach something its row below names? No: `low`, however "
-                 "much behaviour changes; the other axes carry that. In doubt, yes.",
+    for part in ("1. Do the changed lines decide, handle, or reach something its row below names, or match a security "
+                 "row of `templates/security-review.md`'s \"The diff touches\" table? No: `low`, however much "
+                 "behaviour changes; the other axes carry that.",
+                 "Read that table (down to section A) only when the row below does not already answer and the lines "
+                 "touch an outside boundary, integration, browser code, config, log, or other security surface. "
+                 "In doubt, yes.",
                  "2. Yes: the scale above. A behaviour change there is `medium` at least, however small the diff."):
         assert part in axes, part
     row = next(line for line in levels.splitlines() if line.startswith("| Criticality |"))
-    for ground in ("Auth", "payments", "personal data", "infra", "concurrency core", "a secret", "a permission",
-                   "a new way in",
+    for ground in ("Auth", "payments", "personal data", "infra", "concurrency core", "security — such as", "a secret",
+                   "a permission", "a new way in",
                    "a security or abuse control (rate limit, client IP, CORS, CSP, allowlist, lockout, or bypass)",
                    "a new or changed dependency or runtime",
-                   "outside input that reaches a query, a command, a file path, a template, or a parser"):
+                   "outside input that reaches a query, a command, a file path, a template, a parser, an outbound "
+                   "call, or a redirect",
+                   "browser HTML, a script, or a cross-window message"):
         assert ground in row, ground
+    assert "at any level when Criticality is medium or high" in " ".join(levels.split())
+
+
+def test_every_security_checklist_category_can_make_criticality_at_least_medium():
+    """Closing the class: every section of templates/security-review.md must be reachable from its 'The diff touches'
+    table, and question 1 must make a matching row answer yes without forcing a simple change to read the checklist."""
+    levels = raw("templates/review-levels.md")
+    axes = " ".join(levels[levels.index("## Axes"):].split())
+    q1 = axes[axes.index("1. "):axes.index("2. ")]
+    q2 = axes[axes.index("2. "):axes.index("An axis rated")]
+    checklist = raw("templates/security-review.md")
+    before_a = checklist.split("\n## A. ", 1)[0]
+    table_rows = [[c.strip() for c in line.strip("|").split("|")]
+                  for line in before_a.splitlines() if line.startswith("|")]
+    assert table_rows[0] == ["The diff touches", "Sections"]
+    defined = set(re.findall(r"^## ([A-Z])\. ", checklist, re.MULTILINE))
+    listed = {letter for _, sections in table_rows[2:] for letter in re.findall(r"\b[A-Z]\b", sections)}
+    assert defined and defined == listed, defined ^ listed
+    assert "`templates/security-review.md`'s \"The diff touches\" table" in q1
+    assert "only when the row below does not already answer" in q1 and "(down to section A)" in q1
+    assert "A behaviour change there is `medium` at least, however small the diff." in q2
     assert "at any level when Criticality is medium or high" in " ".join(levels.split())
 
 
@@ -2765,6 +2792,8 @@ def test_review_level_evals_cover_abuse_controls_and_do_not_ask_for_an_unrequire
     cases = [json.loads(line)
              for line in (REPO / "evals" / "review-levels.jsonl").read_text(encoding="utf-8").splitlines()]
     assert any("rate-limiter" in c.get("change", "") and any("Criticality" in e for e in c.get("expect", []))
+               for c in cases)
+    assert any("fetch a URL" in c.get("change", "") and any("Criticality" in e for e in c.get("expect", []))
                for c in cases)
     for case in cases:
         if "change" in case:
