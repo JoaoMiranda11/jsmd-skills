@@ -28,7 +28,9 @@ A script measures what it can; a judge sees only what a script cannot.
 
 ## Deciding a pass
 
-A repetition is one run of every task by every arm. Each number below is computed per repetition, then averaged.
+A repetition is one run of every task by every arm. Each number below is computed per repetition. An arm's value is
+the mean of its repetitions, and the gap is taken between the two arms' values: for cost and time, the ratio of the
+means, not the mean of the ratios. A judged score is one per pair of arms, averaged over the repetitions.
 
 | Dimension | Number per repetition | jsmd's gap | Spread of one arm |
 |---|---|---|---|
@@ -37,6 +39,8 @@ A repetition is one run of every task by every arm. Each number below is compute
 | Defects found | planted defects found, over the review tasks | `jsmd` - `superpowers` | highest - lowest |
 | Code quality, report | (wins - losses) / pairs, repetition i against i | that score | see below |
 
+- Code quality is judged only on the tasks that ask for a change, the report on every task. The list of tasks of each
+  dimension is fixed before the runs.
 - jsmd wins a dimension when its gap favours it and is larger than the larger spread of the two arms. Else it is a tie,
   and a tie is not a win.
 - For a judged dimension, the spread of one arm is the largest absolute score when the judge compares two of its own
@@ -47,10 +51,11 @@ A repetition is one run of every task by every arm. Each number below is compute
 
 ## The judge
 
-- It gets one artifact per question, never the transcript, with skill names masked.
+- It gets the artifacts, never the transcript, with skill names masked.
 - Each question carries one pair of artifacts of the same kind, answering the same task. It may answer "tie". No 1 to
   5 scores.
-- Where one arm left no artifact, the other wins the pair.
+- Where one arm left no artifact, or an empty diff on a task that asks for a change, the other wins the pair. Where
+  both did, it is a tie.
 - Each pair is judged in both orders. A win counts only when both orders and both judges agree; else it is a tie.
 - Two judges from different model families.
 - Each verdict quotes the artifact, and a script checks that the quote is there. A verdict with a false quote is void:
@@ -91,7 +96,8 @@ from each arm. A judge that fails a test is changed and tested again on pairs it
 - An arm that stops to ask gets the same scripted answer.
 - Subagents are not pinned to the session model.
 - A session that reaches the time or spend limit is unsolved, and its time is what had passed at the cut. When its cost
-  was not reported, that task leaves the cost mean of every arm, and the cut arm cannot win on cost.
+  was not reported, that task leaves the cost mean of both arms in each comparison that includes the cut arm, spreads
+  included, and the cut arm cannot win on cost. A comparison between the other two arms keeps the task.
 - A failure of the box or the provider is run again, in every arm.
 
 ## Roles

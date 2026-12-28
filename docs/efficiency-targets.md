@@ -32,8 +32,8 @@ The size rule: at most twice the price of no skill, no subagent, no stop to ask,
 ## Measuring
 
 From 2026-12-28 on, `docs/benchmark-protocol.md` says how arms are run, judged and compared. These targets are tracked
-apart from it and never decide a pass. The 1 to 5 rows use the baseline's rubric judge, not the contest's judge, and the
-share spent building is an estimate.
+apart from it and never decide a pass. The 1 to 5 rows use the baseline's rubric judge, not the contest's judge. The
+protocol does not measure the share of a session spent building.
 
 - A pull request that changes what a mode does names the target it moves. It may merge before it is measured, and
   then says so; no release note claims a gain that was not measured.
