@@ -213,9 +213,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   it; `watch start` refuses `thresholds` or `baseline` that is not an object; and `taskdocs` keeps each epic's id in its
   folder, so an item of epic `combat` is no longer filed in `combat-ai`; an older epic is told by the `Epic:` of its
   items, else by the whole heading of its `epic.md`, so an id may hold `: `.
-- `roles.py gate --by <role>` reads that role's last saved reply and is refused unless its verdict is `pass`: an item
-  the refiner found not ready no longer goes on to the plan by a wrong flag. `--by user --who <role>` passes it on your
-  word, and is now the only way for a role that gives no verdict or saved no reply.
+- `roles.py gate --by <role>` reads that role's last saved reply and is refused unless that role declares `verdict` and
+  its verdict is `pass`: an item the refiner found not ready no longer goes on to the plan by a wrong flag. `--by user
+  --who <role>` passes it on your word, and is now the only way for a role that gives no verdict or saved no reply.
+  `roles.py check` refuses a map where two distinct `(stage, role)` pairs share the reply file name
+  `<stage>-<role>.json`.
 - `go-on`: `skip` drops a done item whose work is not in the run branch, as when its merge conflicts, so the run can go
   on and finish. `start`, `claim`, and `dispatch` refuse an item's folder that does not exist, and a repository git
   cannot read (another owner, a work tree whose repository is gone) with git's own message, where both were taken as

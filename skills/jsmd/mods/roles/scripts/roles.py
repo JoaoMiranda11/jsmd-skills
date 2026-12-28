@@ -20,7 +20,8 @@ The map (roles.json, version 1):
             non-empty part of a stage's roles that runs for a text-only item. who is "user" or a role some stage
             of the level names. A stage named <x>-review reviews the stage <x>, which must come before it (the
             stage named review keeps its own rules). The level's alignment gate is its last gate with who "user"
-            before build; a level may have none.
+            before build; a level may have none. No two distinct (stage, role) pairs across the map may share the
+            reply file name <stage>-<role>.json.
             review_rounds is an integer from 0 to 5; after_last_round is "ask-user" or "stop". Both are
             required
 
@@ -188,8 +189,8 @@ relevel, and but next and status of a dropped item, which read neither the map n
                        checked against level N as brief checks them, nothing is locked or saved, and file is null
   gate ITEM AFTER --by WHO [--who WHO]
                        record that the gate next names, after AFTER, was passed. WHO is its who, refused unless
-                       that role's last saved reply has verdict pass; or user, who passes any gate (the entry
-                       then keeps the gate's who as by and adds passed_by: user).
+                       that role's returns declare verdict and its last saved reply has verdict pass; or user, who
+                       passes any gate (the entry then keeps the gate's who as by and adds passed_by: user).
                        --who: the who of the gate meant, refused when next names another; required of --by user
                        when the level has more than one gate after AFTER
   drop ITEM --note TEXT
@@ -818,6 +819,25 @@ def problems(data, base: Path) -> list[str]:
     for name in LEVELS:
         if name in levels:
             errors += check_level(name, levels[name], roles)
+    seen_replies: dict[str, list[tuple[str, str]]] = {}
+    for name in LEVELS:
+        level = levels.get(name)
+        if not isinstance(level, dict) or not isinstance(level.get("stages"), list):
+            continue
+        for stage in level["stages"]:
+            if (not isinstance(stage, dict) or not is_text(stage.get("stage"))
+                    or not isinstance(stage.get("roles"), list)):
+                continue
+            title = stage["stage"]
+            for rid in stage["roles"]:
+                if is_text(rid) and rid in roles:
+                    bucket = seen_replies.setdefault(f"{title}-{rid}".casefold(), [])
+                    if (title, rid) not in bucket:
+                        bucket.append((title, rid))
+    for pairs in seen_replies.values():
+        if len(pairs) > 1:
+            named = ", ".join(f"stage {stage} with role {role}" for stage, role in pairs)
+            errors.append(f"levels: {named} share the reply file name {pairs[0][0]}-{pairs[0][1]}.json")
     classes = data.get("classes")
     if not isinstance(classes, dict):
         return errors + ["classes: must be an object with trivial, standard, and critical"]
@@ -2359,9 +2379,12 @@ def command_done(args) -> dict:
 
 
 def role_verdict(raw: dict, folder: Path, step: dict) -> None:
-    """Refuse the gate's role as the one who passes it unless its last saved reply, at any stage of any level it runs
-    in, has verdict pass."""
+    """Refuse the gate's role as the one who passes it unless the role's returns declare verdict and its last saved
+    reply, at any stage of any level it runs in, has verdict pass."""
     who = step["who"]
+    if VERDICT not in raw["roles"][who]["returns"]:
+        raise Refused(f"roles: {who} passes the gate after {step['after']} only with verdict pass, and {who} returns "
+                      f"no verdict; ask the user, then gate {step['item']} {step['after']} --by user --who {who}")
     stages = {stage["stage"] for level in raw["levels"].values() for stage in level["stages"]
               if who in stage["roles"] or who in stage.get("text_only", [])}
     found = [reply for stage in sorted(stages) if (reply := latest_reply(folder, stage, who)) is not None]

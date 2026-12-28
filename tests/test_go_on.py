@@ -983,6 +983,55 @@ def test_a_done_item_whose_repository_is_gone_can_be_skipped(go, tmp_path):
     assert go("skip", "r1", "T1")[0] == 0 and go("next", "r1")[1]["stop"] == "finished"
 
 
+def test_skip_refuses_a_done_item_when_git_fails_to_check_the_run_branch(go, go_on_mod, tmp_path, monkeypatch, capsys):
+    repo, side = unmerged_item(go, tmp_path)
+    sha = head(side)
+    git(repo, "branch", "-f", "go-on/r1/run", sha)  # sha == tip
+    real_git = go_on_mod.git
+    skip_cmd = ["--dir", str(tmp_path / "state"), "--now", T0.isoformat(), "skip", "r1", "T1"]
+
+    def fail_merge_base(cwd, *args, **options):
+        if args and args[0] == "merge-base":
+            return subprocess.CompletedProcess(["git", *args], 128, "", "fatal: bad object")
+        return real_git(cwd, *args, **options)
+
+    monkeypatch.setattr(go_on_mod, "git", fail_merge_base)
+    assert go_on_mod.main(skip_cmd) == 1
+    assert f"T1 is done and {sha[:12]} is in go-on/r1/run" in capsys.readouterr().err
+    assert go.states() == {"T1": "done"}
+
+    git(repo, "switch", "-q", "go-on/r1/run")
+    commit(repo, "more")  # sha is an ancestor of tip, and sha != tip
+    for result in (subprocess.CompletedProcess(["git"], 128, "", "fatal: bad object"), None):
+        monkeypatch.setattr(go_on_mod, "git",
+                            lambda cwd, *args, r=result, **kw: r if args and args[0] == "merge-base"
+                            else real_git(cwd, *args, **kw))
+        assert go_on_mod.main(skip_cmd) == 1
+        assert "cannot check whether" in capsys.readouterr().err
+        assert go.states() == {"T1": "done"}
+
+    for result in (subprocess.CompletedProcess(["git"], 128, "", "fatal: corrupt"), None):
+        monkeypatch.setattr(go_on_mod, "git",
+                            lambda cwd, *args, r=result, **kw: r if args[:2] == ("rev-parse", "--verify")
+                            else real_git(cwd, *args, **kw))
+        assert go_on_mod.main(skip_cmd) == 1
+        assert "cannot check whether" in capsys.readouterr().err
+        assert go.states() == {"T1": "done"}
+
+    dubious = subprocess.CompletedProcess(["git"], 128, "", "fatal: detected dubious ownership")
+    monkeypatch.setattr(go_on_mod, "git",
+                        lambda cwd, *args, **kw: dubious if args[:2] == ("rev-parse", "--is-inside-work-tree")
+                        else real_git(cwd, *args, **kw))
+    assert go_on_mod.main(skip_cmd) == 1
+    assert "git cannot read the repository" in capsys.readouterr().err
+    assert go.states() == {"T1": "done"}
+
+    monkeypatch.setattr(go_on_mod, "git", real_git)
+    git(repo, "checkout", "-q", "-")
+    git(repo, "branch", "-D", "go-on/r1/run")
+    assert go("skip", "r1", "T1")[0] == 0 and go.states() == {"T1": "skipped"}
+
+
 def test_the_final_check_runs_once_everything_is_done(go, repo):
     go.start(plan(item("T1", dir=str(repo), check="test -f ok"), final_check="test -f ok"))
     assert "every item done or skipped" in go("check", "r1", "--final", "--cwd", repo)[2]
@@ -1556,6 +1605,18 @@ def test_a_folder_that_does_not_exist_is_refused_at_start_and_before_a_claim(go,
         code, _, err = go(verb, "r1", "T1")
         assert code == 1 and "is not an existing folder" in err
     assert go.states() == {"T1": "ready"}
+
+
+def test_a_dir_with_a_nul_character_is_refused_without_a_traceback(go, go_on_mod, tmp_path):
+    bad = f"{tmp_path}/a\x00b"
+    code, out, err = go.start(plan(item("T1", dir=bad)))
+    assert code == 1 and out is None and err.startswith("refused: invalid plan: ")
+    assert "NUL" in err and "Traceback" not in err
+    assert not (tmp_path / "state" / "r1").exists()
+    with pytest.raises(go_on_mod.Refused, match="cannot be used"):
+        go_on_mod.item_path({"id": "T1", "dir": bad})
+    with pytest.raises(go_on_mod.Refused):
+        go_on_mod.item_path({"id": "T1", "dir": "~a\x00b"})
 
 
 def test_a_repository_git_cannot_read_is_refused_with_its_message(go, tmp_path, monkeypatch):

@@ -373,6 +373,8 @@ def check_plan(plan) -> list[str]:
             if not is_text(item.get(key)):
                 why = ": a task without a check cannot be verified" if key == "check" else ""
                 errors.append(f"item {label}: {key} is required{why}")
+            elif key == "dir" and "\0" in item[key]:
+                errors.append(f"item {label}: dir cannot hold a NUL character")
         for key in ("judge", "class", "model", "effort"):
             if item.get(key) is not None and not isinstance(item[key], str):
                 errors.append(f"item {label}: {key} must be text")
@@ -922,16 +924,26 @@ def builds_on(path: Path, base: str, sha: str) -> bool:
 
 def item_path(item: dict) -> Path:
     try:
-        return Path(item["dir"]).expanduser().resolve()
-    except RuntimeError:  # `~user` with no such user
+        expanded = Path(item["dir"]).expanduser()
+    except (RuntimeError, UnicodeError):  # `~user` with no such user; UnicodeError: a name no user can have
         raise Refused(f"item {item['id']}: no home folder for {item['dir']!r}") from None
+    except ValueError as error:
+        raise Refused(f"item {item['id']}: dir {item['dir']!r} cannot be used ({error})") from None
+    try:
+        return expanded.resolve()
+    except (ValueError, OSError) as error:
+        raise Refused(f"item {item['id']}: dir {item['dir']!r} cannot be used ({error})") from None
 
 
 def item_dir(item: dict) -> tuple[Path, bool]:
     """The item's dir, resolved, and whether it is inside a git work tree. Refuses a folder that does not exist and a
     repository git cannot read."""
     path = item_path(item)
-    if not path.is_dir():
+    try:
+        exists = path.is_dir()
+    except (ValueError, OSError) as error:
+        raise Refused(f"item {item['id']}: dir {path} cannot be used ({error})") from None
+    if not exists:
         raise Refused(f"item {item['id']}: dir {path} is not an existing folder")
     try:
         return path, in_work_tree(path)
@@ -1715,9 +1727,29 @@ def droppable(name: str, state: State, iid: str) -> bool:
     if not sha or iid in state.merged:
         return False
     home = item_path(state.items[iid])  # not item_dir: an item whose folder is gone can be dropped
-    tip = commit_of(home, f"refs/heads/{run_branch(name)}")
-    if tip is not None and builds_on(home, sha, tip):
-        raise Refused(f"item {iid} is done and {sha[:12]} is in {run_branch(name)}: record it with merged, or take "
+    try:
+        exists = home.is_dir()
+    except OSError as error:
+        raise Refused(f"item {iid}: dir {home} cannot be used ({error})") from None
+    if not exists or not in_work_tree(home):
+        return True
+    branch = run_branch(name)
+    found = git(home, "rev-parse", "--verify", "--quiet", "--end-of-options", f"refs/heads/{branch}^{{commit}}")
+    if found is None or found.returncode not in (0, 1) or (found.returncode == 0 and not found.stdout.strip()):
+        detail = f": {' '.join(found.stderr.split())[:300]}" if found is not None and found.stderr.strip() else ""
+        raise Refused(f"cannot check whether {sha[:12]} of {iid} is in {branch} at {home}{detail}")
+    if found.returncode == 1:
+        return True
+    tip = found.stdout.strip()
+    if tip == sha:
+        raise Refused(f"item {iid} is done and {sha[:12]} is in {branch}: record it with merged, or take "
+                      "it out of the branch first")
+    anc = git(home, "merge-base", "--is-ancestor", sha, tip)
+    if anc is None or anc.returncode not in (0, 1):
+        detail = f": {' '.join(anc.stderr.split())[:300]}" if anc is not None and anc.stderr.strip() else ""
+        raise Refused(f"cannot check whether {sha[:12]} of {iid} is in {branch} at {home}{detail}")
+    if anc.returncode == 0:
+        raise Refused(f"item {iid} is done and {sha[:12]} is in {branch}: record it with merged, or take "
                       "it out of the branch first")
     return True
 

@@ -68,9 +68,9 @@ decision no plan or answer holds (how you read an unclear step, a deviation you 
 3. `go_on.py next <run>`. Each `judging` attempt with no reviewer out: mutate and review it as
    `templates/go-on-review.md` says. For each `merge` entry in turn, merge its sha with `git merge --no-ff` on the run
    branch, then `merged <run> <id>`. On conflict, `git merge --abort`, `ask` without `--item` naming the item, and pause
-   merges in that repo. Brief a worker with the item, conflict, and check, or let the user resolve or `skip` it; check
-   on the run branch, then `merged`. Once the lowest unchecked dependency level is closed, with no checker out and no
-   ask open on it, and `next` does not say `stopped`, check it once as `templates/go-on-level-check.md` says.
+   merges in that repo. Brief a worker with the item, conflict, and check, or let the user resolve or `skip` it; if
+   merged, check on the run branch, then `merged`. Once the lowest unchecked dependency level is closed, with no checker
+   out and no ask open on it, and `next` does not say `stopped`, check it once as `templates/go-on-level-check.md` says.
 4. `go_on.py next <run>` again. A worker listed `overdue`: one request for its STATUS line; still silent at the next
    check-in, look for its commits and side effects (rule 5), then `fail` it. On `stop`, once no level checker is out:
    - `final`: `check <run> --final --cwd <the agreed directory>` (on `go-on/<run>/run` only when an item is in git).

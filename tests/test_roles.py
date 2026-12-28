@@ -144,6 +144,33 @@ def test_check_fails_on_a_gate_after_an_unknown_stage(roles, copy):
     refused(roles("check", "--map", path), "roles: levels.3.gates.2.after: the level has no stage deploy")
 
 
+def test_check_refuses_stages_and_roles_that_share_a_reply_file_name(roles, copy):
+    def same_level(data):
+        data["roles"]["security-reviewer"] = dict(data["roles"]["reviewer"])
+        data["levels"]["1"]["stages"] = [
+            {"stage": "api-security", "roles": ["reviewer"]},
+            {"stage": "api", "roles": ["security-reviewer"]},
+            *data["levels"]["1"]["stages"],
+        ]
+
+    def across_levels(data):
+        data["roles"]["security-reviewer"] = dict(data["roles"]["reviewer"])
+        data["levels"]["1"]["stages"].insert(0, {"stage": "api-security", "roles": ["reviewer"]})
+        data["levels"]["2"]["stages"].insert(0, {"stage": "api", "roles": ["security-reviewer"]})
+
+    def distinct(data):
+        data["roles"]["security_reviewer"] = dict(data["roles"]["reviewer"])
+        data["levels"]["1"]["stages"] = [
+            {"stage": "api-security", "roles": ["reviewer"]},
+            {"stage": "api", "roles": ["security_reviewer"]},
+            *data["levels"]["1"]["stages"],
+        ]
+
+    for change in (same_level, across_levels):
+        refused(roles("check", "--map", copy(change)), "share the reply file name api-security-reviewer.json")
+    assert roles("check", "--map", copy(distinct)).returncode == 0
+
+
 def drop(key):
     return lambda d: d.pop(key)
 
@@ -3115,6 +3142,19 @@ def test_plan_review_off_keeps_both_gates_where_a_role_gate_after_plan_meets_the
     refused(team("gate", "ABC-12", "plan", "--by", "plan", "--map", path), "only with verdict pass")
     found = out(team("gate", "ABC-12", "plan", "--by", "user", "--who", "plan", "--map", path))
     assert (found["after"], found["who"], found["alignment"]) == ("plan", "user", True)
+
+
+def test_a_role_whose_returns_lack_verdict_cannot_pass_its_gate_with_an_extra_verdict(team, copy):
+    path = copy(lambda d: d["levels"]["3"]["gates"].insert(0, {"after": "plan", "who": "plan"}))
+    step = walk(team, "ABC-12", ("start", "--level", 3, "--map", path), ("done", "scope", "--map", path))
+    saved(reply(team, "ABC-12", "plan", "plan", {"verdict": "pass", "scope_check": IN_SCOPE},
+                "--n", step["n"], "--map", path))
+    found = out(team("done", "ABC-12", "plan", "--map", path))
+    assert (found["action"], found["after"], found["who"]) == ("gate", "plan", "plan")
+    refused(team("gate", "ABC-12", "plan", "--by", "plan", "--map", path),
+            "roles: plan passes the gate after plan only with verdict pass, and plan returns no verdict; ask the "
+            "user, then gate ABC-12 plan --by user --who plan")
+    assert out(team("gate", "ABC-12", "plan", "--by", "user", "--who", "plan", "--map", path))["stage"] == "plan-review"
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
