@@ -31,11 +31,10 @@ The size rule: at most twice the price of no skill, no subagent, no stop to ask,
 
 ## Measuring
 
-`docs/benchmark-protocol.md` replaces this section from 2026-12-28 on.
+From 2026-12-28 on, `docs/benchmark-protocol.md` says how arms are run, judged and compared. These targets are tracked
+apart from it and never decide a pass. The 1 to 5 rows use the baseline's rubric judge, not the contest's judge, and the
+share spent building is an estimate.
 
-- Three sessions per cell, the same tasks, models, effort and box as the baseline; report the mean and the spread.
-- A gap smaller than the spread between repetitions of one cell is no result.
-- Two judges that agree for a quality claim; one judge is a hint.
 - A pull request that changes what a mode does names the target it moves. It may merge before it is measured, and
   then says so; no release note claims a gain that was not measured.
 - A cause is written as fact only from a transcript line or another arm, model or repetition on the same task.
