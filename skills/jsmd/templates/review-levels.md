@@ -45,20 +45,12 @@ Rate each axis by what the changed lines do, never by where the file lives:
 - A dependency or runtime bump is rated by what the dependency does; a renamed column, public field, or environment
   variable by who reads it.
 
-Criticality is rated on two questions, in this order:
-
-1. Do the changed lines decide, handle, or reach something its row below names, or match a security row of
-   `templates/security-review.md`'s "The diff touches" table? No: `low`, however much behaviour changes; the other
-   axes carry that. Read that table (down to section A) only when the row below does not already answer and the
-   lines touch an outside boundary, integration, browser code, config, log, or other security surface. In doubt, yes.
-2. Yes: the scale above. A behaviour change there is `medium` at least, however small the diff.
-
 An axis rated medium or high carries one line of evidence naming that effect; `low` needs none.
 
 | Axis | Question | High risk looks like |
 |---|---|---|
 | Impact | Who is affected by this change? | All users, paying customers, other teams or jobs that read the data, external partners |
 | Reversibility | If it breaks, can we undo it fast without lasting damage? | Data migration, messages or payments sent, public contract changed |
-| Criticality | Is the changed code sensitive? | Auth, payments, personal data, infra, concurrency core, or security — such as a secret, a permission, a new way in, a security or abuse control (rate limit, client IP, CORS, CSP, allowlist, lockout, or bypass), a new or changed dependency or runtime, outside input that reaches a query, a command, a file path, a template, a parser, an outbound call, or a redirect, or browser HTML, a script, or a cross-window message |
+| Criticality | Is the changed code sensitive? | Auth, payments, personal data, security, concurrency core, infra |
 | Relevance | Does the change make sense and add value? | Unclear purpose, duplicates something, nobody asked for it |
 | Cost | Does it add running cost or slow anything down? A speed number cited for it: check it with `templates/number-check.md` | Hot path, new paid calls, N+1 queries, larger payloads |

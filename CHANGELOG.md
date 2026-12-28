@@ -8,12 +8,7 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 - `implement` reads less for a simple change: what only some cases need in the router, `implement`, and the review
   levels moved to six templates, read when the case comes up (a mod or extension, a ticket, a worktree, a `go-on`
-  worker, a conduct rule, a change outside git, a review past the light one). Criticality is `low` when the changed
-  lines reach nothing sensitive, so an ordinary bugfix no longer runs the security-review; one that touches auth,
-  payments, personal data, infra, concurrency core, or security — what the Criticality row names (such as a secret,
-  permission, new way in, security or abuse control, dependency or runtime, outside input reaching a query, command,
-  path, template, parser, outbound call, or redirect, or browser HTML, script, or cross-window message) or any
-  security row of `templates/security-review.md`'s "The diff touches" table — is rated `medium` at least, as before.
+  worker, a conduct rule, a change outside git, a review past the light one).
 - `review panel` at level 5 starts the roles the diff calls for (`dev` and `qa` always, the others by its size, what
   it touches, and a high Reversibility or Cost) and names the ones left out, which hold back no verdict; run alone it
   still starts all six. Each reviewer and refuter call names a model, never dearer than the session's, and an effort.
