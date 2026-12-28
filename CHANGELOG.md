@@ -28,7 +28,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   finish on a written reproduction: the scene, how a broken and a correct run end, and a capture before and after the
   fix, with a `No test` line that says which values were looked at and why none shows the failure. Any other bug still
   needs its failing test first; a test that is only hard to write is no exception. No fix is written until a run, or
-  you, has shown the bug, a fix only you can judge is reported as not confirmed, and a `go-on` worker asks you first.
+  you, has shown the bug, a fix only you can judge is reported as not confirmed, and a `go-on` worker stops with
+  `needs-user` instead of going on without a test.
 - `implement`: the final report opens with what was built and the check; class, level, and size take one line,
   and the axis ratings are not repeated.
 - `review`: before running the tests or code of someone else's PR, it tells you each command and the checkout it runs

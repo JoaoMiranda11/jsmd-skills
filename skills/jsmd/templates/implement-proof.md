@@ -13,8 +13,8 @@ What follows stands in for the failing test of steps 4 and 7 for that failure al
    wrote of what the screen does, shows nothing: never write one in its place.
 3. With no such value, write `No test: <the values and seams you looked at> · <why none of them shows the failure>`.
    When only a tool the repo lacks could read it, that is the reason: name the tool and install nothing.
-4. A `go-on` worker stops here and reports `needs-user` with that line, unless its brief's decisions accept a written
-   reproduction for this item.
+4. A `go-on` worker stops here and reports `needs-user` with that line: a `go-on` item still needs a test that fails
+   without the change, so a worker never uses the steps below.
 
 ## 2. Show the failure before the fix
 
@@ -35,6 +35,7 @@ What follows stands in for the failing test of steps 4 and 7 for that failure al
 2. When only a person can judge the end (feel, sound) or run the scene, ask the user to in the final report. The
    commit does not wait for it, but until they answer the report says `fix not confirmed`, never that it is done.
 3. Now that the cause is known, look once more for a test that fails without the fix. When there is one, write it and
-   see it fail: it replaces the `No test` line.
-4. Report the `No test` line, the scene with its two ends, and one line each for before and after: the capture's path
-   and how it was taken, or who saw it, and what it shows. Give the commit a `Not-tested:` trailer with the same reason.
+   see it fail: it replaces the `No test` line, and the commit gets no `Not-tested:` trailer.
+4. Report the scene with its two ends, and one line each for before and after: the capture's path and how it was
+   taken, or who saw it, and what it shows. When step 3 found no test, also report the `No test` line and give the
+   commit a `Not-tested:` trailer with the same reason.

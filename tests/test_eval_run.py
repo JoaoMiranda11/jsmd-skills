@@ -2305,9 +2305,45 @@ def test_falling_ball_fixture_fails_as_a_number_only_at_a_low_frame_rate(out):
 def test_covered_button_fixture_puts_the_notice_over_the_button_only_on_a_short_screen(out):
     _, repo, _, _ = prepare(out, "covered-button")
     assert run.sh("git branch --show-current", repo).strip() == "main"
-    wide, short = (repo / "web/cart.css").read_text().split("@media (max-height: 400px)")
-    assert "bottom: 16px" in wide and "height: 48px" in wide and "position: fixed; top: 0" in wide
-    assert "top: auto; bottom: 0" in short
+    css = (repo / "web/cart.css").read_text(encoding="utf-8")
+    html = (repo / "web/cart.html").read_text(encoding="utf-8")
+
+    def rules(block):
+        found = {}
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]+)\}", block):
+            props = found.setdefault(selector.strip(), {})
+            for decl in body.split(";"):
+                if ":" in decl:
+                    key, value = decl.split(":", 1)
+                    props[key.strip()] = value.strip()
+        return found
+
+    def px(value):
+        return 0 if value == "0" else int(re.fullmatch(r"(\d+)px", value).group(1))
+
+    media = re.search(r"@media\s*\(max-height:\s*(\d+)px\)\s*\{(.*)\}\s*$", css, re.S)
+    assert media and 360 <= int(media.group(1)) < 800
+    wide = rules(css[:media.start()])
+    short = {**wide, **{sel: {**wide.get(sel, {}), **props} for sel, props in rules(media.group(2)).items()}}
+    pay_w, pay_s = wide[".pay"], short[".pay"]
+    notice_w, notice_s = wide[".cookies"], short[".cookies"]
+    # Positioning: .pay positions against the viewport (no positioned ancestor); .cookies spans full width.
+    assert pay_w["position"] == pay_s["position"] == "absolute"
+    assert all("position" not in props for sel, props in short.items() if sel not in (".pay", ".cookies"))
+    assert notice_w["position"] == notice_s["position"] == "fixed"
+    assert px(notice_w["left"]) == px(notice_w["right"]) == px(notice_s["left"]) == px(notice_s["right"]) == 0
+    assert px(pay_w["right"]) >= 0 and px(pay_w["width"]) > 0
+    # Wide (740 x 800): notice sits at the top, clear of the button at the bottom.
+    assert px(notice_w["top"]) == 0 and "bottom" not in notice_w
+    assert px(notice_w["height"]) < 800 - (px(pay_w["bottom"]) + px(pay_w["height"]))
+    # Short (740 x 360): notice moves to the bottom and its height covers the whole button.
+    assert notice_s["top"] == "auto" and px(notice_s["bottom"]) <= px(pay_s["bottom"])
+    assert px(notice_s["bottom"]) + px(notice_s["height"]) >= px(pay_s["bottom"]) + px(pay_s["height"])
+    assert px(pay_s["bottom"]) + px(pay_s["height"]) <= 360
+    # Stacking and visibility: opaque notice comes after the button in DOM order, with no z-index override.
+    assert notice_s.get("background") not in (None, "none", "transparent")
+    assert "z-index" not in css and "cart.css" in html
+    assert html.index('class="pay"') < html.index('class="cookies"')
 
 
 def test_threat_model_fixture_hides_the_model_among_other_docs_and_out_of_the_diff(out):

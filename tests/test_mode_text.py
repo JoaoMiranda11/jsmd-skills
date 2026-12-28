@@ -2470,7 +2470,7 @@ def test_a_bugfix_goes_without_a_failing_test_only_when_no_test_can_show_it():
     step4 = text_of(raw("modes/implement.md"), "4. Let the type", "5. Restate")
     assert "- `bugfix`: a failing test that reproduces the failure, before any fix." in step4
     assert ("Only for a `bugfix` whose failure is seen, heard, or felt and leaves no value a test in this repo can "
-            "read") in step4
+            "read, `templates/implement-proof.md` replaces the test below.") in step4
     assert "A test that is only hard to write stays required." in step4
     proof = text("templates/implement-proof.md")
     look, before, after = (proof.index(f"## {n}. ") for n in (1, 2, 3))
@@ -2479,17 +2479,24 @@ def test_a_bugfix_goes_without_a_failing_test_only_when_no_test_can_show_it():
                  "A test that repeats the fix (its constant, its style line), or that checks a model you wrote",
                  "`No test: <the values and seams you looked at> · <why none of them shows the failure>`",
                  "name the tool and install nothing",
-                 "A `go-on` worker stops here and reports `needs-user` with that line"):
+                 "A `go-on` worker stops here and reports `needs-user` with that line: a `go-on` item still needs a "
+                 "test that fails without the change, so a worker never uses the steps below."):
         assert part in proof[look:before], part
+    assert "unless its brief" not in proof
+    assert "For each step, a test that fails without it: prove it by removing the step in a copy" in text(
+        "templates/go-on-brief.md")
     for part in ("how a broken and a correct run each end",
                  "run it twice from a clean start and capture the broken end",
                  "Write no fix until a run has shown the broken end.", "ask the user to run it, and wait"):
         assert part in proof[before:after], part
     for part in ("the same scene from the same start with the same settings", "`fix not confirmed`",
-                 "look once more for a test that fails without the fix", "it replaces the `No test` line",
-                 "Report the `No test` line, the scene with its two ends, and one line each for before and after",
-                 "`Not-tested:` trailer"):
+                 "look once more for a test that fails without the fix",
+                 "it replaces the `No test` line, and the commit gets no `Not-tested:` trailer",
+                 "Report the scene with its two ends, and one line each for before and after",
+                 "When step 3 found no test, also report the `No test` line and give the commit a `Not-tested:` "
+                 "trailer with the same reason."):
         assert part in proof[after:], part
+    assert "Report the `No test` line" not in proof[after:]
     assert "or step 8's written reproduction when no test can show it" in text("modes/investigate.md")
 
 
