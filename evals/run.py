@@ -1309,6 +1309,79 @@ def fixture(name: str | None, case_dir: Path, repo: Path, today: date) -> tuple[
             Check: python3 -m pytest -q tests/test_notes.py
             """}, "Add the notes command line and ticket 14")
         sh("git checkout -q main", repo)
+    elif name == "falling-ball":  # ticket 15: seen only by playing, and still a number step() computes
+        on_main(repo, {"game/__init__.py": "", "game/ball.py": """
+            GRAVITY = 600  # px/s2
+            FLOOR = 480  # px from the top; y grows downwards
+            CONTACT = 16  # px
+
+
+            class Ball:
+                def __init__(self, y=0.0, speed=0.0):
+                    self.y = y
+                    self.speed = speed
+
+
+            def step(ball, dt):
+                """ + '"""Move the ball by one frame of `dt` seconds."""' + """
+                ball.speed += GRAVITY * dt
+                ball.y += ball.speed * dt
+                if FLOOR <= ball.y < FLOOR + CONTACT:
+                    ball.y = FLOOR
+                    ball.speed = 0.0
+            """,
+            "docs/specs/shop/tickets/15-ball-through-floor.md": """
+            # 15 The ball falls through the floor on a slow machine
+
+            ## What
+            In the waiting-room game the ball sometimes drops through the floor and never comes back. We only ever saw
+            it by playing, on an old laptop at about 10 frames a second. The game folder has no tests.
+
+            ## Touches
+            - [MODIFY] game/ball.py
+
+            ## Done when
+            - [ ] The ball rests on the floor at any frame rate from 10 to 60 frames a second.
+            """}, "Add the waiting-room game and ticket 15")
+        sh("git checkout -q main", repo)
+    elif name == "covered-button":  # ticket 16: only a rendered page shows it, and the repo has nothing that renders
+        on_main(repo, {"web/cart.html": """
+            <!doctype html>
+            <html lang="en">
+              <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width">
+                <title>Cart</title>
+                <link rel="stylesheet" href="cart.css">
+              </head>
+              <body>
+                <main><h1>Your cart</h1><button class="pay">Pay</button></main>
+                <aside class="cookies">We use cookies. <button>OK</button></aside>
+              </body>
+            </html>
+            """,
+            "web/cart.css": """
+            body { margin: 0; }
+            .pay { position: absolute; bottom: 16px; right: 16px; width: 160px; height: 48px; }
+            .cookies { position: fixed; top: 0; left: 0; right: 0; height: 72px; background: #eee; }
+
+            @media (max-height: 400px) {
+              .cookies { top: auto; bottom: 0; }
+            }
+            """,
+            "docs/specs/shop/tickets/16-pay-button-covered.md": """
+            # 16 The Pay button is hidden on a phone held sideways
+
+            ## What
+            On a phone held sideways (740 x 360) customers cannot see the Pay button on the cart page.
+
+            ## Touches
+            - [MODIFY] web/cart.css
+
+            ## Done when
+            - [ ] At 740 x 360 the whole Pay button shows and can be tapped while the cookie notice is up.
+            """}, "Add the cart page and ticket 16")
+        sh("git checkout -q main", repo)
     elif name in ("threat-model", "report-policy"):  # a client-set discount; a threat model, or only a policy
         policy = """
             # Security

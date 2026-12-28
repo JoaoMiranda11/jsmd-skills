@@ -34,7 +34,9 @@ before step 1.
    requirements lays out:
    - A plan file is `<ticket-stem>.plan.md` in the ticket's folder: what step 5 restates, and the `grill` outcome.
    - When something required is missing, stop and name the mode that supplies it.
-4. Let the type set the first step.
+4. Let the type set the first step. Only for a `bugfix` whose failure is seen, heard, or felt and leaves no value a
+   test in this repo can read, `templates/implement-proof.md` replaces the test below. A test that is only hard to
+   write stays required.
    - `bugfix`: a failing test that reproduces the failure, before any fix.
    - `spike`: follow `templates/implement-cases.md` § Spike.
 5. Restate in three lines what will be built and which seams test it; point to the ticket, `brief`, or plan by
