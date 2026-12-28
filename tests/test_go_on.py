@@ -1588,7 +1588,8 @@ def test_a_work_tree_whose_repository_is_gone_is_not_outside_git(go, repo, tmp_p
     git(repo, "worktree", "add", "-q", "--detach", str(side))
     repo.rename(tmp_path / "moved")
     code, _, err = go.start(plan(item("T1", dir=str(side))))
-    assert code == 1 and "git cannot read the repository at" in err and "not a git repository: " in err
+    # then git's own message, whose words differ between versions
+    assert code == 1 and f"git cannot read the repository at {side.resolve()}: fatal: " in err
 
 
 def test_outside_git_is_read_from_git_in_english(go_on_mod, plain, tmp_path, monkeypatch):
