@@ -31,6 +31,8 @@ The size rule: at most twice the price of no skill, no subagent, no stop to ask,
 
 ## Measuring
 
+`docs/benchmark-protocol.md` replaces this section from 2026-12-28 on.
+
 - Three sessions per cell, the same tasks, models, effort and box as the baseline; report the mean and the spread.
 - A gap smaller than the spread between repetitions of one cell is no result.
 - Two judges that agree for a quality claim; one judge is a hint.
