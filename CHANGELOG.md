@@ -10,9 +10,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   levels moved to six templates, read when the case comes up (a mod or extension, a ticket, a worktree, a `go-on`
   worker, a conduct rule, a change outside git, a review past the light one). Criticality is `low` when the changed
   lines reach nothing sensitive, so an ordinary bugfix no longer runs the security-review; one that touches auth,
-  payments, personal data, infra, concurrency core, or security (a secret, a permission, a new way in, a dependency or
-  runtime, outside input that reaches a query, command, path, template, or parser) is rated `medium` at least, as
-  before.
+  payments, personal data, infra, concurrency core, or security (a secret, a permission, a new way in, a security or
+  abuse control, a dependency or runtime, outside input that reaches a query, command, path, template, or parser) is
+  rated `medium` at least, as before.
 - `review panel` at level 5 starts the roles the diff calls for (`dev` and `qa` always, the others by its size, what
   it touches, and a high Reversibility or Cost) and names the ones left out, which hold back no verdict; run alone it
   still starts all six. Each reviewer and refuter call names a model, never dearer than the session's, and an effort.

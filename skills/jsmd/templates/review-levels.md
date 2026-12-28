@@ -57,6 +57,6 @@ An axis rated medium or high carries one line of evidence naming that effect; `l
 |---|---|---|
 | Impact | Who is affected by this change? | All users, paying customers, other teams or jobs that read the data, external partners |
 | Reversibility | If it breaks, can we undo it fast without lasting damage? | Data migration, messages or payments sent, public contract changed |
-| Criticality | Is the changed code sensitive? | Auth, payments, personal data, infra, concurrency core, security: a secret, a permission, a new way in, a new or changed dependency or runtime, or outside input that reaches a query, a command, a file path, a template, or a parser |
+| Criticality | Is the changed code sensitive? | Auth, payments, personal data, infra, concurrency core, security: a secret, a permission, a new way in, a security or abuse control (rate limit, client IP, CORS, CSP, allowlist, lockout, or bypass), a new or changed dependency or runtime, or outside input that reaches a query, a command, a file path, a template, or a parser |
 | Relevance | Does the change make sense and add value? | Unclear purpose, duplicates something, nobody asked for it |
 | Cost | Does it add running cost or slow anything down? A speed number cited for it: check it with `templates/number-check.md` | Hot path, new paid calls, N+1 queries, larger payloads |

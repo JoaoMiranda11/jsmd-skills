@@ -8,7 +8,22 @@ import pytest
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "jsmd"
 TEAM_MD = "mods/roles/templates/team.md"
 MODE_FILES = sorted(SKILL.glob("modes/*.md"))
-POINTER = re.compile(r"`templates/([a-z0-9-]+\.md)`\s*§\s*([^\n]+(?:\n[^\n]+)?)")
+POINTER = re.compile(r"`templates/([a-z0-9-]+\.md)`\s*§\s*")
+
+
+def _template_pointers(content):
+    """Yield `(template_name, rest)` for every pointer without consuming following lines or pointers."""
+    for match in POINTER.finditer(content):
+        tail = content[match.end():].splitlines()[:2]
+        yield match.group(1), " ".join(" ".join(tail).split())
+
+
+def _check_template_pointers(label, content):
+    for name, rest in _template_pointers(content):
+        template = SKILL / "templates" / name
+        assert template.is_file(), f"{label} names templates/{name}, which does not exist"
+        headings = re.findall(r"^## (.+)$", template.read_text(encoding="utf-8"), re.MULTILINE)
+        assert any(rest.startswith(h) for h in headings), f"{label}: no section of {name} starts '{rest[:30]}'"
 
 
 def text(rel):
@@ -25,12 +40,19 @@ POINTING = [SKILL / "SKILL.md", *MODE_FILES, *sorted(SKILL.glob("templates/*.md"
 
 @pytest.mark.parametrize("path", POINTING, ids=lambda p: str(p.relative_to(SKILL)))
 def test_every_template_section_a_mode_names_exists(path):
-    for name, rest in POINTER.findall(path.read_text(encoding="utf-8")):
-        template = SKILL / "templates" / name
-        assert template.is_file(), f"{path.name} names templates/{name}, which does not exist"
-        headings = re.findall(r"^## (.+)$", template.read_text(encoding="utf-8"), re.MULTILINE)
-        rest = " ".join(rest.split())
-        assert any(rest.startswith(h) for h in headings), f"{path.name}: no section of {name} starts '{rest[:30]}'"
+    _check_template_pointers(path.name, path.read_text(encoding="utf-8"))
+
+
+def test_template_pointer_check_catches_consecutive_and_same_line_pointers():
+    review = raw("modes/review.md")
+    stale = review.replace("`templates/review-depth.md` § Boundary questions",
+                           "`templates/review-levels.md` § Boundary questions")
+    assert stale != review
+    with pytest.raises(AssertionError, match="no section of review-levels.md starts 'Boundary questions"):
+        _check_template_pointers("review.md", stale)
+    same_line = "See `templates/review-levels.md` § Axes and `templates/review-levels.md` § Missing."
+    with pytest.raises(AssertionError, match="no section of review-levels.md starts 'Missing"):
+        _check_template_pointers("sample.md", same_line)
 
 
 def test_review_level_table_lives_in_its_template():
@@ -2731,10 +2753,22 @@ def test_criticality_is_low_only_when_the_lines_reach_nothing_sensitive():
         assert part in axes, part
     row = next(line for line in levels.splitlines() if line.startswith("| Criticality |"))
     for ground in ("Auth", "payments", "personal data", "infra", "concurrency core", "a secret", "a permission",
-                   "a new way in", "a new or changed dependency or runtime",
+                   "a new way in",
+                   "a security or abuse control (rate limit, client IP, CORS, CSP, allowlist, lockout, or bypass)",
+                   "a new or changed dependency or runtime",
                    "outside input that reaches a query, a command, a file path, a template, or a parser"):
         assert ground in row, ground
     assert "at any level when Criticality is medium or high" in " ".join(levels.split())
+
+
+def test_review_level_evals_cover_abuse_controls_and_do_not_ask_for_an_unrequired_announcement():
+    cases = [json.loads(line)
+             for line in (REPO / "evals" / "review-levels.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert any("rate-limiter" in c.get("change", "") and any("Criticality" in e for e in c.get("expect", []))
+               for c in cases)
+    for case in cases:
+        if "change" in case:
+            assert "says that the security-review runs" not in case.get("expect", []), case["change"]
 
 
 def test_what_only_some_cases_read_stays_out_of_the_short_path():
