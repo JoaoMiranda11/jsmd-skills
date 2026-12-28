@@ -15,7 +15,7 @@ in this reply, still rating Criticality on the changed lines (step 2), for the s
    Never adjust the recommendation yourself: a reason to go higher or lower is a separate line under the axis
    ratings, for the user to weigh. Doubtful relevance also goes at the top of the report as a question: should this
    ship at all?
-4. Show the table of `templates/review-levels.md` § Levels with the recommended level marked and the axis ratings above
+4. Show the table of `templates/review-depth.md` § Levels with the recommended level marked and the axis ratings above
    it, with the size, and end the reply there. The review starts once the user picks.
 
 Each level includes everything above it. The security-review step runs at levels 4 and 5, and at any level when
@@ -58,7 +58,7 @@ Criticality is medium or high.
    - With a spec or ticket, map each changed file to the criterion it serves, or to direct support of one (its
      test, its doc). A file with neither is a Spec finding: work nobody asked for.
    - At every level, check each test or check the diff loosens, as `templates/review-levels.md` § Loosened checks says.
-4. Boundary questions (level 3+): each one in `templates/review-levels.md` § Boundary questions the diff reaches.
+4. Boundary questions (level 3+): each one in `templates/review-depth.md` § Boundary questions the diff reaches.
 5. From level 3, keep a defect only with its failure scenario: starting state or input → action → wrong result.
    At levels 1 and 2, a defect carries its line and what goes wrong. A Standards or Spec finding is kept at any
    level with the rule or criterion it breaks cited. A failing check is not a finding: report the defect it
@@ -84,7 +84,7 @@ below, and report the pinned sha and their result.
 
 1. Read `templates/security-review.md` only down to the heading of section A; pick from its "The diff touches" table
    every section of every row that matches a changed file, then read only those. Read the repo's threat model too, as
-   `templates/review-levels.md` § Threat model says.
+   `templates/review-depth.md` § Threat model says.
 2. For each item of those sections, find the diff lines it covers and check them at the pinned target (the
    working tree when it is not pinned). Follow the value: where it enters, where it is checked, where it is used.
    When a rule is applied site by site (a guard around each route, a cleanup on each delete), grep the sites the

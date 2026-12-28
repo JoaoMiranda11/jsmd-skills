@@ -9,7 +9,8 @@ agent reads only when it runs that mode, or when the mode that runs sends it the
   of in every skill. Installing one folder gets the whole loop, so there are no missing dependencies between skills.
 - **Cost.** Only the description (about 1,000 characters) is in context at the start of a conversation. The router
   body loads when the skill is invoked, and a mode file only when that mode, or one that points to it, runs. Templates
-  and scripts load only when a mode points to them.
+  and scripts load only when a mode points to them. A part of the router or of a mode that only some cases need sits
+  in a template, and the condition that sends the agent there stays behind.
 - **Three tiers.** Without an explicit `/jsmd <mode>`, modes that only read and answer start by themselves, after
   one line saying which mode was taken. Modes that write files, settings, or the course of the conversation are
   asked first in one line, and a plain yes runs them with no retyping (`conduct.offer: suggest` turns that back

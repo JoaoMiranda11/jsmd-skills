@@ -1,4 +1,4 @@
-# implement: class requirements, running the change, and the Touches comparison
+# implement: class requirements, running the change, and the light review
 
 Used by `modes/implement.md` steps 3 and 7.
 
@@ -34,7 +34,7 @@ What the class requires before building; the review level comes from `templates/
 ## Light review
 
 The review of `implement` step 7 at levels 1 and 2. The diff is `git diff <base>` plus the untracked files, `<base>`
-as § Touches comparison gives it; in `revise`, the fix diff.
+being step 6's `<base-sha>`, else `git merge-base HEAD <the base branch>`; in `revise`, the fix diff.
 
 1. Read the diff once, the untracked files whole: obvious bugs, and every criterion covered. With a ticket or spec, a
    changed file that serves no criterion, and is not its test or doc, is a finding: work nobody asked for.
@@ -48,10 +48,3 @@ as § Touches comparison gives it; in `revise`, the fix diff.
 5. Report one line: `Review: level <n> · <findings, each with file:line and what goes wrong | none>`, then each
    question for the user from steps 2 and 3, then the lines `## security-review` step 5 asks when it ran. A finding
    is fixed and its check rerun before the commit, or reported as not fixed.
-
-## Touches comparison
-
-Before `review`, compare your work with the ticket's `Touches`: `git diff --name-status -M <from>` and `git
-status --porcelain` (a `D` with a `??` of the same file is a move), `<from>` being step 6's `<base-sha>`, else
-`git merge-base HEAD <base>`. In the report or PR, one line per file touched but not listed and per file
-listed but not touched, never waiting on it, besides the line per unrelated finding (shared rule 11).

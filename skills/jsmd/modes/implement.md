@@ -6,12 +6,8 @@ Produces commits that satisfy a ticket's criteria, with rigor sized to the chang
 
 Asked to run a ticket graph: say in one line that `/jsmd go-on start` on the tickets folder runs it; stop.
 
-Inside a `go-on` worker, the brief sets the class, model, effort, worktree, branch, and base; it is the `brief` step 3
-asks, and the run's start met the rest of step 3. Skip the waits of steps 1 to 3 and the branch naming of step 6,
-claim nothing in step 7, and write nothing to a tracker or backlog: put what only the user can do in the report.
-Run `review` alone, with no second agent and no install: the run's own check and reviewer cover the rest. Report
-`needs-user` instead of building when you rate the change above the brief's class. With no ticket, the report's `done`
-says the `Touches` comparison was skipped (step 7).
+Inside a `go-on` worker, read `templates/implement-ticket.md` § Worker first. With a ticket, read the rest of that file
+before step 1.
 
 1. Classify the change before touching code.
    - First read the files the change touches, from the ticket's `Touches` when it has one. After a blocker merges,
@@ -22,9 +18,8 @@ says the `Touches` comparison was skipped (step 7).
    - Type: `feature`, `bugfix`, or `spike`.
    - Show them with step 2's recommendation.
 2. Say how to run it, and ask only when the answer can change the plan.
-   - Recommend the entry for the class from `scripts/config.py get dispatch.<class>`: model, effort, and notes
-     such as harness flags. A spike takes the next class up; `critical` stays `critical`.
-   - Show the ticket's `Model:` and `Effort:` beside it, when it has them; they never replace it on their own.
+   - Run `scripts/config.py get dispatch.<class>`; a spike takes the next class up, `critical` stays `critical`. When
+     it prints an entry, or the ticket has `Model:` or `Effort:`, follow `templates/implement-cases.md` § Model.
    - Recommend a costlier model only when the user asks, or after two runs on the chosen model failed the ticket's
      `Check:`; say which reason applied. With neither, keep the chosen one.
    - Without that setting, say the build runs on this session's model; for `critical`, recommend in words ("the
@@ -41,8 +36,7 @@ says the `Touches` comparison was skipped (step 7).
    - When something required is missing, stop and name the mode that supplies it.
 4. Let the type set the first step.
    - `bugfix`: a failing test that reproduces the failure, before any fix.
-   - `spike`: no production code and no PR. The output is a short report: what was tried, what was learned,
-     options, and a recommendation. Its empty diff is no `Touches` deviation.
+   - `spike`: follow `templates/implement-cases.md` § Spike.
 5. Restate in three lines what will be built and which seams test it; point to the ticket, `brief`, or plan by
    path, or say it is in the conversation.
 6. Before committing in any variant, confirm the branch.
@@ -52,22 +46,18 @@ says the `Touches` comparison was skipped (step 7).
      the branch, the base to start from, and the worktree path. When it prints `worktree_use: always`, work in
      that worktree.
    - When `git rev-parse --path-format=absolute --git-dir` differs from `git rev-parse --path-format=absolute
-     --git-common-dir`, this session already runs in a linked worktree (a `lead` session's, a harness's): work there
-     and create no worktree, even with `worktree_use: always`. Still name the branch and rename the current one to
-     it, except inside a `go-on` worker, which keeps its branch.
+     --git-common-dir` (a linked worktree), or this run makes a worktree, follow `templates/implement-cases.md`
+     § Worktree before you make one or edit in it.
    - For a branch that will be pushed, follow `templates/default-branch.md` § Pushing.
    - On `branch: null`, no `git` settings, or `base: null`, follow `templates/default-branch.md` § Without settings.
-   - Before the first edit in a worktree made for this run, follow `templates/default-branch.md` § Worktree base.
    - A convention written in the repo wins over the settings; say which one you followed.
 7. For a single ticket, or an item with none (a request, a `go-on` row that names no ticket):
-   - With a ticket, claim it: assign it or mark it in progress in the tracker, or set `Status: in progress` in its file.
-     The tracker write waits for the user's yes (shared rule 7); the ticket file does not.
-     When the repo has a backlog, also write `taken: <branch>` on the ticket's backlog line.
+   - With a ticket, claim it as `templates/implement-ticket.md` § Claim says.
    - Test-first at the agreed seams: write one failing test, make it pass, then move to the next.
    - Run typecheck and lint; once at the end, run the full relevant suite.
    - When the diff changes what the code does when it runs, run it as its user would and try to break it, before
      `review`, as `templates/implement-reference.md` § Run it says. A diff of only docs, tests, or comments skips it.
-   - Before `review`, compare your work with the ticket's `Touches` as `templates/implement-reference.md`
+   - Before `review`, compare your work with the ticket's `Touches` as `templates/implement-ticket.md`
      § Touches comparison says. With no ticket, or none of its `Touches`, skip it and say so.
    - Before `review`, rate the axes again on the diff as built. A class above the one step 2 showed: show the new
      ratings and wait before the commit; a `go-on` worker reports `needs-user`.
