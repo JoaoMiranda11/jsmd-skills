@@ -20,7 +20,8 @@ The map (roles.json, version 1):
             non-empty part of a stage's roles that runs for a text-only item. who is "user" or a role some stage
             of the level names. A stage named <x>-review reviews the stage <x>, which must come before it (the
             stage named review keeps its own rules). The level's alignment gate is its last gate with who "user"
-            before build; a level may have none.
+            before build; a level may have none. No two distinct (stage, role) pairs across the map may share the
+            reply file name <stage>-<role>.json.
             review_rounds is an integer from 0 to 5; after_last_round is "ask-user" or "stop". Both are
             required
 
@@ -187,7 +188,9 @@ relevel, and but next and status of a dropped item, which read neither the map n
                        the same checks of the reply with no pipeline (a go-on reviewer's): STAGE and ROLE are
                        checked against level N as brief checks them, nothing is locked or saved, and file is null
   gate ITEM AFTER --by WHO [--who WHO]
-                       record that the gate next names, after AFTER, was passed. WHO is its who, or user, who
+                       record that the gate next names, after AFTER, was passed. WHO is its who, refused unless
+                       that role's returns declare verdict and its last saved reply (recorded in save order under
+                       its stage and role by reply, verified unchanged on disk) has verdict pass; or user, who
                        passes any gate (the entry then keeps the gate's who as by and adds passed_by: user).
                        --who: the who of the gate meant, refused when next names another; required of --by user
                        when the level has more than one gate after AFTER
@@ -329,7 +332,8 @@ situate_n, plan_n, inferred} once confidence passed), and cleared ({id, situate_
 answer the user cleared), hold (null, or {stage, class: schema|limit|auth, at, role (schema only), until (limit
 only, while it waits)}), strikes ({"schema:<stage>:<role>" or "limit:<stage>": failures in a row}), and dropped
 (null, or {at, note} once drop closed the item; written only once set, so a roles.py older than drop still reads
-every item but a dropped one); a state written before these reads them as null, [], null, {} and null.
+every item but a dropped one), and replies ([{order, n, stage, role, file, sha256}], in save order, written only
+once a reply is saved under stages/); a state written before these reads them as null, [], null, {}, null and [].
 <folder> is --dir (an existing folder, its mode left alone), else
 <state_dir>/items/<id>-<8 hex of its sha256>, made 0700, with every character of the id outside [A-Za-z0-9._-]
 written as -. state_dir is mods.roles.settings.state_dir, else $XDG_STATE_HOME/jsmd/roles when that is absolute,
@@ -817,6 +821,25 @@ def problems(data, base: Path) -> list[str]:
     for name in LEVELS:
         if name in levels:
             errors += check_level(name, levels[name], roles)
+    seen_replies: dict[str, list[tuple[str, str]]] = {}
+    for name in LEVELS:
+        level = levels.get(name)
+        if not isinstance(level, dict) or not isinstance(level.get("stages"), list):
+            continue
+        for stage in level["stages"]:
+            if (not isinstance(stage, dict) or not is_text(stage.get("stage"))
+                    or not isinstance(stage.get("roles"), list)):
+                continue
+            title = stage["stage"]
+            for rid in stage["roles"]:
+                if is_text(rid) and rid in roles:
+                    bucket = seen_replies.setdefault(f"{title}-{rid}".casefold(), [])
+                    if (title, rid) not in bucket:
+                        bucket.append((title, rid))
+    for pairs in seen_replies.values():
+        if len(pairs) > 1:
+            named = ", ".join(f"stage {stage} with role {role}" for stage, role in pairs)
+            errors.append(f"levels: {named} share the reply file name {pairs[0][0]}-{pairs[0][1]}.json")
     classes = data.get("classes")
     if not isinstance(classes, dict):
         return errors + ["classes: must be an object with trivial, standard, and critical"]
@@ -1395,9 +1418,11 @@ def command_brief(args) -> dict:
 STATE_FILE = "pipeline.json"
 LOCK_FILE = ".pipeline.lock"
 STATE_KEYS = {"version", "item", "level", "text_only", "rounds", "extra_rounds", "seq", "done", "gates", "log",
-              "sent_back", "alignment", "profile", "confidence", "cleared", "hold", "strikes", "dropped", "competition"}
+              "sent_back", "alignment", "profile", "confidence", "cleared", "hold", "strikes", "dropped", "competition",
+              "replies"}
 # keys a state written before them lacks, and what that state reads as (a copy of it: no two states share a list)
-LATER_KEYS = {"profile": None, "confidence": None, "cleared": [], "hold": None, "strikes": {}, "dropped": None}
+LATER_KEYS = {"profile": None, "confidence": None, "cleared": [], "hold": None, "strikes": {}, "dropped": None,
+              "replies": []}
 ENTRY_KEYS = {"done": ({"stage", "at"}, {"note"}), "gates": ({"after", "by", "at"}, {"passed_by"}),
               "log": ({"at", "what"}, set())}
 NOTE_MAX = 300
@@ -1666,7 +1691,7 @@ def state_problems(state, item: str) -> list[str]:
     return (errors + sent_back_problems(state["sent_back"]) + alignment_problems(state["alignment"])
             + confidence_problems(state.get("confidence")) + cleared_problems(state.get("cleared", []))
             + hold_problems(state.get("hold")) + strikes_problems(state.get("strikes", {}))
-            + dropped_problems(state.get("dropped")))
+            + dropped_problems(state.get("dropped")) + replies_problems(state.get("replies", [])))
 
 
 def is_moment(value) -> bool:
@@ -1709,6 +1734,44 @@ def dropped_problems(value) -> list[str]:
         f"dropped.at {shown(value['at'])} is not a time as 2026-01-31T09:00:00Z"]
     if problem := text_problem(value["note"], NOTE_MAX):
         errors.append(f"dropped.note {problem}")
+    return errors
+
+
+REPLY_ENTRY_KEYS = {"order", "n", "stage", "role", "file", "sha256"}
+
+
+def replies_problems(value) -> list[str]:
+    """What is wrong with recorded saved replies: a list of {order, n, stage, role, file, sha256} with strictly
+    increasing order, positive n, a stage name, a role id, unique plain .json file names, and sha256 hex digests."""
+    if not isinstance(value, list):
+        return ["replies must be a list"]
+    errors, seen_files, last_order = [], set(), 0
+    for index, entry in enumerate(value):
+        if not isinstance(entry, dict) or set(entry) != REPLY_ENTRY_KEYS:
+            errors.append(f"replies.{index} must be an object with {', '.join(sorted(REPLY_ENTRY_KEYS))}")
+            continue
+        order, n = entry["order"], entry["n"]
+        if not (is_int(order) and order >= 1):
+            errors.append(f"replies.{index}.order {shown(order)} is not an integer of 1 or more")
+        elif order <= last_order:
+            errors.append(f"replies.{index}.order {order} must be greater than {last_order}")
+        else:
+            last_order = order
+        if not (is_int(n) and n >= 1):
+            errors.append(f"replies.{index}.n {shown(n)} is not an integer of 1 or more")
+        if not is_text(entry["stage"]):
+            errors.append(f"replies.{index}.stage must be a non-empty string")
+        if not (isinstance(entry["role"], str) and ROLE_ID.fullmatch(entry["role"])):
+            errors.append(f"replies.{index}.role {shown(entry['role'])} is not a role id")
+        name = entry["file"]
+        if (not is_text(name) or "/" in name or "\\" in name or name in (".", "..") or not name.endswith(".json")):
+            errors.append(f"replies.{index}.file {shown(name)} is not a stages reply file name")
+        elif name.casefold() in seen_files:
+            errors.append(f"replies holds file {name} twice")
+        else:
+            seen_files.add(name.casefold())
+        if not (isinstance(entry["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])):
+            errors.append(f"replies.{index}.sha256 {shown(entry['sha256'])} is not a sha256 hex digest")
     return errors
 
 
@@ -1813,7 +1876,8 @@ def write_state(folder: Path, state: dict, name: str = STATE_FILE) -> None:
     handle, temp = tempfile.mkstemp(prefix=f".{Path(name).stem}.", suffix=".tmp", dir=folder)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            kept = {key: value for key, value in state.items() if key != "dropped" or value is not None}
+            kept = {key: value for key, value in state.items()
+                    if (key != "dropped" or value is not None) and (key != "replies" or value)}
             stream.write(json.dumps(kept, indent=2, ensure_ascii=False) + "\n")
             stream.flush()
             os.fsync(stream.fileno())
@@ -2147,7 +2211,7 @@ def command_start(args) -> dict:
         state = {"version": 1, "item": args.item, "level": args.level, "text_only": args.text_only, "rounds": 0,
                  "extra_rounds": 0, "seq": 0, "done": [], "gates": [], "log": [], "sent_back": {}, "alignment": None,
                  "profile": profile_name(args.profile), "confidence": None, "cleared": [], "hold": None,
-                 "strikes": {}, "dropped": None}
+                 "strikes": {}, "dropped": None, "replies": []}
         if args.candidates is not None:
             state["competition"] = {"candidates": args.candidates, "gen": 1, "competed": None}
         log(state, f"started at level {args.level}" + (", text-only" if args.text_only else "")
@@ -2290,12 +2354,19 @@ def failed_for(args, data: dict, raw: dict, state: dict, step: dict, note: str |
         log(state, f"{stage} failed (class base-moved), back to {target}", note)
 
 
-def review_replies(data: dict, folder: Path, step: dict, failed: bool) -> None:
+def review_replies(data: dict, folder: Path, state: dict, step: dict, failed: bool) -> None:
     """Refuse done review unless every role the stage runs saved a reply at its n, and, without --fail, unless
     each of them whose returns hold verdict says pass."""
     roles = [row["role"] for row in step["roles"]]
-    paths = {role: reply_file(folder, step["n"], "review", role) for role in roles}
-    saved = {role: read_reply(path) for role, path in paths.items() if path.is_file()}
+    recorded = {entry["file"].casefold(): entry for entry in state["replies"]}
+    saved = {}
+    for role in roles:
+        path = reply_file(folder, step["n"], "review", role)
+        meta = recorded.get(path.name.casefold())
+        if meta is not None and (meta["stage"], meta["role"]) != ("review", role):
+            continue
+        if path.is_file():
+            saved[role] = read_reply(path)
     missing = [role for role in roles if role not in saved]
     if missing:
         raise Refused(f"roles: done review needs a saved reply from: {', '.join(missing)}; pipe each through reply "
@@ -2322,7 +2393,7 @@ def command_done(args) -> dict:
             write_state(folder, state)
             return next_step(data, raw, base, state, folder, profile)
         if args.stage == "review":
-            review_replies(data, folder, step, args.fail)
+            review_replies(data, folder, state, step, args.fail)
         reviewed = reviewed_stage(args.stage)
         if args.fail and args.stage != "review" and reviewed is None:
             raise Refused(f"roles: --fail is only for the stage named review or a stage named <stage>-review, not "
@@ -2357,6 +2428,42 @@ def command_done(args) -> dict:
     return next_step(data, raw, base, state, folder, profile)
 
 
+def role_verdict(raw: dict, folder: Path, state: dict, step: dict) -> None:
+    """Refuse the gate's role as the one who passes it unless the role's returns declare verdict and its last saved
+    reply, recorded in save order under its role, still matches on disk and has verdict pass."""
+    who = step["who"]
+    if VERDICT not in raw["roles"][who]["returns"]:
+        raise Refused(f"roles: {who} passes the gate after {step['after']} only with verdict pass, and {who} returns "
+                      f"no verdict; ask the user, then gate {step['item']} {step['after']} --by user --who {who}")
+    entries = [entry for entry in state["replies"] if entry["role"] == who]
+    if entries:
+        latest = max(entries, key=lambda entry: entry["order"])
+        path = folder / "stages" / latest["file"]
+        if not path.is_file():
+            why = f"its last saved reply {path} is missing"
+        else:
+            try:
+                raw_bytes = path.read_bytes()
+            except OSError as error:
+                raise Refused(f"roles: {path} is not one JSON object ({error})")
+            if hashlib.sha256(raw_bytes).hexdigest() != latest["sha256"]:
+                why = f"its last saved reply {path} changed since {who} saved it at stage {latest['stage']}"
+            else:
+                try:
+                    reply = json.loads(raw_bytes.decode("utf-8"), object_pairs_hook=no_duplicates)
+                except (UnicodeDecodeError, ValueError, RecursionError) as error:
+                    raise Refused(f"roles: {path} is not one JSON object ({error})")
+                if not isinstance(reply, dict):
+                    raise Refused(f"roles: {path} is not one JSON object")
+                if reply.get(VERDICT) == "pass":
+                    return
+                why = f"its last reply has {f'verdict {shown(reply[VERDICT])}' if VERDICT in reply else 'no verdict'}"
+    else:
+        why = "it has no saved reply"
+    raise Refused(f"roles: {who} passes the gate after {step['after']} only with verdict pass, and {why}; ask the "
+                  f"user, then gate {step['item']} {step['after']} --by user --who {who}")
+
+
 def command_gate(args) -> dict:
     with changing(args) as (data, raw, base, folder, state, profile):
         step = next_step(data, raw, base, state, folder, profile)
@@ -2369,6 +2476,8 @@ def command_gate(args) -> dict:
         if args.by == "user" and args.who is None and len(whos) > 1:
             raise Refused(f"roles: {len(whos)} gates follow {args.after} at level {state['level']} "
                           f"({', '.join(whos)}): name the one meant with --who")
+        if args.by != "user":
+            role_verdict(raw, folder, state, step)
         passing = {"after": args.after, "by": step["who"], "at": now()}
         if args.by != step["who"]:
             passing["passed_by"] = args.by
@@ -2855,6 +2964,15 @@ def save_competition_reply(args, step, folder, data, raw):
     return summary
 
 
+def record_reply(state: dict, n: int, stage: str, role: str, name: str, raw: bytes) -> None:
+    """Record a reply saved under stages/ in save order, replacing any earlier record for that file."""
+    replies = state["replies"]
+    order = max((entry["order"] for entry in replies), default=0) + 1
+    digest = hashlib.sha256(raw).hexdigest()
+    state["replies"] = [entry for entry in replies if entry["file"].casefold() != name.casefold()]
+    state["replies"].append({"order": order, "n": n, "stage": stage, "role": role, "file": name, "sha256": digest})
+
+
 def publish_plan(folder, entry, step, state):
     if step["phase"] == "diverged":
         raise Refused(f"roles: plans diverged; run roles.py reopen {state['item']} scope --note REASON")
@@ -2871,7 +2989,9 @@ def publish_plan(folder, entry, step, state):
     before = path.read_bytes() if path.is_file() else None
     make_folder(path.parent, "the item's stages folder")
     merged = merge_plans(root, step["candidates"], verdict)  # rebuilt and checked again, never read back
-    write_pair(path.parent, {path.name: json.dumps(merged, indent=2) + "\n"})
+    text = json.dumps(merged, indent=2) + "\n"
+    write_pair(path.parent, {path.name: text})
+    record_reply(state, step["n"], "plan", "plan", path.name, path.read_bytes())
     return (f" (generation {gen}, base c{verdict['base']}, {len(verdict['grafts'])} grafts; models: {picks})",
             path, before)
 
@@ -2915,8 +3035,18 @@ def command_reply(args) -> dict:
                           f"{', '.join(running)}")
         reply, text = checked_reply(raw, args.role, data["roles"][args.role]["returns"])
         target = reply_file(folder, args.n, args.stage, args.role)
+        before = target.read_bytes() if target.is_file() else None
         make_folder(target.parent, "the item's stages folder")
         write_pair(target.parent, {target.name: text})
+        record_reply(state, args.n, args.stage, args.role, target.name, target.read_bytes())
+        try:
+            write_state(folder, state)
+        except BaseException:
+            if before is None:
+                target.unlink(missing_ok=True)
+            else:
+                target.write_bytes(before)
+            raise
     return reply_summary(target, reply)
 
 
