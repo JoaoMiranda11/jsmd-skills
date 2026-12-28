@@ -226,8 +226,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   `reply`, verified unchanged on disk, so a `reopen` or a map change cannot hand it another reply) and is refused
   unless that role declares `verdict` and its verdict is `pass`: an item the refiner found not ready no longer goes on
   to the plan by a wrong flag. `--by user --who <role>` passes it on your word, and is now the only way for a role that
-  gives no verdict or saved no reply. `roles.py check` refuses a map where two distinct `(stage, role)` pairs share the
-  reply file name `<stage>-<role>.json`.
+  gives no verdict or saved no reply. A map where two distinct `(stage, role)` pairs share the reply file name
+  `<stage>-<role>.json` is refused by `check` and by every command that reads it. An item already in progress has no
+  record of the replies it saved: pass its gate with `--by user`, or save the reply again. Once a new reply is saved,
+  an older `roles.py` refuses the item.
 - `go-on`: `skip` drops a done item only when git shows its commit is not in the run branch or the branch does not
   exist, as when its merge conflicts, so the run can go on and finish. `start`, `claim`, and `dispatch` refuse an
   item's folder that does not exist, and a repository git cannot read (another owner, a work tree whose repository is

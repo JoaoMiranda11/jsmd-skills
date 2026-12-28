@@ -23,7 +23,13 @@ def _check_template_pointers(label, content):
         template = SKILL / "templates" / name
         assert template.is_file(), f"{label} names templates/{name}, which does not exist"
         headings = re.findall(r"^## (.+)$", template.read_text(encoding="utf-8"), re.MULTILINE)
-        assert any(rest.startswith(h) for h in headings), f"{label}: no section of {name} starts '{rest[:30]}'"
+        assert any(re.match(re.escape(h) + r"(?!\w)", rest) for h in headings), f"{label}: no section of {name} starts '{rest[:30]}'"
+
+
+def test_a_pointer_to_a_heading_that_only_starts_like_one_is_refused():
+    with pytest.raises(AssertionError, match="no section of review-levels.md starts 'Levels"):
+        _check_template_pointers("sample.md", "See `templates/review-levels.md` § Levels.")
+    _check_template_pointers("sample.md", "See `templates/review-levels.md` § Level, then stop.")
 
 
 def text(rel):

@@ -332,8 +332,8 @@ situate_n, plan_n, inferred} once confidence passed), and cleared ({id, situate_
 answer the user cleared), hold (null, or {stage, class: schema|limit|auth, at, role (schema only), until (limit
 only, while it waits)}), strikes ({"schema:<stage>:<role>" or "limit:<stage>": failures in a row}), and dropped
 (null, or {at, note} once drop closed the item; written only once set, so a roles.py older than drop still reads
-every item but a dropped one), and replies ([{order, n, stage, role, file, sha256}], in save order, written only
-once a reply is saved under stages/); a state written before these reads them as null, [], null, {}, null and [].
+an item with neither a drop nor a saved reply), and replies ([{order, n, stage, role, file, sha256}], in save order, written only
+once a reply is saved under stages/, after which a roles.py older than it refuses the item); a state written before these reads them as null, [], null, {}, null and [].
 <folder> is --dir (an existing folder, its mode left alone), else
 <state_dir>/items/<id>-<8 hex of its sha256>, made 0700, with every character of the id outside [A-Za-z0-9._-]
 written as -. state_dir is mods.roles.settings.state_dir, else $XDG_STATE_HOME/jsmd/roles when that is absolute,
@@ -2459,7 +2459,11 @@ def role_verdict(raw: dict, folder: Path, state: dict, step: dict) -> None:
                     return
                 why = f"its last reply has {f'verdict {shown(reply[VERDICT])}' if VERDICT in reply else 'no verdict'}"
     else:
+        stages = {stage["stage"] for level in raw["levels"].values() for stage in level["stages"]
+                  if who in stage["roles"] or who in stage.get("text_only", [])}
         why = "it has no saved reply"
+        if any(latest_reply(folder, stage, who) is not None for stage in stages):
+            why = "its reply file was saved before replies were recorded, so reply must save it again"
     raise Refused(f"roles: {who} passes the gate after {step['after']} only with verdict pass, and {why}; ask the "
                   f"user, then gate {step['item']} {step['after']} --by user --who {who}")
 
