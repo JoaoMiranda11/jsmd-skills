@@ -1538,6 +1538,140 @@ def test_a_role_passes_its_gate_by_its_last_reply_at_any_stage(team, copy):
     assert out(team(*gate))["stage"] == "review", "the pass of round 2 is later than the fail of round 1"
 
 
+def test_a_role_gate_uses_save_order_when_reopen_gives_two_stages_the_same_n(team, copy):
+    def two_stages(data):
+        data["levels"]["1"]["stages"] = [
+            {"stage": "verify", "roles": ["reviewer"]},
+            {"stage": "audit", "roles": ["reviewer"]},
+            *data["levels"]["1"]["stages"],
+        ]
+        data["levels"]["1"]["gates"] = [{"after": "verify", "who": "reviewer"}]
+
+    path = copy(two_stages)
+    opts = ("--map", path)
+    step = out(team("start", "ABC-12", "--level", 1, *opts))
+    assert (step["stage"], step["n"]) == ("verify", 1)
+    saved(reply(team, "ABC-12", "verify", "reviewer", review_reply("pass"), "--n", 1, *opts))
+    step = walk(team, "ABC-12", ("done", "verify", *opts), ("gate", "verify", "--by", "reviewer", *opts))
+    assert (step["stage"], step["n"]) == ("audit", 2)
+    saved(reply(team, "ABC-12", "audit", "reviewer", review_reply("pass"), "--n", 2, *opts))
+    step = out(team("reopen", "ABC-12", "verify", *opts))
+    assert (step["stage"], step["n"]) == ("verify", 2)
+    saved(reply(team, "ABC-12", "verify", "reviewer", review_reply("fail"), "--n", 2, *opts))
+    step = out(team("done", "ABC-12", "verify", *opts))
+    assert (step["action"], step["after"], step["who"]) == ("gate", "verify", "reviewer")
+    refused(team("gate", "ABC-12", "verify", "--by", "reviewer", *opts), "its last reply has verdict fail")
+    step = out(team("reopen", "ABC-12", "verify", *opts))
+    assert (step["stage"], step["n"]) == ("verify", 3)
+    saved(reply(team, "ABC-12", "verify", "reviewer", review_reply("pass"), "--n", 3, *opts))
+    step = walk(team, "ABC-12", ("done", "verify", *opts), ("gate", "verify", "--by", "reviewer", *opts))
+    assert step["stage"] == "audit"
+
+
+def test_a_role_gate_refuses_another_roles_reply_across_valid_maps(team, copy):
+    def map_one(data):
+        data["roles"]["security-reviewer"] = dict(data["roles"]["reviewer"])
+        data["levels"]["1"]["stages"] = [
+            {"stage": "check", "roles": ["reviewer"]},
+            {"stage": "api", "roles": ["security-reviewer"]},
+            *data["levels"]["1"]["stages"],
+        ]
+        data["levels"]["1"]["gates"] = [{"after": "api", "who": "reviewer"}]
+
+    def map_two(data):
+        data["levels"]["1"]["stages"] = [
+            {"stage": "check", "roles": ["reviewer"]},
+            {"stage": "api-security", "roles": ["reviewer"]},
+            *data["levels"]["1"]["stages"],
+        ]
+        data["levels"]["1"]["gates"] = [{"after": "check", "who": "reviewer"}]
+
+    first = copy(map_one)
+    assert team("check", "--map", first).returncode == 0
+    step = out(team("start", "ABC-12", "--level", 1, "--map", first))
+    assert (step["stage"], step["n"]) == ("check", 1)
+    saved(reply(team, "ABC-12", "check", "reviewer", review_reply("fail"), "--n", 1, "--map", first))
+    step = out(team("done", "ABC-12", "check", "--map", first))
+    assert (step["stage"], step["n"]) == ("api", 2)
+    saved(reply(team, "ABC-12", "api", "security-reviewer", review_reply("pass"), "--n", 2, "--map", first))
+    out(team("done", "ABC-12", "api", "--map", first))
+    refused(team("gate", "ABC-12", "api", "--by", "reviewer", "--map", first), "its last reply has verdict fail")
+
+    second = copy(map_two)
+    assert team("check", "--map", second).returncode == 0
+    step = out(team("next", "ABC-12", "--map", second))
+    assert (step["action"], step["after"], step["who"]) == ("gate", "check", "reviewer")
+    refused(team("gate", "ABC-12", "check", "--by", "reviewer", "--map", second), "its last reply has verdict fail")
+
+    saved_file = Path(step["file"]).parent / "stages" / "1-check-reviewer.json"
+    saved_file.write_text(json.dumps(review_reply("pass")), encoding="utf-8")
+    refused(team("gate", "ABC-12", "check", "--by", "reviewer", "--map", second),
+            "changed since reviewer saved it at stage check")
+    saved_file.unlink()
+    refused(team("gate", "ABC-12", "check", "--by", "reviewer", "--map", second), "is missing")
+
+
+def test_done_review_refuses_a_colliding_reply_saved_under_another_stage_and_role(team, copy):
+    def map_one(data):
+        data["levels"]["1"]["stages"] = [
+            data["levels"]["1"]["stages"][0],
+            {"stage": "review-security", "roles": ["reviewer"]},
+            data["levels"]["1"]["stages"][1],
+        ]
+
+    def map_two(data):
+        data["roles"]["security-reviewer"] = dict(data["roles"]["reviewer"])
+        data["levels"]["1"]["stages"][1]["roles"] = ["security-reviewer"]
+
+    first = copy(map_one)
+    step = walk(team, "ABC-12", ("start", "--level", 1, "--map", first), ("done", "build", "--map", first))
+    assert (step["stage"], step["n"]) == ("review-security", 2)
+    saved(reply(team, "ABC-12", "review-security", "reviewer", review_reply("pass"), "--n", 2, "--map", first))
+
+    second = copy(map_two)
+    step = out(team("next", "ABC-12", "--map", second))
+    assert (step["stage"], step["n"]) == ("review", 2)
+    refused(team("done", "ABC-12", "review", "--map", second, replies=False),
+            "done review needs a saved reply from: security-reviewer")
+
+
+def test_a_state_with_malformed_replies_is_refused(team, tmp_path):
+    good = {"order": 1, "n": 1, "stage": "review", "role": "reviewer", "file": "1-review-reviewer.json",
+            "sha256": "a" * 64}
+    cases = [
+        ("not-a-list", "replies must be a list"),
+        ([{"order": 1}], "replies.0 must be an object with file, n, order, role, sha256, stage"),
+        ([{**good, "order": 0}], "replies.0.order 0 is not an integer of 1 or more"),
+        ([good, {**good, "file": "2-review-reviewer.json"}], "replies.1.order 1 must be greater than 1"),
+        ([good, {**good, "order": 2}], "replies holds file 1-review-reviewer.json twice"),
+        ([{**good, "file": "../escape.json"}], "is not a stages reply file name"),
+        ([{**good, "sha256": "xyz"}], "is not a sha256 hex digest"),
+    ]
+    path = tmp_path / "pipeline.json"
+    for bad, error in cases:
+        path.write_text(json.dumps({**VALID, "replies": bad}), encoding="utf-8")
+        refused(team("status", "ABC-12", "--dir", tmp_path), error)
+
+
+def test_reply_takes_back_its_file_when_writing_the_state_fails(team, monkeypatch):
+    step = out(team("start", "ABC-12", "--level", 1))
+    folder = Path(step["file"]).parent
+    target = folder / "stages" / "1-build-dev.json"
+    for key in ("JSMD_CONFIG", "XDG_STATE_HOME", "HOME"):
+        monkeypatch.setenv(key, team.env[key])
+    module = load_roles_module()
+
+    def failing_write(where, state):
+        assert target.is_file()
+        raise OSError("disk full")
+
+    monkeypatch.setattr(module, "write_state", failing_write)
+    data = json.dumps({"done": True, "scope_check": IN_SCOPE}).encode("utf-8")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
+    assert module.main(["reply", "ABC-12", "build", "dev", "--n", "1"]) == 1
+    assert not target.exists()
+
+
 def test_relevel_text_only_on_a_code_item_keeps_only_the_text_only_reviewers(team):
     walk(team, "ABC-12", ("start", "--level", 3), ("done", "scope"), ("done", "plan"), ("done", "plan-review"),
          ("gate", "plan-review", "--by", "user"),

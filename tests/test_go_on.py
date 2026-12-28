@@ -977,10 +977,87 @@ def test_skip_refuses_a_done_item_whose_work_is_in_the_run_branch_or_that_has_no
     assert "item P1 is already done" in go("skip", "r1", "P1")[2]
 
 
-def test_a_done_item_whose_repository_is_gone_can_be_skipped(go, tmp_path):
-    repo, _ = unmerged_item(go, tmp_path)
+def test_skip_refuses_a_done_item_whose_repository_is_gone(go, tmp_path):
+    repo, side = unmerged_item(go, tmp_path)
     repo.rename(tmp_path / "moved")
-    assert go("skip", "r1", "T1")[0] == 0 and go("next", "r1")[1]["stop"] == "finished"
+    code, _, err = go("skip", "r1", "T1")
+    assert code == 1 and "git cannot read the repository" in err and go.states() == {"T1": "done"}
+    shutil.rmtree(side)
+    code, _, err = go("skip", "r1", "T1")
+    assert code == 1 and "cannot check whether" in err and go.states() == {"T1": "done"}
+
+
+def test_skip_refuses_a_done_item_when_the_run_branch_object_or_ref_is_unreadable(go, tmp_path):
+    repo, side = unmerged_item(go, tmp_path)
+    sha = head(side)
+    git(repo, "branch", "-f", "go-on/r1/run", sha)
+    obj = repo / ".git" / "objects" / sha[:2] / sha[2:]
+    saved_obj = obj.read_bytes()
+    obj.chmod(0o644)
+    obj.unlink()
+    code, _, err = go("skip", "r1", "T1")
+    assert code == 1 and f"T1 is done and {sha[:12]} is in go-on/r1/run" in err and go.states() == {"T1": "done"}
+    obj.write_bytes(saved_obj)
+
+    git(repo, "switch", "-q", "go-on/r1/run")
+    commit(repo, "more")
+    tip = head(repo)
+    git(repo, "checkout", "-q", "-")
+    tip_obj = repo / ".git" / "objects" / tip[:2] / tip[2:]
+    saved_tip = tip_obj.read_bytes()
+    tip_obj.chmod(0o644)
+    tip_obj.unlink()
+    code, _, err = go("skip", "r1", "T1")
+    assert code == 1 and "cannot check whether" in err and go.states() == {"T1": "done"}
+    tip_obj.write_bytes(saved_tip)
+
+    ref_file = repo / ".git" / "refs" / "heads" / "go-on" / "r1" / "run"
+    ref_file.write_text("not-a-sha\n", encoding="utf-8")
+    code, _, err = go("skip", "r1", "T1")
+    assert code == 1 and "cannot check whether" in err and go.states() == {"T1": "done"}
+
+    ref_file.unlink()
+    git(repo, "symbolic-ref", "refs/heads/go-on/r1/run", "refs/heads/unborn")
+    code, _, err = go("skip", "r1", "T1")
+    assert code == 1 and "cannot check whether" in err and go.states() == {"T1": "done"}
+
+
+def test_skip_checks_the_repository_when_only_the_item_subfolder_is_missing(go, tmp_path):
+    repo = make_repo(tmp_path / "mono")
+    (repo / "pkg").mkdir()
+    commit(repo, "pkg/keep")
+    git(repo, "branch", "go-on/r1/run")
+    go.start(plan(item("T1", dir=str(repo / "pkg"), check="test -f work")))
+    side = Path(go("dispatch", "r1", "T1")[1]["worktree"])
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
+    commit(side, "pkg/work")
+    sha = head(side)
+    assert go("check", "r1", "T1@1")[1]["item_state"] == "done"
+    git(repo, "branch", "-f", "go-on/r1/run", sha)
+    shutil.rmtree(repo / "pkg")
+    code, _, err = go("skip", "r1", "T1")
+    assert code == 1 and f"T1 is done and {sha[:12]} is in go-on/r1/run" in err and go.states() == {"T1": "done"}
+    git(repo, "worktree", "remove", "--force", str(side))
+    code, _, err = go("skip", "r1", "T1")
+    assert code == 1 and f"T1 is done and {sha[:12]} is in go-on/r1/run" in err and go.states() == {"T1": "done"}
+    git(repo, "branch", "-f", "go-on/r1/run", head(repo))
+    assert go("skip", "r1", "T1")[0] == 0 and go.states() == {"T1": "skipped"}
+
+
+def test_skip_refuses_when_a_missing_repo_falls_back_to_an_unrelated_parent_repo(go, tmp_path):
+    outer = make_repo(tmp_path / "outer")
+    inner = make_repo(outer / "inner")
+    commit(inner, "inner-only")  # else both first commits can have one sha, and the parent looks related
+    git(inner, "branch", "go-on/r1/run")
+    go.start(plan(item("T1", dir=str(inner))))
+    side = Path(go("dispatch", "r1", "T1")[1]["worktree"])
+    go("attach", "r1", "T1@1", "--worker", "w1", "--worktree", side)
+    commit(side, "work")
+    assert go("check", "r1", "T1@1")[1]["item_state"] == "done"
+    shutil.rmtree(inner)
+    shutil.rmtree(side)
+    code, _, err = go("skip", "r1", "T1")
+    assert code == 1 and "does not hold the item's commits" in err and go.states() == {"T1": "done"}
 
 
 def test_skip_refuses_a_done_item_when_git_fails_to_check_the_run_branch(go, go_on_mod, tmp_path, monkeypatch, capsys):
@@ -1617,6 +1694,34 @@ def test_a_dir_with_a_nul_character_is_refused_without_a_traceback(go, go_on_mod
         go_on_mod.item_path({"id": "T1", "dir": bad})
     with pytest.raises(go_on_mod.Refused):
         go_on_mod.item_path({"id": "T1", "dir": "~a\x00b"})
+
+
+def test_a_symlink_loop_in_dir_is_refused_without_a_traceback(go, go_on_mod, tmp_path, monkeypatch, capsys):
+    plan_file = tmp_path / "loop-plan.json"
+    loop_dir = tmp_path / "loop"
+    plan_file.write_text(json.dumps(plan(item("T1", dir=str(loop_dir)))), encoding="utf-8")
+    real_resolve = go_on_mod.Path.resolve
+
+    def loop(self, strict=False):
+        if self == loop_dir:
+            raise RuntimeError(f"Symlink loop from {str(self)!r}")
+        return real_resolve(self, strict=strict)
+
+    monkeypatch.setattr(go_on_mod.Path, "resolve", loop)
+    code = go_on_mod.main(["--dir", str(tmp_path / "state"), "--now", T0.isoformat(),
+                           "start", "r1", "--plan", str(plan_file)])
+    err = capsys.readouterr().err
+    assert code == 1 and err.startswith("refused: invalid plan: ")
+    assert "cannot be used" in err and "Symlink loop" in err and "Traceback" not in err
+    assert not (tmp_path / "state" / "r1").exists()
+    monkeypatch.undo()
+    if os.name == "posix":
+        a, b = tmp_path / "loop-a", tmp_path / "loop-b"
+        a.symlink_to(b)
+        b.symlink_to(a)
+        code, out, err = go.start(plan(item("T1", dir=str(a))))
+        assert code == 1 and out is None and err.startswith("refused: invalid plan: ") and "Traceback" not in err
+        assert not (tmp_path / "state" / "r1").exists()
 
 
 def test_a_repository_git_cannot_read_is_refused_with_its_message(go, tmp_path, monkeypatch):

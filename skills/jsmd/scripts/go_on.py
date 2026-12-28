@@ -931,7 +931,7 @@ def item_path(item: dict) -> Path:
         raise Refused(f"item {item['id']}: dir {item['dir']!r} cannot be used ({error})") from None
     try:
         return expanded.resolve()
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError, RuntimeError) as error:  # Python < 3.13 raises RuntimeError on a symlink loop
         raise Refused(f"item {item['id']}: dir {item['dir']!r} cannot be used ({error})") from None
 
 
@@ -1721,33 +1721,99 @@ def note_path(given: str, item: dict | None) -> str:
     return f"{path}{line}"
 
 
-def droppable(name: str, state: State, iid: str) -> bool:
-    """Whether a done item can still be skipped: its work is a commit the run branch does not hold."""
-    sha = state.passed(iid)["sha"]
-    if not sha or iid in state.merged:
-        return False
-    home = item_path(state.items[iid])  # not item_dir: an item whose folder is gone can be dropped
+def nearest_dir(path: Path, iid: str) -> Path | None:
+    """The nearest existing parent folder above path, or None."""
+    for parent in path.parents:
+        try:
+            if parent.is_dir():
+                return parent
+        except OSError as error:
+            raise Refused(f"item {iid}: dir {parent} cannot be used ({error})") from None
+    return None
+
+
+def skip_repo(home: Path, passed: dict, iid: str, sha: str, branch: str) -> tuple[Path, bool]:
+    """A readable git work tree of the item's repository for droppable(), and whether it came from walking above a
+    missing folder. Refuses unless an accessible git work tree is found."""
     try:
         exists = home.is_dir()
     except OSError as error:
         raise Refused(f"item {iid}: dir {home} cannot be used ({error})") from None
-    if not exists or not in_work_tree(home):
-        return True
+    if exists and in_work_tree(home):
+        return home, False
+    wt_error = None
+    if passed.get("worktree"):
+        try:
+            wt = Path(passed["worktree"]).expanduser().resolve()
+            wt_exists = wt.is_dir()
+        except (ValueError, OSError, RuntimeError):
+            wt, wt_exists = None, False
+        if wt_exists:
+            try:
+                if in_work_tree(wt):
+                    return wt, False
+            except Refused as error:
+                wt_error = error
+    if not exists:
+        parent = nearest_dir(home, iid)
+        if parent is not None and in_work_tree(parent):
+            return parent, True
+    if wt_error is not None:
+        raise wt_error
+    raise Refused(f"cannot check whether {sha[:12]} of {iid} is in {branch}: {home} is not in an accessible git "
+                  "repository")
+
+
+def branch_absent(where: Path, branch: str, iid: str, sha: str) -> None:
+    """Refuse when refs/heads/<branch> may still exist as a symbolic or unreadable loose ref after rev-parse gave 1."""
+    ref = f"refs/heads/{branch}"
+    sym = git(where, "symbolic-ref", "--quiet", ref)
+    if sym is None or sym.returncode != 1:
+        detail = f": {' '.join(sym.stderr.split())[:300]}" if sym is not None and sym.stderr.strip() else ""
+        raise Refused(f"cannot check whether {sha[:12]} of {iid} is in {branch} at {where}{detail}")
+    common = common_dir(where)
+    if common is None:
+        raise Refused(f"cannot check whether {sha[:12]} of {iid} is in {branch} at {where}")
+    loose = common / "refs" / "heads" / Path(*branch.split("/"))
+    try:
+        present = loose.is_symlink() or (os.path.lexists(loose) and not loose.is_dir())
+    except OSError as error:
+        raise Refused(f"cannot check whether {sha[:12]} of {iid} is in {branch} at {where}: {error}") from None
+    if present:
+        raise Refused(f"cannot check whether {sha[:12]} of {iid} is in {branch} at {where}: ref {ref} is unreadable")
+
+
+def droppable(name: str, state: State, iid: str) -> bool:
+    """Whether a done item can still be skipped: git positively shows its commit is not in the run branch, or the
+    run branch positively does not exist."""
+    passed = state.passed(iid)
+    sha = passed["sha"]
+    if not sha or iid in state.merged:
+        return False
+    home = item_path(state.items[iid])
     branch = run_branch(name)
-    found = git(home, "rev-parse", "--verify", "--quiet", "--end-of-options", f"refs/heads/{branch}^{{commit}}")
-    if found is None or found.returncode not in (0, 1) or (found.returncode == 0 and not found.stdout.strip()):
+    where, from_parent = skip_repo(home, passed, iid, sha, branch)
+    ref = f"refs/heads/{branch}"
+    found = git(where, "rev-parse", "--verify", "--quiet", "--end-of-options", ref)
+    if (found is None or found.returncode not in (0, 1)
+            or (found.returncode == 0 and not HEX.fullmatch(found.stdout.strip()))):
         detail = f": {' '.join(found.stderr.split())[:300]}" if found is not None and found.stderr.strip() else ""
-        raise Refused(f"cannot check whether {sha[:12]} of {iid} is in {branch} at {home}{detail}")
+        raise Refused(f"cannot check whether {sha[:12]} of {iid} is in {branch} at {where}{detail}")
     if found.returncode == 1:
+        branch_absent(where, branch, iid, sha)
+        if from_parent and not any(commit_of(where, c) == c for c in (sha, passed.get("base"), passed.get("start"))
+                                   if c):
+            raise Refused(f"cannot check whether {sha[:12]} of {iid} is in {branch}: {where} does not hold the "
+                          "item's commits")
         return True
     tip = found.stdout.strip()
     if tip == sha:
         raise Refused(f"item {iid} is done and {sha[:12]} is in {branch}: record it with merged, or take "
                       "it out of the branch first")
-    anc = git(home, "merge-base", "--is-ancestor", sha, tip)
+    anc = git(where, "merge-base", "--is-ancestor", sha, tip)
     if anc is None or anc.returncode not in (0, 1):
         detail = f": {' '.join(anc.stderr.split())[:300]}" if anc is not None and anc.stderr.strip() else ""
-        raise Refused(f"cannot check whether {sha[:12]} of {iid} is in {branch} at {home}{detail}")
+        raise Refused(f"cannot check whether {sha[:12]} of {iid} is in {branch} at {where}{detail}")
     if anc.returncode == 0:
         raise Refused(f"item {iid} is done and {sha[:12]} is in {branch}: record it with merged, or take "
                       "it out of the branch first")
