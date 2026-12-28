@@ -52,4 +52,5 @@ Produce the cause of a failure with evidence, a mitigation, and a fix plan.
 - Alerts with thresholds may miss partial degradation.
 - Opaque errors may be returned on purpose.
 
-Next: `implement`, with a failing test that reproduces the failure first.
+Next: `implement`, with a failing test that reproduces the failure first, or step 8's written reproduction when no
+test can show it.

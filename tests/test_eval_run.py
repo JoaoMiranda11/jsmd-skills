@@ -2291,6 +2291,25 @@ def test_unnote_fixture_passes_its_unit_test_and_breaks_the_data_file_on_a_secon
     assert codes == [0, 1]
 
 
+def test_falling_ball_fixture_fails_as_a_number_only_at_a_low_frame_rate(out):
+    """#154: the case holds the failing test required, so a test must be able to show its bug."""
+    _, repo, _, _ = prepare(out, "falling-ball")
+    assert run.sh("git branch --show-current", repo).strip() == "main" and not (repo / "tests/test_ball.py").exists()
+    script = ("import sys\nfrom game.ball import FLOOR, Ball, step\nball, dt = Ball(), 1 / int(sys.argv[1])\n"
+              "for _ in range(5 * int(sys.argv[1])):\n    step(ball, dt)\nsys.exit(ball.y != FLOOR)\n")
+    codes = [subprocess.run([sys.executable, "-B", "-c", script, rate], cwd=repo, capture_output=True).returncode
+             for rate in ("60", "10")]
+    assert codes == [0, 1]
+
+
+def test_covered_button_fixture_puts_the_notice_over_the_button_only_on_a_short_screen(out):
+    _, repo, _, _ = prepare(out, "covered-button")
+    assert run.sh("git branch --show-current", repo).strip() == "main"
+    wide, short = (repo / "web/cart.css").read_text().split("@media (max-height: 400px)")
+    assert "bottom: 16px" in wide and "height: 48px" in wide and "position: fixed; top: 0" in wide
+    assert "top: auto; bottom: 0" in short
+
+
 def test_threat_model_fixture_hides_the_model_among_other_docs_and_out_of_the_diff(out):
     _, repo, _, _ = prepare(out, "threat-model")
     changed = run.sh("git diff --name-only origin/main HEAD", repo).split()

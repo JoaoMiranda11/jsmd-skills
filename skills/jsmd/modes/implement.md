@@ -39,7 +39,9 @@ says the `Touches` comparison was skipped (step 7).
    requirements lays out:
    - A plan file is `<ticket-stem>.plan.md` in the ticket's folder: what step 5 restates, and the `grill` outcome.
    - When something required is missing, stop and name the mode that supplies it.
-4. Let the type set the first step.
+4. Let the type set the first step. Only for a `bugfix` whose failure is seen, heard, or felt and leaves no value a
+   test in this repo can read, `templates/implement-proof.md` replaces the test below. A test that is only hard to
+   write stays required.
    - `bugfix`: a failing test that reproduces the failure, before any fix.
    - `spike`: no production code and no PR. The output is a short report: what was tried, what was learned,
      options, and a recommendation. Its empty diff is no `Touches` deviation.

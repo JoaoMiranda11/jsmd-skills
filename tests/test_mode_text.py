@@ -2464,6 +2464,35 @@ def test_revise_runs_its_fix_before_it_reviews_and_commits():
     assert fix.index("`templates/implement-reference.md` § Run it") < fix.index("Run `review`") < fix.index("then commit")
 
 
+def test_a_bugfix_goes_without_a_failing_test_only_when_no_test_can_show_it():
+    """#154: a visual or physics bug may have no practical test. The written reproduction must not become the way out
+    of a test that is only hard to write."""
+    step4 = text_of(raw("modes/implement.md"), "4. Let the type", "5. Restate")
+    assert "- `bugfix`: a failing test that reproduces the failure, before any fix." in step4
+    assert ("Only for a `bugfix` whose failure is seen, heard, or felt and leaves no value a test in this repo can "
+            "read") in step4
+    assert "A test that is only hard to write stays required." in step4
+    proof = text("templates/implement-proof.md")
+    look, before, after = (proof.index(f"## {n}. ") for n in (1, 2, 3))
+    for part in ("a test in this repo can read, and when there is one, leave this file and write the failing test",
+                 "the test is hard or slow to write, the area has none yet, the fix is one line, the cause is already",
+                 "A test that repeats the fix (its constant, its style line), or that checks a model you wrote",
+                 "`No test: <the values and seams you looked at> · <why none of them shows the failure>`",
+                 "name the tool and install nothing",
+                 "A `go-on` worker stops here and reports `needs-user` with that line"):
+        assert part in proof[look:before], part
+    for part in ("how a broken and a correct run each end",
+                 "run it twice from a clean start and capture the broken end",
+                 "Write no fix until a run has shown the broken end.", "ask the user to run it, and wait"):
+        assert part in proof[before:after], part
+    for part in ("the same scene from the same start with the same settings", "`fix not confirmed`",
+                 "look once more for a test that fails without the fix", "it replaces the `No test` line",
+                 "Report the `No test` line, the scene with its two ends, and one line each for before and after",
+                 "`Not-tested:` trailer"):
+        assert part in proof[after:], part
+    assert "or step 8's written reproduction when no test can show it" in text("modes/investigate.md")
+
+
 def test_review_judges_by_the_product_docs_of_the_base():
     """SKILLS-82: with many docs none was read, and a branch must not loosen the rule it is judged by."""
     step2 = text_of(raw("modes/review.md"), "2. Collect what the chosen level needs", "3. Keep Standards findings")
