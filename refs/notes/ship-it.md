@@ -12,5 +12,6 @@ Not yet checked against what the modes already say.
   passes first and a cap of three rounds. `skills/chaos-engineering/SKILL.md` → `modes/implement.md`, `modes/review.md`
 - Each attack ends as killed, survived or inconclusive, and a run that is all inconclusive never counts as passed.
   Same file → `modes/review.md`
-- Ordered rules for splitting a scope into tasks, with the line estimates shown in the preview.
+- Ordered rules for splitting a scope into tasks; when the size rule is evaluated, the preview shows each task's line
+  estimate.
   `skills/create-tasks/SKILL.md` → `modes/tickets.md`
