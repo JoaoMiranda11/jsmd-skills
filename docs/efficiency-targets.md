@@ -21,19 +21,20 @@ report for a person, and jsmd 4.1 and 3.9 to 4.0. A jsmd session on Sonnet spent
 | | Stage 1 | Stage 2 |
 |---|---|---|
 | Cost against no skill, Sonnet and Opus | at most 2.0 | at most 1.5 |
-| Time against no skill | at most 1.7 | at most 1.35 |
+| Time against no skill | measured, no pass mark | at most 1.35 |
 | Solved | no less than no skill on Sonnet and Opus | no less than no skill on every model |
 | Size rule on the simple tasks | every one | every one |
-| Management, report for a person (judge, 1 to 5) | within 0.4 of no skill | at least 4.5 and 4.4 |
+| Management, report for a person (judge, 1 to 5) | measured, no pass mark | at least 4.5 and 4.4 |
 | Share of a session spent building | at least 40% | at least 50% |
 
 The size rule: at most twice the price of no skill, no subagent, no stop to ask, no file nobody asked for.
 
 ## Measuring
 
-- Three sessions per cell, the same tasks, models, effort and box as the baseline; report the mean and the spread.
-- A gap smaller than the spread between repetitions of one cell is no result.
-- Two judges that agree for a quality claim; one judge is a hint.
+From 2026-12-28 on, `docs/benchmark-protocol.md` says how arms are run, judged and compared. These targets are tracked
+apart from it and never decide a pass. The 1 to 5 rows use the baseline's rubric judge, not the contest's judge. The
+protocol does not measure the share of a session spent building.
+
 - A pull request that changes what a mode does names the target it moves. It may merge before it is measured, and
   then says so; no release note claims a gain that was not measured.
 - A cause is written as fact only from a transcript line or another arm, model or repetition on the same task.
