@@ -46,8 +46,11 @@ means, not the mean of the ratios. A judged score is one per pair of arms, avera
 - For a judged dimension, the spread of one arm is the largest absolute score when the judge compares two of its own
   repetitions.
 - Solved is the total of solved sessions over all tasks and repetitions: jsmd's is not lower than `superpowers`'.
-- Three repetitions. When a dimension is within noise, or two runs of one arm differ by more than the gap being
-  claimed, all arms go to five, once. What is still within noise is a tie.
+- Three repetitions. When a dimension of `jsmd` against `superpowers` is within noise, or two runs of one of those two
+  arms differ by more than the gap being claimed between them, all arms go to five, once. `no skill` never triggers it.
+  What is still within noise is a tie.
+- Before the runs, the set has at least one task that asks for a change and one review with planted defects. When no
+  task with a comparable cost is left in a comparison, cost is a tie there.
 
 ## The judge
 
