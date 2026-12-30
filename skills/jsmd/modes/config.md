@@ -91,8 +91,11 @@ sections; `/jsmd config <section>` goes straight to one, such as `/jsmd config g
     - For `artifacts`, run `scripts/config.py artifacts` and show the four paths, `exists`, `ignored`, `tracked`, and
       `taken_back`.
     - For `reply`, look for the hooks in the harness settings (Claude Code: `~/.claude/settings.json` and the
-      repo's `.claude/settings.json`): a `SessionStart` hook running `config.py session`, and for `reply.language`
-      a `UserPromptSubmit` one with `--event prompt`. Point to the README for each one missing.
+      repo's `.claude/settings.json` and `.claude/settings.local.json`): a `SessionStart` hook running
+      `config.py session`, and for `reply.language` a `UserPromptSubmit` one with `--event prompt`. A `jsmd@...`
+      plugin set to `true` under `enabledPlugins` there brings both; `false` in a more specific file (local over
+      project over user) overrides that `true`. Point to the README for each one missing; when the plugin is on and
+      the settings have the hooks too, say the text arrives twice and the settings ones can go.
 
 ## Stop when
 

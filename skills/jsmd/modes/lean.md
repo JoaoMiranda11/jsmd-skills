@@ -34,8 +34,8 @@ Shapes every code change to the smallest one that fully solves the task; it neve
 - `/jsmd lean always`: run `scripts/config.py set reply.lean true`, then `scripts/config.py check`, and
   confirm.
 - The always-on effect needs the session-start hook from the README. Decide whether it is installed as
-  `modes/config.md` step 13 does (the `SessionStart` hook in the harness settings), never from `scripts/config.py
-  session` printing nothing; when it is missing, say so.
+  `modes/config.md` step 13 does (the `SessionStart` hook in the harness settings, or the plugin's), never from
+  `scripts/config.py session` printing nothing; when it is missing, say so.
 
 ## Stop when
 - Never on its own: the rules last until the user says "stop lean".

@@ -12,8 +12,8 @@ from skills.jsmd.scripts import quiet_run
 
 def split_output(output):
     header, _, body = output.partition("\n")
-    path = Path(header.split("full output: ", 1)[1])
-    return header, path, body
+    _, named, path = header.partition("full output: ")
+    return header, Path(path) if named else None, body
 
 
 def test_exit_code_and_combined_raw_output(run_script):
@@ -119,6 +119,22 @@ def test_the_warning_is_printed_when_compaction_falls_back_to_raw(tmp_path):
 def test_an_exit_0_run_has_no_warning(tmp_path):
     raw = "".join(f"step {index} done\n" for index in range(300))
     assert "warning:" not in quiet_run.render_output(raw, 0, tmp_path / "log")
+
+
+@pytest.mark.parametrize(("count", "code", "named"), [(3, 0, False), (3, 1, True), (90, 0, True), (90, 1, True)])
+def test_the_header_names_the_log_only_when_the_run_failed_or_the_view_was_cut(tmp_path, count, code, named):
+    raw = "".join(f"step {index} of the long build is done\n" for index in range(count))
+    header, path, body = split_output(quiet_run.render_output(raw, code, tmp_path / "log", raw_cap=10))
+    assert path == (tmp_path / "log" if named else None)
+    assert ("omitted" in body) == (count == 90)
+    if not named:
+        assert header == "[quiet_run] exit=0 raw 3 lines" and body == raw
+
+
+def test_a_long_output_shown_whole_names_no_log_when_the_run_passed(tmp_path):
+    raw = "x\ny\n" * 25  # compacting it would not shrink it
+    header, path, body = split_output(quiet_run.render_output(raw, 0, tmp_path / "log"))
+    assert (header, path, body) == ("[quiet_run] exit=0 raw 50 lines", None, raw)
 
 
 def test_help_names_the_raw_cap(run_script):
@@ -310,10 +326,10 @@ def test_missing_command(run_script, tmp_path):
 @pytest.mark.parametrize(("payload", "display"), [(b"", ""), (b"x\xff\n", "x\ufffd\n")])
 def test_raw_log_uses_original_bytes(run_script, payload, display):
     result = run_script("quiet_run.py", "--", sys.executable, "-c",
-                        f"import os; os.write(1, {payload!r})")
+                        f"import os; os.write(1, {payload!r}); raise SystemExit(3)")
 
     _, path, body = split_output(result.stdout)
-    assert result.returncode == 0
+    assert result.returncode == 3
     assert path.read_bytes() == payload
     assert body == display
 

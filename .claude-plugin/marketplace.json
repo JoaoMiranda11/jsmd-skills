@@ -1,0 +1,16 @@
+{
+  "name": "jsmd-skills",
+  "owner": {
+    "name": "JoaoMiranda11"
+  },
+  "metadata": {
+    "description": "The jsmd skill, as a Claude Code plugin."
+  },
+  "plugins": [
+    {
+      "name": "jsmd",
+      "source": "./",
+      "description": "One skill for coding agents, with modes for the whole loop: shape, spec, slice, build, review, ship, and learn."
+    }
+  ]
+}

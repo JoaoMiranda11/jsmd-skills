@@ -18,11 +18,12 @@ Pick one mode, read its file in `modes/`, follow it. Run one mode at a time.
 
 ## Routing
 
+Installed as a Claude Code plugin, the command is `/jsmd:jsmd`: read it as `/jsmd` here and in every mode.
+
 First run `scripts/config.py modes` (for `/jsmd` alone or `/jsmd help`, see the paragraph after this list). It
 prints the mod and extension modes active in this directory, their rules, a `Deployed:` line when this repo is
 under `deployed` in the settings (shared rule 3), and the user's conduct settings; empty output means none. Follow the
-conduct settings in every mode. A mod is an optional mode in this skill's `mods/` folder that the user turned on; an
-extension is a folder of their own.
+conduct settings in every mode.
 When it prints a mode's row, a rule of a mod or extension, a replaced template, or a `jsmd extension skipped:` line,
 read `templates/router-cases.md` § Mods and extensions before you pick a mode; for an `orchestrate` row, read its
 § Roles mod too.
@@ -33,10 +34,8 @@ asked. With words after `help`, add one line: another team's request is `/jsmd s
 yourself with no argument prints nothing.
 
 If the user names a mode, use it; a mode you pass yourself as the skill's argument is your pick, not theirs. A message
-that opens with the name in `lead.call` (settings), in any case, and a comma or colon names the mode the `Call:` line of
-`config.py modes` gives: `lead`, `orchestrate`, or `orchestrate auto`; with no `Call:` line, a message opening with the
-name the session announced names `lead`. The call is the user naming that mode, so the never-unasked tier does not hold
-it back. Before you start it, read `templates/router-cases.md` § Call.
+that opens with the name in `lead.call` (settings) or the name the session announced, in any case, and a comma or
+colon is the user naming a mode: read `templates/router-cases.md` § Call for which one, before you start it.
 `/jsmd routine todo ...` runs `todo` and says in one line that the name is `/jsmd todo`.
 The user names a mode with `/jsmd <mode>` or by calling it the jsmd mode ("the grill mode"); a word such as
 "tickets" or "compact" in a request names nothing. A brief from another agent (a lead's session, a `go-on`
@@ -108,17 +107,9 @@ by its tier before doing any of it; a mode that merely fits a step of the work d
 | `config` | Set or change personal settings: worktrees, branch names, commit style, reply, dispatch, conduct | Learning how the user writes: `comms learn` |
 
 When a mode ends, report its result and stop. Name the next mode only when the user asks what comes next, or the
-user's goal cannot be met without it; then name it in one line, as a fact.
-A message right after a mode ended that asks to build or carry out what the mode decided ("start building it")
-counts as asking what comes next, when that mode's `Next:` names a mode. Do any plain part of the message first,
-then route the `Next:` mode by its tier, with its arguments, and end the reply; where `Next:` offers two modes, the
-table decides. A mode's own closing report still names the next mode only as a fact, never as an offer.
-After a mode whose `Next:` gives none for the case that ran (`Next: none.`, or a none inside a condition such as
-"in `grill challenge`, none"), or once the user declined that suggestion in this session, handle the message as
-plain work.
-The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`; `implement` runs `review` in
-its step 7, so `pr` follows it directly. When the ticket names an environment for acceptance before the merge,
-`validate` runs there, before `pr`'s merge and `watch`.
+user's goal cannot be met without it; then name it in one line, as a fact, never as an offer.
+Before you name a next mode, or route a message that comes after a mode ended in this session, read
+`templates/router-cases.md` § After a mode.
 
 ## Rules for every mode
 
@@ -130,22 +121,17 @@ its step 7, so `pr` follows it directly. When the ticket names an environment fo
    report the drift as "`doc` says X, `code` does Y", with both locations.
 3. **Read the ref that runs.** For behaviour in production, read the deployed branch, code and configuration, not the
    working tree. A question that names this checkout or its files (a list, a count, what a path holds) is answered
-   from the working tree; when it could also mean production, say the answer comes from the working tree. A repo is
-   under `deployed` when the `Deployed:` line of `config.py modes` names it; for a repo other than this directory's,
-   check `config.py get deployed.repos`. Read such a repo through `scripts/deployed.py`: run `ref <repo> --fetch` once
-   and pass its sha as `--sha` to every `show`, `grep`, and `log`. Otherwise fetch first when the ref is a remote one
-   (`origin/<branch>`), then resolve it once (`git rev-parse <ref>`) and read `git show <sha>:<path>`. When a fetch
-   fails, read the ref as it is and say it may be stale. Either way one answer never mixes two commits. Say which ref
-   and sha you read. A claim read at an older sha, in this session or in a note, ticket, or handoff, is stale: before
-   repeating it, run `git diff --stat <old sha>..<sha> -- <its files>` and re-read every file that changed.
-4. **Done means verified.** Report done only after running the check and reading its output. A completion marker,
-   a cached test run, a skipped suite, or a check you did not see is not evidence. "It did not happen" (not sent,
-   not pushed, not run) needs the same: the effect checked where it would land, never a screen or an input line.
-   A run that applied nothing, such as a no-op or a green dry run, does not prove the write path: when a small
-   probe change is cheap and safe, put it in the plan and, after the yes, apply it and check its effect at the
-   target. An answer from a failed, truncated (one page of several), or rate-limited call is unknown, never zero
-   or clean: retry after a pause, or report it as unknown. An empty answer is zero only from a complete call that
-   succeeded.
+   from the working tree; when it could also mean production, say the answer comes from the working tree. Before you
+   read anything at another ref (production, a remote branch: its code, configuration, or history), or repeat a claim
+   read at an older sha, in this session or in a note, ticket, or handoff, read `templates/shared-rules.md` § Another ref and follow it. One
+   answer never mixes two commits. Say which ref and sha you read.
+4. **Done means verified.** Report done only after running the check and reading its output. A completion marker, a
+   cached test run, a skipped suite, or a check you did not see is not evidence. "It did not happen" (not sent, not
+   pushed, not run) needs the same: the effect checked where it would land, never a screen or an input line. A run that
+   applied nothing, such as a no-op or a green dry run, does not prove the write path: before you plan, report, or judge one,
+   read `templates/shared-rules.md` § Write path. An answer from a failed, truncated (one page of several), or
+   rate-limited call is unknown, never zero or clean: retry after a pause, or report it as unknown. An empty answer is
+   zero only from a complete call that succeeded.
 5. **Check before you repeat a side effect.** Before retrying a request, payment, migration, message, or deploy
    that may have run, look for its effect or receipt. An error after the call does not prove it did nothing.
 6. **Point, do not copy.** Refer to specs, ADRs, tickets, and commits by path or URL. Copies drift.
@@ -202,8 +188,6 @@ guide, handoff, or personal settings, read `templates/artifacts.md` for its loca
 - `scripts/`: each mode names the ones it runs. `scripts/config.py` serves them all: it reads, checks, and writes the
   settings, whose shape is `config.schema.json`, and prints what is active here (`modes`) and the command table
   (`commands`).
-- `mods/<name>/`: optional modes, each in the shape of an extension, turned on under `mods` in the settings.
-  `mods/remote/` holds only rules, on only in a session opened through Remote Control.
-  `mods/roles/` holds rules, the role map `roles.json`, its `prompts/`, and the mode `orchestrate`.
+- `mods/<name>/`: optional modes and rules, on only when the settings name them.
 
 Run scripts with `python3 <skill-dir>/scripts/<name>.py --help`. Resolve `<skill-dir>` from this file's location.

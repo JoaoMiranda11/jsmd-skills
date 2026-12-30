@@ -1,5 +1,23 @@
 # Shared rules: the long parts
 
+## Another ref
+
+How shared rule 3 reads production or a remote branch.
+
+- A repo is under `deployed` when the `Deployed:` line of `config.py modes` names it; for a repo other than this
+  directory's, check `config.py get deployed.repos`. Read such a repo through `scripts/deployed.py`: run
+  `ref <repo> --fetch` once and pass its sha as `--sha` to every `show`, `grep`, and `log`.
+- Otherwise fetch first when the ref is a remote one (`origin/<branch>`), then resolve it once
+  (`git rev-parse <ref>`) and read `git show <sha>:<path>`.
+- When a fetch fails, read the ref as it is and say it may be stale.
+- A claim read at an older sha is stale: before repeating it, run `git diff --stat <old sha>..<sha> -- <its files>`
+  and re-read every file that changed.
+
+## Write path
+
+How shared rule 4 proves a write when the run applied nothing: when a small probe change is cheap and safe, put it in
+the plan and, after the yes, apply it and check its effect at the target.
+
 ## Standing yes
 
 The limits of shared rule 7 on a conduct rule the user set (`conduct.rules`).
