@@ -161,7 +161,27 @@ def log_path(settings: dict, override: Path | None) -> Path:
     return Path(base) / "jsmd" / "comms.jsonl"
 
 
-def read_log(path: Path) -> list[dict]:
+def record_problem(record, wrong: bool) -> str | None:
+    """Why `stats` cannot count a log line, or None. A `wrong` line carries no decision."""
+    if not isinstance(record, dict):
+        return "not an object"
+    keys = ["ts", "audience", "reviewer"]
+    if not (wrong or record.get("kind") == "wrong"):
+        keys.append("decision")
+    for key in keys:
+        if not isinstance(record.get(key), str):
+            return f"no text in {key!r}"
+    if not isinstance(record.get("reason", ""), str):
+        return "'reason' is not text"
+    try:
+        datetime.fromisoformat(record["ts"])
+    except ValueError:
+        return "'ts' is not an ISO 8601 time"
+    return None
+
+
+def read_log(path: Path, wrong: bool = False) -> list[dict]:
+    """The lines of the log, or with `wrong` of the file of `wrong` lines beside it."""
     if not path.exists():
         return []
     records = []
@@ -171,6 +191,8 @@ def read_log(path: Path) -> list[dict]:
                 records.append(json.loads(line))
             except json.JSONDecodeError as error:
                 raise Refused(f"{path}:{number}: bad log line ({error})") from None
+            if problem := record_problem(records[-1], wrong):
+                raise Refused(f"{path}:{number}: bad log line ({problem})")
     return records
 
 
@@ -629,7 +651,7 @@ def main(argv: list[str] | None = None) -> int:
             result = record
         else:
             path = log_path(settings, args.log)
-            result = stats(read_log(path), args.since, read_log(wrong_path(path)))
+            result = stats(read_log(path), args.since, read_log(wrong_path(path), wrong=True))
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1

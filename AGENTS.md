@@ -29,7 +29,8 @@ One skill, `skills/jsmd/`, with a router (`SKILL.md`) and one file per mode (`mo
 
 - Every change a user of the skill would notice adds a line under `## Unreleased` in `CHANGELOG.md`, in the same
   commit. Tests, evals, refs, and wording-only edits do not.
-- A release is the user's call: it renames `Unreleased` to `X.Y.Z (date)`, opens a new empty `Unreleased`, and
+- A release is the user's call: it renames `Unreleased` to `X.Y.Z (date)`, opens a new empty `Unreleased`, sets
+  `version` in `.claude-plugin/plugin.json` to `X.Y.Z` (plugin users update only when it changes), and
   tags `vX.Y.Z` on `main` after the merge. Pushing the tag publishes the GitHub Release: `release.yml` copies
   that version's CHANGELOG section as its notes. Never write release notes by hand.
 

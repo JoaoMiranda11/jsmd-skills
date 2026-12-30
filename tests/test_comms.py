@@ -877,3 +877,27 @@ def test_approved_refuses_input_that_is_not_utf8(script_command, tmp_path, encod
                             timeout=10, env={**os.environ, "PYTHONIOENCODING": encoding})
     assert (result.returncode, result.stdout) == (1, b"")
     assert result.stderr.decode("utf-8", "replace").startswith("refused: stdin is not UTF-8")
+
+
+GOOD_LINE = {"ts": "2026-11-30T10:00:00-03:00", "audience": "dev", "place": "#x", "reviewer": "approved",
+             "decision": "approved"}
+
+
+@pytest.mark.parametrize("name, line", [
+    ("comms.jsonl", []),
+    *[("comms.jsonl", {k: v for k, v in GOOD_LINE.items() if k != key})
+      for key in ("ts", "audience", "reviewer", "decision")],
+    ("comms.jsonl", {**GOOD_LINE, "ts": "yesterday"}),
+    ("comms.jsonl", {**GOOD_LINE, "decision": []}),
+    ("comms-wrong.jsonl", "text"),
+    ("comms-wrong.jsonl", {"audience": "dev", "reviewer": "approved"}),
+    ("comms-wrong.jsonl", {"ts": "2026-11-30T10:00:00-03:00", "audience": "dev"}),
+])
+def test_stats_refuses_a_line_it_cannot_count(comms, tmp_path, name, line):
+    (tmp_path / "comms.jsonl").write_text(json.dumps(GOOD_LINE) + "\n", encoding="utf-8")
+    bad = tmp_path / name
+    with bad.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(line) + "\n")
+    code, _, err = comms("stats", "--log", str(tmp_path / "comms.jsonl"), "--since", "2020-01-01")
+    number = 2 if name == "comms.jsonl" else 1
+    assert code == 1 and f"{bad}:{number}: bad log line" in err and "Traceback" not in err

@@ -311,7 +311,7 @@ def test_the_readme_install_commands_work_with_an_empty_home(tmp_path):
         result = subprocess.run(command, shell=True, cwd=here, env={**os.environ, "HOME": str(home)},
                                 capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
-    for agent in (".claude", ".codex"):
+    for agent in (".claude", ".agents"):
         assert (home / agent / "skills" / "jsmd" / "SKILL.md").is_file()
 
 

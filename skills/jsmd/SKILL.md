@@ -18,6 +18,8 @@ Pick one mode, read its file in `modes/`, follow it. Run one mode at a time.
 
 ## Routing
 
+Installed as a Claude Code plugin, the command is `/jsmd:jsmd`: read it as `/jsmd` here and in every mode.
+
 First run `scripts/config.py modes` (for `/jsmd` alone or `/jsmd help`, see the paragraph after this list). It
 prints the mod and extension modes active in this directory, their rules, a `Deployed:` line when this repo is
 under `deployed` in the settings (shared rule 3), and the user's conduct settings; empty output means none. Follow the
