@@ -25,7 +25,7 @@ def test_the_marketplace_lists_the_one_plugin_at_the_root():
     plugin, market = load(".claude-plugin/plugin.json"), load(".claude-plugin/marketplace.json")
     [entry] = market["plugins"]
     assert (entry["name"], entry["source"]) == (plugin["name"], "./")
-    assert entry["description"] and market["description"] and "version" not in entry
+    assert entry["description"] and market["metadata"]["description"] and "version" not in entry
 
 
 @pytest.mark.skipif(os.name != "posix", reason="runs the hooks' POSIX commands")

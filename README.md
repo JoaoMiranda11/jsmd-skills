@@ -60,7 +60,9 @@ you get an update when a release changes it; installing takes what `main` holds 
 If you installed by symlink before, remove `~/.claude/skills/jsmd` (or you have the skill twice) and the two
 `config.py session` hooks in `~/.claude/settings.json`: Claude Code runs those and the plugin's, so their text would
 reach the model twice. The send guard and the subagents [below](#settings) are not part of the plugin, and their
-commands, like the `config.py` examples, use the symlink's path.
+commands, like the `config.py` examples, use the symlink's path. If you set up the guard hook or copied the
+`investigator` agent, point the path in each to your clone's `skills/jsmd` before you remove the symlink, or remove
+them: left on the missing path, they break.
 
 ### Codex
 

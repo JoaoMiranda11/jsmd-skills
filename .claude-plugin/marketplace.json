@@ -3,7 +3,9 @@
   "owner": {
     "name": "JoaoMiranda11"
   },
-  "description": "The jsmd skill, as a Claude Code plugin.",
+  "metadata": {
+    "description": "The jsmd skill, as a Claude Code plugin."
+  },
   "plugins": [
     {
       "name": "jsmd",
