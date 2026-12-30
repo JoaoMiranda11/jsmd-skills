@@ -256,6 +256,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   created first. The worker's brief names the folder the check runs in when it is below the top of the repository.
   `git worktree add` may take 600 seconds, or `attempt_minutes` when longer, in place of 120 seconds, in `dispatch`
   and in `mutate`.
+- `comms`: a message to an `org` place that holds an ask, or a claim that something does not exist, is not recorded,
+  or is not sent, always gets the independent review, no longer only a sample.
 
 ## 0.13.0 (2026-12-21)
 
