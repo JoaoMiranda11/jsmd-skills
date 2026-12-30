@@ -3705,6 +3705,7 @@ def touched(entry: str, listed: bool = False) -> str | None:
     if text.startswith("`"):
         text = text[1:].split("`", 1)[0]
     else:
+        full = text
         whole, reason = (re.split(r":\s", text, maxsplit=1) + [""])[:2]
         whole, reason = whole.strip(), reason.strip()
         if listed:
@@ -3713,8 +3714,10 @@ def touched(entry: str, listed: bool = False) -> str | None:
             text = re.split(r"\s", whole, maxsplit=1)[0]
         # a plan's entry has no reason, and a reason that names a path may be the rest of this one
         prefix = text != whole or bool(reason and (listed or re.search(rf"[/\\]|{EXTENSION}", reason)))
-        whole = f"{whole} {reason}"
-        if prefix and ".." in re.split(r"[/\\:\s]", whole):
+        # before the cut a .. climbs wherever it stands; past it, only one that starts a component of the entry read
+        # whole, which a reason's `from ../lib` does not
+        if prefix and (".." in re.split(r"[/\\:\s]", whole)
+                       or any(re.split(r"[:\s]", part)[0] == ".." for part in re.split(r"[/\\]", full))):
             text, prefix = ".", False  # a .. past the cut may climb anywhere: the whole repository
     text = re.sub(r"(:[0-9]+(-[0-9]+)?)?:?$", "", text.strip("`").replace("\\", "/"))
     if not text.strip():
@@ -3723,6 +3726,17 @@ def touched(entry: str, listed: bool = False) -> str | None:
     if text == ".":
         return ""
     return text.removeprefix("./") + ("*" if prefix else "")
+
+
+def listed_paths(entry: str) -> list[str]:
+    """What an entry of a plan's files claims: touched(), and the path before each " (" too, since a note, as (new)
+    or (moved from b/y.py), may follow a path whose own name holds one. Only added, so no reading of the entry is
+    lost."""
+    found = [touched(entry, listed=True)]
+    for note in re.finditer(r"\s+\(", entry):
+        if (path := touched(entry[:note.start()], listed=True)) is not None:  # "" is the repository root
+            found.append(path)
+    return [path for path in found if path is not None]
 
 
 def overlaps(one: str, other: str) -> bool:
@@ -3793,11 +3807,10 @@ def item_files(folder: Path, raw: dict, request: Path | None) -> tuple[list[str]
         if not (isinstance(files, list) and all(isinstance(entry, str) for entry in files)):
             return None, "its plan's files are not a list of paths"
         for entry in files:
-            path = touched(entry, listed=True)
-            if path == "":
+            claimed = listed_paths(entry)
+            if "" in claimed:
                 return None, "its plan names the whole repository"
-            if path is not None:
-                paths.add(path)
+            paths.update(claimed)
     try:
         lines = touches_of(request or folder / "stages" / "request.md")
     except (OSError, UnicodeDecodeError):

@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -3951,3 +3952,13 @@ def test_a_run_left_with_only_a_held_item_is_not_finished(go, plain):
     out = go("next", "r1")[1]
     assert out["stop"] is None and out["ready"] == [] and out["counts"]["waiting"] == 1
     assert out["conditions"][0]["item"] == "T1"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="shell syntax; takes the other branch by name")
+def test_off_posix_a_check_ends_with_its_shell_not_with_what_it_left_running(script_command, tmp_path, monkeypatch):
+    """#170: off POSIX a background process that held the pipes kept the check waiting."""
+    module = load_go_on(script_command)
+    monkeypatch.setattr(module, "os", SimpleNamespace(**{**vars(os), "name": "nt"}))
+    code, output, seconds = module.execute("sleep 5 & echo out; echo err >&2; exit 3", tmp_path, 30)
+    assert (code, output) == (3, "out\nerr\n") and seconds < 4
+    assert module.execute("echo begun; sleep 5", tmp_path, 1)[:2] == ("timeout", "begun\n")

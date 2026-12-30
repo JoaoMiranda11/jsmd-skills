@@ -6,6 +6,9 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- `roles`: a note after a path in a plan's files, such as `(new)`, no longer lets another item build on the same path,
+  and a `../` in the reason of a ticket's line no longer makes the item wait for every other build.
+- `go-on` off POSIX (Windows): a check that leaves a process running ends when its shell does, not at the time limit.
 - `quiet_run.py` prints UTF-8 under any code page, so a command whose output holds a character outside it no longer
   ends in a traceback.
 - `implement` reads less for a simple change: what only some cases need in the router, `implement`, and the review
