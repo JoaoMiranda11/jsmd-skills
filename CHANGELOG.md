@@ -9,6 +9,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 - `metrics session <id>`: one session step by step, from its transcript: seconds and tokens by what each reply did and
   the mode file it had open, before, during, and after the edits; the skill files read and read again; and each
   subagent's role, model, tokens, and seconds. It prints no text of the session.
+- `metrics`: a reply written across midnight, or across `--from` or `--to`, counts its tokens once, in the window where
+  it began, not in both.
 - `roles`: a note after a path in a plan's files, such as `(new)`, no longer lets another item build on the same path,
   and a `../` in the reason of a ticket's line no longer makes the item wait for every other build.
 - `go-on` off POSIX (Windows): a check that leaves a process running ends when its shell does, not at the time limit.

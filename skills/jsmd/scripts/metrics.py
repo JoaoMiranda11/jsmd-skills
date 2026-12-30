@@ -28,7 +28,7 @@ Options of every command:
   --from DT --to DT      count only what happened from DT up to DT (ISO 8601; no offset means local time), to
                          measure one run inside a longer session; on day and range, within the days asked for,
                          and a window with nothing inside them is refused; the output then has `window`, the
-                         bounds used
+                         bounds used. A reply's tokens count once, in the window that holds its first line
   --group role           add `by_role`: tokens and output_pct (share of output tokens) per role
 
 Steps of a session (`session ID`). Counts, times, tool kinds, and skill file names only: no description, no path
@@ -39,21 +39,24 @@ outside a skill's folder, no text. A transcript does not name its steps, so a st
                 sent, `wait:background` before a background task's notice, `wait:other` before any other line that is
                 no tool's result: a compaction's summary, the harness's own, or one that opens with an unknown tag
   mode          the last `modes/<mode>.md` of a skill the main transcript opened with Read in an earlier reply; null
-                before the first, and with --from when it was opened before the window. It stays until another is opened
+                before the first. It stays until another is opened, and one opened before --from still holds
   phase         before_first_edit, first_to_last_edit, or after_last_edit, by the replies with an edit call; no_edit
                 without one. A file written by a shell command is no edit here
   seconds       the time between two lines goes to what the later one is: a reply's own line (reply_seconds: writing,
                 thinking, retries), its tool's result (tool_seconds: the tool, a permission prompt, a subagent waited
-                for), or a wait. Every second counts once, idle ones too: the rows add up to `seconds`, up to rounding
+                for), or a wait. With --from or --to, time that crosses an edge is cut there, so a step may show
+                seconds and no reply: that reply's first line is outside. Every second counts once, idle ones too:
+                the rows add up to `seconds`, up to rounding
   seconds_pct   the share of `seconds`; output_pct, here, is the share of the main transcript's output tokens, without
                 the subagents', while in by_role it is the share of all of them
   tokens        the usage of the main transcript's replies; the rows and `agents` add up to `tokens`. A skill file's
                 own weight is not told apart: it is in the cache counts of every later reply
   timeline      consecutive replies of one phase, mode, and kind, in order; by_step and by_phase sum the same replies
   skill_files   per file and reader (`lead` or an agent id): reads (Read calls that did not fail), rereads (the same
-                reader and the same offset and limit again), in_shell (shell commands that name it: they may not have
-                read it, and a relative path is missed). A skill's folder is the one its load message names, any
-                `.claude/skills/<name>/`, or a `skills/<name>/` outside the folder the session runs in
+                reader and the same offset and limit again, the first one before --from included), in_shell (shell
+                commands that name it: they may not have read it, and a relative path is missed). A skill's folder is
+                the one its load message names, any `.claude/skills/<name>/`, or a `skills/<name>/` outside the folder
+                the session runs in
   skill_loads   per skill, how often its text was loaded in the main transcript, by a Skill call or a typed command
   agent_calls   Agent calls made, and those whose result was an error; `agents` has one row per subagent that
                 replied. Its seconds run from the line before its first reply to its last reply, and overlap the main
@@ -85,6 +88,7 @@ import importlib.util
 import itertools
 import json
 from pathlib import Path
+import posixpath
 import re
 import sys
 
@@ -183,12 +187,19 @@ def time_of(entry: dict) -> datetime | None:
         return None
 
 
+def plain(path: str) -> str:
+    """The path with `/` alone and its `.` and `..` resolved by the text, never on the disk."""
+    path = posixpath.normpath(path.replace("\\", "/"))
+    return path[1:] if path.startswith("//") else path
+
+
 def loaded_folder(entry: dict) -> str | None:
     """The folder a skill was loaded from, when this line is the harness's message that carries the skill's text."""
     text = first_text(entry.get("message") or {}).lstrip() if entry.get("isMeta") else ""
     if not text.startswith(SKILL_LOADED):
         return None
-    folder = text[len(SKILL_LOADED):].split("\n", 1)[0].strip().replace("\\", "/").rstrip("/")
+    folder = text[len(SKILL_LOADED):].split("\n", 1)[0].strip()
+    folder = plain(folder) if folder else ""
     return folder if "/" in folder else None
 
 
@@ -205,10 +216,11 @@ class Session:
         self.owner: dict[str, str | None] = {}  # message id -> the agent that read it first; None is the lead
         self.agents: dict[str, dict] = {}  # agent id -> {"description", "type"} from its meta file
         self.replies: dict[str | None, list[datetime]] = defaultdict(list)  # stamps of each reader's own replies
+        self.began: dict[str, datetime] = {}  # message id -> its first line: a reply is in the window that holds it
         self.skipped = 0  # lines that enter no number: see time_of
         self.detail = detail  # collect what `session` needs, below
         self.lines: dict[str | None, list[tuple[datetime, str, str | None]]] = defaultdict(list)  # see note
-        self.calls: dict[str, dict] = {}  # tool call id -> its reader, reply, tool, and input
+        self.calls: dict[str, dict] = {}  # tool call id -> its reader, reply, tool, time, and input
         self.failed: set[str] = set()  # ids of the calls whose result was an error
         self.loads: list[str] = []  # the folder of each skill the main transcript loaded
         self.folders: set[str] = set()  # every skill folder named, before the window too: it tells what a path is
@@ -246,20 +258,33 @@ class Session:
                 folder = loaded_folder(entry) if self.detail else None
                 if folder:
                     self.folders.add(folder)
-                if (start and stamp < start) or (end and stamp >= end):
-                    continue
-                self.stamps.append(stamp)
                 message = entry.get("message") or {}
-                if self.detail:
+                key = message.get("id") or entry.get("uuid")
+                if entry["type"] == "assistant":
+                    self.began.setdefault(key, stamp)
+                if self.detail:  # lines outside the window too: the time between two lines may cross its edge
                     self.note(entry, message, stamp, agent)
+                inside = self.holds(stamp)
+                if inside:
+                    self.stamps.append(stamp)
                     if folder and main:
                         self.loads.append(folder)
-                if entry["type"] == "assistant" and isinstance(message.get("usage"), dict):
-                    key = message.get("id") or entry.get("uuid")
+                if (entry["type"] == "assistant" and isinstance(message.get("usage"), dict)
+                        and self.holds(self.began[key])):
                     tokens = {name: message["usage"].get(raw) or 0 for raw, name in TOKEN_KEYS.items()}
                     self.usage[key] = {"model": message.get("model") or "unknown", **tokens}
-                    if self.owner.setdefault(key, agent) == agent:
+                    if self.owner.setdefault(key, agent) == agent and inside:
                         self.replies[agent].append(stamp)
+
+    def holds(self, when: datetime) -> bool:
+        start, end = self.window
+        return (not start or when >= start) and (not end or when < end)
+
+    def clip(self, when: datetime) -> datetime:
+        """The moment itself, or the edge of the window it is beyond."""
+        start, end = self.window
+        when = max(when, start) if start else when
+        return min(when, end) if end else when
 
     def note(self, entry: dict, message: dict, when: datetime, agent: str | None) -> None:
         """Keep what a line is: `reply` with its message id, `tool` with its call's id, or what a wait before it was
@@ -272,7 +297,7 @@ class Session:
             for block in blocks:
                 call, name, given = block.get("id"), block.get("name"), block.get("input")
                 if block.get("type") == "tool_use" and isinstance(call, str) and isinstance(name, str):
-                    self.calls.setdefault(call, {"reader": agent, "reply": key, "tool": name,
+                    self.calls.setdefault(call, {"reader": agent, "reply": key, "tool": name, "when": when,
                                                  "input": given if isinstance(given, dict) else {}})
             return
         results = [b for b in blocks if b.get("type") == "tool_result" and isinstance(b.get("tool_use_id"), str)]
@@ -280,14 +305,15 @@ class Session:
         text = first_text(message).lstrip()
         if results:
             self.lines[agent].append((when, "tool", results[0]["tool_use_id"]))
+        elif text.startswith("<task-notification"):
+            self.lines[agent].append((when, "background", None))
         elif entry.get("isCompactSummary"):
             self.lines[agent].append((when, "other", None))
         elif entry.get("isMeta") or text.startswith("<local-command-"):
             self.lines[agent].append((when, "meta", None))
         else:
             typed = not text.startswith("<") or text.startswith(("<command-", "<bash-input>"))
-            kind = "user" if typed else "background" if text.startswith("<task-notification") else "other"
-            self.lines[agent].append((when, kind, None))
+            self.lines[agent].append((when, "user" if typed else "other", None))
 
     def first_message(self, entry: dict) -> None:
         """Collect in `said` what the user typed to open the session: the arguments of each slash command that
@@ -426,6 +452,10 @@ def load_sessions(root: Path, start: datetime | None, end: datetime | None, proj
     prefixes = [str(home(p, "metrics.projects")) for p in projects]
     kept = []
     for session in sessions.values():
+        if not session.stamps and session.detail and session.lines[None]:  # one step may cover the whole window
+            times = [when for when, _, _ in session.lines[None]]
+            first, last = session.clip(min(times)), session.clip(max(times))
+            session.stamps = [first, last] if first < last else []
         if not session.stamps:  # active across the window with no message in it: it counts from edge to edge
             session.stamps = [edge for span in session.periods(idle) for edge in span]
         if not session.stamps or not session.cwd:
@@ -546,12 +576,12 @@ def skill_file(path: object, session: Session) -> str | None:
     works in is its code, not a skill, unless it is `.claude/skills` or a skill was loaded from it."""
     if not isinstance(path, str):
         return None
-    path = path.replace("\\", "/")
+    path = plain(path)  # first: `kit/../../notes.md` is no file of `kit`
     for folder in session.folders:
         if path.startswith(folder + "/"):
             return f"{folder.rsplit('/', 1)[1]}/{path[len(folder) + 1:]}"
     before, found, rest = ("/" + path).rpartition("/skills/")
-    cwd = (session.cwd or "").replace("\\", "/").rstrip("/") + "/"
+    cwd = plain(session.cwd or "/").rstrip("/") + "/"
     outside = re.match(r"/|~|[A-Za-z]:/", path) and not path.startswith(cwd)
     return rest if found and "/" in rest.strip("/") and (outside or before.endswith("/.claude")) else None
 
@@ -579,13 +609,14 @@ def session_steps(session: Session, prices: dict) -> dict:
     owner = None  # the reply whose tool result the line before was: a meta line right after it is part of it
     lines = sorted(session.lines[None], key=lambda line: line[0])
     for when, what, key in lines:
-        gap = (when - before).total_seconds() if before else 0.0
+        gap = (session.clip(when) - session.clip(before)).total_seconds() if before else 0.0
         before = when
         if what == "reply":
             if key not in of_reply:
                 usage = session.usage.get(key)
                 of_reply[key] = {"kind": "+".join(sorted(kinds[key])) or "text", "reply": key, "write": 0.0,
-                                 "tool": 0.0, "usages": [usage] if usage else []}
+                                 "tool": 0.0, "counts": session.holds(session.began[key]),
+                                 "usages": [usage] if usage else []}
                 units.append(of_reply[key])
             of_reply[key]["write"] += gap
             owner = None
@@ -597,16 +628,19 @@ def session_steps(session: Session, prices: dict) -> dict:
             owner["tool"] += gap
         elif gap:
             units.append({"kind": f"wait:{what if what in ('user', 'background') else 'other'}", "reply": None,
-                          "write": 0.0, "tool": 0.0, "wait": gap, "usages": []})
+                          "write": 0.0, "tool": 0.0, "counts": False, "wait": gap, "usages": []})
 
-    edits = [n for n, unit in enumerate(units) if "edit" in unit["kind"].split("+")]
     mode = None
-    for n, unit in enumerate(units):
+    for unit in units:
         unit["mode"] = mode
         mode = opened.get(unit["reply"], mode)
+    units = [u for u in units if u["counts"] or u["write"] or u["tool"] or u.get("wait")]  # what the window holds
+    edits = [n for n, unit in enumerate(units) if "edit" in unit["kind"].split("+")]
+    for n, unit in enumerate(units):
         unit["phase"] = ("no_edit" if not edits else "before_first_edit" if n < edits[0]
                          else "after_last_edit" if n > edits[-1] else "first_to_last_edit")
-    whole = (lines[-1][0] - lines[0][0]).total_seconds() if lines else 0.0
+    first, last = session.clip(lines[0][0]), session.clip(lines[-1][0])
+    whole = (last - first).total_seconds()
     output = sum(usage["output"] for unit in units for usage in unit["usages"])
 
     def row(names: tuple[str, ...], group: list[dict], share: bool = True) -> dict:
@@ -615,7 +649,7 @@ def session_steps(session: Session, prices: dict) -> dict:
         tokens = sum_tokens([usage for unit in group for usage in unit["usages"]], prices)
         shares = {"seconds_pct": round(100 * spent / whole, 1) if whole else 0.0,
                   "output_pct": round(100 * tokens["output"] / output, 1) if output else 0.0} if share else {}
-        return {**{name: group[0][name] for name in names}, "replies": sum(unit["reply"] is not None for unit in group),
+        return {**{name: group[0][name] for name in names}, "replies": sum(unit["counts"] for unit in group),
                 "seconds": round(spent, 1), "reply_seconds": round(write, 1), "tool_seconds": round(tool, 1),
                 "tokens": tokens, **shares}
 
@@ -626,7 +660,8 @@ def session_steps(session: Session, prices: dict) -> dict:
         return [row(names, group) for group in groups.values()]
 
     step = ("phase", "mode", "kind")
-    return {"seconds": round(whole, 1), "by_step": grouped("mode", "kind"), "by_phase": grouped("phase"),
+    return {"start": stamp(first), "end": stamp(last), "seconds": round(whole, 1),
+            "by_step": grouped("mode", "kind"), "by_phase": grouped("phase"),
             "timeline": [row(step, list(group), share=False)
                          for _, group in itertools.groupby(units, key=lambda unit: [unit[name] for name in step])]}
 
@@ -639,15 +674,16 @@ def skill_files(session: Session) -> list[dict]:
         rows.setdefault(key, {"file": file, "reader": key[1], "reads": 0, "rereads": 0, "in_shell": 0})[name] += 1
 
     for call, made in session.calls.items():
-        given, reader = made["input"], made["reader"]
-        if KINDS.get(made["tool"]) == "shell":
+        given, reader, inside = made["input"], made["reader"], session.holds(made["when"])
+        if inside and KINDS.get(made["tool"]) == "shell":
             for file in named_in(given.get("command"), session):
                 count(file, reader, "in_shell")
         file = skill_file(given.get("file_path"), session) if made["tool"] == "Read" else None
         if file and call not in session.failed:
-            count(file, reader, "reads")
+            if inside:
+                count(file, reader, "reads")
             part = (file, reader, repr(given.get("offset")), repr(given.get("limit")))
-            if part in seen:
+            if inside and part in seen:
                 count(file, reader, "rereads")
             seen.add(part)
     return sorted(rows.values(), key=lambda r: (r["reader"] != "lead", r["reader"], r["file"]))
@@ -657,19 +693,20 @@ def session_agents(session: Session, prices: dict) -> list[dict]:
     """by_agent's rows for the subagents, without the description (it can hold a task's words), in seconds."""
     rows = []
     for row in by_agent([session], prices)[1:]:
-        own = session.replies[row["agent"]]
-        start = max((when for when, _, key in session.lines[row["agent"]] if when <= min(own)
-                     and session.owner.get(key) != row["agent"]), default=min(own))
+        lines = session.lines[row["agent"]]
+        own = [when for when, what, key in lines if what == "reply" and session.owner.get(key) == row["agent"]]
+        start = max((when for when, _, key in lines if when <= min(own) and session.owner.get(key) != row["agent"]),
+                    default=min(own))
         rows.append({**{name: row[name] for name in ("agent", "role", "type", "model", "turns", "tokens")},
-                     "seconds": round((max(own) - start).total_seconds(), 1)})
+                     "seconds": round((session.clip(max(own)) - session.clip(start)).total_seconds(), 1)})
     return rows
 
 
 def session_report(session: Session, prices: dict) -> dict:
     loads = Counter(folder.rsplit("/", 1)[1] for folder in session.loads)
-    agent_calls = [call for call, made in session.calls.items() if KINDS.get(made["tool"]) == "agent"]
-    return {"session": session.id, "start": stamp(min(session.stamps)), "end": stamp(max(session.stamps)),
-            "tokens": tokens_of([session], prices), **session_steps(session, prices),
+    agent_calls = [call for call, made in session.calls.items()
+                   if KINDS.get(made["tool"]) == "agent" and session.holds(made["when"])]
+    return {"session": session.id, "tokens": tokens_of([session], prices), **session_steps(session, prices),
             "skill_loads": dict(sorted(loads.items())), "skill_files": skill_files(session),
             "agent_calls": {"made": len(agent_calls), "failed": sum(call in session.failed for call in agent_calls)},
             "agents": session_agents(session, prices)}

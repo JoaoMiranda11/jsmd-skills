@@ -853,7 +853,8 @@ def test_session_prints_no_text_prompt_command_or_other_path(steps):
 
 def test_session_window_and_unknown_id(steps, tmp_path):
     out = steps("session", "sss", "--from", f"{DAY}T15:01:20Z", "--to", f"{DAY}T15:01:37Z")
-    assert (out["seconds"], [row["kind"] for row in out["timeline"]]) == (16, ["edit+shell"])
+    assert (out["seconds"], [row["kind"] for row in out["timeline"]]) == (17, ["edit+shell", "skill"])
+    assert [row["replies"] for row in out["timeline"]] == [1, 0], "the second reply was begun, its line is outside"
     assert out["skill_files"] == [
         {"file": "helper/modes/review.md", "reader": "lead", "reads": 0, "rereads": 0, "in_shell": 1}
     ], "the message that names the skill's folder came before the window"
@@ -905,3 +906,87 @@ def test_time_before_a_line_of_the_harness_is_not_the_last_replys(world, tmp_pat
         at(100, "user", slash("skill", "review"))])
     assert [(row["kind"], row["seconds"]) for row in world("session", "qqq")["timeline"]] == [
         ("text", 5.0), ("wait:other", 90.0), ("wait:user", 5.0)]
+
+
+def test_a_path_that_leaves_the_skill_folder_is_not_a_skill_file(world, tmp_path):
+    """Review of #180: `..` after a skill's name printed the path of another project."""
+    out_of = "../../projects/SECRET/notes.md"
+    reads = [f"/h/.claude/skills/kit/{out_of}", f"{SKILL}/{out_of}", "/h/.claude/skills/kit/../SECRET.md",
+             "C:\\h\\.claude\\skills\\kit\\..\\..\\SECRET\\a.md", "/x/../w/steps/skills/SECRET/a.md",
+             "/h/.claude/skills/kit/./modes/../SKILL.md"]
+    write(tmp_path / "projects/w-steps/vvv.jsonl", [
+        at(0, "user", [{"type": "text", "text": f"Base directory for this skill: {SKILL}"}], isMeta=True),
+        *(at(n, "assistant", [call(f"v{n}", "Read", file_path=path)], f"v{n}") for n, path in enumerate(reads, 1)),
+        at(20, "assistant", [call("v20", "Bash", command=f"cat ~/.claude/skills/kit/{out_of} {SKILL}/{out_of}")],
+           "v20")])
+    out = world("session", "vvv")
+    assert [(r["file"], r["reads"], r["in_shell"]) for r in out["skill_files"]] == [("kit/SKILL.md", 1, 0)]
+    assert "SECRET" not in json.dumps(out) and ".." not in json.dumps(out)
+
+
+SPLIT = [("--to", f"{DAY}T15:00:20Z"), ("--from", f"{DAY}T15:00:20Z")]
+
+
+@pytest.mark.parametrize("command", [["day", DAY], ["range", DAY, DAY], ["item", "SP-1"], ["session", "split"]],
+                         ids=lambda c: c[0])
+def test_a_reply_across_a_window_edge_counts_in_one_window(world, tmp_path, command):
+    """Review of #180: its tokens were in both windows, since each saw one of its lines."""
+    write(tmp_path / "projects/w-steps/split.jsonl", [
+        at(0, "user", "go", gitBranch="SP-1"), at(10, "assistant", [{"type": "text", "text": "a"}], "sp", out=12),
+        at(30, "assistant", [call("sp1", "Bash", command="ls")], "sp", out=12), at(40, "user", result("sp1"))])
+    only = {"projects": ["/w/steps"]}
+    whole = world(*command, metrics=only)["tokens"]["output"]
+    assert [world(*command, *window, metrics=only)["tokens"]["output"] for window in SPLIT] == [whole, 0] == [12, 0]
+
+
+def test_time_that_crosses_a_window_edge_is_cut_there(world, tmp_path):
+    """Review of #180: a command that ran past both edges gave no step and no second."""
+    write(tmp_path / "projects/w-steps/long.jsonl", [
+        at(0, "user", "go"), at(10, "assistant", [call("w1", "Bash", command="make")], "w1"),
+        at(1500, "user", result("w1")), at(1510, "assistant", [{"type": "text", "text": "ok"}], "w2")])
+
+    def window(start, end):
+        edge = [f"{DAY}T15:{n // 60:02d}:{n % 60:02d}Z" for n in (start, end)]
+        out = world("session", "long", "--from", edge[0], "--to", edge[1])
+        assert sum(row["seconds"] for row in out["by_step"]) == out["seconds"]
+        return out["seconds"], [(r["kind"], r["replies"], r["reply_seconds"], r["tool_seconds"])
+                                for r in out["by_step"]]
+
+    assert window(100, 280) == (180, [("shell", 0, 0.0, 180.0)]), "longer than idle_minutes, no line inside"
+    assert window(5, 100) == (95, [("shell", 1, 5.0, 90.0)])
+    assert window(1400, 1505) == (105, [("shell", 0, 0.0, 100.0), ("text", 0, 5.0, 0.0)])
+    assert window(1505, 1560) == (5, [("text", 1, 5.0, 0.0)])
+
+
+def test_two_windows_side_by_side_add_up_to_the_session(steps):
+    whole = steps("session", "sss")
+    for second in range(1, 140, 6):
+        edge = f"{DAY}T15:{second // 60:02d}:{second % 60:02d}Z"
+        parts = [steps("session", "sss", "--to", edge), steps("session", "sss", "--from", edge)]
+        assert sum(part["seconds"] for part in parts) == whole["seconds"]
+        assert sum(part["tokens"]["output"] for part in parts) == whole["tokens"]["output"]
+        for name in ("reads", "rereads", "in_shell"):
+            assert sum(row[name] for part in parts for row in part["skill_files"]) == sum(
+                row[name] for row in whole["skill_files"]), (name, second)
+        for part in parts:
+            assert sum(row["seconds"] for row in part["by_step"]) == part["seconds"]
+
+
+def test_a_mode_opened_before_the_window_still_holds(steps):
+    out = steps("session", "sss", "--from", f"{DAY}T15:01:20Z")
+    assert {row["mode"] for row in out["by_step"]} == {"review"}
+
+
+def test_a_read_that_fails_after_the_window_is_no_read(world, tmp_path):
+    write(tmp_path / "projects/w-steps/late.jsonl", [
+        at(0, "user", "go"), at(5, "assistant", [call("f1", "Read", file_path="/h/.claude/skills/kit/a.md")], "f1"),
+        at(9, "user", result("f1", is_error=True))])
+    assert world("session", "late", "--to", f"{DAY}T15:00:07Z")["skill_files"] == []
+
+
+def test_a_notice_the_harness_marks_as_meta_is_a_background_wait(world, tmp_path):
+    write(tmp_path / "projects/w-steps/bg.jsonl", [
+        at(0, "user", "go"), at(5, "assistant", [call("b1", "Agent")], "b1"), at(6, "user", result("b1")),
+        at(66, "user", "<task-notification>x</task-notification>", isMeta=True)])
+    assert [(r["kind"], r["seconds"]) for r in world("session", "bg")["by_step"]] == [
+        ("agent", 6.0), ("wait:background", 60.0)]
