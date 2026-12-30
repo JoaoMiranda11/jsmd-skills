@@ -382,7 +382,7 @@ def test_comms_names_the_fields_the_scripts_print():
 def test_comms_requires_the_review_of_an_ask_or_a_negative_claim_beyond_the_team():
     step8 = " ".join(text_of(raw("modes/comms.md"), "8. Independent review", "9. Show the user").split())
     required = step8[:step8.index("otherwise run `comms.py sample`")]
-    assert ("the circle is neither `me` nor `team` and the card has an `Ask` or the draft makes a negative claim "
+    assert ("both hold: the circle is `org`, and the card has an `Ask` or the draft makes a negative claim "
             "(something does not exist, is not recorded, or is not sent)") in required
 
 
