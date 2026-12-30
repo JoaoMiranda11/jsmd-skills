@@ -28,7 +28,7 @@
 | | `/jsmd todo` · `add` · `start` · `stop` · `wait` · `back` · `move` · `next` · `block` · `unblock` · `nudge` · `done` · `review` | Personal priorities and each item's state | asks |
 | | `/jsmd overview` | What waits on you, in one table | asks |
 | | `/jsmd backlog` · `add` · `need` · `refine` · `move` · `pick` · `done` · `review` | A repo's task files: ready work, tracker work, actions only you can do, ideas | asks |
-| | `/jsmd metrics [day, range, or item]` | Where time and tokens went, read from session transcripts | itself |
+| | `/jsmd metrics [day, range, item, or session]` | Where time and tokens went, read from session transcripts | itself |
 | | `/jsmd taskdocs` · `show` · `start` · `log` · `scope` · `plan` · `resume` · `adopt <id>` | One folder per tracker item: scope, timeline, plan versions, resume (mod `taskdocs`) | you |
 | **Keep context** | `/jsmd compact` | What this chat must keep to continue after a compaction | asks |
 | | `/jsmd handoff` | One file that lets another agent or person continue | asks |

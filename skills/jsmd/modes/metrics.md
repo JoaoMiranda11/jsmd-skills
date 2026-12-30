@@ -2,7 +2,7 @@
 
 Shows where time and tokens went, measured from the session transcripts rather than from anything marked by
 hand: the user's clock, time and tokens per item, subagent, and role, sessions with no item, and rework. Run as
-`/jsmd metrics [day [YYYY-MM-DD] | range FROM TO | item ID] [--group role] [--from DT --to DT]`.
+`/jsmd metrics [day [YYYY-MM-DD] | range FROM TO | item ID | session ID] [--group role] [--from DT --to DT]`.
 
 ## Steps
 
@@ -29,11 +29,21 @@ hand: the user's clock, time and tokens per item, subagent, and role, sessions w
    - With `by_role`: role, agents, output tokens, and `output_pct`.
 3. Show, for `item`: one row per session (start, minutes, branch, tokens), one row per `by_agent` entry (role,
    description, output tokens, `wall_minutes`), the totals, and rework.
-4. Point out at most three things the numbers show, each tied to a row:
+4. Show, for `session` (one session step by step; the id is its transcript's file name):
+   - `by_step`: mode, kind, replies, seconds, `seconds_pct`, output tokens, `output_pct`; then `by_phase` the same way.
+     Show `timeline` only when the user asks for the order. Say that `output_pct` here is a share of the main
+     transcript's output, without the subagents'.
+   - `skill_loads`, and `skill_files` with reads, rereads, and `in_shell`, which counts commands that name the file,
+     not reads. When a `modes/` file has `in_shell` for `lead`, say that `mode` may be wrong: only Read sets it.
+   - `agents`: role, type, model, output tokens, seconds. Their seconds overlap the steps'. When `agent_calls.made`
+     is not the number of rows, say so.
+   - Say what a step is: the tools a reply called, under the last mode file opened. Never rename a row to
+     "classifying", "reviewing", or "reporting": a transcript does not mark those, and `text` holds all three.
+5. Point out at most three things the numbers show, each tied to a row:
    - An item with `parallel_minutes` above zero: sessions ran on it at the same time.
    - Much unassigned time: suggest naming branches or first messages with the item id.
    - Rework on an item: link the sessions after `done`.
-5. When `usd_note` appears, say which cost is partial and that prices go in `metrics.prices`. Never fill in a
+6. When `usd_note` appears, say which cost is partial and that prices go in `metrics.prices`. Never fill in a
    price from memory. When `skipped_lines` appears, say that this many transcript lines could not be read and are in
    no number.
 

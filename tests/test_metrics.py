@@ -745,3 +745,163 @@ def test_a_clock_of_an_hour_or_more_is_shown_in_hours(minutes, shown):
     metrics = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(metrics)
     assert metrics.hours(minutes) == shown
+
+
+def at(second, kind, content, msg_id=None, out=10, **fields):
+    """A line `second` seconds after 15:00, with content blocks."""
+    message = {"role": kind, "content": content}
+    if kind == "assistant":
+        message.update(id=msg_id, model="model-a", usage={"input_tokens": 1, "output_tokens": out})
+    return json.dumps({"type": kind, "timestamp": f"{DAY}T15:{second // 60:02d}:{second % 60:02d}.000Z",
+                       "cwd": "/w/steps", "gitBranch": "main", "message": message, **fields})
+
+
+def call(call_id, name, **given):
+    return {"type": "tool_use", "id": call_id, "name": name, "input": given}
+
+
+def result(call_id, **fields):
+    return [{"type": "tool_result", "tool_use_id": call_id, "content": "SECRET result", **fields}]
+
+
+SKILL = "/opt/kit/helper"  # not under a `skills` folder: only the load message tells it is a skill
+REVIEW = {"file_path": f"{SKILL}/modes/review.md"}
+STEPS = [
+    at(0, "user", "SECRET prompt"),
+    at(5, "assistant", [call("c1", "Skill", skill="helper")], "s1"),
+    at(6, "user", result("c1")),
+    at(6, "user", [{"type": "text", "text": f"Base directory for this skill: {SKILL}\n\nSECRET body"}], isMeta=True),
+    at(10, "assistant", [call("c2", "Read", **REVIEW)], "s2"),
+    at(11, "user", result("c2")),
+    at(20, "assistant", [{"type": "text", "text": "SECRET plan"}], "s3"),
+    at(80, "user", "SECRET answer"),                                                # 60 s of waiting for the user
+    at(84, "assistant", [call("c3", "Edit", file_path="/w/SECRET.py")], "s4"),      # one reply on two lines, with the
+    at(85, "user", result("c3")),                                                   # first result between them
+    at(86, "assistant", [call("c4", "Bash", command=f"cat {SKILL}/modes/review.md /w/SECRET.txt")], "s4"),
+    at(96, "user", result("c4")),
+    at(100, "assistant", [call("c5", "Read", **REVIEW)], "s5"), at(101, "user", result("c5")),
+    at(102, "assistant", [call("c6", "Read", **REVIEW, offset=40)], "s6"), at(103, "user", result("c6")),
+    at(104, "assistant", [call("c7", "Read", **REVIEW)], "s7"), at(105, "user", result("c7", is_error=True)),
+    at(107, "assistant", [call("c8", "Agent", description="reviewer: SECRET", prompt="SECRET")], "s8"),
+    at(108, "user", result("c8")),
+    at(138, "user", "<task-notification>SECRET</task-notification>"),
+    at(140, "assistant", [{"type": "text", "text": "SECRET report"}], "s9", out=20),
+]
+
+
+@pytest.fixture
+def steps(world, tmp_path):
+    base = tmp_path / "projects" / "w-steps"
+    write(base / "sss.jsonl", STEPS)
+    agents = base / "sss" / "subagents"
+    write(agents / "agent-r1.jsonl", [at(108, "user", "SECRET brief"),
+                                      at(118, "assistant", [call("d1", "Read", **REVIEW)], "t1", out=7),
+                                      at(119, "user", result("d1")),
+                                      at(137, "assistant", [{"type": "text", "text": "SECRET"}], "t2", out=8)])
+    (agents / "agent-r1.meta.json").write_text(json.dumps({"description": "reviewer: SECRET", "agentType": "reader"}),
+                                               encoding="utf-8")
+    write(agents / "agent-r2.jsonl", [at(5, "assistant", [call("c1", "Skill", skill="helper")], "s1"),
+                                      at(10, "assistant", [call("c2", "Read", **REVIEW)], "s2"),  # a fork's replay
+                                      at(110, "user", "SECRET"), at(115, "assistant", [], "t3", out=1)])
+    return world
+
+
+def test_session_splits_time_and_tokens_by_what_each_reply_did(steps):
+    out = steps("session", "sss")
+    assert [(r["phase"], r["mode"], r["kind"], r["replies"], r["seconds"], r["reply_seconds"], r["tool_seconds"])
+            for r in out["timeline"]] == [
+        ("before_first_edit", None, "skill", 2, 11.0, 9.0, 2.0),
+        ("before_first_edit", "review", "text", 1, 9.0, 9.0, 0.0),
+        ("before_first_edit", "review", "wait:user", 0, 60.0, 0.0, 0.0),
+        ("first_to_last_edit", "review", "edit+shell", 1, 16.0, 5.0, 11.0),
+        ("after_last_edit", "review", "skill", 3, 9.0, 6.0, 3.0),
+        ("after_last_edit", "review", "agent", 1, 3.0, 2.0, 1.0),
+        ("after_last_edit", "review", "wait:background", 0, 30.0, 0.0, 0.0),
+        ("after_last_edit", "review", "text", 1, 2.0, 2.0, 0.0)]
+    assert out["seconds"] == 140
+    lead = steps("session", "sss", "--group", "role")["by_role"]
+    lead = next(row["tokens"] for row in lead if row["role"] == "lead")
+    for rows in (out["by_step"], out["by_phase"], out["timeline"]):
+        assert sum(row["seconds"] for row in rows) == out["seconds"]
+        assert {name: sum(row["tokens"][name] for row in rows) for name in lead} == lead, "a reply counts once"
+    text = next(row for row in out["by_step"] if (row["mode"], row["kind"]) == ("review", "text"))
+    assert (text["replies"], text["tokens"]["output"], text["output_pct"], text["seconds_pct"]) == (2, 30, 30.0, 7.9)
+    assert lead["output"] + sum(row["tokens"]["output"] for row in out["agents"]) == out["tokens"]["output"]
+
+
+def test_session_counts_skill_files_read_and_read_again_per_reader(steps):
+    out = steps("session", "sss")
+    assert out["skill_loads"] == {"helper": 1}
+    assert out["skill_files"] == [
+        {"file": "helper/modes/review.md", "reader": "lead", "reads": 3, "rereads": 1, "in_shell": 1},
+        {"file": "helper/modes/review.md", "reader": "r1", "reads": 1, "rereads": 0, "in_shell": 0}
+    ], "another part is no reread, a failed read is no read, and a fork's replay is the lead's"
+
+
+def test_session_lists_each_subagent_and_the_calls_made(steps):
+    out = steps("session", "sss")
+    assert out["agent_calls"] == {"made": 1, "failed": 0}
+    rows = {row["agent"]: row for row in out["agents"]}
+    assert rows["r1"] == {"agent": "r1", "role": "reviewer", "type": "reader", "model": "model-a", "turns": 2,
+                          "tokens": {"input": 2, "output": 15, "cache_read": 0, "cache_write": 0}, "seconds": 29.0}
+    assert (rows["r2"]["turns"], rows["r2"]["seconds"]) == (1, 5.0), "a fork starts after what it replays"
+
+
+def test_session_prints_no_text_prompt_command_or_other_path(steps):
+    assert "SECRET" not in steps("session", "sss", "--group", "role", raw=True)
+
+
+def test_session_window_and_unknown_id(steps, tmp_path):
+    out = steps("session", "sss", "--from", f"{DAY}T15:01:20Z", "--to", f"{DAY}T15:01:37Z")
+    assert (out["seconds"], [row["kind"] for row in out["timeline"]]) == (16, ["edit+shell"])
+    assert out["skill_files"] == [
+        {"file": "helper/modes/review.md", "reader": "lead", "reads": 0, "rereads": 0, "in_shell": 1}
+    ], "the message that names the skill's folder came before the window"
+    assert out["skill_loads"] == {}
+    for args in (["nope"], ["sss", "--from", f"{DAY}T16:00:00Z"]):
+        refused = run_raw(tmp_path, "session", *args)
+        assert refused.returncode == 1 and refused.stderr.startswith(f"refused: no session {args[0]} to measure")
+
+
+def test_a_skill_under_a_skills_folder_needs_no_load_message(world, tmp_path):
+    root = "/r/skills/skills/kit"
+    write(tmp_path / "projects/w-steps/uuu.jsonl", [
+        at(0, "user", "go"), at(1, "assistant", [call("e1", "Read", file_path=f"{root}/SKILL.md")], "u1"),
+        at(2, "user", result("e1")),
+        at(3, "assistant", [call("e2", "Bash", command=f'python3 "{root}/scripts/x.py"; ls {root}/modes')], "u2")])
+    out = world("session", "uuu")
+    assert [(r["file"], r["reads"], r["in_shell"]) for r in out["skill_files"]] == [
+        ("kit/SKILL.md", 1, 0), ("kit/scripts/x.py", 0, 1)]
+    assert [row["kind"] for row in out["timeline"]] == ["skill", "shell"] and out["by_phase"][0]["phase"] == "no_edit"
+
+
+def test_a_block_the_harness_does_not_write_is_passed_over(world, tmp_path):
+    odd = [5, {"type": "tool_use", "id": [], "name": "Read"}, {"type": "tool_use", "id": "o1", "name": {}},
+           {"type": "tool_use", "id": "o2", "name": "Read", "input": "x"}, call("o3", "Read", file_path=5),
+           call("o4", "Bash", command=["x"])]
+    write(tmp_path / "projects/w-steps/ooo.jsonl", [
+        at(0, "user", "go"), at(4, "assistant", odd, "o"), at(6, "user", [{"type": "tool_result", "tool_use_id": {}}]),
+        at(7, "user", result("gone")), at(9, "user", "SECRET summary", isCompactSummary=True)])
+    out = world("session", "ooo")
+    assert "skipped_lines" not in out and out["seconds"] == 9 == sum(row["seconds"] for row in out["by_step"])
+    assert [row["kind"] for row in out["timeline"]] == ["read+shell", "wait:user", "wait:other"]
+
+
+def test_a_skills_folder_of_the_project_is_its_code(world, tmp_path):
+    write(tmp_path / "projects/w-steps/ppp.jsonl", [
+        at(0, "user", "go"),
+        at(1, "assistant", [call("p1", "Read", file_path="/w/steps/src/skills/SECRET/a.py")], "p1"),
+        at(2, "assistant", [call("p2", "Bash", command="cat src/skills/SECRET/a.py")], "p2"),
+        at(3, "assistant", [call("p3", "Read", file_path="/w/steps/.claude/skills/kit/SKILL.md")], "p3")])
+    out = world("session", "ppp")
+    assert [row["kind"] for row in out["timeline"]] == ["read", "shell", "skill"]
+    assert [row["file"] for row in out["skill_files"]] == ["kit/SKILL.md"] and "SECRET" not in json.dumps(out)
+
+
+def test_time_before_a_line_of_the_harness_is_not_the_last_replys(world, tmp_path):
+    write(tmp_path / "projects/w-steps/qqq.jsonl", [
+        at(0, "user", "go"), at(5, "assistant", [{"type": "text", "text": "done"}], "q1"),
+        at(65, "user", "a reminder", isMeta=True), at(95, "user", "<new-tag>x</new-tag>"),
+        at(100, "user", slash("skill", "review"))])
+    assert [(row["kind"], row["seconds"]) for row in world("session", "qqq")["timeline"]] == [
+        ("text", 5.0), ("wait:other", 90.0), ("wait:user", 5.0)]
