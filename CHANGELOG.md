@@ -11,8 +11,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   type lacks (a browser, an MCP server) runs in a general subagent, as does every brief where they are not installed.
 - `go-on`: the worker's brief gives the skill's folder, so a worker with no Skill tool follows
   `implement` from its files.
-- `builder` may run a server or a background job while it works, and leaves none running when it replies. Copy
-  `templates/agents/builder.md` to `~/.claude/agents/` again.
+- `builder` may run a server or a background job while it works, and leaves none running when it replies; it names a
+  check it could not run. `reader` may suggest a change where its brief asks. Copy both to `~/.claude/agents/` again.
 - Less is loaded at every start: `SKILL.md` went from about 5,300 tokens to 4,800 (four characters each). What comes
   after a mode ends, how the `lead.call` name picks a mode, reading production or a remote branch, and proving a write
   after a dry run moved to `templates/router-cases.md` and `templates/shared-rules.md`, read when the case comes up.
