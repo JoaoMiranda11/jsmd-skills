@@ -484,7 +484,8 @@ class Run:
             raise Refused(f"{path} is not a go-on plan (needs goal, items, limits); repair it by hand")
         return plan
 
-    def events(self) -> list[dict]:
+    def events(self) -> list[tuple[int, object]]:
+        """Each event with its line number in events.jsonl."""
         path = self.dir / "events.jsonl"
         if not path.exists():
             return []
@@ -494,12 +495,12 @@ class Run:
         for number, line in enumerate(lines, 1):
             if line.strip():
                 try:
-                    events.append(json.loads(line.decode("utf-8")))
+                    events.append((number, json.loads(line.decode("utf-8"))))
                 except ValueError:
                     raise Refused(f"{path} line {number} is not JSON; repair it by hand") from None
         if torn.strip():
             try:
-                events.append(json.loads(torn.decode("utf-8")))
+                events.append((len(lines) + 1, json.loads(torn.decode("utf-8"))))
             except ValueError:
                 pass  # a crash during an append; the next append cuts it off
         return events
@@ -535,7 +536,7 @@ class Run:
 class State:
     """The run as its events left it, at time `now`."""
 
-    def __init__(self, plan: dict, events: list[dict], now: datetime, where: Path | None = None):
+    def __init__(self, plan: dict, events: list[tuple[int, object]], now: datetime, where: Path | None = None):
         self.plan, self.now, self.limits, self.where = plan, now, plan["limits"], where
         self.review_rounds = self.limits.get("review_rounds")  # None: a plan from before rejected attempts
         self.items = {item["id"]: item for item in plan["items"]}
@@ -550,8 +551,12 @@ class State:
         self.conditioned = []  # items held only by a condition, in plan order
         for iid in self.items:
             self.level_of(iid)
-        for event in events:
-            self.apply(event)
+        for number, event in events:
+            try:
+                self.apply(event)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                path = where / "events.jsonl" if where else "events.jsonl"
+                raise Refused(f"{path} line {number} is not a go-on event; repair it by hand") from None
         self.states = {}
         for iid in self.items:
             self.item_state(iid)
@@ -567,6 +572,9 @@ class State:
 
     def apply(self, event: dict) -> None:
         at, kind = datetime.fromisoformat(event["at"]), event["event"]
+        text = {"ask": "text", "answer": "text", "note": "text", "transcript": "path"}.get(kind)
+        if at.tzinfo is None or text and not isinstance(event[text], str):
+            raise ValueError("a time with no offset, or no text")  # both would fail later, outside the replay
         self.first, self.last = self.first or at, at
         attempt = self.attempts.get(event.get("attempt"))
         if kind == "claim":
@@ -608,6 +616,8 @@ class State:
         elif kind == "release":
             self.end(attempt, "released", at, event["reason"])
         elif kind == "ask":
+            if event.get("item") is not None:
+                self.items[event["item"]]  # pending_asks reads its state after the replay
             self.asks[event["q"]] = {"q": event["q"], "item": event.get("item"), "text": event["text"],
                                      "kind": event.get("kind") or "question", "since": event["at"], "opened": at,
                                      "answer": None, "answered": None, "level": event.get("level")}
