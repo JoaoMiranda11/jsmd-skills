@@ -46,8 +46,10 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
    - Starting from the user's own draft, follow "Editing a draft" in `templates/card.md`.
 7. Check the draft yourself: every number, date, name, and id is on the card; every owner and commitment has a
    source (shared rule 10); for an `external` place, nothing internal reaches the text.
-8. Independent review. It is required when the place is `external`, the card has a commitment, or Released is
-   not empty; otherwise run `comms.py sample` and review only when its `review` field is true.
+8. Independent review. It is required when the place is `external`, the card has a commitment, Released is not
+   empty, or the circle is neither `me` nor `team` and the card has an `Ask` or the draft makes a negative claim
+   (something does not exist, is not recorded, or is not sent); otherwise run `comms.py sample` and review only
+   when its `review` field is true.
    - Start a subagent with the brief from `templates/card.md`. Its reply must be the JSON there (shared rule 12).
    - On `blocked`, fix the draft once and review again. Blocked twice: show it marked blocked, with the notes,
      and ask the user to approve, edit, or refuse. Never send it on a conduct rule.
