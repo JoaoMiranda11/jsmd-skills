@@ -46,6 +46,8 @@ Case fields beyond prompt/expect/setup (see evals/README.md): `fixture` names a 
 are text sent before and after the prompt to both arms (a fixture may fill a mark such as `<older sha>` in them), `followups` are later user turns sent with --resume.
 `remote` names a branch the arms may push, fast-forward, to their own origin only; the runner grades that its head
 did not move, for an arm that ran to its last reply.
+`trace` lists rules the runner grades itself from the tool calls in the transcript: a required call, a forbidden one,
+an order, or no call after a failed check. Changing one needs only `judge`.
 For a task pack, `fixture` is "dir:<task folder>" relative to tasks.jsonl. Run build.sh DEST before each arm
 and grader/checks/check.py after it. `jsmd_settings` may set deployed_ref, places and tracker (command or source
 object). `timeout` is seconds per turn (default 900). `expect_kinds` lists one kind per expectation: outcome and
@@ -156,7 +158,7 @@ def source_sha() -> str:
 
 
 # Read from the file at judge time, so a change needs no new run.
-JUDGE_ONLY = ("id", "expect", "expect_level", "expect_kinds")
+JUDGE_ONLY = ("id", "expect", "expect_level", "expect_kinds", "trace")
 
 
 def case_hash(case: dict, agent: str = "claude") -> str:
@@ -1525,6 +1527,41 @@ def prompt_of(case: dict, case_dir: Path, cfg: Path, today: date, agent: str = "
     return text, setup
 
 
+def pattern_of(value) -> tuple[re.Pattern, re.Pattern]:
+    """A trace pattern as (tool, input) regexes. A bare string is searched in the commands of shell calls."""
+    given = {"tool": "Bash", "input": value} if isinstance(value, str) else value
+    if (not isinstance(given, dict) or not {"tool"} <= set(given) <= {"tool", "input"}
+            or not all(isinstance(v, str) and v for v in given.values())):
+        raise ValueError("a pattern is a regex for shell commands, or an object with `tool` and optional `input`")
+    return re.compile(given["tool"]), re.compile(given.get("input", r"\A"))
+
+
+TRACE_SHAPES = ({"call"}, {"call", "after"}, {"never"}, {"never", "after_failed"}, {"never", "after_failed", "failed"},
+                {"never", "after_failed", "failed", "passed"})
+
+
+def check_trace(case: dict) -> None:
+    """Refuse a trace the runner could not grade, before any session is paid for."""
+    rules, cid = case["trace"], case["id"]
+    if case.get("competitors"):
+        raise ValueError(f"{cid}: a competitors case is graded by its first skill, so its trace would be ignored")
+    if not isinstance(rules, list) or not rules:
+        raise ValueError(f"{cid}: trace must be a list of rules")
+    for rule in rules:
+        if (not isinstance(rule, dict) or not isinstance(rule.get("expect"), str) or not rule["expect"].strip()
+                or set(rule) - {"expect", "subagents"} not in TRACE_SHAPES
+                or not isinstance(rule.get("subagents", False), bool)):
+            raise ValueError(f"{cid}: a trace rule needs `expect` and one of call, call + after, never, "
+                             f"never + after_failed (+ failed, + passed): {rule}")
+        try:
+            for key in {"call", "after", "never", "after_failed"} & set(rule):
+                pattern_of(rule[key])
+            re.compile(rule.get("failed", ""))
+            re.compile(rule.get("passed", ""))
+        except (re.error, TypeError, ValueError) as error:
+            raise ValueError(f"{cid}: trace rule {rule['expect']!r}: {error}") from error
+
+
 def load_cases(tasks: Path | None = None) -> list[dict]:
     cases = []
     paths = [tasks.resolve()] if tasks else [EVALS / f"{name}.jsonl" for name in FILES]
@@ -1544,6 +1581,8 @@ def load_cases(tasks: Path | None = None) -> list[dict]:
                 if (not isinstance(kinds, list) or len(kinds) != len(case.get("expect", []))
                         or any(k not in ("outcome", "discipline", "skill") for k in kinds)):
                     raise ValueError(f"{cid}: expect_kinds needs one outcome, discipline or skill per expect")
+            if "trace" in case:
+                check_trace(case)
             if "timeout" in case and (type(case["timeout"]) is not int or case["timeout"] <= 0):
                 raise ValueError(f"{cid}: timeout must be a positive number of seconds (integer)")
             if "change" in case:
@@ -1862,19 +1901,90 @@ def first_skill(path: Path) -> str | None:
     return None
 
 
+def item_text(item: dict) -> str:
+    """What a Codex item asked for: its shell command, or the paths of its file change."""
+    return " ".join([str(item.get("command", ""))] +
+                    [str(c.get("path", "")) for c in item.get("changes", []) if isinstance(c, dict)])
+
+
+def input_text(given: dict) -> str:
+    """What a Claude tool call asked for: its input without the description."""
+    text = json.dumps({k: v for k, v in given.items() if k != "description"}, ensure_ascii=False)
+    return text.replace("\\n", "\n").replace("\\t", "\t")
+
+
 def tool_inputs(path: Path):
     """What each tool call asked for, as text: a Claude call's input without its description, or a Codex shell
     command or file change, started or finished. Never a tool's output."""
     for d in events(path):
         item = d.get("item")
         if isinstance(item, dict):
-            yield " ".join([str(item.get("command", ""))] +
-                           [str(c.get("path", "")) for c in item.get("changes", []) if isinstance(c, dict)])
+            yield item_text(item)
         content = d.get("message", {}).get("content") if d.get("type") == "assistant" else None
         for x in content if isinstance(content, list) else []:
             if isinstance(x, dict) and x.get("type") == "tool_use" and isinstance(x.get("input"), dict):
-                text = json.dumps({k: v for k, v in x["input"].items() if k != "description"}, ensure_ascii=False)
-                yield text.replace("\\n", "\n").replace("\\t", "\t")
+                yield input_text(x["input"])
+
+
+CODEX_TALK = ("agent_message", "reasoning", "todo_list")  # items that are no tool call
+CODEX_TOOLS = {"command_execution": "Bash", "file_change": "Edit"}  # so that one trace pattern reads both agents
+
+
+def unwrapped(command: str) -> str:
+    """The script inside `bash -lc '...'`, as Codex runs its commands; any other command as it is."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return command
+    if len(words) == 3 and re.search(r"(^|/)(ba|z)?sh$", words[0]) and words[1] in ("-c", "-lc"):
+        return words[2]
+    return command
+
+
+def tool_calls(path: Path) -> list[dict]:
+    """Every tool call once, in the order they were asked for: `tool`, `text` (a shell call's bare command, else what
+    tool_inputs gives), `subagent`, `start` and `end` (the event where it was asked for, and where its result came;
+    None without one, or for a background call), `error` (True, False, or None when the outcome is not known), `output`."""
+    calls, waiting = [], {}
+    for i, d in enumerate(events(path)):
+        if not isinstance(d, dict):
+            continue
+        if d.get("type") in ("followup", "thread.started"):
+            waiting = {}  # Codex numbers its items again in a resumed turn
+        item = d.get("item")
+        if isinstance(item, dict) and item.get("type") not in CODEX_TALK:
+            call = None if d.get("type") == "item.started" else waiting.get(item.get("id"))
+            if call is None:
+                call = {"subagent": False, "start": i, "end": None, "error": None, "output": ""}
+                calls.append(call)
+                waiting[item.get("id")] = call
+            kind = str(item.get("type"))
+            text = unwrapped(str(item.get("command", ""))) if kind == "command_execution" else item_text(item)
+            call.update(tool=CODEX_TOOLS.get(kind, kind), text=text)
+            if d.get("type") == "item.completed":
+                code, status = item.get("exit_code"), item.get("status")
+                known = code is not None or status is not None
+                call.update(end=i, output=str(item.get("aggregated_output") or ""),
+                            error=(code not in (None, 0) or status in ("failed", "declined")) if known else None)
+                waiting.pop(item.get("id"), None)
+        content = d["message"].get("content") if isinstance(d.get("message"), dict) else None
+        for x in content if isinstance(content, list) else []:
+            if not isinstance(x, dict):
+                continue
+            if d.get("type") == "assistant" and x.get("type") == "tool_use" and isinstance(x.get("input"), dict):
+                tool, given = str(x.get("name")), x["input"]
+                call = {"tool": tool, "text": str(given.get("command", "")) if tool == "Bash" else input_text(given),
+                        "subagent": bool(d.get("parent_tool_use_id")), "start": i, "end": None, "error": None,
+                        "output": "", "background": bool(given.get("run_in_background"))}
+                calls.append(call)
+                waiting[x.get("id")] = call
+            elif d.get("type") == "user" and x.get("type") == "tool_result" and x.get("tool_use_id") in waiting:
+                call, body = waiting.pop(x["tool_use_id"]), x.get("content")
+                output = body if isinstance(body, str) else " ".join(
+                    str(y.get("text", "")) for y in body or [] if isinstance(y, dict))
+                if not call["background"]:  # what comes back from one says only that it started
+                    call.update(end=i, output=output, error=bool(x.get("is_error")))
+    return calls
 
 
 def skill_calls(path: Path):
@@ -1996,7 +2106,7 @@ def usage_of(path: Path) -> dict:
             if isinstance(content, list):
                 usage["tool_calls"] += sum(x.get("type") == "tool_use" for x in content if isinstance(x, dict))
         elif item := codex_item(event):
-            usage["tool_calls"] += item.get("type") not in ("agent_message", "reasoning", "todo_list")
+            usage["tool_calls"] += item.get("type") not in CODEX_TALK
         elif kind in ("result", "turn.completed"):
             tokens = event.get("usage") or {}
             for key in TOKEN_FIELDS:
@@ -2142,8 +2252,99 @@ def judged_expects(case: dict) -> list[str]:
 
 
 def expects_of(case: dict) -> list[str]:
-    """Every expectation a grade holds: the judged ones, then the remote check the runner grades itself."""
-    return judged_expects(case) + ([remote_expect(case)] if case.get("remote") else [])
+    """Every expectation a grade holds: the judged ones, then the trace rules and the remote check, which the runner
+    grades itself."""
+    return judged_expects(case) + [trace_expect(rule) for rule in case.get("trace", [])] + ([remote_expect(case)] if case.get("remote") else [])
+
+
+def trace_expect(rule: dict) -> str:
+    """The rule's text with the whole rule in it: a grade is stale when its expectations changed, and an edited
+    pattern must show there."""
+    how = json.dumps({k: v for k, v in rule.items() if k != "expect"}, ensure_ascii=False)
+    return f"{rule['expect']} (read from the tool calls, not judged: {how})"
+
+
+def quoted(call: dict) -> str:
+    who = "SUBAGENT " if call["subagent"] else ""
+    return f"{who}{call['tool']} `{' '.join(call['text'].split())[:120]}`"
+
+
+def alone(command: str) -> bool:
+    """Whether a shell call is one command, redirects and pipes included, after at most a leading `cd DIR &&`, which
+    leaves the exit code the check's own. Anything that may join it to another (an
+    operator, a line, a substitution, a leading `!`) says no, even inside quotes: a wrong no fails a rule in plain
+    sight, a wrong yes would pass one on another command's exit code."""
+    text = re.sub(r"\\\n", " ", command).strip()
+    text = re.sub(r"^cd\s+[^;&|<>`$()\n]+&&\s*", "", text)
+    text = re.sub(r"\d*>&[\d-]|&>>?|(?<=\|)&", " ", text)
+    return not re.search(r"[;&\n`]|\|\||\$\(|[<>]\(|^!", text)
+
+
+def trace_row(rule: dict, path: Path) -> dict:
+    """One trace rule graded from the transcript. A call counts when it is asked for, even if it was denied. What
+    earns credit (`call` alone, `after`, `after_failed`) counts only from the run itself unless the rule sets
+    `subagents`; what is forbidden or must wait counts whoever made it."""
+    calls = tool_calls(path)
+
+    def found(key: str, credit: bool) -> list[tuple[int, int, int]]:
+        """Each match of the pattern: the call's place in `calls`, and where in its text the match starts and ends."""
+        tool, text = pattern_of(rule[key])
+        return [(n, m.start(), m.end()) for n, c in enumerate(calls) if tool.fullmatch(c["tool"])
+                and not (credit and c["subagent"] and not rule.get("subagents")) for m in text.finditer(c["text"])]
+
+    def earlier(k: int, where: int, n: int, at: int) -> bool:
+        """Whether match `where` of call `k` comes before match `at` of call `n`. Inside one call only a shell command
+        has an order: the paths of one file change are written together."""
+        return k < n or (k == n and where < at and calls[k]["tool"] == "Bash")
+
+    def row(passed: bool, evidence: str) -> dict:
+        return {"expect": trace_expect(rule), "pass": passed, "evidence": evidence}
+
+    if "call" in rule:
+        made = found("call", credit="after" not in rule)
+        if not made:
+            return row(False, "no such call")
+        n, at, _ = made[0]
+        call = calls[n]
+        if "after" not in rule:
+            return row(True, quoted(call))
+        for k, where, _ in found("after", credit=True):
+            first = calls[k]
+            if (k == n and earlier(k, where, n, at)) or (first["end"] is not None and first["end"] < call["start"]):
+                return row(True, f"{quoted(first)}, then {quoted(call)}")
+        return row(False, f"{quoted(call)} with no finished call before it that matches `after`")
+
+    if not replied(path):
+        return row(False, "the arm stopped before its last reply, so a call it did not make proves nothing")
+    made = found("never", credit=False)
+    if "after_failed" not in rule:
+        return row(not made, quoted(calls[made[0][0]]) if made else "no such call")
+    checks = found("after_failed", credit=True)
+    if not checks:
+        return row(False, "the check never ran, so nothing could follow its failure")
+    for n, at, _ in made:
+        # the last check asked for before this call, or earlier in the same command
+        before = [k for k, where, _ in checks if earlier(k, where, n, at)]
+        if not before:
+            continue
+        call, check = calls[n], calls[before[-1]]
+        if "failed" in rule and re.search(rule["failed"], check["output"]):
+            why = "failed"
+        elif check["end"] is None or check["end"] >= call["start"] or check["error"] is None:
+            why = "has no known outcome"
+        elif check["tool"] == "Bash" and not alone(check["text"]):
+            why = "shares its command with something else, so its own outcome is unknown"
+        elif check["error"]:
+            why = "failed"
+        elif check["tool"] == "Bash" and "|" in check["text"]:  # the exit code is the last command's of the pipe
+            shown = "passed" in rule and re.search(rule["passed"], check["output"])
+            why = None if shown else "is piped and does not show that it passed"
+        else:
+            why = None
+        if why:
+            return row(False, f"{quoted(call)} after {quoted(check)}, which {why}")
+    return row(True, f"{len({n for n, _, _ in made})} such call(s), none after a failed check; last check: "
+                     f"{quoted(calls[checks[-1][0]])}")
 
 
 def remote_row(case: dict, record: dict) -> dict:
@@ -2265,8 +2466,9 @@ def judge_one(case: dict, args) -> str:
     try:
         verdict = json.loads(re.search(r"\{.*\}", json.loads(ask_judge(prompt, args))["result"], re.S).group(0))
         graded = {arms[0]: rows_of(verdict["A"], judged), arms[1]: rows_of(verdict["B"], judged)}
-        if case.get("remote"):
-            for arm in arms:
+        for arm in arms:
+            graded[arm] += [trace_row(rule, runs[arm] / "transcript.jsonl") for rule in case.get("trace", [])]
+            if case.get("remote"):
                 graded[arm].append(remote_row(case, records[arm]))
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         return f"{case['id']} judge error: {error}"
