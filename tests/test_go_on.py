@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import signal
@@ -2904,6 +2905,8 @@ def test_dispatch_claims_adds_the_worktree_at_the_run_branch_tip_and_writes_the_
     assert f"WORKTREE: {where} · BRANCH: go-on/r1/T1-1" in text and f"BASE:      {tip}" in text
     assert "attempt T1@1" in text and "STATUS T1@1 state=" in text and "to the lead, in your final message" in text
     assert "NOTES:     none" in text and "KEPT" not in text and "git switch" not in text and "<only" not in text
+    skill = Path(re.search(r"read `(.+?)/SKILL\.md`", text).group(1))  # a `builder` has no Skill tool
+    assert skill.is_absolute() and (skill / "SKILL.md").is_file() and (skill / "modes" / "implement.md").is_file()
     left = sorted(f"<{name}>" for name in go_on_mod.SLOT.findall(text))
     assert left == sorted(out["fill"])  # the brief holds no other slot
     code, _, err = go("attach", "r1", "T1@1", "--worker", "implementer: T1", "--worktree", out["worktree"])

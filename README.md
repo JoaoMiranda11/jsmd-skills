@@ -174,8 +174,10 @@ In Claude Code, install the skill's three subagent definitions so the subagents 
 mkdir -p ~/.claude/agents && cp skills/jsmd/templates/agents/*.md ~/.claude/agents/
 ```
 
-`reader` (Bash and Read) runs the review panel's roles and refuters; `builder` (Bash, Read, Edit, Write) is for a
-subagent that changes files. Without them, the same briefs run in a general subagent.
+`reader` (Bash and Read) runs the review panel's roles and refuters and the `roles` mod's read-only stages; `builder`
+(Bash, Read, Edit, Write) runs that mod's `build` stage and the `go-on` subagent workers. Work that needs another tool
+(a browser, an MCP server) runs in a general subagent, and so does every brief where the types are not installed.
+Copy them again after an update: `builder` may now run a server while it works, and `reader` suggest a fix when asked.
 The `investigator` holds an investigating subagent to deployed code. It gets only Bash, and its own hook
 (`deployed.py lock`) lets through only `deployed.py`'s read commands. Without it, `investigate` reads through
 `deployed.py` itself, with no mechanical lock.

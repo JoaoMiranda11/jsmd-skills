@@ -2673,6 +2673,22 @@ def test_the_review_panel_starts_its_roles_and_refuters_as_the_reader_only_where
     assert "cp skills/jsmd/templates/agents/*.md ~/.claude/agents/" in readme
 
 
+def test_roles_stages_and_go_on_workers_start_as_the_lean_types():
+    """SKILLS-93: the type follows `writes`; a missing type, or a tool the type lacks, falls back to the general agent."""
+    types = text("templates/agent-types.md")
+    for part in ("(a `go-on` worker, a role whose `writes` is not empty): `builder`",
+                 "(a role whose `writes` is `[]`): `reader`", "The general agent instead, when the work needs what the type lacks",
+                 "a subagent of its own (the panel's)", "same prompt, description, model, and effort",
+                 "the general agent with the same brief, and do not report the missing type"):
+        assert part in types, part
+    pointer = "as the agent type `templates/agent-types.md` (the skill's folder) gives for its `writes`"
+    for name in ("team", "plan-candidates", "go-on-reviews"):
+        assert text(f"mods/roles/templates/{name}.md").count(pointer) == 1, name
+    assert "the type `templates/agent-types.md` gives (the `builder` where installed)" in text("templates/go-on-terms.md")
+    builder = text("templates/agents/builder.md")
+    assert "Leave nothing running when you reply" in builder and "Run nothing in the background" not in builder
+
+
 def test_the_review_level_comes_from_risk_and_size():
     """Benchmark of 2026-12-27: a small fix rated high on two axes got the panel, at 8.4 times the price of no skill,
     and the panel found nothing; level 2 was never recommended."""
