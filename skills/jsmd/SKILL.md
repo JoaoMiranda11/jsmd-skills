@@ -97,7 +97,7 @@ by its tier before doing any of it; a mode that merely fits a step of the work d
 | `minutes` | Turn a meeting transcript into decisions, actions, and open questions with timestamps | Only an auto summary exists: ask for the transcript |
 | `watch` | A change just went live and must be watched in rounds against agreed thresholds | Something already fails: `investigate` |
 | `validate` | The requester must accept a delivered item, criterion by criterion | Checking the code yourself: `review` or `watch` |
-| `metrics` | Where time and tokens went: a day, a range, or one item, measured from session transcripts | Planning the day: `routine` |
+| `metrics` | Where time and tokens went: a day, a range, one item, or one session, measured from session transcripts | Planning the day: `routine` |
 | `estimate` | Someone needs a date for an item: ready and in production, from the team's history | Committing to a date: that is the user's, through `comms` |
 | `support` | Another team asked for help and needs an answer they can act on | Your own failure with no requester: `investigate`. A task for the repo's queue: `backlog` |
 | `drift` | Docs may be stale after changes reached production; check them against those commits | Writing a new doc: `guide` for onboarding, else no mode |
