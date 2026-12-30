@@ -1037,6 +1037,27 @@ def end_group(process: subprocess.Popen) -> None:
         pass  # already gone
 
 
+def wait_files(process: subprocess.Popen, files: list, timeout: int) -> tuple:
+    """collect() off POSIX: the check writes to files, so it ends when its shell does, whatever it left running."""
+    try:
+        code = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        code = "timeout"
+    end_group(process)
+    process.wait()
+    parts = []
+    for file in files:
+        file.close()
+        # a handle of its own: what still runs shares the writer's position; and only what is there by now
+        with open(file.name, "rb") as reader:
+            parts.append(reader.read(os.fstat(reader.fileno()).st_size))
+        try:
+            os.unlink(file.name)
+        except OSError:
+            pass  # Windows keeps a file that a process still holds
+    return code, parts
+
+
 def collect(process: subprocess.Popen, timeout: int) -> tuple:
     """Wait for a check's shell on POSIX, reading its two pipes meanwhile; return its exit code (or "timeout") and
     what each pipe gave. The check ends when its shell does: once the group is dead the pipes close at once, and
@@ -1090,20 +1111,15 @@ def execute(cmd: str, cwd: Path, timeout: int, env: dict | None = None) -> tuple
     runs in its own process group, killed when it ends or times out, so no test server outlives it."""
     begun = time.monotonic()
     posix = os.name == "posix"
-    process = subprocess.Popen(cmd, shell=True, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    # elsewhere files, not pipes: reading a pipe there waits for everything that holds it
+    streams = [subprocess.PIPE if posix else tempfile.NamedTemporaryFile(delete=False) for _ in range(2)]
+    process = subprocess.Popen(cmd, shell=True, cwd=cwd, env=env, stdout=streams[0], stderr=streams[1],
                                start_new_session=posix)
     try:
         if posix:
             code, parts = collect(process, timeout)  # it kills the group itself
         else:
-            try:
-                parts = process.communicate(timeout=timeout)
-                code = process.returncode
-            except subprocess.TimeoutExpired:
-                end_group(process)
-                parts = process.communicate()
-                code = "timeout"
-            end_group(process)
+            code, parts = wait_files(process, streams, timeout)
     except BaseException:  # Ctrl-C, SIGTERM turned into SystemExit: nothing the check started may outlive us
         end_group(process)
         raise

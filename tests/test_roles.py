@@ -6103,3 +6103,29 @@ def test_a_competed_state_from_before_scope_sha_compares_only_scope_n(team):
     del state["competition"]["competed"]["scope_sha"]
     path.write_text(json.dumps(state))
     assert out(team("next", "X"))["stage"] == "plan-review"
+
+
+def test_a_note_after_a_plans_path_still_holds_the_path():
+    """#168: `Makefile (new)` or `(moved from b/y.py)` in a plan's files held no item that touches the same path."""
+    module = load_roles_module()
+    for entry, path in (("Makefile (new)", "Makefile"), ("a/x.py (moved from b/y.py)", "a/x.py"),
+                        ("a/x.py (moved from ../y.py)", "a/x.py"), ("Makefile  (new: generated)", "Makefile"),
+                        ("Makefile (new\nfrom: ../lib)", "Makefile"),
+                        ("docs/1) Setup/Makefile (new: copied from ../lib)", "docs/1) Setup/Makefile"),
+                        ("assets/Logo (dark).svg (moved from icons/logo.svg)", "assets/Logo (dark).svg"),
+                        ("app (old)/Dockerfile (new: copy from ../Dockerfile)", "app (old)/Dockerfile")):
+        claimed = module.listed_paths(entry)
+        assert module.shared(claimed, [path]), (entry, claimed)
+        assert module.touched(entry, listed=True) in claimed, entry  # what was held before still is
+    assert module.listed_paths("(new)") == ["(new)"] and module.listed_paths("a/x.py") == ["a/x.py"]
+
+
+def test_a_relative_import_in_a_reason_is_not_the_whole_repository():
+    """#169: a `../` in a ticket's reason made the item wait for every other build."""
+    module = load_roles_module()
+    assert module.touched("- [MODIFY] web/app.js: import helper from ../lib/util.js") == "web/app.js*"
+    assert module.touched("web/app.js: import ../lib/util.js", listed=True) == "web/app.js*"
+    assert module.touched("- [MODIFY] docs/A: b/../c.py") == ""
+    assert module.touched("- [MODIFY] docs/..: x") == ""
+    assert module.touched("- [MODIFY] src/My Game/.. build: edit") == ""
+    assert module.touched("- [MODIFY] docs/Release: notes/..: edit") == ""
