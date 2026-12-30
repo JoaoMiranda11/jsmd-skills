@@ -507,7 +507,7 @@ def main(argv: list[str] | None = None) -> int:
         repo = find_repo(args.repo, settings)
         head = resolve(repo, settings, fetch=getattr(args, "fetch", False), pinned=getattr(args, "sha", None))
         if args.command == "ref":
-            print(json.dumps(head, indent=2))
+            print(json.dumps(head, separators=(",", ":")))
         elif args.command == "show":
             print(show(repo, head, args.path, args.lines))
         elif args.command == "grep":

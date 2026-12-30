@@ -1011,20 +1011,21 @@ def main(argv: list[str] | None = None) -> int:
             raise Refused("no routine directory: pass --dir or set routine.dir (see modes/routine.md Setup)")
         root = routine_dir(args.dir, settings)
         if args.command == "limits":
-            print(json.dumps(limits(root / "todo.md", settings, args.p1), indent=2, ensure_ascii=False))
+            print(json.dumps(limits(root / "todo.md", settings, args.p1), separators=(",", ":"), ensure_ascii=False))
             return 0
         if args.command == "move":
             print(json.dumps(move(root / "todo.md", args.item, args.section, args.top, args.before, args.after),
-                             indent=2, ensure_ascii=False))
+                             separators=(",", ":"), ensure_ascii=False))
             return 0
         if args.command == "next":
-            print(json.dumps(set_next(root / "todo.md", args.item, args.text), indent=2, ensure_ascii=False))
+            print(json.dumps(set_next(root / "todo.md", args.item, args.text),
+                             separators=(",", ":"), ensure_ascii=False))
             return 0
         path = root / "events.jsonl"
         items = replay(read_events(path))
         steps = settings.get("nudge", [2, 4, 6])
         if args.command == "later":
-            print(json.dumps(later(root / "todo.md", read_events(path), now, args.days), indent=2,
+            print(json.dumps(later(root / "todo.md", read_events(path), now, args.days), separators=(",", ":"),
                              ensure_ascii=False))
             return 0
         if args.command == "overview":
@@ -1035,7 +1036,7 @@ def main(argv: list[str] | None = None) -> int:
                     raise Refused(f"--due takes ID=YYYY-MM-DD: {pair!r}")
                 dues[item_id] = parse_due(item_id, value).isoformat()
             print(json.dumps(overview(root / "todo.md", settings, items, now, calendar, steps, dues),
-                             indent=2, ensure_ascii=False))
+                             separators=(",", ":"), ensure_ascii=False))
             return 0
         if args.command in VERBS:
             stamped = {"ts": now.isoformat(timespec="seconds")}
@@ -1099,11 +1100,12 @@ def main(argv: list[str] | None = None) -> int:
                 notes = {item_id: {"board": follow(todo_file, item_id, items[item_id].get("came_from"), path, False,
                                                    only_from="Waiting")} for item_id in targets}
             print(json.dumps([{**state_of(i, items, now, calendar, steps), **notes.get(i, {})} for i in targets],
-                             indent=2, ensure_ascii=False))
+                             separators=(",", ":"), ensure_ascii=False))
             return 0
         chosen = [args.item] if args.item else [
             i for i, item in items.items() if args.all or item["state"] != "done"]
-        print(json.dumps([state_of(i, items, now, calendar, steps) for i in chosen], indent=2, ensure_ascii=False))
+        print(json.dumps([state_of(i, items, now, calendar, steps) for i in chosen],
+                         separators=(",", ":"), ensure_ascii=False))
         return 0
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)

@@ -168,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
             error = f"the history is not UTF-8 ({error.reason} at byte {error.start}); save it as UTF-8"
         print(f"refused: {error}", file=sys.stderr)
         return 1
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
     return 0
 
 

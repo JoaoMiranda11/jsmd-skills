@@ -6,6 +6,12 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- Less is loaded at every start: `SKILL.md` went from about 5,300 tokens to 4,800 (four characters each). What comes
+  after a mode ends, how the `lead.call` name picks a mode, reading production or a remote branch, and proving a write
+  after a dry run moved to `templates/router-cases.md` and `templates/shared-rules.md`, read when the case comes up.
+- `roles`: the thread index rules load only when `comms` works on one thread, not in every mode.
+- Scripts print their JSON on one line, with no indentation. The files they write keep their layout.
+- `quiet_run.py` prints the path of the raw log only when the command failed or lines were left out.
 - The repo is a Claude Code plugin and its own marketplace: the skill, called `/jsmd:jsmd`, and both session hooks
   install and update with `claude plugin`. Users of the settings.json hooks who install it should remove them.
 - README: Codex installs into `~/.agents/skills`, and says how to get the skill loaded now that Codex leaves

@@ -156,7 +156,9 @@ sits outside `skills/jsmd/`, so it never reaches an agent's context.
 - `quiet_run.py` keeps failures, their context and the tail, and falls back to raw output when compacting would not
   shrink it or would drop a signal line (the never-worse guard, from rtk). A failing run with no line that can
   explain the failure (TAP `not ok` counts; a warning, a count of zero errors, or a file named `error.c` does not)
-  prints raw up to `--raw-cap` lines, then compacts with a warning.
+  prints raw up to `--raw-cap` lines, then compacts with a warning. The header names the raw log only when the
+  command failed or lines were left out: otherwise everything is already on screen.
+- Scripts print JSON with no indentation, since an agent reads it; the JSON files they write stay indented.
 - `todo.py` keeps item state as append-only events and computes every number the `todo`, `overview`, and `routine` modes
   show: working days (weekdays and a holidays file kept outside the repo), the nudge step to propose
   (one step at a time, never skipping), limits, and which overview rows need the user and in what order. It records

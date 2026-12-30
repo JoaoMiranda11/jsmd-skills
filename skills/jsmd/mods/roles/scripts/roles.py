@@ -4433,7 +4433,7 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as error:  # a folder or file the state commands cannot read or write
         print(f"roles: {error}", file=sys.stderr)
         return 1
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
     return 1 if args.command == "profile" and args.verb == "try" and not result["ok"] else 0
 
 

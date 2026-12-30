@@ -236,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     # JSON is UTF-8 in any locale; a byte of a name that is not UTF-8 is a lone surrogate here, printed as `\udcXX`
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
     return 0
 
 
