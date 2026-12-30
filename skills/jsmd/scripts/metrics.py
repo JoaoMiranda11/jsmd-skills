@@ -46,7 +46,8 @@ outside a skill's folder, no text. A transcript does not name its steps, so a st
                 thinking, retries), its tool's result (tool_seconds: the tool, a permission prompt, a subagent waited
                 for), or a wait. With --from or --to, time that crosses an edge is cut there, so a step may show
                 seconds and no reply: that reply's first line is outside. Every second counts once, idle ones too:
-                the rows add up to `seconds`, up to rounding
+                the rows add up to `seconds`, up to rounding. `seconds` is the main transcript's: 0, with no step, in
+                a window where only a subagent ran
   seconds_pct   the share of `seconds`; output_pct, here, is the share of the main transcript's output tokens, without
                 the subagents', while in by_role it is the share of all of them
   tokens        the usage of the main transcript's replies; the rows and `agents` add up to `tokens`. A skill file's
@@ -455,10 +456,11 @@ def load_sessions(root: Path, start: datetime | None, end: datetime | None, proj
     prefixes = [str(home(p, "metrics.projects")) for p in projects]
     kept = []
     for session in sessions.values():
-        if not session.stamps and session.detail and session.lines[None]:  # one step may cover the whole window
-            times = [when for when, _, _ in session.lines[None]]
-            first, last = session.clip(min(times)), session.clip(max(times))
-            session.stamps = [first, last] if first < last else []
+        if not session.stamps and session.detail:  # one step, of the lead or of a subagent, may cover the whole window
+            for lines in session.lines.values():
+                times = [session.clip(when) for when, _, _ in lines]
+                if times and min(times) < max(times):
+                    session.stamps += [min(times), max(times)]
         if not session.stamps:  # active across the window with no message in it: it counts from edge to edge
             session.stamps = [edge for span in session.periods(idle) for edge in span]
         if not session.stamps or not session.cwd:

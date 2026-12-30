@@ -1007,3 +1007,27 @@ def test_a_subagent_keeps_its_seconds_when_a_window_cuts_it(steps):
         (29.0, 2, "model-a"), (22.0, 1, "model-a"), (7.0, 1, "model-a")]
     assert r1("--from", f"{DAY}T15:02:00Z", "--to", edge) == (10.0, 0, None), "it ran, and began no reply there"
     assert r1("--to", f"{DAY}T15:01:40Z") is None, "it had not started"
+
+
+@pytest.mark.parametrize("idle", [5, 10])
+def test_a_window_in_which_only_a_subagent_ran_is_measured(world, tmp_path, idle):
+    """Third review of #180: the main transcript was over and the subagent's one command outlasted idle_minutes, so a
+    window with no message in it was refused and its seconds were lost."""
+    write(tmp_path / "projects/w-steps/tail.jsonl", [
+        at(0, "user", "go"), at(5, "assistant", [call("t1", "Agent")], "t1"), at(6, "user", result("t1")),
+        at(10, "assistant", [{"type": "text", "text": "started"}], "t2")])
+    write(tmp_path / "projects/w-steps/tail/subagents/agent-z.jsonl", [
+        at(6, "user", "test it"), at(16, "assistant", [call("z1", "Bash", command="make")], "z1"),
+        at(916, "user", result("z1")), at(926, "assistant", [{"type": "text", "text": "ok"}], "z2")])
+
+    def window(*edges):
+        out = world("session", "tail", *edges, metrics={"idle_minutes": idle})
+        return out["seconds"], out["by_step"] == [], [(row["seconds"], row["turns"]) for row in out["agents"]]
+
+    first, second = f"{DAY}T15:01:00Z", f"{DAY}T15:15:00Z"
+    assert window() == (10, False, [(920, 2)])
+    assert window("--to", first) == (10, False, [(54, 1)])
+    assert window("--from", first, "--to", second) == (0, True, [(840, 0)])
+    assert window("--from", second) == (0, True, [(26, 1)])
+    refused = run_raw(tmp_path, "session", "tail", "--from", f"{DAY}T15:16:00Z")
+    assert refused.returncode == 1 and "no session tail to measure" in refused.stderr, "nothing ran any more"
