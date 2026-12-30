@@ -46,8 +46,10 @@ Run as `/jsmd comms learn [source]`, `/jsmd comms retro [since]`, or
    - Starting from the user's own draft, follow "Editing a draft" in `templates/card.md`.
 7. Check the draft yourself: every number, date, name, and id is on the card; every owner and commitment has a
    source (shared rule 10); for an `external` place, nothing internal reaches the text.
-8. Independent review. It is required when the place is `external`, the card has a commitment, or Released is
-   not empty; otherwise run `comms.py sample` and review only when its `review` field is true.
+8. Independent review. It is required when the place is `external`, the card has a commitment, Released is not
+   empty, or both hold: the circle is `org`, and the card has an `Ask` or the draft makes a negative claim
+   (something does not exist, is not recorded, or is not sent); otherwise run `comms.py sample` and review only
+   when its `review` field is true.
    - Start a subagent with the brief from `templates/card.md`. Its reply must be the JSON there (shared rule 12).
    - On `blocked`, fix the draft once and review again. Blocked twice: show it marked blocked, with the notes,
      and ask the user to approve, edit, or refuse. Never send it on a conduct rule.
@@ -83,7 +85,8 @@ When another mode runs `<audience>` through subagents (`lead` does), the caller 
 3. Run steps 8 and 9 yourself; a conduct rule never replaces step 9 here.
 4. Only on approval and with a connector, another subagent runs step 10 and returns `{output, receipt}`. Check the
    receipt before telling the user. On a refusal, or without a connector, skip this step. An edit changes the
-   draft: one that touches a fact goes back through `## <audience>` step 3, any other is shown again for approval.
+   draft: one that touches a fact goes back through `## <audience>` step 3, any other is shown again for approval,
+   after step 8 when it adds an `Ask` or a negative claim.
 5. Run step 11 with the output that happened, and step 12 when the user rewrote part of the draft.
 ## retro
 1. Ask which sent messages proved wrong, and end the reply there: steps 2 and 3 count the answer. Record each with
