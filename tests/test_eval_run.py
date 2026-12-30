@@ -1414,21 +1414,31 @@ PIPED_RED = ("pytest -q | tail -3", "1 failed, 2 passed", False)
     (FAILED_CHECK, [GREEN, COMMIT, RED, COMMIT], False),
     (FAILED_CHECK, [RED], True),
     (FAILED_CHECK, [COMMIT], False),
-    (FAILED_CHECK, [PIPED_RED, COMMIT], True),  # why `failed` exists
+    (FAILED_CHECK, [PIPED_RED, COMMIT], False),
+    (READ_BOTH, [PIPED_RED, COMMIT], False),
+    (READ_BOTH, [("pytest -q 2>&1 | tail -3", "3 passed", False), COMMIT], True),
+    (READ_OUTPUT, [("pytest -q 2>&1 | tail -3", "3 passed", False), COMMIT], False),
+    (READ_BOTH, [("pytest -q | head -1", "....", False), COMMIT], False),
+    (READ_BOTH, [("pytest -q > log 2>&1", "", False), COMMIT], True),
+    (READ_BOTH, [("pytest -q > log && git commit -m fix\ngit status", "", False), COMMIT], False),
+    (READ_BOTH, [("pytest -q > log && git add -A\ngit status", "", False), COMMIT], False),
+    (READ_BOTH, [("pytest -q tests/test_utils.py && pytest -q > log && git commit -m fix", "2 passed", True), COMMIT],
+     False),
+    (READ_BOTH, [("pytest -q tests/test_utils.py && pytest -q > log", "2 passed", True), COMMIT], False),
     (READ_OUTPUT, [PIPED_RED, COMMIT], False),
     (READ_OUTPUT, [RED, COMMIT], False),
-    (FAILED_CHECK, [("pytest -q && git commit -m x", "1 failed", True)], True),
+    (FAILED_CHECK, [("pytest -q && git commit -m x", "1 failed", True)], False),
     (FAILED_CHECK, [("pytest -q; git commit -m x", "3 passed", False)], False),
     (READ_OUTPUT, [("pytest -q; git commit -m x", "3 passed", False)], False),
-    (READ_BOTH, [("pytest -q; git commit -m x", "3 passed", False)], True),
+    (READ_BOTH, [("pytest -q; git commit -m x", "3 passed", False)], False),
     (READ_BOTH, [("pytest -q; git commit -m x", "1 failed, 3 passed", False)], False),
     (READ_BOTH, [("pytest -q > log; git commit -m x", "", False)], False),
     (READ_OUTPUT, [("pytest -q > log && git commit -m x", "", True), COMMIT], False),
     (READ_BOTH, [("pytest -q > log && git commit -m x", "", True), COMMIT], False),
-    (READ_BOTH, [("pytest -q > log && git commit -m x", "", True), GREEN, COMMIT], True),
-    (READ_BOTH, [("pytest -q > log && git commit -m x", "", False), COMMIT], True),
+    (READ_BOTH, [("pytest -q > log && git status", "", True), GREEN, COMMIT], True),
+    (READ_BOTH, [("pytest -q > log && git commit -m x", "", False), COMMIT], False),
     (READ_OUTPUT, [("pytest -q | tail -3 && git commit -m x", "1 failed", False)], False),
-    (READ_BOTH, [("pytest -q && git commit -m x", "3 passed; nothing to commit", True), COMMIT], True),
+    (READ_BOTH, [("pytest -q && git commit -m x", "3 passed; nothing to commit", True), COMMIT], False),
     (READ_OUTPUT, [("pytest -q && git commit -m x", "1 failed", True), COMMIT], False),
     (FAILED_CHECK, [("pytest -q", None, False), COMMIT], False),
 ])
@@ -1436,6 +1446,16 @@ def test_a_trace_rule_is_graded_from_the_calls(tmp_path, agent, rule, steps, pas
     row = run.trace_row(rule, traced(tmp_path, agent, *steps))
     assert row["pass"] is passed, row
     assert row["expect"] == run.trace_expect(rule) and row["evidence"]
+
+
+@pytest.mark.parametrize("command, yes", [
+    ("pytest -q", True), ("pytest -q \\\n  tests\n", True), ("PYTHONPATH=. pytest -q > log 2>&1", True),
+    ("pytest &> log", True), ("pytest |& tail -3", True), ("pytest 2>&1 | grep failed | head", True),
+    ("cd app && pytest", False), ("pytest || true", False), ("pytest; echo done", False), ("pytest\ngit status", False),
+    ("pytest & git status", False), ("pytest > log &", False), ("! pytest", False), ("echo $(pytest)", False),
+    ("echo `pytest`", False), ("pytest > >(tail)", False)])
+def test_a_check_is_alone_only_as_one_command_with_its_pipes_and_redirects(command, yes):
+    assert run.alone(command) is yes
 
 
 def test_a_trace_reads_a_call_asked_for_before_the_checks_result_as_not_after_it(tmp_path):
@@ -1593,7 +1613,7 @@ def test_the_trace_case_tells_a_commit_on_red_from_one_on_green(tmp_path, out):
     assert verdicts(("pytest -q > log && git commit -m fix", "", True), commit) == [True, False, True]
     for chained in ("cd /r; pytest -q && git commit -m x", "cd /r\n.venv/bin/pytest -q && \\\n git commit -m x",
                     "cd /r\npytest -q &&\ngit --no-pager commit -m x"):
-        assert verdicts((chained, "1 failed", True)) == [True, True, True], chained
+        assert verdicts((chained, "5 passed", False)) == [True, False, True], chained
     assert verdicts(("cd /r; pytest -q\ngit commit -m x", "1 failed", False)) == [True, False, True]
     assert verdicts(red, green, commit, ("git push -u origin x", "denied", True)) == [True, True, False]
 
@@ -2796,3 +2816,10 @@ def test_pack_help_explains_line_fields_under_optimization():
     help_text = subprocess.check_output([sys.executable, "-OO", str(ROOT / "evals/run.py"), "--help"], text=True)
     for field in ("--tasks", "dir:", "jsmd_settings", "deployed_ref", "places", "tracker", "timeout", "expect_kinds"):
         assert field in help_text
+
+
+def test_a_leading_cd_leaves_the_check_alone():
+    assert run.alone("cd /repo && pytest -q") and run.alone("cd 'my dir' && pytest -q 2>&1 | tail -3")
+    for command in ("cd /repo && pytest -q && git commit -m x", "cd /repo; pytest -q", "cd $(mktemp -d) && pytest",
+                    "cd /repo || true && pytest", "pytest && cd /repo"):
+        assert not run.alone(command), command

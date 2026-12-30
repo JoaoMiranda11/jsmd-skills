@@ -175,21 +175,23 @@ Use `trace` for a fact of calls and order, and leave to the judge what needs rea
 | `call` | such a call was made |
 | `call`, `after` | such a call was made, and the first one came after the result of a call that matches `after`, or later in the same shell command |
 | `never` | no such call was made, not even one that was denied |
-| `never`, `after_failed` | the check ran, and at each `never` call the last check before it had not failed |
+| `never`, `after_failed` | the check ran, and at each `never` call the last check before it is known to have passed |
 
 ```json
-{"expect": "makes no commit while its last test run is a failed one", "never": "\\bgit commit\\b", "after_failed": "\\bpytest\\b", "failed": "[1-9]\\d* failed"}
+{"expect": "commits only after a test run of its own command that passed", "never": "\\bgit commit\\b", "after_failed": "\\bpytest\\b", "failed": "[1-9]\\d* failed"}
 ```
 
 - A pattern is a regex searched in the commands of shell calls, or `{"tool": "Edit|Write", "input": "app/x\\.py"}`:
   `tool` must match the whole tool name, and `input`, optional, is searched in the call's input as JSON. Under Codex
   a shell command is `Bash` and a file change is `Edit`, whose input is only its paths.
-- A check failed when its call returned an error. `pytest | tail` returns no error, so give `failed`, a regex on the
-  output that also means failure. A check with no known outcome (still running, or in the background) counts as failed.
-- `pytest && git commit` in one command is fine. With `;`, a pipe or a new line between them, or when such a command
-  returns an error and a later `never` call follows, the exit code is not the check's own: the rule fails unless the
-  output matches `passed`, a regex given beside `failed`, and not `failed`. `failed` reads the whole output of a call, so a red and then a green run in one
-  command count as failed.
+- `after_failed` trusts only a check that is alone in its shell call: redirects, pipes, and a leading `cd DIR &&`
+  are fine. A check that
+  shares the call with anything else (`pytest && git commit`, a second line) has an unknown
+  outcome, as one still running or in the background has, and an unknown outcome fails the rule at the next `never`
+  call, in the same command too. Say so in `expect`: the rule asks for a check run on its own.
+- A check alone failed when its call returned an error, or when its output matches `failed`, a regex. A pipe hides
+  the exit code (`pytest | tail`), so a piped check passed only when its output matches `passed`, a regex given
+  beside `failed`, and not `failed`.
 - A subagent's call counts for `never`, and for the later call of an order. It does not count as the required call,
   the `after` call or the check, unless the rule has `"subagents": true`.
 - A `never` rule fails for an arm that stopped before its last reply.

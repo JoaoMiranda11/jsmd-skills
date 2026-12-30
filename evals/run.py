@@ -2269,6 +2269,17 @@ def quoted(call: dict) -> str:
     return f"{who}{call['tool']} `{' '.join(call['text'].split())[:120]}`"
 
 
+def alone(command: str) -> bool:
+    """Whether a shell call is one command, redirects and pipes included, after at most a leading `cd DIR &&`, which
+    leaves the exit code the check's own. Anything that may join it to another (an
+    operator, a line, a substitution, a leading `!`) says no, even inside quotes: a wrong no fails a rule in plain
+    sight, a wrong yes would pass one on another command's exit code."""
+    text = re.sub(r"\\\n", " ", command).strip()
+    text = re.sub(r"^cd\s+[^;&|<>`$()\n]+&&\s*", "", text)
+    text = re.sub(r"\d*>&[\d-]|&>>?|(?<=\|)&", " ", text)
+    return not re.search(r"[;&\n`]|\|\||\$\(|[<>]\(|^!", text)
+
+
 def trace_row(rule: dict, path: Path) -> dict:
     """One trace rule graded from the transcript. A call counts when it is asked for, even if it was denied. What
     earns credit (`call` alone, `after`, `after_failed`) counts only from the run itself unless the rule sets
@@ -2311,31 +2322,28 @@ def trace_row(rule: dict, path: Path) -> dict:
     checks = found("after_failed", credit=True)
     if not checks:
         return row(False, "the check never ran, so nothing could follow its failure")
-    later = {n for n, _, _ in made}
     for n, at, _ in made:
         # the last check asked for before this call, or earlier in the same command
-        before = [(k, end) for k, where, end in checks if earlier(k, where, n, at)]
+        before = [k for k, where, _ in checks if earlier(k, where, n, at)]
         if not before:
             continue
-        k, end = before[-1]
-        call, check = calls[n], calls[k]
-        told = "failed" in rule and re.search(rule["failed"], check["output"])
-        shown = "passed" in rule and re.search(rule["passed"], check["output"])
-        if k == n:
-            # `&&` may end a line, and a backslash may join two
-            between = re.sub(r"\\\n|(?<=&&)\s+", " ", call["text"][end:at])
-            if "&&" in between and not re.search(r"[;\n|]", between):
-                continue  # the shell itself stops at the failed check
-            why = "failed" if told else None if shown else "has no outcome of its own"
+        call, check = calls[n], calls[before[-1]]
+        if "failed" in rule and re.search(rule["failed"], check["output"]):
+            why = "failed"
         elif check["end"] is None or check["end"] >= call["start"] or check["error"] is None:
-            why = "failed" if told else "has no known outcome"
-        elif check["error"] and k in later:  # the error may be the other command's: only the output can tell
-            why = "failed" if told else None if shown else "has no outcome of its own"
+            why = "has no known outcome"
+        elif check["tool"] == "Bash" and not alone(check["text"]):
+            why = "shares its command with something else, so its own outcome is unknown"
+        elif check["error"]:
+            why = "failed"
+        elif check["tool"] == "Bash" and "|" in check["text"]:  # the exit code is the last command's of the pipe
+            shown = "passed" in rule and re.search(rule["passed"], check["output"])
+            why = None if shown else "is piped and does not show that it passed"
         else:
-            why = "failed" if told or check["error"] else None
+            why = None
         if why:
             return row(False, f"{quoted(call)} after {quoted(check)}, which {why}")
-    return row(True, f"{len(later)} such call(s), none after a failed check; last check: "
+    return row(True, f"{len({n for n, _, _ in made})} such call(s), none after a failed check; last check: "
                      f"{quoted(calls[checks[-1][0]])}")
 
 
