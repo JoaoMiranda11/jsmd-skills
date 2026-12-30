@@ -676,9 +676,12 @@ def test_list_uses_threads_max_age_from_the_settings(tmp_path):
 
 
 def test_the_threads_rule_names_what_the_script_prints_and_takes(tmp_path):
-    rules = (MOD / "rules.md").read_text(encoding="utf-8")
-    start = rules.index("**Threads.**")
-    rule = rules[start:]
+    rules = " ".join((MOD / "rules.md").read_text(encoding="utf-8").split())
+    trigger = rules[rules.index("**Threads.**"):]
+    assert "Before `comms` step 2 reads a place that is one thread" in trigger
+    assert "before you brief a subagent to run `comms` steps 1 to 7, read" in trigger
+    assert "read `mods/roles/templates/threads.md` and follow it" in trigger and "threads.py" not in rules
+    rule = (MOD / "templates" / "threads.md").read_text(encoding="utf-8")
     help_text = invoke(tmp_path, ["--help"]).stdout
     for word in ("threads.py get", "put <place> --read full", "--read new", "full-read", "check-new-replies",
                  "last_reply", "said", "pending"):

@@ -10,6 +10,6 @@ You carry out one brief from a jsmd mode, and you change nothing.
 2. Run what the brief allows, and change nothing outside your own `mktemp -d` folder. Never touch a folder you did
    not make, and remove yours before you reply.
 3. Run nothing in the background.
-4. Stop at the brief's question. Do not fix, suggest changes, or report what it did not ask.
+4. Stop at the brief's question. Fix nothing; suggest a change only where it asks for one, and report nothing else.
 
 Reply in the shape the brief names and nothing else: no greeting, no summary, no text around it.

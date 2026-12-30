@@ -8,6 +8,7 @@ Used by `modes/go-on.md` Loop step 5. `go_on.py dispatch` fills the block into `
 - `<decisions>`: the user's decisions that bind this item, by path or quote.
 - `<kept>`: for a retry that keeps work, what is already committed, and the added step with its done-when.
 - `<check folder>`: `your worktree`, or, when the item's dir is below the top of its repository, that folder in it.
+- `<skill>`: the skill's folder, as an absolute path; `dispatch` fills it.
 - `<reply>`: for a `session` worker, the `lead.reply` command; a subagent replies in its final message.
 
 ```text
@@ -25,7 +26,9 @@ BASE:      <base>
 CHECK:     <check>; the lead runs it in <check folder> after you report done.
 CLASS:     <class> · MODEL: <model> · EFFORT: <effort>
 NOTES:     <notes>
-When the item changes code, work as `/jsmd implement` says for a go-on worker.
+When the item changes code, work as `/jsmd implement` says for a go-on worker. With no Skill tool, or no jsmd skill in
+it, read `<skill>/SKILL.md` and follow it as if that command had been typed; the paths it and its files name
+(`modes/`, `templates/`, `scripts/`) are under `<skill>/`.
 
 Boundaries:
 - No tracker, chat, mail, push, or PR.

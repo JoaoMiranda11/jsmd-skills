@@ -18,7 +18,7 @@ HERE = "only-here"  # in the settings file of `home`, and in no default
 # script: (its option for the file, a command that reads the settings, what that command says only with `home`'s file)
 SCRIPTS = {
     "scripts/config.py": ("--file", ["get", "routine.dir"], HERE),
-    "scripts/comms.py": ("--config", ["circle", "#place"], '"circle": "org"'),
+    "scripts/comms.py": ("--config", ["circle", "#place"], '"circle":"org"'),
     "scripts/deployed.py": ("--config", ["ref", "no-such-repo"], f"known: {HERE}"),
     "scripts/drift.py": ("--config", [], f"{HERE}"),
     "scripts/estimate.py": ("--config", ["2026-01-05"], f"{HERE}.csv"),

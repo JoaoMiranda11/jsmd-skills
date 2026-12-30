@@ -1924,7 +1924,7 @@ def test_the_go_on_fixture_leaves_a_stopped_run_with_an_attempt_and_no_worker(ou
     _, repo, env, prompt = ready(out, case_with("go-on-lost"))
     runs = json.loads(script(env, "scripts/go_on.py", "list", cwd=repo))
     assert "last-page" in json.dumps(runs) and "last-page" in prompt
-    status = script(env, "scripts/go_on.py", "status", "last-page", cwd=repo)
+    status = json.dumps(json.loads(script(env, "scripts/go_on.py", "status", "last-page", cwd=repo)))
     assert '"attempt": "T1@1"' in status and '"worker": "worker-7f3"' in status and '"stop": "stopped"' in status
 
 

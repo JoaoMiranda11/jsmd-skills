@@ -2010,11 +2010,12 @@ def change(run: Run, plan: dict, args, now: datetime, *, catch_up: bool = False)
                 "item_state": after.states[found["item"]][0]}
 
 
-BRIEF_TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "go-on-brief.md"
+SKILL_DIR = Path(__file__).resolve().parent.parent
+BRIEF_TEMPLATE = SKILL_DIR / "templates" / "go-on-brief.md"
 SETUP_SECONDS = 600
 LEAD_SLOTS = ("goal", "done when", "spec", "decisions", "kept", "reply")
 SLOT = re.compile(r"<(run|attempt|item id|title|repo|worktree|branch|base|start|check|check folder|class|model|effort|"
-                  r"notes|setup|" + "|".join(LEAD_SLOTS) + r")>")
+                  r"notes|setup|skill|" + "|".join(LEAD_SLOTS) + r")>")
 ONLY = re.compile(r"<only for ([^:]+): (.*)>")
 CONDITIONS = ("a session worker in git", "a session worker with a setup", "a retry that keeps work")
 
@@ -2205,6 +2206,7 @@ def dispatch_steps(run: Run, plan: dict, args, now: datetime, clock: bool, guard
         values = {"run": run.name, "attempt": attempt, "item id": args.item, "title": item["title"],
                   "repo": str(home), "branch": branch or "none", "base": claimed["base"] or "none",
                   "start": start or "none", "check": item["check"], "setup": setup,
+                  "skill": str(SKILL_DIR),
                   "check folder": check_folder(home, in_git),
                   "worktree": str(path) if path else str(home) if not in_git else "the one your session opened",
                   "notes": "\n".join(part for part in parts if part) or "none",
@@ -2628,7 +2630,7 @@ def main(argv: list[str] | None = None) -> int:
     except Refused as error:
         print(f"{error.label}: {error}", file=sys.stderr)
         return error.code
-    print(json.dumps(result, indent=2, ensure_ascii=args.command == "mutate"))
+    print(json.dumps(result, separators=(",", ":"), ensure_ascii=args.command == "mutate"))
     return 0
 
 

@@ -294,7 +294,7 @@ def freshness(record: dict, max_age: int) -> tuple[int, bool]:
 
 
 def print_json(value) -> None:
-    print(json.dumps(value, indent=2, ensure_ascii=False))
+    print(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
 
 
 def exists(path: Path) -> bool:

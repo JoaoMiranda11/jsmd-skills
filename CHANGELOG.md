@@ -11,6 +11,19 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   subagent's role, model, tokens, and seconds. It prints no text of the session.
 - `metrics`: a reply written across midnight, or across `--from` or `--to`, counts its tokens once, in the window where
   it began, not in both.
+- `go-on` starts its subagent workers as `builder`, and the `roles` mod starts each role as `reader`, or `builder` when
+  the role writes, where those agent types are installed: a smaller context at the start. Work that needs a tool the
+  type lacks (a browser, an MCP server) runs in a general subagent, as does every brief where they are not installed.
+- `go-on`: the worker's brief gives the skill's folder, so a worker with no Skill tool follows
+  `implement` from its files.
+- `builder` may run a server or a background job while it works, and leaves none running when it replies; it names a
+  check it could not run. `reader` may suggest a change where its brief asks. Copy both to `~/.claude/agents/` again.
+- Less is loaded at every start: `SKILL.md` went from about 5,300 tokens to 4,800 (four characters each). What comes
+  after a mode ends, how the `lead.call` name picks a mode, reading production or a remote branch, and proving a write
+  after a dry run moved to `templates/router-cases.md` and `templates/shared-rules.md`, read when the case comes up.
+- `roles`: the thread index rules load only when `comms` works on one thread, not in every mode.
+- Scripts print their JSON on one line, with no indentation. The files they write keep their layout.
+- `quiet_run.py` prints the path of the raw log only when the command failed or lines were left out.
 - The repo is a Claude Code plugin and its own marketplace: the skill, called `/jsmd:jsmd`, and both session hooks
   install and update with `claude plugin`. Users of the settings.json hooks who install it should remove them.
 - README: Codex installs into `~/.agents/skills`, and says how to get the skill loaded now that Codex leaves
@@ -255,6 +268,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   created first. The worker's brief names the folder the check runs in when it is below the top of the repository.
   `git worktree add` may take 600 seconds, or `attempt_minutes` when longer, in place of 120 seconds, in `dispatch`
   and in `mutate`.
+- `comms`: a message to an `org` place that holds an ask, or a claim that something does not exist, is not recorded,
+  or is not sent, always gets the independent review, no longer only a sample.
 
 ## 0.13.0 (2026-12-21)
 

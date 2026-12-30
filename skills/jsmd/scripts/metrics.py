@@ -944,7 +944,7 @@ def main(argv: list[str] | None = None) -> int:
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1
-    shown = json.dumps(result, indent=2, ensure_ascii=False)
+    shown = json.dumps(result, separators=(",", ":"), ensure_ascii=False)
     # half an emoji, left by a cut text, is no UTF-8: write it as JSON escapes it, `\ud83d`, which reads back the same
     print(shown.encode("utf-8", "backslashreplace").decode("utf-8"))
     return 0

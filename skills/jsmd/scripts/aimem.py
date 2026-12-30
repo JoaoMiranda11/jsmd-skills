@@ -396,7 +396,7 @@ def main(argv: list[str] | None = None) -> int:
         except FileStore:
             if args.command != "add":
                 raise
-            print(json.dumps(add_file(args, today), indent=2, ensure_ascii=False))
+            print(json.dumps(add_file(args, today), separators=(",", ":"), ensure_ascii=False))
             return 0
         client = Client(cfg)
         if args.command == "ping":
@@ -446,7 +446,7 @@ def main(argv: list[str] | None = None) -> int:
     except Unavailable as error:
         print(f"unavailable: {error}", file=sys.stderr)
         return 3
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
     return 0
 
 
