@@ -964,6 +964,10 @@ def test_two_windows_side_by_side_add_up_to_the_session(steps):
         edge = f"{DAY}T15:{second // 60:02d}:{second % 60:02d}Z"
         parts = [steps("session", "sss", "--to", edge), steps("session", "sss", "--from", edge)]
         assert sum(part["seconds"] for part in parts) == whole["seconds"]
+        for agent in whole["agents"]:
+            halves = [row for part in parts for row in part["agents"] if row["agent"] == agent["agent"]]
+            assert sum(row["seconds"] for row in halves) == agent["seconds"], (agent["agent"], second)
+            assert sum(row["turns"] for row in halves) == agent["turns"]
         assert sum(part["tokens"]["output"] for part in parts) == whole["tokens"]["output"]
         for name in ("reads", "rereads", "in_shell"):
             assert sum(row[name] for part in parts for row in part["skill_files"]) == sum(
@@ -990,3 +994,16 @@ def test_a_notice_the_harness_marks_as_meta_is_a_background_wait(world, tmp_path
         at(66, "user", "<task-notification>x</task-notification>", isMeta=True)])
     assert [(r["kind"], r["seconds"]) for r in world("session", "bg")["by_step"]] == [
         ("agent", 6.0), ("wait:background", 60.0)]
+
+
+def test_a_subagent_keeps_its_seconds_when_a_window_cuts_it(steps):
+    """Second review of #180: 29 seconds whole, 10 and 7 in two windows, since the start was sought inside each."""
+    def r1(*window):
+        rows = {row["agent"]: row for row in steps("session", "sss", *window)["agents"]}
+        return (rows["r1"]["seconds"], rows["r1"]["turns"], rows["r1"]["model"]) if "r1" in rows else None
+
+    edge = f"{DAY}T15:02:10Z"
+    assert [r1(), r1("--to", edge), r1("--from", edge)] == [
+        (29.0, 2, "model-a"), (22.0, 1, "model-a"), (7.0, 1, "model-a")]
+    assert r1("--from", f"{DAY}T15:02:00Z", "--to", edge) == (10.0, 0, None), "it ran, and began no reply there"
+    assert r1("--to", f"{DAY}T15:01:40Z") is None, "it had not started"

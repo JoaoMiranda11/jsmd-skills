@@ -59,8 +59,9 @@ outside a skill's folder, no text. A transcript does not name its steps, so a st
                 the session runs in
   skill_loads   per skill, how often its text was loaded in the main transcript, by a Skill call or a typed command
   agent_calls   Agent calls made, and those whose result was an error; `agents` has one row per subagent that
-                replied. Its seconds run from the line before its first reply to its last reply, and overlap the main
-                transcript's
+                replied. Its seconds run from the line before its first reply to its last reply, cut at --from and
+                --to, and overlap the main transcript's. One that ran in the window with no reply begun in it has 0
+                turns and no model
 
 Subagents are read from <transcripts>/<project>/<session>/subagents/agent-<id>.jsonl; from the sibling
 agent-<id>.meta.json only `description` and `agentType` are read. The role is the description's text before its
@@ -217,6 +218,7 @@ class Session:
         self.agents: dict[str, dict] = {}  # agent id -> {"description", "type"} from its meta file
         self.replies: dict[str | None, list[datetime]] = defaultdict(list)  # stamps of each reader's own replies
         self.began: dict[str, datetime] = {}  # message id -> its first line: a reply is in the window that holds it
+        self.reader: dict[str, str | None] = {}  # message id -> who read it first, in the window or not
         self.skipped = 0  # lines that enter no number: see time_of
         self.detail = detail  # collect what `session` needs, below
         self.lines: dict[str | None, list[tuple[datetime, str, str | None]]] = defaultdict(list)  # see note
@@ -262,6 +264,7 @@ class Session:
                 key = message.get("id") or entry.get("uuid")
                 if entry["type"] == "assistant":
                     self.began.setdefault(key, stamp)
+                    self.reader.setdefault(key, agent)
                 if self.detail:  # lines outside the window too: the time between two lines may cross its edge
                     self.note(entry, message, stamp, agent)
                 inside = self.holds(stamp)
@@ -690,16 +693,25 @@ def skill_files(session: Session) -> list[dict]:
 
 
 def session_agents(session: Session, prices: dict) -> list[dict]:
-    """by_agent's rows for the subagents, without the description (it can hold a task's words), in seconds."""
+    """by_agent's rows for the subagents, without the description (it can hold a task's words), in seconds; also one
+    for a subagent that ran in the window with no reply begun in it. Each one's whole span is found first, then cut to
+    the window, so windows side by side add up."""
+    replied = {row["agent"]: row for row in by_agent([session], prices)[1:]}
     rows = []
-    for row in by_agent([session], prices)[1:]:
-        lines = session.lines[row["agent"]]
-        own = [when for when, what, key in lines if what == "reply" and session.owner.get(key) == row["agent"]]
-        start = max((when for when, _, key in lines if when <= min(own) and session.owner.get(key) != row["agent"]),
-                    default=min(own))
-        rows.append({**{name: row[name] for name in ("agent", "role", "type", "model", "turns", "tokens")},
-                     "seconds": round((session.clip(max(own)) - session.clip(start)).total_seconds(), 1)})
-    return rows
+    for agent, label in session.agents.items():
+        lines = session.lines[agent]
+        own = [when for when, what, key in lines if what == "reply" and session.reader[key] == agent]
+        if not own:
+            continue
+        first = min(own)
+        start = max((when for when, what, key in lines if when <= first
+                     and not (what == "reply" and session.reader[key] == agent)), default=first)
+        spent = (session.clip(max(own)) - session.clip(start)).total_seconds()
+        if agent in replied or spent:
+            row = replied.get(agent) or reader_row(agent, label, [], [], prices)
+            rows.append((start, agent, {**{name: row[name] for name in ("agent", "role", "type", "model", "turns",
+                                                                         "tokens")}, "seconds": round(spent, 1)}))
+    return [row for _, _, row in sorted(rows, key=lambda r: r[:2])]
 
 
 def session_report(session: Session, prices: dict) -> dict:
