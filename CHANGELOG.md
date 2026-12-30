@@ -6,6 +6,8 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- `quiet_run.py` prints UTF-8 under any code page, so a command whose output holds a character outside it no longer
+  ends in a traceback.
 - `implement` reads less for a simple change: what only some cases need in the router, `implement`, and the review
   levels moved to six templates, read when the case comes up (a mod or extension, a ticket, a worktree, a `go-on`
   worker, a conduct rule, a change outside git, a review past the light one).

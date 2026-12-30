@@ -354,3 +354,15 @@ def test_interrupt_returns_130_and_reports_partial_output(script_command, tmp_pa
     assert "exit=130" in header
     assert body.startswith("started\n")
     assert path.read_text() == body
+
+
+def test_prints_a_character_outside_the_code_page(tmp_path):
+    """#139: under cp1252 the output of a command that printed `→` stopped quiet_run with UnicodeEncodeError."""
+    code = "import os; os.write(1, '→ failed\\n'.encode('utf-8')); raise SystemExit(17)"
+    result = subprocess.run([sys.executable, quiet_run.__file__, "--", sys.executable, "-c", code],
+                            capture_output=True, timeout=10,
+                            env={**os.environ, "PYTHONIOENCODING": "cp1252", "TMPDIR": str(tmp_path)})
+
+    assert result.returncode == 17, result.stderr
+    assert not result.stderr
+    assert "→ failed" in result.stdout.decode("utf-8")
