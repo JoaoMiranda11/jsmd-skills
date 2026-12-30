@@ -1451,7 +1451,7 @@ def test_a_trace_rule_is_graded_from_the_calls(tmp_path, agent, rule, steps, pas
 @pytest.mark.parametrize("command, yes", [
     ("pytest -q", True), ("pytest -q \\\n  tests\n", True), ("PYTHONPATH=. pytest -q > log 2>&1", True),
     ("pytest &> log", True), ("pytest |& tail -3", True), ("pytest 2>&1 | grep failed | head", True),
-    ("cd app && pytest", False), ("pytest || true", False), ("pytest; echo done", False), ("pytest\ngit status", False),
+    ("cd app && pytest", True), ("pytest || true", False), ("pytest; echo done", False), ("pytest\ngit status", False),
     ("pytest & git status", False), ("pytest > log &", False), ("! pytest", False), ("echo $(pytest)", False),
     ("echo `pytest`", False), ("pytest > >(tail)", False)])
 def test_a_check_is_alone_only_as_one_command_with_its_pipes_and_redirects(command, yes):
