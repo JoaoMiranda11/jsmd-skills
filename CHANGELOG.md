@@ -6,6 +6,11 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- `metrics session <id>`: one session step by step, from its transcript: seconds and tokens by what each reply did and
+  the mode file it had open, before, during, and after the edits; the skill files read and read again; and each
+  subagent's role, model, tokens, and seconds. It prints no text of the session.
+- `metrics`: a reply written across midnight, or across `--from` or `--to`, counts its tokens once, in the window where
+  it began, not in both.
 - `go-on` starts its subagent workers as `builder`, and the `roles` mod starts each role as `reader`, or `builder` when
   the role writes, where those agent types are installed: a smaller context at the start. Work that needs a tool the
   type lacks (a browser, an MCP server) runs in a general subagent, as does every brief where they are not installed.

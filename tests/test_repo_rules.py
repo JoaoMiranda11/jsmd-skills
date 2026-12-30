@@ -155,7 +155,7 @@ MODE_BYTES = {
     "backlog": 7800, "brainstorm": 4000, "brief": 3300, "cite": 2400, "comms": 10200, "compact": 3500, "config":
     9500, "drift": 4400, "estimate": 2800, "explain": 1900, "focus": 4400, "go-on": 10500, "grill": 6000,
     "guide": 2800, "handoff": 2400, "implement": 8200, "investigate": 3400, "lead": 9600, "lean": 3500,
-    "memory": 5100, "metrics": 4000, "minutes": 3700, "overview": 3900, "pr": 4600, "quiet": 1100, "retro":
+    "memory": 5100, "metrics": 5000, "minutes": 3700, "overview": 3900, "pr": 4600, "quiet": 1100, "retro":
     2600, "review": 9600, "routine": 8900, "spec": 2400, "support": 5000, "teach": 1700, "tickets": 5200,
     "todo": 7600, "triage": 2400, "validate": 4800, "watch": 5700, "wayfind": 1900, "write": 2400, "perf": 3200,
     "playtest": 2900, "orchestrate": 7700, "taskdocs": 7000,
