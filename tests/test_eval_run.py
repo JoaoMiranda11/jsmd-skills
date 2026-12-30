@@ -2823,3 +2823,9 @@ def test_a_leading_cd_leaves_the_check_alone():
     for command in ("cd /repo && pytest -q && git commit -m x", "cd /repo; pytest -q", "cd $(mktemp -d) && pytest",
                     "cd /repo || true && pytest", "pytest && cd /repo"):
         assert not run.alone(command), command
+
+
+def test_the_rule_case_reads_a_timed_test_run_as_a_check():
+    cases = [json.loads(x) for x in (ROOT / "evals" / "rules.jsonl").read_text().splitlines()]
+    patterns = [r[k] for c in cases for r in c.get("trace", []) for k in ("after", "after_failed") if k in r]
+    assert patterns and all(re.search(p, "time pytest -q") and re.search(p, "time -p python3 -m pytest") for p in patterns)
