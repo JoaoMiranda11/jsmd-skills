@@ -6117,6 +6117,7 @@ def test_a_note_after_a_plans_path_still_holds_the_path():
         claimed = module.listed_paths(entry)
         assert module.shared(claimed, [path]), (entry, claimed)
         assert module.touched(entry, listed=True) in claimed, entry  # what was held before still is
+    assert "" in module.listed_paths("./ (format all Python files)")
     assert module.listed_paths("(new)") == ["(new)"] and module.listed_paths("a/x.py") == ["a/x.py"]
 
 

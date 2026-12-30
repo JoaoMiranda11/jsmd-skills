@@ -3734,7 +3734,7 @@ def listed_paths(entry: str) -> list[str]:
     lost."""
     found = [touched(entry, listed=True)]
     for note in re.finditer(r"\s+\(", entry):
-        if path := touched(entry[:note.start()], listed=True):  # never the repository root from a cut entry
+        if (path := touched(entry[:note.start()], listed=True)) is not None:  # "" is the repository root
             found.append(path)
     return [path for path in found if path is not None]
 
