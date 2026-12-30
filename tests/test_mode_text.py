@@ -1549,7 +1549,7 @@ def test_the_router_and_rule_3_say_how_to_know_a_repo_is_under_deployed():
     router = text("SKILL.md")
     rule3 = router[router.index("3. **Read the ref that runs.**"):router.index("4. **Done means verified.**")]
     assert "`Deployed:` line" in router[:router.index("§ Mods and extensions before you pick a mode")]
-    assert ("Before you read code or configuration at another ref (production, a remote branch), or repeat a claim read "
+    assert ("Before you read anything at another ref (production, a remote branch: its code, configuration, or history), or repeat a claim read "
             "at an older sha, in this session or in a note, ticket, or handoff, read `templates/shared-rules.md` "
             "§ Another ref and follow it.") in rule3
     ref = text("templates/shared-rules.md").split("## Another ref")[1].split("## Write path")[0]

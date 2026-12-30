@@ -122,13 +122,13 @@ Before you name a next mode, or route a message that comes after a mode ended in
 3. **Read the ref that runs.** For behaviour in production, read the deployed branch, code and configuration, not the
    working tree. A question that names this checkout or its files (a list, a count, what a path holds) is answered
    from the working tree; when it could also mean production, say the answer comes from the working tree. Before you
-   read code or configuration at another ref (production, a remote branch), or repeat a claim read at an older sha, in
-   this session or in a note, ticket, or handoff, read `templates/shared-rules.md` § Another ref and follow it. One
+   read anything at another ref (production, a remote branch: its code, configuration, or history), or repeat a claim
+   read at an older sha, in this session or in a note, ticket, or handoff, read `templates/shared-rules.md` § Another ref and follow it. One
    answer never mixes two commits. Say which ref and sha you read.
 4. **Done means verified.** Report done only after running the check and reading its output. A completion marker, a
    cached test run, a skipped suite, or a check you did not see is not evidence. "It did not happen" (not sent, not
    pushed, not run) needs the same: the effect checked where it would land, never a screen or an input line. A run that
-   applied nothing, such as a no-op or a green dry run, does not prove the write path: before you plan or report one,
+   applied nothing, such as a no-op or a green dry run, does not prove the write path: before you plan, report, or judge one,
    read `templates/shared-rules.md` § Write path. An answer from a failed, truncated (one page of several), or
    rate-limited call is unknown, never zero or clean: retry after a pause, or report it as unknown. An empty answer is
    zero only from a complete call that succeeded.
