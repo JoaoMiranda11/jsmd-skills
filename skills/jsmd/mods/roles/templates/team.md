@@ -37,10 +37,11 @@ through the stages its risk level asks for, one fresh subagent per role, from th
 3. Loop on `roles.py next <item>` until `finished` or `dropped`. On `run`, for each role listed:
    - `roles.py brief <role> --level <n> --item <item> --stage <stage> [--text-only]`, with one `--var` for each name
      in the role's `vars` and no other, valued as `templates/role-vars.md` (this mod's folder) says.
-   - Start one fresh subagent with that call's `prompt`, `description`, `model`, and `effort`; the roles of one stage
-     start together. Pipe each reply, as it came, to `roles.py reply <item> <stage> <role> --n <n>` (`<n>` from `next`,
-     the same `--dir` as `done`), which saves it to `stages/<n>-<stage>-<role>.json`. A reply it refuses with `nothing
-     was saved` is a reply that is not the JSON `brief` asked for: `roles.py done <item> <stage> --n <n> --fail --kind
+   - Start one fresh subagent with that call's `prompt`, `description`, `model`, and `effort`, as the agent type
+     `templates/agent-types.md` (the skill's folder) gives for its `writes`; the roles of one stage start together.
+     Pipe each reply, as it came, to `roles.py reply <item> <stage> <role> --n <n>` (`<n>` from `next`, the same
+     `--dir` as `done`), which saves it to `stages/<n>-<stage>-<role>.json`. A reply it refuses with `nothing was
+     saved` is a reply that is not the JSON `brief` asked for: `roles.py done <item> <stage> --n <n> --fail --kind
      schema --role <role> --note <why>`, then start that role again as `next` says. Record a role's second refusal,
      which stops the stage, only once every other role of the stage has replied and its reply is piped; a `stopped`
      waits until step 4 asked about any saved `blocking` finding; with none saved for the stage, it goes to the user at

@@ -11,7 +11,8 @@
    scope, earlier stages' replies, decisions and notes when present, and the plan review findings file after
    a send-back. Never give `--var request_source`, a competition file, or a directory. Give only project rule
    files or `none` for `rules`. Share only the resulting prompt with each fresh subagent.
-3. Run only the roles still listed, with their brief's description, model and effort.
+3. Run only the roles still listed, with their brief's description, model and effort, as the agent type
+   `templates/agent-types.md` (the skill's folder) gives for its `writes`.
    - In `rubric`, start one fresh rubric writer (`plan_rubric`) before any planner.
    - In `plan`, start all listed planners together, each in a new session with `brief plan --candidate I`.
      Give no planner the criteria for scoring, another proposal or access to other item files.

@@ -8,7 +8,8 @@ Used by `modes/go-on.md` `start` step 4 and Loop steps 1 to 3 while the roles mo
   them together. Each one is fresh and read-only. Send it what `templates/go-on-review.md` (the skill's folder) gives
   a reviewer, without that template's reply lines, then the `prompt` of `roles.py brief <role> --level <n> --item
   <item id> --stage review [--text-only] --var diff=<base>..<sha> --var ...`, and start it with that call's
-  `description`, `model`, and `effort`. `reviewer`'s and `context_reviewer`'s `request_source` is `request/<item
+  `description`, `model`, and `effort`, as the agent type `templates/agent-types.md` (the skill's folder) gives for
+  its `writes`. `reviewer`'s and `context_reviewer`'s `request_source` is `request/<item
   id>.md` in the run's `dir`: write it once, before the item's first reviewer starts, from its row in `plan.json` and
   the ticket or spec path the row or `notes.md` names, and never leave it empty; other roles keep what they got.
   `context_reviewer`'s `context` is `context/<item id>.md` in the run's `dir` and the run's `notes.md`: right before
