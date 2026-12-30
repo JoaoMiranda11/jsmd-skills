@@ -187,6 +187,9 @@ def nonnegative(value: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # UTF-8 in any locale, as config.py prints: a legacy code page stopped the print of the command's output
+    if sys.stdout:  # None when it is closed
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(
         description=__doc__,
         usage="%(prog)s [--context N] [--tail N] [--max-lines N] [--raw-cap N] [--shell] -- COMMAND [ARGS ...]",
