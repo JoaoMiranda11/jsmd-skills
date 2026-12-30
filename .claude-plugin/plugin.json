@@ -1,0 +1,10 @@
+{
+  "name": "jsmd",
+  "version": "0.13.0",
+  "description": "One skill for coding agents, with modes for the whole loop: shape, spec, slice, build, review, ship, and learn.",
+  "author": {
+    "name": "JoaoMiranda11"
+  },
+  "repository": "https://github.com/JoaoMiranda11/jsmd-skills",
+  "license": "MIT"
+}

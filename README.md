@@ -13,16 +13,17 @@ Nothing in it is tied to one company, tracker, chat tool, or language. You adapt
 
 ## Install
 
-Copy or symlink `skills/jsmd` into your agent's skills directory:
+In Claude Code, you can install it as a [plugin](#claude-code-plugin). For any agent, copy or symlink `skills/jsmd`
+into its skills directory:
 
 ```bash
 git clone https://github.com/JoaoMiranda11/jsmd-skills
 mkdir -p ~/.claude/skills && ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.claude/skills/jsmd   # Claude Code
-mkdir -p ~/.codex/skills && ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.codex/skills/jsmd   # Codex
+mkdir -p ~/.agents/skills && ln -s "$PWD/jsmd-skills/skills/jsmd" ~/.agents/skills/jsmd   # Codex
 ```
 
 On Windows, in PowerShell, a junction takes the place of the symlink and needs no administrator rights (for Codex, put
-`.codex` in place of `.claude`):
+`.agents` in place of `.claude`):
 
 ```powershell
 git clone https://github.com/JoaoMiranda11/jsmd-skills
@@ -43,6 +44,44 @@ git -C jsmd-skills checkout main && git -C jsmd-skills pull   # back to the late
 
 What each version changed is in [`CHANGELOG.md`](CHANGELOG.md) and on the
 [releases page](https://github.com/JoaoMiranda11/jsmd-skills/releases).
+
+### Claude Code plugin
+
+```bash
+claude plugin marketplace add JoaoMiranda11/jsmd-skills
+claude plugin install jsmd@jsmd-skills
+claude plugin marketplace update jsmd-skills && claude plugin update jsmd@jsmd-skills   # later, to update
+```
+
+The command is then `/jsmd:jsmd <mode>`: wherever this README says `/jsmd`, type `/jsmd:jsmd`. The plugin brings the
+skill and the two [session hooks](#settings), so add neither by hand. The plugin's version is the last release, and
+you get an update when a release changes it; installing takes what `main` holds that day.
+
+If you installed by symlink before, remove `~/.claude/skills/jsmd` (or you have the skill twice) and the two
+`config.py session` hooks in `~/.claude/settings.json`: Claude Code runs those and the plugin's, so their text would
+reach the model twice. The send guard and the subagents [below](#settings) are not part of the plugin, and their
+commands, like the `config.py` examples, use the symlink's path.
+
+### Codex
+
+Codex reads your skills from `~/.agents/skills`. If you installed into `~/.codex/skills`, which its documentation no
+longer lists, move the link, and point your hooks at the new path.
+
+From Codex CLI 0.176.0, the model's first list of skills has names and locations without descriptions, so a plain
+request such as "review this branch" may not load `jsmd`. Name it (`$jsmd review`), or do one of these:
+
+- In `~/.codex/config.toml`, then restart Codex:
+
+  ```toml
+  [features]
+  omit_skill_descriptions = false
+  ```
+
+- Or add a line to your `AGENTS.md`: "For a code review, a failure to investigate, or a PR body, load the `jsmd`
+  skill."
+
+This comes from the Codex documentation ([skills](https://learn.chatgpt.com/docs/build-skills)) and is not tested in
+Codex.
 
 ## Start here
 
@@ -97,7 +136,7 @@ python3 ~/.claude/skills/jsmd/scripts/config.py branch --type feature --id ABC-1
 
 Skills load only when invoked, so `reply`, `lead.call`, and the line that loads the skill for a request it covers need a session-start hook to apply from the first turn. In a
 long session the reply language fades behind tool output, so a second hook repeats only that line on every message
-you send. Claude Code (`~/.claude/settings.json`):
+you send. The Claude Code [plugin](#claude-code-plugin) has both. Without it, in `~/.claude/settings.json`:
 
 ```json
 "hooks": {"SessionStart": [{"hooks": [{"type": "command",
@@ -106,7 +145,7 @@ you send. Claude Code (`~/.claude/settings.json`):
   "command": "python3 -I ~/.claude/skills/jsmd/scripts/config.py session --json --event prompt || true", "timeout": 10}]}]}
 ```
 
-Codex (`~/.codex/hooks.json`) takes the same entries with the `~/.codex/skills/jsmd` path; approve them once in
+Codex (`~/.codex/hooks.json`) takes the same entries with the `~/.agents/skills/jsmd` path; approve them once in
 `/hooks`. Without settings, the hooks print nothing; without `reply.language`, the second one prints nothing. The
 message hook ends in `|| true`: a message hook that exits 2 blocks your message, and an install
 older than `--event` exits 2. It is not tested under Codex yet.
