@@ -2628,7 +2628,7 @@ def main(argv: list[str] | None = None) -> int:
     except Refused as error:
         print(f"{error.label}: {error}", file=sys.stderr)
         return error.code
-    print(json.dumps(result, indent=2, ensure_ascii=args.command == "mutate"))
+    print(json.dumps(result, separators=(",", ":"), ensure_ascii=args.command == "mutate"))
     return 0
 
 

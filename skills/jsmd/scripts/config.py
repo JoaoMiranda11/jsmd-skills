@@ -1257,7 +1257,7 @@ def command_backlog(section: dict | None, cwd: Path) -> int:
                          "pattern": None if back or not folder.is_relative_to(root) else
                          "/" + gitignore_literal((folder / name).relative_to(root).as_posix())}
                   for kind, name in names.items()},
-    }, indent=2, ensure_ascii=False))
+    }, separators=(",", ":"), ensure_ascii=False))
     return 0
 
 
@@ -1292,7 +1292,7 @@ def command_artifacts(section: dict | None, cwd: Path) -> int:
         "track": track,
         "exclude": str(common / "info" / "exclude"),
         "paths": {kind: entry(kind, path) for kind, path in paths.items()},
-    }, indent=2, ensure_ascii=False))
+    }, separators=(",", ":"), ensure_ascii=False))
     return 0
 
 
@@ -1388,7 +1388,7 @@ def command_branch(habits: dict, kind: str | None, title: str | None, ticket: st
             print(f"refused: {error}", file=sys.stderr)
             return 1
     print(json.dumps({"branch": name, "base": habits.get("base"), "worktree_use": use, "worktree": path},
-                     indent=2, ensure_ascii=False))
+                     separators=(",", ":"), ensure_ascii=False))
     return 0
 
 
@@ -1496,7 +1496,7 @@ def main(argv: list[str] | None = None) -> int:
                 print("branch needs --type and --title, or --name", file=sys.stderr)
                 return 1
             return command_branch(habits, args.type, args.title, args.id, args.cwd, args.name)
-        print(json.dumps(habits, indent=2, ensure_ascii=False))
+        print(json.dumps(habits, separators=(",", ":"), ensure_ascii=False))
         return 0
     value = data
     for part in args.key.split("."):
@@ -1504,7 +1504,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{args.key}: not set", file=sys.stderr)
             return 1
         value = value[part]
-    print(json.dumps(value, indent=2, ensure_ascii=False))
+    print(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
     return 0
 
 

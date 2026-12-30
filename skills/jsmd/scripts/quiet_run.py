@@ -127,7 +127,8 @@ def render_output(
     raw: str, exit_code: int, path: Path, context: int = 3, tail: int = 15,
     max_lines: int = 40, raw_cap: int = 200,
 ) -> str:
-    """Compact long output; a failing run with no recognised failure line stays raw up to raw_cap lines."""
+    """Compact long output; a failing run with no recognised failure line stays raw up to raw_cap lines.
+    The header names the log at path only when the command failed or lines were left out."""
     lines = raw.splitlines(keepends=True)
     header = f"[quiet_run] exit={exit_code}"
     location = f"; full output: {path}\n"
@@ -143,6 +144,8 @@ def render_output(
         compact = f"{header} kept {kept}/{len(lines)} lines{location}{warning}{body}"
         if len(compact) < len(raw) and signals_preserved(lines, body):
             return compact
+    if exit_code == 0:  # everything is on screen
+        location = "\n"
     return f"{header} raw {len(lines)} lines{location}{warning}{raw}"
 
 

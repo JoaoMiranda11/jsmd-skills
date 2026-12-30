@@ -1,4 +1,5 @@
 """Checks the AGENTS.md rules for mode files and the router, so they hold without a reviewer reading for them."""
+import json
 import os
 import re
 import subprocess
@@ -143,6 +144,59 @@ def test_router_rules_and_unreleased_notes_wrap_at_120():
     for name, text in (("SKILL.md routing", rules), ("CHANGELOG.md Unreleased", unreleased)):
         long = [line for line in text.splitlines() if len(line) > 120]
         assert not long, f"{name}: {long}"
+
+
+# What a run loads, in bytes (SKILLS-92). Over a limit: move what only some cases need to a template, with its
+# condition left behind, or raise the limit in the same commit and say why there.
+ROUTER_BYTES = 19_900  # under the 5,000 tokens the Agent Skills specification recommends, at four bytes each
+MOD_BYTES = {"gamedev": 2000, "remote": 1800, "roles": 4400, "taskdocs": 2800}  # what each adds to `config.py modes`
+COMMAND_TABLE_BYTES = 4900  # `config.py commands`
+MODE_BYTES = {
+    "backlog": 7800, "brainstorm": 4000, "brief": 3300, "cite": 2400, "comms": 10200, "compact": 3500, "config":
+    9500, "drift": 4400, "estimate": 2800, "explain": 1900, "focus": 4400, "go-on": 10500, "grill": 6000,
+    "guide": 2800, "handoff": 2400, "implement": 8200, "investigate": 3400, "lead": 9600, "lean": 3500,
+    "memory": 5100, "metrics": 4000, "minutes": 3700, "overview": 3900, "pr": 4600, "quiet": 1100, "retro":
+    2600, "review": 9600, "routine": 8900, "spec": 2400, "support": 5000, "teach": 1700, "tickets": 5200,
+    "todo": 7600, "triage": 2400, "validate": 4800, "watch": 5700, "wayfind": 1900, "write": 2400, "perf": 3200,
+    "playtest": 2900, "orchestrate": 7700, "taskdocs": 7000,
+}
+
+
+def test_the_router_stays_under_its_byte_budget():
+    size = len((SKILL / "SKILL.md").read_bytes())
+    assert size <= ROUTER_BYTES, f"SKILL.md has {size} bytes, the budget is {ROUTER_BYTES}"
+
+
+@pytest.mark.parametrize("path", MODE_FILES, ids=lambda p: str(p.relative_to(SKILL)))
+def test_a_mode_file_stays_under_its_byte_budget(path):
+    assert path.stem in MODE_BYTES, f"give {path.stem} a budget in MODE_BYTES, a little above its size"
+    size = len(path.read_bytes())
+    assert size <= MODE_BYTES[path.stem], f"{size} bytes, the budget is {MODE_BYTES[path.stem]}"
+
+
+def printed_bytes(run_script, tmp_path, command, mods):
+    """The size of what config.py prints with these mods on, whatever the folder this checkout is in."""
+    settings = tmp_path / "config.json"
+    settings.write_text(json.dumps({"version": 1, "mods": {name: {} for name in mods}}), encoding="utf-8")
+    result = run_script("config.py", "--file", settings, command, "--cwd", tmp_path)
+    assert result.returncode == 0, result.stderr
+    return len(result.stdout.replace(str(SKILL), "<skill>").replace(str(tmp_path), "<cwd>").encode("utf-8"))
+
+
+def test_config_modes_output_stays_under_its_byte_budget(run_script, tmp_path, monkeypatch):
+    monkeypatch.setenv("JSMD_REMOTE", "1")  # `remote` prints only in a Remote Control session
+    assert set(MOD_BYTES) == {path.name for path in (SKILL / "mods").iterdir() if path.is_dir()}
+    assert printed_bytes(run_script, tmp_path, "modes", []) == 0
+    for mod, budget in MOD_BYTES.items():
+        size = printed_bytes(run_script, tmp_path, "modes", [mod])
+        assert size <= budget, f"{mod}: {size} bytes, the budget is {budget}"
+    everything = printed_bytes(run_script, tmp_path, "modes", MOD_BYTES)
+    assert everything <= sum(MOD_BYTES.values()), everything
+
+
+def test_the_command_table_stays_under_its_byte_budget(run_script, tmp_path):
+    size = printed_bytes(run_script, tmp_path, "commands", [])
+    assert size <= COMMAND_TABLE_BYTES, f"{size} bytes, the budget is {COMMAND_TABLE_BYTES}"
 
 
 COMMANDS = SKILL / "templates" / "commands.md"

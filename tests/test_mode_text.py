@@ -1264,7 +1264,8 @@ def test_remote_mod_puts_the_routers_question_on_the_pending_line():
 
 
 def test_router_chain_sentence_follows_implement_next():
-    router = text("SKILL.md")
+    assert "implement → review → pr" not in text("SKILL.md")
+    router = text("templates/router-cases.md").split("## After a mode")[1].split("## Four options")[0]
     assert "implement → review → pr" not in router
     assert "tickets → implement → pr → watch" in router
     chain = router[router.index("tickets → implement"):].split(". ")[0]
@@ -1306,8 +1307,10 @@ def test_grill_challenge_ends_with_next_none():
     last = " ".join(raw("modes/grill.md").rstrip().split("\n\n")[-1].split())
     assert last.startswith("Next:") and "`spec`" in last and "`implement`" in last
     assert re.search(r"`grill challenge`[^;.]*\bnone\b", last), last
-    router = text("SKILL.md")
-    assert re.search(r"`Next:` gives none for the case that ran.{0,60}inside a condition", router)
+    after = text("templates/router-cases.md").split("## After a mode")[1].split("## Four options")[0]
+    assert re.search(r"`Next:` gives none for the case that ran.{0,60}inside a condition", after)
+    assert ("Before you name a next mode, or route a message that comes after a mode ended in this session, read "
+            "`templates/router-cases.md` § After a mode.") in text("SKILL.md")
 
 
 def test_go_on_start_runs_a_ticket_check_only_after_the_confirmation_of_step_4():
@@ -1546,7 +1549,11 @@ def test_the_router_and_rule_3_say_how_to_know_a_repo_is_under_deployed():
     router = text("SKILL.md")
     rule3 = router[router.index("3. **Read the ref that runs.**"):router.index("4. **Done means verified.**")]
     assert "`Deployed:` line" in router[:router.index("§ Mods and extensions before you pick a mode")]
-    assert "the `Deployed:` line of `config.py modes`" in rule3 and "`config.py get deployed.repos`" in rule3
+    assert ("Before you read code or configuration at another ref (production, a remote branch), or repeat a claim read "
+            "at an older sha, in this session or in a note, ticket, or handoff, read `templates/shared-rules.md` "
+            "§ Another ref and follow it.") in rule3
+    ref = text("templates/shared-rules.md").split("## Another ref")[1].split("## Write path")[0]
+    assert "the `Deployed:` line of `config.py modes`" in ref and "`config.py get deployed.repos`" in ref
     assert "configuration" in rule3
 
 
@@ -1928,11 +1935,14 @@ def router_row(rel, mode):
 
 def test_router_routes_the_call_by_the_call_line():
     router = text("SKILL.md")
-    for phrase in ("the `Call:` line of `config.py modes`", "orchestrate auto", "names `lead`",
-                   "Before you start it, read `templates/router-cases.md` § Call."):
+    for phrase in ("A message that opens with the name in `lead.call` (settings) or the name the session announced, "
+                   "in any case, and a comma or colon is the user naming a mode: read `templates/router-cases.md` "
+                   "§ Call for which one, before you start it.",):
         assert phrase in router, phrase
-    call = text("templates/router-cases.md").split("## Call")[1].split("## Four options")[0]
-    for phrase in ("When the `Call:` line names `orchestrate` or `orchestrate auto`, first run", "roles.py check",
+    call = text("templates/router-cases.md").split("## Call")[1].split("## After a mode")[0]
+    for phrase in ("the mode the `Call:` line of `config.py modes` gives", "with no `Call:` line", "names `lead`.",
+                   "the never-unasked tier does not hold it back",
+                   "When the `Call:` line names `orchestrate` or `orchestrate auto`, first run", "roles.py check",
                    "the role map failed its check", "`/jsmd lead`"):
         assert phrase in call, phrase
     assert "and a comma or colon names `lead`." not in router, "the call no longer always names lead"
@@ -1955,9 +1965,9 @@ def test_mode_files_say_where_the_call_goes():
 
 def test_skill_md_defines_the_roles_mod_and_keeps_the_main_chain_orchestrate():
     skill = text("SKILL.md")
-    assert "The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`;" in skill
     assert "for an `orchestrate` row, read its § Roles mod too" in skill
     cases = text("templates/router-cases.md")
+    assert "The main chain is `grill → spec → tickets → implement → pr → watch → validate → retro`;" in cases
     rule = cases[cases.index("The roles mod is on when"):]
     for part in ("`config.py modes`", "`mods/roles/modes/orchestrate.md`", "`roles.py check`", "`orchestrate go`",
                  "`orchestrate <item>`", "work as if the mod were off"):
@@ -2789,8 +2799,10 @@ def test_what_only_some_cases_read_stays_out_of_the_short_path():
     short = {name: text(name) for name in ("SKILL.md", "modes/implement.md", "templates/review-levels.md",
                                            "templates/implement-reference.md")}
     moved = {
-        "templates/router-cases.md": ("c) delegate it to another agent", "resolves `scripts/` and `templates/` against"),
-        "templates/shared-rules.md": ("never covers a message for an external place", "A dry run writes the plan"),
+        "templates/router-cases.md": ("c) delegate it to another agent", "resolves `scripts/` and `templates/` against",
+                                       "The main chain is `grill", "with no `Call:` line", "holds only rules, on only"),
+        "templates/shared-rules.md": ("run `ref <repo> --fetch` once", "`git diff --stat <old sha>..<sha>",
+                                      "when a small probe change is cheap and safe", "never covers a message for an external place", "A dry run writes the plan"),
         "templates/artifacts.md": ("| Rejected ideas |", "the subagent `investigate` and `support` hand checks to"),
         "templates/implement-ticket.md": ("the brief sets the class, model", "`git diff --name-status -M <from>`"),
         "templates/implement-cases.md": ("Its empty diff is no `Touches` deviation", "git merge --ff-only"),

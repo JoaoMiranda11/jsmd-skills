@@ -380,7 +380,7 @@ def create(conf: dict, item: str, title: str, epic: str | None, epic_title: str 
     if not index.exists():
         index.write_text(render("epic.md", {**fields, "id": epic or conf["no_epic"]}), encoding="utf-8")
     append_line(index, f"| [{item}]({folder.name}/resume.md) | {title} | started | {fields['date']} |")
-    print(json.dumps(describe(folder), indent=2, ensure_ascii=False))
+    print(json.dumps(describe(folder), separators=(",", ":"), ensure_ascii=False))
     return 0
 
 
@@ -399,7 +399,7 @@ def command_plan(folder: Path, item: str, bump: str) -> int:
                                        "previous": previous.name if previous else "none",
                                        "bump": bump if previous else "first"}), encoding="utf-8")
     print(json.dumps({"path": str(path), "version": label, "previous": str(previous) if previous else None},
-                     indent=2, ensure_ascii=False))
+                     separators=(",", ":"), ensure_ascii=False))
     return 0
 
 
@@ -413,7 +413,7 @@ def command_list(root: Path, epic: str | None) -> int:
                 if timeline.is_file() else []
             rows.append({"epic": epic_dir.name, "item": folder.name, "dir": str(folder),
                          "last_event": events[-1][2:] if events else None})
-    print(json.dumps(rows, indent=2, ensure_ascii=False))
+    print(json.dumps(rows, separators=(",", ":"), ensure_ascii=False))
     return 0
 
 
@@ -461,7 +461,7 @@ def main(argv: list[str] | None = None) -> int:
             make_parts(folder)
         found = describe(folder) if folder else {"dir": None, "create": bool(conf["auto"])}
         notes = older(conf["older"], args.id, folder / "scope.md" if folder else None)
-        print(json.dumps({**found, "older": notes}, indent=2, ensure_ascii=False))
+        print(json.dumps({**found, "older": notes}, separators=(",", ":"), ensure_ascii=False))
         return 0
     if folder is None:
         print(f"{args.id} has no folder under {conf['dir']}; create it with init", file=sys.stderr)

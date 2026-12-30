@@ -318,7 +318,7 @@ TEAM_ITEM = {"item": "T-5", "minutes": 20,
 def test_subagents_change_no_existing_output(team):
     """Captured from the script before per-agent rows existed: totals with subagents, forks, and bad meta files. The
     h:mm and parallel_minutes fields came later (G002, G041), and so did skipped_lines (SKILLS-69)."""
-    assert team("day", DAY, metrics=ONLY_TEAM, raw=True) == json.dumps(TEAM_DAY, indent=2) + "\n"
+    assert team("day", DAY, metrics=ONLY_TEAM, raw=True) == json.dumps(TEAM_DAY, separators=(",", ":")) + "\n"
     out = team("item", "t-5")
     assert {key: value for key, value in out.items() if key != "by_agent"} == TEAM_ITEM
 
