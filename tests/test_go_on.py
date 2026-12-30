@@ -3962,3 +3962,24 @@ def test_off_posix_a_check_ends_with_its_shell_not_with_what_it_left_running(scr
     code, output, seconds = module.execute("sleep 5 & echo out; echo err >&2; exit 3", tmp_path, 30)
     assert (code, output) == (3, "out\nerr\n") and seconds < 4
     assert module.execute("echo begun; sleep 5", tmp_path, 1)[:2] == ("timeout", "begun\n")
+
+
+@pytest.mark.parametrize("line", [
+    [], {"a": 1}, {"at": "yesterday", "event": "stop"}, {"at": 5, "event": "stop"},
+    {"at": "2026-12-01T10:00:00", "event": "stop"}, {"at": "2026-12-01T10:00:00+00:00", "event": "note"},
+    {"at": "2026-12-01T10:00:00+00:00", "event": "note", "text": 5},
+    {"at": "2026-12-01T10:00:00+00:00", "event": "seen", "attempt": "T1@9"},
+    {"at": "2026-12-01T10:00:00+00:00", "event": "ask", "q": "q1", "text": "x", "item": "T99"},
+])
+def test_an_event_the_replay_cannot_read_is_refused_with_its_line(go, tmp_path, line):
+    go.start(plan())
+    path = events_file(tmp_path)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write("\n" + json.dumps(line) + "\n")
+    number = len(path.read_bytes().split(b"\n")) - 1
+    said = f"line {number} is not a go-on event; repair it by hand"
+    for command in ("status", "next"):
+        code, _, err = go(command, "r1")
+        assert code == 1 and said in err and "Traceback" not in err
+    code, runs, _ = go("list")
+    assert code == 0 and said in runs[0]["error"]

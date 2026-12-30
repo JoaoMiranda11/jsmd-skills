@@ -10,6 +10,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
   install and update with `claude plugin`. Users of the settings.json hooks who install it should remove them.
 - README: Codex installs into `~/.agents/skills`, and says how to get the skill loaded now that Codex leaves
   descriptions out of its first list (from the Codex documentation, not tested).
+- `comms.py stats` and `go_on.py` (`status`, `next`, `list`) refuse a malformed line of their log, naming the file
+  and line, instead of ending in a traceback.
+- `roles`: the alignment input and the `situate` brief state the 400-character limit of each line, which was
+  refused without having been told.
 - `roles`: a note after a path in a plan's files, such as `(new)`, no longer lets another item build on the same path,
   and a `../` in the reason of a ticket's line no longer makes the item wait for every other build.
 - `go-on` off POSIX (Windows): a check that leaves a process running ends when its shell does, not at the time limit.

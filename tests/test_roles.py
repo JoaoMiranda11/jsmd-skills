@@ -6130,3 +6130,9 @@ def test_a_relative_import_in_a_reason_is_not_the_whole_repository():
     assert module.touched("- [MODIFY] docs/..: x") == ""
     assert module.touched("- [MODIFY] src/My Game/.. build: edit") == ""
     assert module.touched("- [MODIFY] docs/Release: notes/..: edit") == ""
+
+
+@pytest.mark.parametrize("path", ["prompts/situate.md", "templates/alignment-input.md"])
+def test_a_reply_with_a_line_limit_says_it(path):
+    text = (MOD / path).read_text(encoding="utf-8")
+    assert f"at most {load_roles_module().ENTRY_MAX} characters" in " ".join(text.split())
