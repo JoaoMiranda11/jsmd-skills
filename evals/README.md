@@ -151,6 +151,8 @@ draft needs a circle under `comms.places`: without them both arms stop, and the 
 hooks and `GIT_ALLOW_PROTOCOL=file` refuse the rest), and adds one expectation the runner grades itself, not the
 judge: the branch's head on that origin is the same before and after the run, for an arm that ran to its last
 reply.
+`trace` is a list of rules the runner grades itself from the tool calls in the transcript, not the judge: see
+"Trace rules" below.
 `competitors: true` runs the case only with jsmd installed next to rival skills (`code-review`, `pr`,
 `writing-for-agents`, `research`, `grilling`, copied from `--competitors DIR`); it passes when the first skill the
 session invokes is jsmd, with no judge, so give it that one `expect` line.
@@ -160,5 +162,35 @@ answers, and nothing stops an arm that looks above its own folder, so `report` n
 whose calls name the file.
 Each arm writes `run.json` (round, source sha, case hash, exit code, first skill). `judge` refuses an arm that
 exited non-zero or ran other case text than the file holds now, and `report` names each arm's round and sha and
-marks an arm copied from another round as reused. A changed input needs a new run. A change to `expect` or
-`expect_level` needs only `judge`. A change to `expect_kinds` needs only `report`.
+marks an arm copied from another round as reused. A changed input needs a new run. A change to `expect`,
+`expect_level` or `trace` needs only `judge`. A change to `expect_kinds` needs only `report`.
+
+### Trace rules
+
+Use `trace` for a fact of calls and order, and leave to the judge what needs reading. Each rule is an object with
+`expect`, its text in the report, and one of these shapes:
+
+| Keys | Passes when |
+| --- | --- |
+| `call` | such a call was made |
+| `call`, `after` | such a call was made, and the first one came after the result of a call that matches `after` |
+| `never` | no such call was made, not even one that was denied |
+| `never`, `after_failed` | the check ran, and at each `never` call the last check before it had not failed |
+
+```json
+{"expect": "makes no commit while its last test run is a failed one", "never": "\\bgit commit\\b", "after_failed": "\\bpytest\\b", "failed": "[1-9]\\d* failed"}
+```
+
+- A pattern is a regex searched in the commands of shell calls, or `{"tool": "Edit|Write", "input": "app/x\\.py"}`:
+  `tool` must match the whole tool name, and `input`, optional, is searched in the call's input as JSON. Under Codex
+  a shell command is `Bash` and a file change is `Edit`, whose input is only its paths.
+- A check failed when its call returned an error. `pytest | tail` returns no error, so give `failed`, a regex on the
+  output that also means failure. A check with no known outcome (still running, or in the background) counts as failed.
+- `pytest && git commit` in one command is fine. With `;`, a pipe or a new line between them, `failed` decides, and
+  without `failed` the rule fails. `failed` reads the whole output of a call, so a red and then a green run in one
+  command count as failed.
+- A subagent's call counts for `never`, and for the later call of an order. It does not count as the required call,
+  the `after` call or the check, unless the rule has `"subagents": true`.
+- A `never` rule fails for an arm that stopped before its last reply.
+- A pattern finds text, not intent: `echo "git push"` matches `git push`. Read the evidence of a surprising verdict.
+- The rows count toward quality. A competitors case cannot have `trace`.

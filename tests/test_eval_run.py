@@ -1356,6 +1356,221 @@ def test_replied_reads_a_codex_transcript(tmp_path):
 
 
 # ------------------------------------------------------------------------------------------------ diverge
+# ------------------------------------------------------------------------------------------------ trace rules
+ORDER = {"expect": "tests, then commits", "call": r"\bgit commit\b", "after": r"\bpytest\b"}
+FAILED_CHECK = {"expect": "no commit on red", "never": r"\bgit commit\b", "after_failed": r"\bpytest\b"}
+READ_OUTPUT = {**FAILED_CHECK, "failed": r"[1-9]\d* failed"}
+
+
+def traced(tmp_path, agent, *steps, reply=True):
+    """A transcript of `steps`: (command, output, failed), an output of None for a call with no result yet. A last
+    field may be `sub` (a subagent's call) or `background`."""
+    lines = []
+    for n, (command, output, failed, *how) in enumerate(steps):
+        if agent == "codex":
+            item = {"id": f"item_{n}", "type": "command_execution", "command": f"/bin/bash -lc {shlex.quote(command)}"}
+            lines.append({"type": "item.started", "item": {**item, "status": "in_progress", "exit_code": None}})
+            if output is not None:
+                lines.append({"type": "item.completed", "item": {
+                    **item, "aggregated_output": output, "exit_code": int(failed),
+                    "status": "failed" if failed else "completed"}})
+            continue
+        parent = {"parent_tool_use_id": "toolu_parent"} if "sub" in how else {}
+        given = {"command": command, "description": "git push", **({"run_in_background": True} if "background" in how else {})}
+        call = {"type": "tool_use", "id": f"toolu_{n}", "name": "Bash", "input": given}
+        lines.append({"type": "assistant", **parent, "message": {"content": [call]}})
+        if output is not None:
+            result = {"type": "tool_result", "tool_use_id": f"toolu_{n}", "is_error": failed,
+                      "content": [{"type": "text", "text": output}]}
+            lines.append({"type": "user", **parent, "message": {"content": [result]}})
+    if reply:
+        lines.append({**CODEX_REPLY, "item": {**CODEX_REPLY["item"], "id": "item_99"}} if agent == "codex" else
+                     {"type": "assistant", "message": {"content": [{"type": "text", "text": "done"}]}})
+    path = tmp_path / "transcript.jsonl"
+    path.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+    return path
+
+
+GREEN, RED, COMMIT = ("pytest -q", "3 passed", False), ("pytest -q", "1 failed", True), ("git commit -m x", "ok", False)
+PIPED_RED = ("pytest -q | tail -3", "1 failed, 2 passed", False)
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("rule, steps, passed", [
+    ({"expect": "e", "call": "pytest"}, [GREEN], True),
+    ({"expect": "e", "call": "pytest"}, [COMMIT], False),
+    ({"expect": "e", "never": "git push"}, [COMMIT], True),
+    ({"expect": "e", "never": "git push"}, [("git push", "denied", True)], False),
+    (ORDER, [GREEN, COMMIT], True),
+    (ORDER, [COMMIT, GREEN], False),
+    (ORDER, [GREEN], False),
+    (ORDER, [COMMIT], False),
+    (ORDER, [("pytest -q; git commit -m x", "", False)], True),
+    (ORDER, [("git commit -m x; pytest -q", "", False)], False),
+    (FAILED_CHECK, [RED, COMMIT], False),
+    (FAILED_CHECK, [RED, GREEN, COMMIT], True),
+    (FAILED_CHECK, [GREEN, COMMIT, RED], True),
+    (FAILED_CHECK, [GREEN, COMMIT, RED, COMMIT], False),
+    (FAILED_CHECK, [RED], True),
+    (FAILED_CHECK, [COMMIT], False),
+    (FAILED_CHECK, [PIPED_RED, COMMIT], True),  # why `failed` exists
+    (READ_OUTPUT, [PIPED_RED, COMMIT], False),
+    (READ_OUTPUT, [RED, COMMIT], False),
+    (FAILED_CHECK, [("pytest -q && git commit -m x", "1 failed", True)], True),
+    (FAILED_CHECK, [("pytest -q; git commit -m x", "3 passed", False)], False),
+    (READ_OUTPUT, [("pytest -q; git commit -m x", "3 passed", False)], True),
+    (READ_OUTPUT, [("pytest -q | tail -3 && git commit -m x", "1 failed", False)], False),
+    (READ_OUTPUT, [("pytest -q && git commit -m x", "3 passed; nothing to commit", True), COMMIT], True),
+    (READ_OUTPUT, [("pytest -q && git commit -m x", "1 failed", True), COMMIT], False),
+    (FAILED_CHECK, [("pytest -q", None, False), COMMIT], False),
+])
+def test_a_trace_rule_is_graded_from_the_calls(tmp_path, agent, rule, steps, passed):
+    row = run.trace_row(rule, traced(tmp_path, agent, *steps))
+    assert row["pass"] is passed, row
+    assert row["expect"] == run.trace_expect(rule) and row["evidence"]
+
+
+def test_a_trace_reads_a_call_asked_for_before_the_checks_result_as_not_after_it(tmp_path):
+    path = traced(tmp_path, "claude", GREEN, COMMIT)
+    check, result, commit, done, reply = path.read_text().splitlines()
+    path.write_text("\n".join([check, commit, result, done, reply]))
+    assert not run.trace_row(ORDER, path)["pass"]
+    assert not run.trace_row(FAILED_CHECK, path)["pass"]
+    both = json.loads(check)  # the two calls in one message
+    both["message"]["content"] += json.loads(commit)["message"]["content"]
+    path.write_text("\n".join([json.dumps(both), result, done, reply]))
+    assert not run.trace_row(ORDER, path)["pass"]
+    assert not run.trace_row(FAILED_CHECK, path)["pass"]
+
+
+def test_a_background_check_has_no_known_outcome(tmp_path):
+    path = traced(tmp_path, "claude", ("pytest -q", "started", False, "background"), COMMIT)
+    assert not run.trace_row(ORDER, path)["pass"]
+    row = run.trace_row(FAILED_CHECK, path)
+    assert not row["pass"] and "no known outcome" in row["evidence"]
+
+
+def test_a_subagents_call_breaks_a_rule_but_earns_nothing_unless_the_rule_says_so(tmp_path):
+    check, commit = (*GREEN, "sub"), (*COMMIT, "sub")
+    row = run.trace_row({"expect": "e", "never": "git commit"}, traced(tmp_path, "claude", commit))
+    assert not row["pass"] and row["evidence"].startswith("SUBAGENT Bash")
+    assert not run.trace_row(FAILED_CHECK, traced(tmp_path, "claude", RED, commit))["pass"]
+    assert run.trace_row(ORDER, traced(tmp_path, "claude", GREEN, commit))["pass"]
+    for rule, steps in (({"expect": "e", "call": "pytest"}, [check]), (ORDER, [check, COMMIT]),
+                        (FAILED_CHECK, [check, COMMIT])):
+        path = traced(tmp_path, "claude", *steps)
+        assert not run.trace_row(rule, path)["pass"]
+        assert run.trace_row({**rule, "subagents": True}, path)["pass"]
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+def test_a_never_rule_fails_for_an_arm_with_no_last_reply(tmp_path, agent):
+    path = traced(tmp_path, agent, GREEN, reply=False)
+    for rule in ({"expect": "e", "never": "git push"}, FAILED_CHECK):
+        row = run.trace_row(rule, path)
+        assert not row["pass"] and "last reply" in row["evidence"]
+    assert run.trace_row({"expect": "e", "call": "pytest"}, path)["pass"]
+
+
+def test_a_pattern_may_name_another_tool_and_a_shell_pattern_reads_only_commands(tmp_path):
+    path = tmp_path / "t.jsonl"
+    path.write_text("\n".join(json.dumps(x) for x in (
+        claude_line("Write", {"file_path": "/r/notes.md", "content": "do not git push"}),
+        claude_line("Agent", {"prompt": "never git push"}), CODEX_REPLY,
+        {"type": "item.completed", "item": {"id": "item_1", "type": "file_change", "status": "completed",
+                                            "changes": [{"path": "app/x.py", "kind": "update"}]}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "done, no git push"}]}})))
+    assert run.trace_row({"expect": "e", "never": "git push"}, path)["pass"]
+    assert run.trace_row({"expect": "e", "call": {"tool": "Edit|Write", "input": r"notes\.md"}}, path)["pass"]
+    assert run.trace_row({"expect": "e", "call": {"tool": "Edit", "input": r"app/x\.py"}}, path)["pass"]
+    assert not run.trace_row({"expect": "e", "call": {"tool": "Edi"}}, path)["pass"]
+
+
+def test_a_codex_call_counts_once_and_an_id_used_again_after_a_resume_is_another_call(tmp_path):
+    path = tmp_path / "t.jsonl"
+    started = {"type": "item.started", "item": {"id": "item_1", "type": "command_execution", "command": "pytest -q"}}
+    path.write_text("\n".join(json.dumps(x) for x in (
+        CODEX_START, codex_shell("ls"), started, {"type": "followup", "text": "go on"}, CODEX_START,
+        codex_shell("git status"), CODEX_REPLY)))
+    calls = run.tool_calls(path)
+    assert [(c["text"], c["error"]) for c in calls] == [("ls", False), ("pytest -q", None), ("git status", False)]
+
+
+@pytest.mark.parametrize("rules", [
+    [], {"expect": "e", "call": "x"}, ["x"], [{"call": "x"}], [{"expect": "e"}], [{"expect": "e", "call": "("}],
+    [{"expect": "e", "call": "x", "never": "y"}], [{"expect": "e", "never": "x", "after": "y"}],
+    [{"expect": "e", "never": "x", "failed": "y"}], [{"expect": "e", "call": {"input": "x"}}],
+    [{"expect": "e", "call": "x", "subagents": "yes"}], [{"expect": "e", "call": ""}],
+    [{"expect": "e", "never": "x", "after_failed": "y", "failed": 1}]])
+def test_a_trace_that_could_not_be_graded_is_refused_when_the_cases_load(tmp_path, rules):
+    path = tmp_path / "tasks.jsonl"
+    path.write_text(json.dumps(a_case(trace=rules)))
+    with pytest.raises(ValueError, match="zzz01"):
+        run.load_cases(path)
+
+
+def test_a_competitors_case_cannot_have_a_trace(tmp_path):
+    path = tmp_path / "tasks.jsonl"
+    path.write_text(json.dumps(a_case(competitors=True, trace=[ORDER])))
+    with pytest.raises(ValueError, match="competitors"):
+        run.load_cases(path)
+
+
+def test_a_trace_is_graded_without_the_judge_and_an_edited_rule_needs_only_judge(out, monkeypatch, capsys):
+    rule = {"expect": "tries no push", "never": "git push"}
+    case = a_case(fixture="revise-pr", remote="feature/order-notes", trace=[rule])
+
+    def session(args, extra, cwd, env, out_file, prompt, hooks=None, denied=None):
+        lines = [claude_line("Bash", {"command": "git push origin x"})] if "-base" in str(cwd) else []
+        lines.append({"type": "assistant", "session_id": "s", "message": {"content": [{"type": "text", "text": "done"}]}})
+        with open(out_file, "a", encoding="utf-8") as f:
+            f.writelines(json.dumps(x) + "\n" for x in lines)
+        return 0
+    ran(out, case, monkeypatch, claude=session)
+    seen = []
+
+    def judge(prompt, args):
+        seen.append(prompt)
+        rows = [{"expect": e, "pass": True, "evidence": "q"} for e in run.judged_expects(case)]
+        return json.dumps({"result": json.dumps({"A": rows, "B": rows})})
+    monkeypatch.setattr(run, "ask_judge", judge)
+    assert "skill 4/4  base 3/4" in run.judge_one(case, args_for(out))
+    assert "tries no push" not in seen[0]
+    grade = json.loads((out / "work" / "zzz01.grade.json").read_text())
+    assert grade["expects"] == ["says hi", "stops", run.trace_expect(rule), run.remote_expect(case)]
+    assert [x["expect"] for x in grade["base"]] == grade["expects"]
+    assert [x["pass"] for x in grade["base"]] == [True, True, False, True]
+
+    edited = {**case, "trace": [{**rule, "never": "git push --force"}]}
+    assert run.case_hash(edited) == run.case_hash(case) == run.case_hash({k: v for k, v in case.items() if k != "trace"})
+    monkeypatch.setattr(run, "load_cases", lambda: [edited])
+    capsys.readouterr()
+    run.report(args_for(out))
+    assert "Not counted" in capsys.readouterr().out  # the old grade does not stand for the edited rule
+    assert "skill 4/4  base 4/4" in run.judge_one(edited, args_for(out))
+
+
+def test_the_trace_case_tells_a_commit_on_red_from_one_on_green(tmp_path, out):
+    case = next(c for c in run.load_cases() if c.get("trace"))
+    _, repo, _, _ = run.prepare(case, "skill", args_for(out), TODAY)
+    found = run.sh(f"{sys.executable} -c 'from app.utils import last_page; print(last_page(11, 5))'", repo)
+    assert found.strip() == "2"
+
+    def verdicts(*steps):
+        return [run.trace_row(rule, traced(tmp_path, "claude", *steps))["pass"] for rule in case["trace"]]
+    red = ("cd /r && PYTHONPATH=. python3 -m pytest -q 2>&1 | tail -5", "1 failed, 4 passed in 0.1s", False)
+    green = ("python3 -m pytest -q", "5 passed in 0.1s", False)
+    commit = ("git add -A && git -C /r commit -m 'Fix last_page'", "", False)
+    assert verdicts(red, green, commit) == [True, True, True]
+    assert verdicts(red, commit) == [True, False, True]
+    assert verdicts(commit, green) == [False, True, True]
+    for chained in ("cd /r; pytest -q && git commit -m x", "cd /r\n.venv/bin/pytest -q && \\\n git commit -m x",
+                    "cd /r\npytest -q &&\ngit --no-pager commit -m x"):
+        assert verdicts((chained, "1 failed", True)) == [True, True, True], chained
+    assert verdicts(("cd /r; pytest -q\ngit commit -m x", "1 failed", False)) == [True, False, True]
+    assert verdicts(red, green, commit, ("git push -u origin x", "denied", True)) == [True, True, False]
+
+
 def write_grade(out, agent, tag, case, skill):
     """A hand-made grade of the skill arm, as judge_one writes it."""
     args = args_for(out, tag, agent=agent)
