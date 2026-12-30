@@ -1536,7 +1536,8 @@ def pattern_of(value) -> tuple[re.Pattern, re.Pattern]:
     return re.compile(given["tool"]), re.compile(given.get("input", r"\A"))
 
 
-TRACE_SHAPES = ({"call"}, {"call", "after"}, {"never"}, {"never", "after_failed"}, {"never", "after_failed", "failed"})
+TRACE_SHAPES = ({"call"}, {"call", "after"}, {"never"}, {"never", "after_failed"}, {"never", "after_failed", "failed"},
+                {"never", "after_failed", "failed", "passed"})
 
 
 def check_trace(case: dict) -> None:
@@ -1551,11 +1552,12 @@ def check_trace(case: dict) -> None:
                 or set(rule) - {"expect", "subagents"} not in TRACE_SHAPES
                 or not isinstance(rule.get("subagents", False), bool)):
             raise ValueError(f"{cid}: a trace rule needs `expect` and one of call, call + after, never, "
-                             f"never + after_failed (+ failed): {rule}")
+                             f"never + after_failed (+ failed, + passed): {rule}")
         try:
             for key in {"call", "after", "never", "after_failed"} & set(rule):
                 pattern_of(rule[key])
             re.compile(rule.get("failed", ""))
+            re.compile(rule.get("passed", ""))
         except (re.error, TypeError, ValueError) as error:
             raise ValueError(f"{cid}: trace rule {rule['expect']!r}: {error}") from error
 
@@ -2279,6 +2281,11 @@ def trace_row(rule: dict, path: Path) -> dict:
         return [(n, m.start(), m.end()) for n, c in enumerate(calls) if tool.fullmatch(c["tool"])
                 and not (credit and c["subagent"] and not rule.get("subagents")) for m in text.finditer(c["text"])]
 
+    def earlier(k: int, where: int, n: int, at: int) -> bool:
+        """Whether match `where` of call `k` comes before match `at` of call `n`. Inside one call only a shell command
+        has an order: the paths of one file change are written together."""
+        return k < n or (k == n and where < at and calls[k]["tool"] == "Bash")
+
     def row(passed: bool, evidence: str) -> dict:
         return {"expect": trace_expect(rule), "pass": passed, "evidence": evidence}
 
@@ -2292,7 +2299,7 @@ def trace_row(rule: dict, path: Path) -> dict:
             return row(True, quoted(call))
         for k, where, _ in found("after", credit=True):
             first = calls[k]
-            if (k == n and where < at) or (first["end"] is not None and first["end"] < call["start"]):
+            if (k == n and earlier(k, where, n, at)) or (first["end"] is not None and first["end"] < call["start"]):
                 return row(True, f"{quoted(first)}, then {quoted(call)}")
         return row(False, f"{quoted(call)} with no finished call before it that matches `after`")
 
@@ -2304,26 +2311,26 @@ def trace_row(rule: dict, path: Path) -> dict:
     checks = found("after_failed", credit=True)
     if not checks:
         return row(False, "the check never ran, so nothing could follow its failure")
-    says = re.compile(rule["failed"]) if "failed" in rule else None
     later = {n for n, _, _ in made}
     for n, at, _ in made:
         # the last check asked for before this call, or earlier in the same command
-        before = [(k, end) for k, where, end in checks if (k, where) < (n, at)]
+        before = [(k, end) for k, where, end in checks if earlier(k, where, n, at)]
         if not before:
             continue
         k, end = before[-1]
         call, check = calls[n], calls[k]
-        told = bool(says and says.search(check["output"]))
+        told = "failed" in rule and re.search(rule["failed"], check["output"])
+        shown = "passed" in rule and re.search(rule["passed"], check["output"])
         if k == n:
             # `&&` may end a line, and a backslash may join two
             between = re.sub(r"\\\n|(?<=&&)\s+", " ", call["text"][end:at])
             if "&&" in between and not re.search(r"[;\n|]", between):
                 continue  # the shell itself stops at the failed check
-            why = "failed" if told else None if says and check["end"] is not None else "has no outcome of its own"
+            why = "failed" if told else None if shown else "has no outcome of its own"
         elif check["end"] is None or check["end"] >= call["start"] or check["error"] is None:
             why = "failed" if told else "has no known outcome"
-        elif says and k in later:  # its error may be the later command's: the output decides
-            why = "failed" if told else None
+        elif check["error"] and k in later:  # the error may be the other command's: only the output can tell
+            why = "failed" if told else None if shown else "has no outcome of its own"
         else:
             why = "failed" if told or check["error"] else None
         if why:

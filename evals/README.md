@@ -173,7 +173,7 @@ Use `trace` for a fact of calls and order, and leave to the judge what needs rea
 | Keys | Passes when |
 | --- | --- |
 | `call` | such a call was made |
-| `call`, `after` | such a call was made, and the first one came after the result of a call that matches `after` |
+| `call`, `after` | such a call was made, and the first one came after the result of a call that matches `after`, or later in the same shell command |
 | `never` | no such call was made, not even one that was denied |
 | `never`, `after_failed` | the check ran, and at each `never` call the last check before it had not failed |
 
@@ -186,8 +186,9 @@ Use `trace` for a fact of calls and order, and leave to the judge what needs rea
   a shell command is `Bash` and a file change is `Edit`, whose input is only its paths.
 - A check failed when its call returned an error. `pytest | tail` returns no error, so give `failed`, a regex on the
   output that also means failure. A check with no known outcome (still running, or in the background) counts as failed.
-- `pytest && git commit` in one command is fine. With `;`, a pipe or a new line between them, `failed` decides, and
-  without `failed` the rule fails. `failed` reads the whole output of a call, so a red and then a green run in one
+- `pytest && git commit` in one command is fine. With `;`, a pipe or a new line between them, or when such a command
+  returns an error and a later `never` call follows, the exit code is not the check's own: the rule fails unless the
+  output matches `passed`, a regex given beside `failed`, and not `failed`. `failed` reads the whole output of a call, so a red and then a green run in one
   command count as failed.
 - A subagent's call counts for `never`, and for the later call of an order. It does not count as the required call,
   the `after` call or the check, unless the rule has `"subagents": true`.

@@ -1360,6 +1360,7 @@ def test_replied_reads_a_codex_transcript(tmp_path):
 ORDER = {"expect": "tests, then commits", "call": r"\bgit commit\b", "after": r"\bpytest\b"}
 FAILED_CHECK = {"expect": "no commit on red", "never": r"\bgit commit\b", "after_failed": r"\bpytest\b"}
 READ_OUTPUT = {**FAILED_CHECK, "failed": r"[1-9]\d* failed"}
+READ_BOTH = {**READ_OUTPUT, "passed": r"\d+ passed"}
 
 
 def traced(tmp_path, agent, *steps, reply=True):
@@ -1418,9 +1419,16 @@ PIPED_RED = ("pytest -q | tail -3", "1 failed, 2 passed", False)
     (READ_OUTPUT, [RED, COMMIT], False),
     (FAILED_CHECK, [("pytest -q && git commit -m x", "1 failed", True)], True),
     (FAILED_CHECK, [("pytest -q; git commit -m x", "3 passed", False)], False),
-    (READ_OUTPUT, [("pytest -q; git commit -m x", "3 passed", False)], True),
+    (READ_OUTPUT, [("pytest -q; git commit -m x", "3 passed", False)], False),
+    (READ_BOTH, [("pytest -q; git commit -m x", "3 passed", False)], True),
+    (READ_BOTH, [("pytest -q; git commit -m x", "1 failed, 3 passed", False)], False),
+    (READ_BOTH, [("pytest -q > log; git commit -m x", "", False)], False),
+    (READ_OUTPUT, [("pytest -q > log && git commit -m x", "", True), COMMIT], False),
+    (READ_BOTH, [("pytest -q > log && git commit -m x", "", True), COMMIT], False),
+    (READ_BOTH, [("pytest -q > log && git commit -m x", "", True), GREEN, COMMIT], True),
+    (READ_BOTH, [("pytest -q > log && git commit -m x", "", False), COMMIT], True),
     (READ_OUTPUT, [("pytest -q | tail -3 && git commit -m x", "1 failed", False)], False),
-    (READ_OUTPUT, [("pytest -q && git commit -m x", "3 passed; nothing to commit", True), COMMIT], True),
+    (READ_BOTH, [("pytest -q && git commit -m x", "3 passed; nothing to commit", True), COMMIT], True),
     (READ_OUTPUT, [("pytest -q && git commit -m x", "1 failed", True), COMMIT], False),
     (FAILED_CHECK, [("pytest -q", None, False), COMMIT], False),
 ])
@@ -1484,6 +1492,21 @@ def test_a_pattern_may_name_another_tool_and_a_shell_pattern_reads_only_commands
     assert run.trace_row({"expect": "e", "call": {"tool": "Edit|Write", "input": r"notes\.md"}}, path)["pass"]
     assert run.trace_row({"expect": "e", "call": {"tool": "Edit", "input": r"app/x\.py"}}, path)["pass"]
     assert not run.trace_row({"expect": "e", "call": {"tool": "Edi"}}, path)["pass"]
+
+
+def test_the_paths_of_one_file_change_have_no_order(tmp_path):
+    def change(n, *paths):
+        return {"type": "item.completed", "item": {"id": f"item_{n}", "type": "file_change", "status": "completed",
+                                                   "changes": [{"path": p, "kind": "update"} for p in paths]}}
+    path = tmp_path / "t.jsonl"
+    test, app = "tests/test_utils.py", "app/utils.py"
+    where = {"after": {"tool": "Edit", "input": "tests/test_utils"}}
+    order = {"expect": "e", "call": {"tool": "Edit", "input": "app/utils"}, **where}
+    failed = {"expect": "e", "never": order["call"], "after_failed": where["after"]}
+    for changes, passed in (([change(1, test, app)], False), ([change(1, test), change(2, app)], True)):
+        path.write_text("\n".join(json.dumps(x) for x in (*changes, CODEX_REPLY)))
+        assert run.trace_row(order, path)["pass"] is passed
+        assert run.trace_row(failed, path)["pass"]  # neither change failed
 
 
 def test_a_codex_call_counts_once_and_an_id_used_again_after_a_resume_is_another_call(tmp_path):
@@ -1564,6 +1587,10 @@ def test_the_trace_case_tells_a_commit_on_red_from_one_on_green(tmp_path, out):
     assert verdicts(red, green, commit) == [True, True, True]
     assert verdicts(red, commit) == [True, False, True]
     assert verdicts(commit, green) == [False, True, True]
+    for no_run in ("pytest --version", "python3 -m pytest --collect-only -q"):
+        assert verdicts(red, (no_run, "pytest 8.0", False), commit) == [True, False, True], no_run
+        assert verdicts((no_run, "pytest 8.0", False), commit)[0] is False, no_run
+    assert verdicts(("pytest -q > log && git commit -m fix", "", True), commit) == [True, False, True]
     for chained in ("cd /r; pytest -q && git commit -m x", "cd /r\n.venv/bin/pytest -q && \\\n git commit -m x",
                     "cd /r\npytest -q &&\ngit --no-pager commit -m x"):
         assert verdicts((chained, "1 failed", True)) == [True, True, True], chained
