@@ -43,8 +43,8 @@ Produce a reply style that holds across the session: action first, context after
 - `/jsmd focus always`: run `scripts/config.py set reply.focus true`, then `scripts/config.py check`, and
   confirm.
 - The always-on effect needs the session-start hook from the README. Decide whether it is installed as
-  `modes/config.md` step 13 does (the `SessionStart` hook in the harness settings), never from `scripts/config.py
-  session` printing nothing; when it is missing, say so.
+  `modes/config.md` step 13 does (the `SessionStart` hook in the harness settings, or the plugin's), never from
+  `scripts/config.py session` printing nothing; when it is missing, say so.
 
 ## Stop when
 - Never on its own: the style lasts until the user says "stop focus" or "normal mode".

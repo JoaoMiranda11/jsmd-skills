@@ -6,6 +6,10 @@ behaves. Each release is tagged `vX.Y.Z` on `main`, and the tag publishes a
 
 ## Unreleased
 
+- The repo is a Claude Code plugin and its own marketplace: the skill, called `/jsmd:jsmd`, and both session hooks
+  install and update with `claude plugin`. Users of the settings.json hooks who install it should remove them.
+- README: Codex installs into `~/.agents/skills`, and says how to get the skill loaded now that Codex leaves
+  descriptions out of its first list (from the Codex documentation, not tested).
 - `comms.py stats` and `go_on.py` (`status`, `next`, `list`) refuse a malformed line of their log, naming the file
   and line, instead of ending in a traceback.
 - `roles`: the alignment input and the `situate` brief state the 400-character limit of each line, which was
